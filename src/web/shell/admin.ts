@@ -1,7 +1,7 @@
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials } from '../ui/api.js';
-import { openDialog } from '../ui/components.js';
+import { emptyState, openDialog } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createRouter } from '../ui/router.js';
@@ -34,9 +34,11 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Akun', items: [{ path: '/profil', label: 'Profil Saya', icon: 'user' }] },
   ];
 
-  const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 });
+  const crumb = h('nav', { class: 'ce-breadcrumb', 'aria-label': 'Jejak halaman' });
+  const body = h('div', { class: 'ce-admin-body' });
+  const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, crumb, body);
   const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi admin' });
-  const buttons = new Map<string, HTMLButtonElement>();
+  const navNodes: { item: NavItem; node: HTMLButtonElement; size: number }[] = [];
   let collapsed = false;
 
   const sidebar = h('aside', { class: 'ce-sidebar' },
@@ -53,7 +55,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     asideList.append(h('span', { class: 'ce-sidebar-label' }, group.label));
     for (const item of visible) {
       const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
-      buttons.set(item.path, navButton);
+      navNodes.push({ item, node: navButton, size: 18 });
       asideList.append(navButton);
     }
   }
@@ -67,11 +69,35 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     });
   };
   const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi utama' },
-    ...primaryItems.map((item) => h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, item.label))),
+    ...primaryItems.map((item) => {
+      const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, item.label));
+      navNodes.push({ item, node, size: 20 });
+      return node;
+    }),
     allItems.length > 4 ? h('button', { type: 'button', class: 'ce-nav-item', onClick: openMore }, icon('more', { size: 20 }), h('span', null, 'Lainnya')) : null);
 
+  // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {
-    for (const [itemPath, node] of buttons) { node.classList.toggle('is-active', itemPath === path); node.setAttribute('aria-current', itemPath === path ? 'page' : 'false'); }
+    for (const { item, node, size } of navNodes) {
+      const active = item.path === path;
+      node.classList.toggle('is-active', active);
+      node.setAttribute('aria-current', active ? 'page' : 'false');
+      node.firstElementChild?.replaceWith(icon(item.icon, { size, filled: active }));
+    }
+    crumb.replaceChildren();
+    const group = groups.find((entry) => entry.items.some((item) => item.path === path));
+    const current = group?.items.find((item) => item.path === path);
+    if (!group || !current) return;
+    crumb.append(h('span', null, 'Cak Ed'), h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/'), h('span', null, group.label), h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/'), h('strong', { 'aria-current': 'page' }, current.label));
+  }
+
+  /** A route the account may not open shows an explanation instead of a failed request. */
+  function guarded(path: string, permission: string | undefined, render: () => void): () => void {
+    return () => {
+      setActive(path);
+      if (can(permission)) render();
+      else mount(body, emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka halaman ini. Hubungi Owner bila Anda memerlukannya.'));
+    };
   }
 
   const isOwner = app.identity.roles.some((grant) => grant.role === 'OWNER');
@@ -80,26 +106,25 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
 
   const router = createRouter(
     {
-      '/dashboard': () => { setActive('/dashboard'); renderAdminDashboard(content, app, (path) => router.navigate(path)); },
-      '/order': () => { setActive('/order'); renderAdminOrders(content, app); },
-      '/driver': () => { setActive('/driver'); renderDriverDirectory(content, app); },
-      '/driver/verifikasi': () => { setActive('/driver/verifikasi'); renderDriverApplications(content, app); },
-      '/driver/perubahan': () => { setActive('/driver/perubahan'); renderDriverChanges(content, app); },
-      '/driver/rating': () => { setActive('/driver/rating'); renderDriverRatings(content, app); },
-      '/pelanggan': () => { setActive('/pelanggan'); renderAdminCustomers(content, app); },
-      '/master/katalog': () => { setActive('/master/katalog'); renderAdminCatalog(content, app); },
-      '/pesan': () => { setActive('/pesan'); renderAdminMessages(content, app); },
-      '/pengaturan': () => { setActive('/pengaturan'); renderAdminSettings(content, app); },
-      '/driver/absensi': () => { setActive('/driver/absensi'); renderAdminAttendance(content, app); },
-      '/keuangan': () => { setActive('/keuangan'); renderAdminFinance(content, app); },
-      '/master/ongkir': () => { setActive('/master/ongkir'); renderAdminMaster(content, app); },
-      '/profil': () => {
-        setActive('/profil');
+      '/dashboard': guarded('/dashboard', undefined, () => renderAdminDashboard(body, app, (path) => router.navigate(path))),
+      '/order': guarded('/order', 'orders.read.all', () => renderAdminOrders(body, app)),
+      '/driver': guarded('/driver', 'drivers.read.all', () => renderDriverDirectory(body, app)),
+      '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', () => renderDriverApplications(body, app)),
+      '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', () => renderDriverChanges(body, app)),
+      '/driver/rating': guarded('/driver/rating', 'drivers.read.all', () => renderDriverRatings(body, app)),
+      '/pelanggan': guarded('/pelanggan', 'orders.read.all', () => renderAdminCustomers(body, app)),
+      '/master/katalog': guarded('/master/katalog', 'masterdata.read', () => renderAdminCatalog(body, app)),
+      '/pesan': guarded('/pesan', 'notifications.manage', () => renderAdminMessages(body, app)),
+      '/pengaturan': guarded('/pengaturan', 'masterdata.read', () => renderAdminSettings(body, app)),
+      '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', () => renderAdminAttendance(body, app)),
+      '/keuangan': guarded('/keuangan', 'settlements.read.all', () => renderAdminFinance(body, app)),
+      '/master/ongkir': guarded('/master/ongkir', 'masterdata.read', () => renderAdminMaster(body, app)),
+      '/profil': guarded('/profil', undefined, () => {
         const accountHost = h('div', { class: 'ce-stack' });
-        mount(content, accountHost, isOwner ? ownerAccessHost : null);
+        mount(body, accountHost, isOwner ? ownerAccessHost : null);
         renderAccount(accountHost, app);
         if (isOwner) ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
-      },
+      }),
     },
     '/dashboard',
   );

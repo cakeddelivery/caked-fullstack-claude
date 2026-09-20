@@ -31,8 +31,8 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   async function load(): Promise<void> {
     try {
-      const [{ data }, orders] = await Promise.all([get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null)]);
-      draw(data, orders?.data ?? []);
+      const [{ data }, orders, rating] = await Promise.all([get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number }>('driver/rating').catch(() => null)]);
+      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null);
     } catch (error) {
       mount(host, errorState(error instanceof Error ? error.message : 'Beranda tidak dapat dimuat.', () => renderDriverHome(host, app, navigate)));
     }
@@ -61,7 +61,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     });
   }
 
-  function draw(data: Home, activeOrders: OrderRow[]): void {
+  function draw(data: Home, activeOrders: OrderRow[], score: number | null): void {
     const { driver, attendance, geofence } = data;
     const state = statusBadge(driver);
     const online = driver.bid_status !== 'OFF_BID';
@@ -91,7 +91,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
           h('small', null, driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : '')))),
       h('div', { class: 'ce-hero-stats' },
         h('span', null, icon('check', { size: 14 }), driver.completed_order_count + ' order selesai'),
-        h('span', null, icon('star', { size: 14 }), driver.rating === null ? 'Belum ada rating' : driver.rating.toFixed(1) + '/5')),
+        h('span', null, icon('star', { size: 14 }), score === null ? 'Belum ada rating' : score.toFixed(1) + '/5 rating')),
       h('div', { class: 'ce-hero-panel' },
         h('span', { class: 'ce-hero-label' }, 'STATUS ON/OFF BID'),
         h('div', { class: 'ce-hero-switch' }, toggle, h('strong', null, state.label)),
