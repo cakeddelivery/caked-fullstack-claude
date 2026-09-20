@@ -14,6 +14,7 @@ import { renderAdminCustomers } from '../views/admin-customers.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
+import { renderAdminMessages } from '../views/admin-messages.js';
 import { renderAdminSettings } from '../views/admin-settings.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
 
@@ -29,6 +30,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Driver', items: [{ path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' }, { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', icon: 'shield', permission: 'drivers.applications.review' }, { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' }, { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' }, { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' }] },
     { label: 'Keuangan', items: [{ path: '/keuangan', label: 'Saldo dan Top-up', icon: 'wallet', permission: 'settlements.read.all' }] },
     { label: 'Master Data', items: [{ path: '/master/ongkir', label: 'Ongkir dan Layanan', icon: 'sliders', permission: 'masterdata.read' }, { path: '/master/katalog', label: 'Outlet dan Produk', icon: 'pin', permission: 'masterdata.read' }, { path: '/pengaturan', label: 'Pengaturan', icon: 'key', permission: 'masterdata.read' }] },
+    { label: 'Pesan', items: [{ path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' }] },
     { label: 'Akun', items: [{ path: '/profil', label: 'Profil Saya', icon: 'user' }] },
   ];
 
@@ -86,6 +88,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver/rating': () => { setActive('/driver/rating'); renderDriverRatings(content, app); },
       '/pelanggan': () => { setActive('/pelanggan'); renderAdminCustomers(content, app); },
       '/master/katalog': () => { setActive('/master/katalog'); renderAdminCatalog(content, app); },
+      '/pesan': () => { setActive('/pesan'); renderAdminMessages(content, app); },
       '/pengaturan': () => { setActive('/pengaturan'); renderAdminSettings(content, app); },
       '/driver/absensi': () => { setActive('/driver/absensi'); renderAdminAttendance(content, app); },
       '/keuangan': () => { setActive('/keuangan'); renderAdminFinance(content, app); },

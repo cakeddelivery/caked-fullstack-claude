@@ -20,6 +20,8 @@ Status uji: **149 tes otomatis lulus (17 berkas)**, typecheck + lint bersih, alu
 | **M10 Dashboard & tindakan admin** | Dashboard (antrean, hari ini, tren 7 hari, driver teratas), admin batalkan / koreksi order (teks saja, tercatat) | admin-ops |
 | **M11 AI Order Parser** | Tempel chat pelanggan → form terisi; adapter Claude, validasi ketat ke master data, log tanpa isi chat | order-parser |
 
+| **M12 WhatsApp (Fonnte)** | Adapter Fonnte untuk OTP; antrean pesan (outbox) dengan retry berjeda, jeda 2–6 dtk antar pesan, kedaluwarsa, isi dihapus setelah terkirim; invoice otomatis ke pelanggan saat order selesai (link sama dengan yang dibagikan driver, token disimpan tersegel); kabar hasil top-up/klaim/ubah data ke driver; menu "Pesan WhatsApp" untuk Ops/Finance (lihat gagal, kirim ulang) | notifications |
+
 ## Keputusan Owner untuk M7+
 
 - **Klaim TF:** pelanggan transfer ke rekening Cak Ed; Finance membayar driver. Nilai klaim = ongkir + charge + harga produk (komisi sudah dipotong dari saldo saat order selesai). Membayar klaim menandai pembayaran order terverifikasi.

@@ -69,6 +69,19 @@ docker compose -f docker-compose.prod.yml --env-file .env.production exec db pg_
 
 3. Foto lokal ke R2 (jalankan di PC dengan `R2_*` terisi): `npm run storage:to-r2` — kunci objek sama, jadi data di database tetap cocok.
 
+## 5b. WhatsApp lewat Fonnte (OTP, invoice, kabar untuk driver)
+
+Fonnte adalah gateway **tidak resmi** (memakai sesi WhatsApp Web di perangkat yang Anda sambungkan). Murah dan cepat dipasang, tetapi WhatsApp bisa memblokir nomor yang dipakai. Karena itu:
+
+1. **Pakai nomor khusus aplikasi** (kartu/nomor baru), jangan nomor pribadi atau nomor bisnis utama. Jika suatu saat diblokir, hanya nomor itu yang hilang.
+2. Sambungkan nomor ke Fonnte (scan QR di dashboard Fonnte), salin **token perangkat** ke `FONNTE_TOKEN` dan set `OTP_PROVIDER=fonnte`.
+3. Biarkan nomor "hangat": pakai bertahap, jangan langsung ratusan pesan pada hari pertama. Aplikasi sudah mengatur jeda 2–6 detik antar pesan non-OTP dan mengirim ulang otomatis dengan jeda bila gagal.
+4. Kirim hanya kepada yang berkepentingan: pelanggan yang memesan (invoice) dan driver Anda sendiri. Jangan dipakai untuk promosi massal.
+5. Pantau menu **Pesan WhatsApp** (Ops/Finance): pesan gagal dan tombol *Kirim ulang*. Bila banyak yang gagal, cek apakah perangkat masih terhubung di dashboard Fonnte.
+6. **Siapkan cadangan**: bila nomor terblokir, login OTP mati. Siapkan nomor pengganti yang sudah dites, atau pindah ke WhatsApp Business Platform resmi (adapter pengirim terpisah, cukup mengganti satu berkas `src/adapters/messaging.ts`).
+
+Pesan yang dikirim otomatis: OTP login/verifikasi; invoice pelanggan saat order **selesai** (link yang sama dengan yang dibagikan driver); hasil top-up, klaim TF, dan perubahan data untuk driver. Isi pesan dihapus dari database setelah terkirim.
+
 ## 6. Backup (otomatis) dan uji restore
 
 - Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.
@@ -98,7 +111,7 @@ Migrasi jalan otomatis. Sebelum update besar, jalankan backup manual: `docker co
 - [ ] Firewall hanya membuka 22, 80, 443. SSH hanya dengan key.
 - [ ] Bucket R2 media **privat** (tidak ada akses publik); logo tampil lewat aplikasi.
 - [ ] Bucket backup berbeda dari bucket media, token R2 dibatasi ke bucket masing-masing.
-- [ ] OTP memakai provider WhatsApp resmi (bukan gateway tidak resmi untuk nomor utama).
+- [ ] WhatsApp (Fonnte) memakai **nomor khusus aplikasi**, perangkat terhubung, dan ada rencana cadangan bila nomor terblokir (nomor pengganti atau WhatsApp Business Platform).
 - [ ] Uji restore berhasil minimal sekali.
 - [ ] Owner sudah login dan mengaktifkan verifikasi tambahan.
 - [ ] Monitoring uptime (mis. UptimeRobot) pada `https://domain/health/ready`.

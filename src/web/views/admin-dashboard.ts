@@ -20,6 +20,7 @@ const QUEUES: { key: string; label: string; icon: IconName; path: string }[] = [
   { key: 'driver_changes', label: 'Perubahan data driver', icon: 'shield', path: '/driver/perubahan' },
   { key: 'deposits', label: 'Top-up saldo', icon: 'wallet', path: '/keuangan' },
   { key: 'claims', label: 'Klaim transfer', icon: 'file', path: '/keuangan' },
+  { key: 'messages_failed', label: 'Pesan WA gagal', icon: 'bell', path: '/pesan' },
 ];
 
 const shortDay = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', timeZone: 'Asia/Jakarta' });

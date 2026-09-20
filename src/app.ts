@@ -15,6 +15,7 @@ import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { createClaudeParser, disabledParser, type OrderParser } from './adapters/order-parser.js';
 import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
+import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
 import { registerInsightRoutes } from './modules/insights/service.js';
 import { registerDriverChangeRoutes } from './modules/drivers/changes.js';
@@ -117,6 +118,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerInsightRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
+  registerNotificationRoutes(app, resources.db, authenticate);
   const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : disabledParser);
   registerParserRoutes(app, resources.db, orderParser, authenticate);
   registerFinanceRoutes(app, resources.db, storage, authenticate);

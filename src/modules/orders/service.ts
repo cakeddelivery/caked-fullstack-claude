@@ -11,7 +11,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
-import { hashToken } from '../../shared/security.js';
+import { hashToken, sealValue } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -19,6 +19,7 @@ import { syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { loadPricingContext } from '../pricing/context.js';
 import { postEntry } from '../finance/ledger.js';
+import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeQuote, type QuoteInput } from '../pricing/quote.js';
 import type { OrderRequest, QuoteRequest } from './contracts.js';
@@ -58,7 +59,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + PORTAL_TTL_MS);
     const tokenHash = hashToken(token, config.tokenSecret);
-    await tx.insert(orderPortalLinks).values({ orderId, tokenHash, expiresAt }).onConflictDoUpdate({ target: orderPortalLinks.orderId, set: { tokenHash, expiresAt, revokedAt: null, createdAt: new Date() } });
+    const tokenSealed = sealValue(token, config.tokenSecret, PORTAL_TOKEN_PURPOSE);
+    await tx.insert(orderPortalLinks).values({ orderId, tokenHash, tokenSealed, expiresAt }).onConflictDoUpdate({ target: orderPortalLinks.orderId, set: { tokenHash, tokenSealed, expiresAt, revokedAt: null, createdAt: new Date() } });
     return { token, expiresAt };
   }
 
@@ -286,6 +288,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await syncDriverState(tx, driver.id);
           await postEntry(tx, { driverId: driver.id, type: 'ORDER_COMMISSION', amount: -order.commissionAmount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode, createdBy: actor.user.id, metadata: { commission_percent: Number(order.commissionPercent) } });
           await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
+          await queueInvoiceReady(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot, driverId: driver.id });
         }
         return summary(updated!, null);
       });

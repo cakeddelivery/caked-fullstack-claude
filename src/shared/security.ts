@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, randomInt, scrypt as nodeScrypt, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, scrypt as nodeScrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 const scrypt = promisify(nodeScrypt);
 export const hashToken = (value: string, secret: string) => createHmac('sha256', secret).update(value).digest('hex');
@@ -8,3 +8,24 @@ export async function hashSecret(value: string): Promise<string> { const salt = 
 export async function verifySecret(value: string, encoded: string): Promise<boolean> { const [saltHex, digestHex] = encoded.split(':'); if (!saltHex || !digestHex) return false; const digest = await scrypt(value, Buffer.from(saltHex, 'hex'), 64) as Buffer; const expected = Buffer.from(digestHex, 'hex'); return expected.length === digest.length && timingSafeEqual(expected, digest); }
 export const safeHash = (value: string) => createHash('sha256').update(value).digest('hex');
 export function normalizeWhatsapp(value: string): string { const compact = value.trim().replace(/[\s()-]/g, ''); if (compact.startsWith('00')) return `+${compact.slice(2)}`; if (compact.startsWith('0')) return `+62${compact.slice(1)}`; return compact.startsWith('+') ? compact : `+${compact}`; }
+
+/**
+ * Reversible protection for values the server must be able to read back later (for example the customer portal token,
+ * which is re-sent in the invoice message). AES-256-GCM with a key derived from the server secret: a database leak alone reveals nothing.
+ */
+const sealKey = (secret: string, purpose: string): Buffer => createHash('sha256').update(purpose + ':' + secret).digest();
+export function sealValue(value: string, secret: string, purpose: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', sealKey(secret, purpose), iv);
+  const body = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]);
+  return [iv, cipher.getAuthTag(), body].map((part) => part.toString('base64url')).join('.');
+}
+export function openValue(sealed: string, secret: string, purpose: string): string | null {
+  try {
+    const [iv, tag, body] = sealed.split('.').map((part) => Buffer.from(part, 'base64url'));
+    if (!iv || !tag || !body) return null;
+    const decipher = createDecipheriv('aes-256-gcm', sealKey(secret, purpose), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(body), decipher.final()]).toString('utf8');
+  } catch { return null; }
+}

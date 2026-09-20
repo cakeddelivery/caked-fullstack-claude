@@ -3,7 +3,7 @@ import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { devices, sessions, stepUpChallenges } from '../../db/schema.js';
-import { createOtpProvider, ProviderError } from '../../adapters/otp-provider.js';
+import { createOtpProvider, otpProviderReady, ProviderError } from '../../adapters/otp-provider.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, otpCode, verifySecret } from '../../shared/security.js';
 import { authorize } from '../rbac/policy.js';
@@ -48,7 +48,7 @@ export function createStepUpService(db: Database, config: Config) {
     async request(p: Principal, requestId: string) {
       const pending = await transaction(p, requestId, 'request', async tx => {
         const context = await currentOwner(tx, p);
-        if (!config.otpProviderUrl || !config.otpProviderToken || (config.nodeEnv === 'production' && !config.otpProviderUrl.startsWith('https://'))) throw new ProviderError();
+        if (!otpProviderReady(config)) throw new ProviderError();
         const now = new Date();
         const phone = context.user.whatsappNumber;
         const [recent] = await tx.select({ id: stepUpChallenges.id }).from(stepUpChallenges).where(and(or(eq(stepUpChallenges.userId, context.user.id), eq(stepUpChallenges.whatsappNumber, phone)), gt(stepUpChallenges.issuedAt, new Date(now.getTime() - COOLDOWN_MS)))).limit(1);

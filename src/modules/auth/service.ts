@@ -5,7 +5,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { auditLogs, customers, devices, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
-import { createOtpProvider, ProviderError } from '../../adapters/otp-provider.js';
+import { createOtpProvider, otpProviderReady, ProviderError } from '../../adapters/otp-provider.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, hashToken, otpCode, verifySecret } from '../../shared/security.js';
 
@@ -31,7 +31,7 @@ export function createAuthService(db: Database, config: Config) {
   }
   return {
     async requestOtp(phone: string, requestId: string) {
-      if (!config.otpProviderUrl || !config.otpProviderToken) throw new ProviderError();
+      if (!otpProviderReady(config)) throw new ProviderError();
       const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
       await db.transaction(async tx => {

@@ -11,6 +11,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
+import { messages, queueDriverNotice } from '../notifications/triggers.js';
 import { postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
@@ -148,6 +149,8 @@ export function createFinanceService(db: Database, storage: FileStorage) {
           ledgerEntryId = entry?.id ?? null;
         }
         const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId }).where(eq(driverDeposits.id, deposit.id)).returning();
+        await queueDriverNotice(tx, { driverId: deposit.driverId, kind: 'DEPOSIT_REVIEWED', dedupeKey: 'deposit:' + deposit.id, entityType: 'driver_deposit', entityId: deposit.id,
+          text: input.decision === 'APPROVE' ? messages.depositApproved(deposit.depositNumber, deposit.amount, (await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, deposit.driverId)))[0]?.balance ?? 0) : messages.depositRejected(deposit.depositNumber, input.note ?? null) });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'APPROVE' ? 'finance.deposit.approved' : 'finance.deposit.rejected', entityType: 'driver_deposit', entityId: deposit.id, before: { status: 'PENDING_REVIEW' }, after: { status: updated!.status, amount: deposit.amount } });
         return depositView(updated!);
       });

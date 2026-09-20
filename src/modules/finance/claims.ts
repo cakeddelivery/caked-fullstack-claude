@@ -12,6 +12,7 @@ import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
+import { messages, queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 
 type ClaimItem = { order_id: string; order_code: string; amount: number };
@@ -109,6 +110,8 @@ export function createClaimService(db: Database, storage: FileStorage) {
         await tx.update(payments).set(input.decision === 'PAY' ? { claimStatus: 'PAID_OUT', status: 'VERIFIED', updatedAt: now } : { claimStatus: 'NOT_CLAIMED', claimId: null, updatedAt: now }).where(eq(payments.claimId, claim.id));
         // Paying the driver means Finance has confirmed the customer's transfer, so the order counts as paid.
         if (input.decision === 'PAY' && claimed.length) await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(inArray(orders.id, claimed.map((row) => row.orderId)));
+        await queueDriverNotice(tx, { driverId: claim.driverId, kind: 'CLAIM_REVIEWED', dedupeKey: 'claim:' + claim.id, entityType: 'transfer_claim', entityId: claim.id,
+          text: input.decision === 'PAY' ? messages.claimPaid(claim.claimNumber, claim.totalAmount) : messages.claimRejected(claim.claimNumber, input.note ?? null) });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'PAY' ? 'finance.claim.paid' : 'finance.claim.rejected', entityType: 'transfer_claim', entityId: claim.id, before: { status: 'SUBMITTED' }, after: { status: updated!.status, total: claim.totalAmount } });
         return view(updated!);
       });

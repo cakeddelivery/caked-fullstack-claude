@@ -38,6 +38,7 @@
     "test:insights": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/insights.test.ts",
     "test:admin": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/admin-ops.test.ts",
     "test:parser": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/order-parser.test.ts",
+    "test:notify": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/notifications.test.ts",
     "dev:otp": "node scripts/dev-otp-provider.mjs",
     "staff:local": "tsx --env-file=.env.auth-local scripts/bootstrap-staff.ts",
     "test:drivers": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/drivers.test.ts",

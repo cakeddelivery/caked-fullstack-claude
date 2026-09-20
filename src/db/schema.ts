@@ -449,6 +449,8 @@ export const orderPortalLinks = pgTable('order_portal_links', {
   id: uuid('id').primaryKey().defaultRandom(),
   orderId: uuid('order_id').notNull().references(() => orders.id).unique(),
   tokenHash: text('token_hash').notNull().unique(),
+  /** The token sealed with the server secret so the same link can be re-sent in the invoice message. Null on links issued before M12. */
+  tokenSealed: text('token_sealed'),
   expiresAt: time('expires_at').notNull(),
   revokedAt: time('revoked_at'),
   createdAt: time('created_at').notNull().defaultNow(),
@@ -735,3 +737,27 @@ export const aiParserLogs = pgTable('ai_parser_logs', {
   matches: jsonb('matches').notNull().default({}),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [index('ai_parser_logs_created_index').on(t.createdAt), check('ai_parser_status_valid', sql`${t.status} in ('OK', 'ERROR')`)]);
+
+// ---- Module M12: WhatsApp notification outbox (transactional: a message is queued in the same transaction as the event) ----
+
+export const notificationOutbox = pgTable('notification_outbox', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(),
+  recipient: text('recipient').notNull(),
+  /** Cleared once the message is sent or given up, so links and names do not linger in the database. */
+  body: text('body').notNull(),
+  dedupeKey: text('dedupe_key').notNull().unique(),
+  entityType: text('entity_type'),
+  entityId: uuid('entity_id'),
+  status: text('status').notNull().default('PENDING'),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: time('next_attempt_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  sentAt: time('sent_at'),
+  lastError: text('last_error'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('notification_outbox_due_index').on(t.status, t.nextAttemptAt),
+  index('notification_outbox_created_index').on(t.createdAt),
+  check('notification_outbox_status_valid', sql`${t.status} in ('PENDING', 'SENT', 'FAILED', 'EXPIRED')`),
+]);
