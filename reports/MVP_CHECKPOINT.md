@@ -55,6 +55,6 @@ Migrasi baru: `0011`–`0014`. Seed menambah izin: `drivers.changes.*`, `drivers
 
 ## Belum dikerjakan
 
-- Produksi: penyimpanan R2, provider OTP WhatsApp nyata, sesi persisten, logo asli (unggah lewat Pengaturan), rate limit per akun.
+- Produksi: akun R2 + VPS + domain (kodenya siap), provider OTP WhatsApp nyata, sesi persisten, logo asli (unggah lewat Pengaturan), rate limit per akun.
 - Analitik lanjutan/ekspor laporan, notifikasi WhatsApp otomatis ke pelanggan/driver, peta rute.
 - Keputusan Owner tertunda: masa berlaku reward pelanggan (`validity_days` kosong = tidak kedaluwarsa).
