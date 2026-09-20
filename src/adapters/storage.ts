@@ -1,3 +1,4 @@
+import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
@@ -33,4 +34,35 @@ export function createLocalStorage(directory: string): FileStorage {
       return readFile(locate(objectKey));
     },
   };
+}
+
+// ---- Cloudflare R2 / any S3-compatible bucket (production) ---------------------------------------
+
+type S3Like = { send(command: unknown): Promise<unknown> };
+export type ObjectStorageOptions = { bucket: string; client: S3Like };
+
+const CONTENT_TYPE = { jpg: 'image/jpeg', png: 'image/png' } as const;
+
+/** Same key scheme as the local adapter, so files can move between the two without touching the database. */
+export function createObjectStorage(options: ObjectStorageOptions): FileStorage {
+  return {
+    async put(bytes, extension, folder) {
+      const now = new Date();
+      const objectKey = [folder, String(now.getUTCFullYear()), String(now.getUTCMonth() + 1).padStart(2, '0'), randomBytes(16).toString('hex') + '.' + extension].join('/');
+      if (!KEY_PATTERN.test(objectKey)) throw new Error('Invalid storage key');
+      const checksum = createHash('sha256').update(bytes).digest('hex');
+      await options.client.send(new PutObjectCommand({ Bucket: options.bucket, Key: objectKey, Body: bytes, ContentType: CONTENT_TYPE[extension], Metadata: { sha256: checksum } }));
+      return { objectKey, checksum, sizeBytes: bytes.length };
+    },
+    async read(objectKey) {
+      if (!KEY_PATTERN.test(objectKey)) throw new Error('Invalid storage key');
+      const result = (await options.client.send(new GetObjectCommand({ Bucket: options.bucket, Key: objectKey }))) as { Body?: { transformToByteArray(): Promise<Uint8Array> } };
+      if (!result.Body) throw new Error('Object has no body');
+      return Buffer.from(await result.Body.transformToByteArray());
+    },
+  };
+}
+
+export function createR2Client(options: { endpoint: string; accessKeyId: string; secretAccessKey: string }): S3Like {
+  return new S3Client({ region: 'auto', endpoint: options.endpoint, credentials: { accessKeyId: options.accessKeyId, secretAccessKey: options.secretAccessKey } });
 }

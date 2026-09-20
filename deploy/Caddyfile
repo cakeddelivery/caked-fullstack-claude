@@ -1,0 +1,17 @@
+# Caddy obtains and renews the HTTPS certificate automatically for {$DOMAIN}.
+# For a local trial use DOMAIN=:80 (plain HTTP, no certificate).
+{$DOMAIN} {
+	encode zstd gzip
+	# Photos are uploaded as compressed data URLs (a few MB at most).
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy app:3000 {
+		health_uri /health/ready
+		health_interval 30s
+	}
+	log {
+		output stdout
+		format json
+	}
+}

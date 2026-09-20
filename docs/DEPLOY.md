@@ -1,0 +1,119 @@
+# Panduan Deploy Produksi (VPS)
+
+Stack: **Caddy** (HTTPS otomatis) → **app** (Node) → **PostgreSQL**, ditambah **backup terenkripsi harian** dan media di **Cloudflare R2**.
+Semua dijalankan dengan `docker-compose.prod.yml`.
+
+## 0. Yang perlu disiapkan
+
+| Kebutuhan | Catatan |
+|---|---|
+| VPS 2 vCPU / 2–4 GB RAM, Ubuntu 22.04/24.04 | Lokasi Indonesia atau Singapura |
+| Domain + akses DNS | Buat record **A** `app.domainanda.id` → IP VPS |
+| Akun Cloudflare R2 | 2 bucket: `cak-ed-media` (foto) dan `cak-ed-backups` (cadangan). **Pisahkan** akun/token agar satu kebocoran tidak menghapus keduanya. |
+| Password manager | Simpan `BACKUP_PASSPHRASE`, password Postgres, kunci R2 |
+
+## 1. Siapkan server (sekali)
+
+```bash
+# sebagai user non-root dengan sudo
+sudo apt update && sudo apt -y upgrade
+sudo apt -y install ufw fail2ban unattended-upgrades
+sudo ufw allow OpenSSH && sudo ufw allow 80 && sudo ufw allow 443 && sudo ufw --force enable
+curl -fsSL https://get.docker.com | sudo sh
+sudo usermod -aG docker $USER   # login ulang setelah ini
+```
+
+Matikan login SSH dengan password (pakai SSH key saja) di `/etc/ssh/sshd_config` → `PasswordAuthentication no`.
+Port database **tidak** dibuka ke luar; Postgres hanya bisa dijangkau app di jaringan internal Docker.
+
+## 2. Ambil kode dan isi konfigurasi
+
+```bash
+git clone <repo-anda> cak-ed && cd cak-ed        # atau salin folder project ke server
+cp .env.production.example .env.production
+nano .env.production                              # isi semua nilai
+chmod 600 .env.production
+```
+
+Secret yang dibuat sendiri: `openssl rand -base64 48` (untuk `TOKEN_SECRET`, `POSTGRES_PASSWORD`, `BACKUP_PASSPHRASE`).
+
+## 3. Jalankan
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+docker compose -f docker-compose.prod.yml ps
+curl -s https://app.domainanda.id/health/ready
+```
+
+`migrate` menjalankan migrasi dan seed otomatis sebelum `app` hidup. Sertifikat HTTPS dibuat Caddy saat pertama kali domain diakses.
+
+## 4. Buat Owner pertama (sekali)
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm app \
+  node dist/scripts/create-first-owner.js --name "Nama Owner" --phone 081234567890
+```
+
+Script menolak jalan bila Owner sudah ada. Login lewat OTP WhatsApp, lalu Owner membuat akun Ops/Finance lewat alur persetujuan Owner.
+
+## 5. Pindahkan data dari PC lokal (bila perlu)
+
+1. Di PC: `npm run backup:local` (menghasilkan `backups/<tanggal>/db.dump` dan folder `storage`).
+2. Salin `db.dump` ke server, restore ke database produksi **kosong** sebelum langkah 3–4:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d db
+docker cp db.dump $(docker compose -f docker-compose.prod.yml ps -q db):/tmp/db.dump
+docker compose -f docker-compose.prod.yml --env-file .env.production exec db pg_restore -U cak_ed -d cak_ed --no-owner --clean --if-exists /tmp/db.dump
+```
+
+3. Foto lokal ke R2 (jalankan di PC dengan `R2_*` terisi): `npm run storage:to-r2` — kunci objek sama, jadi data di database tetap cocok.
+
+## 6. Backup (otomatis) dan uji restore
+
+- Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.
+- Cek status: `docker compose -f docker-compose.prod.yml exec backup cat /backups/last_status.txt` dan `logs backup`.
+- Isi `BACKUP_PING_URL` dengan layanan seperti healthchecks.io agar Anda **diberi tahu jika backup berhenti**.
+- **Uji restore tiap bulan** ke database sementara (aman, tidak menyentuh data live):
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.production run --rm --entrypoint restore.sh backup \
+  /backups/2026-09-21_02-30/db.dump.enc
+```
+
+Jumlah baris `users/drivers/orders/...` yang tercetak harus sama dengan data live. Backup yang belum pernah diuji restore belum bisa dianggap aman.
+
+## 7. Update aplikasi
+
+```bash
+git pull
+docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build
+```
+
+Migrasi jalan otomatis. Sebelum update besar, jalankan backup manual: `docker compose ... exec backup /usr/local/bin/backup.sh`.
+
+## 8. Checklist keamanan sebelum go-live
+
+- [ ] `.env.production` tidak ada di git, izin `600`, backup passphrase tersimpan di password manager.
+- [ ] Firewall hanya membuka 22, 80, 443. SSH hanya dengan key.
+- [ ] Bucket R2 media **privat** (tidak ada akses publik); logo tampil lewat aplikasi.
+- [ ] Bucket backup berbeda dari bucket media, token R2 dibatasi ke bucket masing-masing.
+- [ ] OTP memakai provider WhatsApp resmi (bukan gateway tidak resmi untuk nomor utama).
+- [ ] Uji restore berhasil minimal sekali.
+- [ ] Owner sudah login dan mengaktifkan verifikasi tambahan.
+- [ ] Monitoring uptime (mis. UptimeRobot) pada `https://domain/health/ready`.
+
+## 9. Perintah harian
+
+```bash
+docker compose -f docker-compose.prod.yml logs -f app        # log aplikasi
+docker compose -f docker-compose.prod.yml restart app        # restart
+docker compose -f docker-compose.prod.yml exec db psql -U cak_ed cak_ed   # konsol database
+docker system df                                             # pemakaian disk
+```
+
+## Catatan
+
+- Volume `pgdata` berisi database. Jangan jalankan `docker compose down -v` (menghapus volume = menghapus data).
+- Penutupan harian 23:59 WIB berjalan di dalam proses `app`; pastikan hanya **satu** instance `app` yang hidup.
+- Bila `R2_*` kosong, media disimpan di volume `media` pada server dan ikut masuk backup, tetapi tidak bertahan bila VPS dibangun ulang tanpa restore.

@@ -14,3 +14,4 @@ backups/
 src.zip
 public/assets/
 .zcode/
+!.env.production.example

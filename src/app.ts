@@ -10,7 +10,7 @@ import type { Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { createAuthService } from './modules/auth/service.js';
 import { createStepUpService } from './modules/auth/step-up.js';
-import { createLocalStorage } from './adapters/storage.js';
+import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { createClaudeParser, disabledParser, type OrderParser } from './adapters/order-parser.js';
 import { registerParserRoutes } from './modules/orders/parser.js';
@@ -42,7 +42,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const resources = createDatabase(config.databaseUrl);
   const service = createAuthService(resources.db, config);
   const stepUp = createStepUpService(resources.db, config);
-  const app = Fastify({ logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
+  const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cors, { origin: config.allowedOrigin });
   await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
@@ -107,7 +107,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return result(request, await stepUp.verify(principal, input.challenge_id, input.code, request.id));
   });
   registerRbacRoutes(app, resources.db, authenticate);
-  const storage = createLocalStorage(config.storageDir ?? join(process.cwd(), 'storage'));
+  const storage = config.objectStorage
+    ? createObjectStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })
+    : createLocalStorage(config.storageDir ?? join(process.cwd(), 'storage'));
   registerDriverRoutes(app, resources.db, storage, authenticate);
   registerDriverChangeRoutes(app, resources.db, storage, authenticate);
   registerMasterRoutes(app, resources.db, authenticate);

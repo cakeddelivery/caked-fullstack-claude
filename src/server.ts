@@ -6,6 +6,10 @@ import { startDailyCloseScheduler } from './modules/finance/daily-close.js';
 async function main() {
   const config = loadConfig();
   const app = await buildApp(config);
+  // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
+  const database = createDatabase(config.databaseUrl);
+  const stopScheduler = startDailyCloseScheduler(database.db, app.log);
+  app.addHook('onClose', async () => { stopScheduler(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {
     if (closing) return;
@@ -15,13 +19,12 @@ async function main() {
   process.once('SIGINT', () => void shutdown());
   process.once('SIGTERM', () => void shutdown());
   await app.listen({ host: config.host, port: config.port });
-  const database = createDatabase(config.databaseUrl);
-  const stopScheduler = startDailyCloseScheduler(database.db, app.log);
-  app.addHook('onClose', async () => { stopScheduler(); await database.client.end({ timeout: 5 }); });
   console.info(`Cak Ed Auth: http://${config.host}:${config.port}`);
 }
 
-main().catch(() => {
-  console.error('Startup failed. Check environment configuration and database readiness.');
+main().catch((error: unknown) => {
+  // Never print the error object: it can carry connection strings. The code alone is enough to diagnose.
+  const code = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : 'UNKNOWN';
+  console.error(`Startup failed (${code}). Check environment configuration and database readiness.`);
   process.exitCode = 1;
 });

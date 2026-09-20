@@ -47,6 +47,12 @@ npm run test:local
 
 Migrasi baru: `0011`–`0014`. Seed menambah izin: `drivers.changes.*`, `drivers.manage`, `settlements.claim.own`, `catalog.manage`, `orders.cancel.all`, `orders.correct`. Server ini menjalankan penutupan harian otomatis (cek tiap menit); sudah terbukti berjalan sendiri pada pergantian hari saat pengujian lokal.
 
+## Infrastruktur dan pengamanan data
+
+- Git lokal aktif (repo di `D:\CAK ED APPS`); `.env*`, `storage/`, `backups/`, `reference/` tidak ikut commit.
+- `npm run backup:local`: dump database + salinan media ke `backups/` (14 terbaru). Restore sudah diuji: jumlah baris identik.
+- Produksi: `Dockerfile`, `docker-compose.prod.yml` (app, Postgres, Caddy HTTPS, backup terenkripsi harian), adapter Cloudflare R2, `scripts/create-first-owner.ts`, `scripts/sync-storage-to-r2.ts`. Panduan lengkap: `docs/DEPLOY.md`. Stack sudah dicoba naik utuh di Docker lokal, termasuk backup terenkripsi dan uji restore.
+
 ## Belum dikerjakan
 
 - Produksi: penyimpanan R2, provider OTP WhatsApp nyata, sesi persisten, logo asli (unggah lewat Pengaturan), rate limit per akun.

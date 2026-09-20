@@ -12,6 +12,11 @@ const envSchema = z.object({
   OTP_PROVIDER_URL: z.string().url().optional(),
   OTP_PROVIDER_TOKEN: z.string().min(1).optional(),
   STORAGE_DIR: z.string().min(1).optional(),
+  R2_ENDPOINT: z.string().url().optional(),
+  R2_BUCKET: z.string().min(3).optional(),
+  R2_ACCESS_KEY_ID: z.string().min(8).optional(),
+  R2_SECRET_ACCESS_KEY: z.string().min(16).optional(),
+  TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   AI_PARSER_MODEL: z.string().min(3).default('claude-haiku-4-5-20251001'),
 });
@@ -31,6 +36,10 @@ export interface Config {
   storageDir?: string;
   /** Enables the AI order parser when set. Without it the feature reports itself as inactive. */
   aiApiKey?: string;
+  /** Set all four to store media in Cloudflare R2 (or any S3-compatible bucket) instead of the local folder. */
+  objectStorage?: { endpoint: string; bucket: string; accessKeyId: string; secretAccessKey: string };
+  /** True behind a reverse proxy (Caddy) so rate limits and audit use the real client address. */
+  trustProxy?: boolean;
   aiParserModel?: string;
 }
 
@@ -47,6 +56,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (value.NODE_ENV === 'production' && value.OTP_PROVIDER_URL && !value.OTP_PROVIDER_URL.startsWith('https://')) {
     throw new Error('OTP_PROVIDER_URL must use HTTPS in production');
   }
+  const r2 = [value.R2_ENDPOINT, value.R2_BUCKET, value.R2_ACCESS_KEY_ID, value.R2_SECRET_ACCESS_KEY];
+  if (r2.some(Boolean) && !r2.every(Boolean)) throw new Error('R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must be set together');
+  if (value.NODE_ENV === 'production' && value.STORAGE_DIR === undefined && !r2.every(Boolean)) console.warn('Media uses the local folder. Configure R2_* for production so files survive a server rebuild.');
   return {
     databaseUrl: value.DATABASE_URL,
     host: value.HOST,
@@ -59,6 +71,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.OTP_PROVIDER_URL ? { otpProviderUrl: value.OTP_PROVIDER_URL } : {}),
     ...(value.OTP_PROVIDER_TOKEN ? { otpProviderToken: value.OTP_PROVIDER_TOKEN } : {}),
     ...(value.STORAGE_DIR ? { storageDir: value.STORAGE_DIR } : {}),
+    ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
+    trustProxy: value.TRUST_PROXY === 'true',
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
     aiParserModel: value.AI_PARSER_MODEL,
   };
