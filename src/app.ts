@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { z, ZodError } from 'zod';
 import type { Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
+import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
 import { createAuthService } from './modules/auth/service.js';
 import { createStepUpService } from './modules/auth/step-up.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
@@ -84,19 +85,42 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
   app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id))); });
-  app.post('/api/v1/auth/otp/verify', authLimit, async request => { const input = otpVerifySchema.parse(request.body); return result(request, await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id)); });
+  const secureCookie = config.nodeEnv === 'production';
+  app.post('/api/v1/auth/otp/verify', authLimit, async (request, reply) => {
+    const input = otpVerifySchema.parse(request.body);
+    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id);
+    if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
+    return result(request, data);
+  });
+  // Page loads and returning tabs call this: the httpOnly cookie is exchanged for a fresh in-memory access token.
+  // A custom header keeps cross-site form posts out (SameSite=Strict already blocks the cookie), and CORS blocks reading the answer.
+  app.post('/api/v1/auth/refresh', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (request.headers['x-requested-with'] !== 'cak-ed-web') throw new AppError(403, 'FORBIDDEN', 'Permintaan tidak valid.');
+    const raw = readCookie(request.headers.cookie, REFRESH_COOKIE);
+    if (!raw) throw new AppError(401, 'UNAUTHENTICATED', 'Sesi diperlukan.');
+    try {
+      const out = await service.refresh(raw, request.id);
+      if (out.refresh) reply.header('set-cookie', [refreshCookie(out.refresh.token, out.refresh.max_age_seconds, secureCookie), hintCookie(out.refresh.max_age_seconds, secureCookie)]);
+      return result(request, { session: out.session });
+    } catch (error) {
+      reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
+      throw error;
+    }
+  });
   app.post('/api/v1/auth/guest/convert', authLimit, async request => {
     const principal = await authenticate(request);
     if (!principal.guest || !principal.customerId) throw new AppError(409, 'INVALID_STATE', 'Sesi Guest diperlukan.');
     const input = guestConvertSchema.parse(request.body);
-    return result(request, await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, principal.customerId));
+    const { refresh: converted, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, principal.customerId);
+    void converted;
+    return result(request, data);
   });
   app.get('/api/v1/auth/me', async request => result(request, await service.me(await authenticate(request))));
   app.get('/api/v1/auth/sessions', async request => { const principal = await authenticate(request); const list = await service.list(principal, 'session', pagingSchema.parse(request.query)); return { data: list.data, meta: { request_id: request.id, page: list.page } }; });
   app.get('/api/v1/auth/devices', async request => { const principal = await authenticate(request); const list = await service.list(principal, 'device', pagingSchema.parse(request.query)); return { data: list.data, meta: { request_id: request.id, page: list.page } }; });
   app.post('/api/v1/auth/sessions/:session_id/revoke', async request => { const principal = await authenticate(request); const params = z.object({ session_id: z.string().uuid() }).parse(request.params); return result(request, await service.revoke(principal, 'session', params.session_id, request.id)); });
   app.post('/api/v1/auth/devices/:device_id/revoke', async request => { const principal = await authenticate(request); const params = z.object({ device_id: z.string().uuid() }).parse(request.params); return result(request, await service.revoke(principal, 'device', params.device_id, request.id)); });
-  app.post('/api/v1/auth/logout', async request => { const principal = await authenticate(request); return result(request, await service.revoke(principal, 'session', principal.sessionId, request.id)); });
+  app.post('/api/v1/auth/logout', async (request, reply) => { const principal = await authenticate(request); const revoked = await service.revoke(principal, 'session', principal.sessionId, request.id); reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]); return result(request, revoked); });
   app.post('/api/v1/auth/step-up/request', authLimit, async (request, reply) => {
     const principal = await authenticate(request);
     z.object({}).strict().parse(request.body);

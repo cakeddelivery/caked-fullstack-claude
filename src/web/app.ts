@@ -1,10 +1,10 @@
 import { loadIdentity, shellFor, type AppContext } from './session.js';
-import { credentials, onSessionExpired, post } from './ui/api.js';
+import { credentials, onSessionExpired, post, restoreSession } from './ui/api.js';
 import { button, card } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { mountAdminShell } from './shell/admin.js';
 import { mountDriverShell } from './shell/driver.js';
-import { renderLogin } from './views/login.js';
+import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
 
 const root = document.getElementById('app');
@@ -32,6 +32,7 @@ function showRegister(): void {
 
 async function logout(): Promise<void> {
   try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
+  credentials.announceLogout();
   showLogin('Anda berhasil keluar. Sesi telah dicabut.');
 }
 
@@ -46,11 +47,42 @@ async function enter(): Promise<void> {
       button('Keluar', { onClick: () => { void logout(); } })))));
     return;
   }
-  window.location.hash = kind === 'driver' ? '/beranda' : '/dashboard';
+  // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
+  if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' ? '/beranda' : '/dashboard';
   teardown = kind === 'driver' ? mountDriverShell(root!, app) : mountAdminShell(root!, app);
 }
 
 onSessionExpired(() => showLogin('Sesi berakhir. Masuk kembali untuk melanjutkan.'));
 
-if (window.location.hash.startsWith('#/daftar')) renderRegister(root, { onBack: () => showLogin() });
-else showLogin();
+function showLoading(): void {
+  reset();
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('PORTAL MITRA CAK ED', 'Memuat sesi Anda…'))));
+}
+
+function showUnreachable(): void {
+  reset();
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('PORTAL MITRA CAK ED', 'Tidak dapat terhubung ke layanan.'),
+    h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Sesi Anda masih tersimpan. Periksa koneksi internet lalu coba lagi.'), button('Coba lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
+}
+
+/** Reopening the app, or reloading it, restores the session from the refresh cookie instead of asking for a new OTP. */
+async function boot(): Promise<void> {
+  if (window.location.hash.startsWith('#/daftar')) { renderRegister(root!, { onBack: () => showLogin() }); return; }
+  showLoading();
+  const state = await restoreSession();
+  if (state === 'unreachable') { showUnreachable(); return; }
+  if (state === 'denied') { showLogin(); return; }
+  try { await enter(); } catch { if (credentials.token) showUnreachable(); else showLogin(); }
+}
+
+// A thin banner tells people why nothing loads when the phone loses signal.
+const offlineBanner = h('div', { class: 'ce-offline', role: 'status', hidden: true }, 'Tidak ada koneksi internet. Aksi baru belum dapat dikirim sampai tersambung kembali.');
+document.body.appendChild(offlineBanner);
+const syncOnline = () => { offlineBanner.hidden = navigator.onLine; };
+window.addEventListener('online', syncOnline);
+window.addEventListener('offline', syncOnline);
+syncOnline();
+
+if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
+
+void boot();

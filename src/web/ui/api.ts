@@ -7,16 +7,107 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number, readonly code: string, readonly issues: FieldIssue[] = []) { super(message); }
 }
 
-// Credentials live only in this module's memory: never in storage, cookies or URLs.
+// The access token lives only in this module's memory: never in storage, cookies or URLs.
+// A refresh cookie (httpOnly, invisible to scripts) renews it, so a reload or a closed tab does not sign the user out.
 let token = '';
+let expiresAt = 0;
 let onExpired: (() => void) | null = null;
+let keepAliveTimer = 0;
+
+export type RefreshState = 'ok' | 'denied' | 'unreachable';
+const RENEW_BEFORE_MS = 90_000;
+
+// Tabs of the same browser share the fresh token in memory, so opening a second tab does not need another refresh
+// and two tabs do not rotate the cookie against each other.
+const channel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('cak-ed-auth');
+let accepting: (() => void) | null = null;
+
+function adopt(value: string, expires: number, announce: boolean): void {
+  token = value;
+  expiresAt = expires;
+  if (announce) channel?.postMessage({ type: 'token', token: value, expiresAt: expires });
+  scheduleKeepAlive();
+}
+
+channel?.addEventListener('message', (event: MessageEvent) => {
+  const message = event.data as { type?: string; token?: unknown; expiresAt?: unknown } | null;
+  if (!message) return;
+  if (message.type === 'token' && typeof message.token === 'string' && typeof message.expiresAt === 'number') {
+    if (token || accepting) { adopt(message.token, message.expiresAt, false); accepting?.(); }
+  } else if (message.type === 'hello' && token && expiresAt - Date.now() > RENEW_BEFORE_MS) {
+    channel.postMessage({ type: 'token', token, expiresAt });
+  } else if (message.type === 'logout' && token) {
+    token = '';
+    expiresAt = 0;
+    window.clearTimeout(keepAliveTimer);
+    onExpired?.();
+  }
+});
 
 export const credentials = {
   get token(): string { return token; },
-  set(value: string): void { token = value; },
-  clear(): void { token = ''; },
+  set(value: string, expires?: string): void { adopt(value, expires ? Date.parse(expires) : Date.now() + 25 * 60_000, false); },
+  clear(): void { token = ''; expiresAt = 0; window.clearTimeout(keepAliveTimer); },
+  /** Tell the other tabs this browser signed out. */
+  announceLogout(): void { channel?.postMessage({ type: 'logout' }); },
 };
 export function onSessionExpired(handler: () => void): void { onExpired = handler; }
+
+let refreshing: Promise<RefreshState> | null = null;
+
+/** Exchanges the refresh cookie for a new access token. One call at a time, however many requests are waiting for it. */
+export function refreshSession(): Promise<RefreshState> {
+  refreshing ??= (async (): Promise<RefreshState> => {
+    try {
+      const response = await fetch('/api/v1/auth/refresh', {
+        method: 'POST', headers: { Accept: 'application/json', 'X-Requested-With': 'cak-ed-web', 'X-Request-Id': crypto.randomUUID() },
+        credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) {
+        const envelope = (await response.json()) as Envelope<{ session: { access_token: string; expires_at: string } }>;
+        adopt(envelope.data.session.access_token, Date.parse(envelope.data.session.expires_at), true);
+        return 'ok';
+      }
+      if (response.status === 401 || response.status === 403) { token = ''; expiresAt = 0; return 'denied'; }
+      return 'unreachable';
+    } catch { return 'unreachable'; }
+    finally { refreshing = null; }
+  })();
+  return refreshing;
+}
+
+/** Called on page load: borrow a token from another open tab, otherwise use the refresh cookie. */
+export async function restoreSession(): Promise<RefreshState> {
+  const borrowed = await new Promise<boolean>((resolve) => {
+    if (!channel) { resolve(false); return; }
+    const timer = window.setTimeout(() => { accepting = null; resolve(false); }, 150);
+    accepting = () => { window.clearTimeout(timer); accepting = null; resolve(true); };
+    channel.postMessage({ type: 'hello' });
+  });
+  if (borrowed) return 'ok';
+  // No companion flag means there is no cookie to exchange: skip the pointless (and noisy) 401.
+  if (!document.cookie.split(';').some((part) => part.trim() === 'ce_s=1')) return 'denied';
+  return refreshSession();
+}
+
+function scheduleKeepAlive(): void {
+  window.clearTimeout(keepAliveTimer);
+  if (!token) return;
+  const wait = Math.max(5_000, expiresAt - Date.now() - RENEW_BEFORE_MS);
+  keepAliveTimer = window.setTimeout(() => { void renew(); }, wait);
+}
+
+async function renew(): Promise<void> {
+  if (!token) return;
+  const state = await refreshSession();
+  if (state === 'denied') onExpired?.();
+  else if (state === 'unreachable') keepAliveTimer = window.setTimeout(() => { void renew(); }, 30_000);
+}
+
+// Timers are throttled in background tabs and stop while a phone sleeps, so also check when the app comes back.
+const wake = () => { if (token && expiresAt - Date.now() < RENEW_BEFORE_MS) void renew(); };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+window.addEventListener('online', wake);
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 type Options = { body?: unknown; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean };
@@ -34,28 +125,37 @@ function issuesOf(details: unknown): FieldIssue[] {
 }
 
 export async function request<T>(method: Method, path: string, options: Options = {}): Promise<ApiResult<T>> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 20000);
-  const headers: Record<string, string> = { Accept: 'application/json', 'X-Request-Id': crypto.randomUUID() };
-  if (token && !options.anonymous) headers.Authorization = 'Bearer ' + token;
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
-  else if (options.idempotent) headers['Idempotency-Key'] = crypto.randomUUID();
+  const idempotencyKey = options.idempotencyKey ?? (options.idempotent ? crypto.randomUUID() : undefined);
+  const send = async (): Promise<Response> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 20000);
+    const headers: Record<string, string> = { Accept: 'application/json', 'X-Request-Id': crypto.randomUUID() };
+    if (token && !options.anonymous) headers.Authorization = 'Bearer ' + token;
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+    try {
+      return await fetch('/api/v1/' + path, {
+        method, headers, ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
+        signal: controller.signal, cache: 'no-store',
+        // Same-origin only: the refresh cookie is scoped to /api/v1/auth, so ordinary API calls never carry it.
+        credentials: 'same-origin', redirect: 'error',
+      });
+    } finally { window.clearTimeout(timer); }
+  };
   try {
-    const response = await fetch('/api/v1/' + path, {
-      method,
-      headers,
-      ...(options.body === undefined ? {} : { body: JSON.stringify(options.body) }),
-      signal: controller.signal,
-      cache: 'no-store',
-      credentials: 'omit',
-      redirect: 'error',
-    });
+    const hadSession = Boolean(token) && !options.anonymous;
+    let response = await send();
+    // An expired access token is routine: renew it once and repeat the request with the same idempotency key.
+    if (response.status === 401 && hadSession) {
+      const state = await refreshSession();
+      if (state === 'ok') response = await send();
+      else if (state === 'unreachable') throw new ApiError('Tidak dapat terhubung ke layanan. Periksa koneksi Anda lalu coba lagi.', 0, 'NETWORK');
+    }
     let envelope: Envelope<T>;
     try { envelope = (await response.json()) as Envelope<T>; }
     catch { throw new ApiError('Respons layanan tidak dapat dibaca. Coba lagi nanti.', response.status, 'BAD_RESPONSE'); }
     if (!response.ok || envelope.error) {
-      if (response.status === 401 && token && !options.anonymous) onExpired?.();
+      if (response.status === 401 && hadSession) { token = ''; onExpired?.(); }
       throw new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details));
     }
     return { data: envelope.data, page: envelope.meta?.page ?? null, requestId: envelope.meta?.request_id ?? null };
@@ -63,7 +163,7 @@ export async function request<T>(method: Method, path: string, options: Options 
     if (error instanceof ApiError) throw error;
     if (error instanceof DOMException && error.name === 'AbortError') throw new ApiError('Waktu tunggu habis. Periksa koneksi Anda lalu coba lagi.', 0, 'TIMEOUT');
     throw new ApiError('Tidak dapat terhubung ke layanan. Periksa koneksi Anda lalu coba lagi.', 0, 'NETWORK');
-  } finally { window.clearTimeout(timer); }
+  }
 }
 
 export const get = <T>(path: string, options: Options = {}) => request<T>('GET', path, options);
@@ -74,7 +174,9 @@ export const put = <T>(path: string, body: unknown = {}, options: Options = {}) 
 /** Authenticated binary download (private documents); the caller owns the returned object URL. */
 export async function getObjectUrl(path: string): Promise<string> {
   if (!token) throw new ApiError('Sesi diperlukan.', 401, 'UNAUTHENTICATED');
-  const response = await fetch('/api/v1/' + path, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'omit', redirect: 'error' });
+  const fetchFile = () => fetch('/api/v1/' + path, { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
+  let response = await fetchFile();
+  if (response.status === 401 && (await refreshSession()) === 'ok') response = await fetchFile();
   if (response.status === 401) onExpired?.();
   if (!response.ok) throw new ApiError('Berkas tidak dapat dimuat.', response.status, 'FILE_UNAVAILABLE');
   return URL.createObjectURL(await response.blob());

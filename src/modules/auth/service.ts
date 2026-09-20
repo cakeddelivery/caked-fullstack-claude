@@ -9,6 +9,15 @@ import { createOtpProvider, otpProviderReady, ProviderError } from '../../adapte
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, hashToken, otpCode, verifySecret } from '../../shared/security.js';
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** Staff sessions are shorter-lived than drivers': an unattended office PC should not stay signed in for a month. */
+const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'];
+const REFRESH_POLICY = { staff: { idleMs: 7 * DAY_MS, absoluteMs: 30 * DAY_MS }, member: { idleMs: 30 * DAY_MS, absoluteMs: 90 * DAY_MS } } as const;
+const REFRESH_GRACE_MS = 30_000;
+export type RefreshIssue = { token: string; max_age_seconds: number };
+export type RefreshPolicy = { idleMs: number; absoluteMs: number };
+const hashRefresh = (secret: string, tokenSecret: string) => hashToken('refresh:' + secret, tokenSecret);
+
 export type Principal = { sessionId: string; deviceId: string; userId: string | null; customerId: string | null; guest: boolean };
 export const audit = (tx: Transaction, requestId: string, action: string, entityType: string, entityId: string | null, actorId: string | null, afterData: unknown = null, beforeData: unknown = null) => tx.insert(auditLogs).values({ actorType: actorId ? 'USER' : 'ANONYMOUS', actorId, source: 'human', action, entityType, entityId, correlationId: requestId, afterData, beforeData });
 const unauthorized = () => new AppError(401, 'UNAUTHENTICATED', 'Sesi tidak valid atau telah berakhir.');
@@ -17,13 +26,21 @@ const invalidOtp = () => new AppError(422, 'OTP_INVALID', 'Kode verifikasi tidak
 export function createAuthService(db: Database, config: Config) {
   const provider = createOtpProvider(config);
   const lockPhone = (tx: Transaction, phone: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${phone}))`);
-  async function createSession(tx: Transaction, identity: { userId: string | null; customerId: string | null }, device: { name: string; platform: string }, requestId: string) {
+  async function createSession(tx: Transaction, identity: { userId: string | null; customerId: string | null }, device: { name: string; platform: string }, requestId: string, persistence?: RefreshPolicy) {
     const accessToken = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + config.sessionTtlSeconds * 1000);
+    const now = Date.now();
+    // Persistent sessions carry a short access token that the refresh cookie renews; guests keep the plain session lifetime.
+    const lifetimeMs = persistence ? (config.accessTtlSeconds ?? config.sessionTtlSeconds) * 1000 : config.sessionTtlSeconds * 1000;
+    const expiresAt = new Date(now + lifetimeMs);
+    const refreshSecret = persistence ? randomBytes(32).toString('base64url') : null;
     const [createdDevice] = await tx.insert(devices).values({ ...identity, name: device.name, platform: device.platform }).returning();
-    const [session] = await tx.insert(sessions).values({ ...identity, deviceId: createdDevice!.id, tokenHash: hashToken(accessToken, config.tokenSecret), kind: identity.userId ? 'ACCOUNT' : 'GUEST', verificationLevel: identity.userId ? 'VERIFIED' : 'BASIC', expiresAt }).returning();
-    await audit(tx, requestId, 'session.created', 'session', session!.id, identity.userId, { device_id: createdDevice!.id, kind: session!.kind, expires_at: expiresAt });
-    return { access_token: accessToken, expires_at: expiresAt, session_id: session!.id };
+    const [session] = await tx.insert(sessions).values({
+      ...identity, deviceId: createdDevice!.id, tokenHash: hashToken(accessToken, config.tokenSecret), kind: identity.userId ? 'ACCOUNT' : 'GUEST', verificationLevel: identity.userId ? 'VERIFIED' : 'BASIC', expiresAt,
+      ...(refreshSecret && persistence ? { refreshHash: hashRefresh(refreshSecret, config.tokenSecret), refreshExpiresAt: new Date(now + persistence.idleMs), refreshAbsoluteExpiresAt: new Date(now + persistence.absoluteMs) } : {}),
+    }).returning();
+    await audit(tx, requestId, 'session.created', 'session', session!.id, identity.userId, { device_id: createdDevice!.id, kind: session!.kind, expires_at: expiresAt, persistent: Boolean(persistence) });
+    const refresh: RefreshIssue | null = refreshSecret && persistence ? { token: session!.id + '.' + refreshSecret, max_age_seconds: Math.floor(persistence.idleMs / 1000) } : null;
+    return { session: { access_token: accessToken, expires_at: expiresAt, session_id: session!.id }, refresh };
   }
   async function grants(userId: string) {
     const now = new Date();
@@ -83,12 +100,13 @@ export function createAuthService(db: Database, config: Config) {
           await audit(tx, requestId, 'role.assigned', 'user', user!.id, user!.id, { role: 'CUSTOMER', scope: 'SELF', scope_id: customer!.id });
         }
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user!.id));
-        const session = await createSession(tx, { userId: user!.id, customerId: customer?.id ?? null }, device, requestId);
+        const staff = (await grants(user!.id)).some((grant) => STAFF_ROLES.includes(grant.role));
+        const { session, refresh } = await createSession(tx, { userId: user!.id, customerId: customer?.id ?? null }, device, requestId, staff ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
         await audit(tx, requestId, 'otp.verified', 'otp_challenge', id, user!.id);
-        return { data: { user_id: user!.id, customer_id: customer?.id ?? null, guest: false, session } };
+        return { data: { user_id: user!.id, customer_id: customer?.id ?? null, guest: false, session }, refresh };
       });
       if (result.error) throw result.error;
-      return { ...result.data!, roles: await grants(result.data!.user_id) };
+      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
     async guest(phone: string, name: string, requestId: string) {
       return db.transaction(async tx => {
@@ -97,11 +115,54 @@ export function createAuthService(db: Database, config: Config) {
         const [existingUser] = await tx.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt)));
         if (existingCustomer || existingUser) throw new AppError(409, 'IDENTITY_VERIFICATION_REQUIRED', 'Lanjutkan melalui verifikasi identitas; nomor saja tidak memberikan akses riwayat.');
         const [customer] = await tx.insert(customers).values({ whatsappNumber: phone, name, guestSince: new Date() }).returning();
-        const session = await createSession(tx, { userId: null, customerId: customer!.id }, { name: 'Guest browser', platform: 'web' }, requestId);
+        const { session } = await createSession(tx, { userId: null, customerId: customer!.id }, { name: 'Guest browser', platform: 'web' }, requestId);
         await audit(tx, requestId, 'guest.created', 'customer', customer!.id, null, { guest: true });
         return { customer_id: customer!.id, guest: true, session };
       });
     },
+    /**
+     * Trades the refresh cookie for a fresh access token and rotates the cookie. Presenting an already-rotated secret
+     * (outside a short grace for concurrent tabs) means the cookie was copied, so the whole session is revoked.
+     */
+    async refresh(rawCookie: string, requestId: string): Promise<{ session: { access_token: string; expires_at: Date; session_id: string }; refresh: RefreshIssue | null }> {
+      const [sessionId, secret] = rawCookie.split('.');
+      if (!sessionId || !secret || !/^[0-9a-f-]{36}$/.test(sessionId) || !/^[A-Za-z0-9_-]{43}$/.test(secret)) throw unauthorized();
+      const outcome = await db.transaction(async (tx) => {
+        const [row] = await tx.select({ session: sessions, deviceRevoked: devices.revokedAt, userStatus: users.status, userDeleted: users.deletedAt }).from(sessions)
+          .innerJoin(devices, eq(devices.id, sessions.deviceId)).leftJoin(users, eq(users.id, sessions.userId)).where(eq(sessions.id, sessionId)).for('update', { of: sessions });
+        const now = new Date();
+        const current = row?.session;
+        if (!row || !current || current.revokedAt || !current.refreshHash || !current.userId) return { error: unauthorized() };
+        if (row.deviceRevoked || row.userStatus !== 'ACTIVE' || row.userDeleted) return { error: unauthorized() };
+        if ((current.refreshExpiresAt && current.refreshExpiresAt <= now) || (current.refreshAbsoluteExpiresAt && current.refreshAbsoluteExpiresAt <= now)) {
+          await tx.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, current.id));
+          return { error: unauthorized() };
+        }
+        const presented = hashRefresh(secret, config.tokenSecret);
+        const accessToken = randomBytes(32).toString('base64url');
+        const expiresAt = new Date(now.getTime() + (config.accessTtlSeconds ?? config.sessionTtlSeconds) * 1000);
+        if (presented === current.refreshHash) {
+          const nextSecret = randomBytes(32).toString('base64url');
+          // The idle window keeps its original length: it always ends idle-length after the moment of the latest rotation.
+          const idleMs = current.refreshExpiresAt ? Math.max(60_000, current.refreshExpiresAt.getTime() - (current.refreshRotatedAt ?? current.issuedAt).getTime()) : 30 * DAY_MS;
+          const idleEnd = new Date(Math.min(now.getTime() + idleMs, (current.refreshAbsoluteExpiresAt ?? new Date(now.getTime() + idleMs)).getTime()));
+          await tx.update(sessions).set({ tokenHash: hashToken(accessToken, config.tokenSecret), expiresAt, prevRefreshHash: current.refreshHash, refreshHash: hashRefresh(nextSecret, config.tokenSecret), refreshRotatedAt: now, refreshExpiresAt: idleEnd, lastSeenAt: now }).where(eq(sessions.id, current.id));
+          await audit(tx, requestId, 'session.refreshed', 'session', current.id, current.userId);
+          return { data: { session: { access_token: accessToken, expires_at: expiresAt, session_id: current.id }, refresh: { token: current.id + '.' + nextSecret, max_age_seconds: Math.max(60, Math.floor((idleEnd.getTime() - now.getTime()) / 1000)) } as RefreshIssue | null } };
+        }
+        if (current.prevRefreshHash && presented === current.prevRefreshHash && current.refreshRotatedAt && now.getTime() - current.refreshRotatedAt.getTime() <= REFRESH_GRACE_MS) {
+          // A second tab refreshed with the cookie it read just before the first tab rotated it: hand out a token, keep the rotated cookie.
+          await tx.update(sessions).set({ tokenHash: hashToken(accessToken, config.tokenSecret), expiresAt, lastSeenAt: now }).where(eq(sessions.id, current.id));
+          return { data: { session: { access_token: accessToken, expires_at: expiresAt, session_id: current.id }, refresh: null as RefreshIssue | null } };
+        }
+        await tx.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, current.id));
+        await audit(tx, requestId, 'session.refresh_reuse_detected', 'session', current.id, current.userId);
+        return { error: unauthorized() };
+      });
+      if ('error' in outcome && outcome.error) throw outcome.error;
+      return outcome.data!;
+    },
+
     async authenticate(token: string): Promise<Principal> {
       const [row] = await db.select({ session: sessions, deviceRevoked: devices.revokedAt, userStatus: users.status, userDeleted: users.deletedAt, customerDeleted: customers.deletedAt, customerStatus: customers.status }).from(sessions)
         .innerJoin(devices, eq(devices.id, sessions.deviceId)).leftJoin(users, eq(users.id, sessions.userId)).leftJoin(customers, eq(customers.id, sessions.customerId))

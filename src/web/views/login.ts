@@ -80,7 +80,7 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
     void withBusy(verifyButton, async () => {
       const { data } = await post<AuthResult>('auth/otp/verify', { challenge_id: challengeId, otp: otp.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
       window.clearInterval(resendTimer);
-      credentials.set(data.session.access_token);
+      credentials.set(data.session.access_token, data.session.expires_at);
       otp.input.value = '';
       await options.onLoggedIn();
     }, (error: ApiError) => { otp.input.value = ''; otp.setError(error.message); otp.input.focus(); });

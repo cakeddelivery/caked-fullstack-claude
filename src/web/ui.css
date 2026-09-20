@@ -268,3 +268,6 @@ a.ce-btn { text-decoration: none; }
 .ce-compare span { color: var(--status-success); font-weight: 700; }
 .ce-brand-logo { width: 40px; height: 40px; object-fit: contain; border-radius: var(--radius-control); }
 .ce-portal-footer { margin-top: var(--space-4); text-align: center; }
+
+/* Offline banner (PWA) */
+.ce-offline { position: fixed; inset: 0 0 auto 0; z-index: 60; padding: var(--space-2) var(--space-4); color: var(--text-inverse); text-align: center; background: var(--surface-inverse); font-size: var(--text-small); font-weight: 700; }

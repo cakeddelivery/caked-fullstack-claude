@@ -8,6 +8,7 @@ const envSchema = z.object({
   ALLOWED_ORIGIN: z.string().url().default('http://localhost:3000'),
   TOKEN_SECRET: z.string().min(32),
   OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(600).default(300),
+  ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(86400).default(1800),
   SESSION_TTL_SECONDS: z.coerce.number().int().min(300).max(2592000).default(604800),
   OTP_PROVIDER: z.enum(['generic', 'fonnte']).default('generic'),
   FONNTE_TOKEN: z.string().min(8).optional(),
@@ -32,6 +33,8 @@ export interface Config {
   tokenSecret: string;
   otpTtlSeconds: number;
   sessionTtlSeconds: number;
+  /** Lifetime of the in-memory access token; the refresh cookie renews it. Defaults to sessionTtlSeconds when unset (tests). */
+  accessTtlSeconds?: number;
   /** 'fonnte' sends OTP and notifications through Fonnte; 'generic' posts to OTP_PROVIDER_URL (used by the local dev sink). */
   otpProvider?: 'generic' | 'fonnte';
   fonnteToken?: string;
@@ -74,6 +77,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tokenSecret: value.TOKEN_SECRET,
     otpTtlSeconds: value.OTP_TTL_SECONDS,
     sessionTtlSeconds: value.SESSION_TTL_SECONDS,
+    accessTtlSeconds: value.ACCESS_TOKEN_TTL_SECONDS,
     otpProvider: value.OTP_PROVIDER,
     ...(value.FONNTE_TOKEN ? { fonnteToken: value.FONNTE_TOKEN } : {}),
     ...(value.OTP_PROVIDER_URL ? { otpProviderUrl: value.OTP_PROVIDER_URL } : {}),

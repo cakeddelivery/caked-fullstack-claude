@@ -82,6 +82,15 @@ Fonnte adalah gateway **tidak resmi** (memakai sesi WhatsApp Web di perangkat ya
 
 Pesan yang dikirim otomatis: OTP login/verifikasi; invoice pelanggan saat order **selesai** (link yang sama dengan yang dibagikan driver); hasil top-up, klaim TF, dan perubahan data untuk driver. Isi pesan dihapus dari database setelah terkirim.
 
+## 5c. Sesi login dan PWA
+
+- Login bertahan lewat cookie **httpOnly** `ce_rt` (SameSite=Strict, hanya dikirim ke `/api/v1/auth/*`, `Secure` di produksi). Token akses hanya di memori halaman dan berumur `ACCESS_TOKEN_TTL_SECONDS` (default 30 menit); cookie memperbaruinya otomatis dan berputar (rotasi) tiap pemakaian.
+- Masa sesi: **driver** 30 hari tanpa aktivitas (maks. 90 hari), **Owner/Ops/Finance** 7 hari tanpa aktivitas (maks. 30 hari).
+- Bila cookie yang sudah dirotasi dipakai lagi (indikasi tersalin), seluruh sesi dicabut. Menonaktifkan akun atau mencabut perangkat langsung menghentikan pembaruan.
+- Aplikasi bisa dipasang ke layar utama (PWA): di Chrome Android buka situs → menu → *Pasang aplikasi*; di iPhone Safari → Bagikan → *Tambah ke Layar Utama*. Ikon saat ini placeholder (`npm run icons` / `scripts/make-icons.mjs`); ganti file di `public/icons/` dengan logo asli.
+- Service worker (`public/sw.js`) hanya menyimpan aset aplikasi agar terbuka di sinyal lemah; API, berkas privat, dan halaman invoice pelanggan tidak pernah disimpan.
+- Caddy/HTTPS wajib untuk PWA dan cookie `Secure`; `TRUST_PROXY=true` sudah diatur di compose.
+
 ## 6. Backup (otomatis) dan uji restore
 
 - Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.
