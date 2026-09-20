@@ -1,0 +1,135 @@
+import type { AppContext } from '../session.js';
+import { ApiError, get, post, type PageInfo } from '../ui/api.js';
+import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, withBusy, type Tone } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { dateTime, rupiah } from '../ui/format.js';
+import { icon } from '../ui/icons.js';
+import { claimRow, claimsSection, type Claim } from './driver-claims.js';
+import { photoField } from './register.js';
+
+type Wallet = {
+  balance: number; blocked: boolean; business_date: string; bid_status: string;
+  today: { completed_orders: number; omset: number; commission: number };
+  close_preview: { dues: number; bpjstk: number; penalty: number; reward: number; net: number };
+  targets: { min_orders: number | null; min_delivery_total: number | null; amount: number } | null;
+  reward_levels: { id: string; name: string; min_orders: number; min_delivery_total: number; reward_percent: number }[];
+  pending_deposits: { count: number; amount: number };
+};
+type Entry = { id: string; type: string; amount: number; balance_after: number; business_date: string; description: string; created_at: string };
+type Deposit = { id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
+
+export const ENTRY_LABEL: Record<string, string> = {
+  ORDER_COMMISSION: 'Komisi order', DAILY_DUES: 'Iuran operasional', DAILY_PENALTY: 'Denda target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward harian', DEPOSIT: 'Top-up saldo', ADJUSTMENT: 'Penyesuaian',
+};
+export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
+
+export const signed = (value: number): string => (value > 0 ? '+' : value < 0 ? '−' : '') + rupiah(Math.abs(value));
+
+export function entryRow(entry: Entry): HTMLElement {
+  return h('article', { class: 'ce-list-item ce-ledger-row' },
+    h('div', null, h('strong', null, ENTRY_LABEL[entry.type] ?? entry.type), h('small', null, entry.description), h('small', null, dateTime(entry.created_at))),
+    h('div', { class: 'ce-ledger-amount' }, h('strong', { class: entry.amount >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(entry.amount)), h('small', null, 'Saldo ' + rupiah(entry.balance_after))));
+}
+
+function openTopUp(onDone: () => void): void {
+  const amount = field({ name: 'amount', label: 'Nominal top-up (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 10000, max: 50000000, hint: 'Minimal Rp 10.000. Transfer sesuai nominal lalu unggah bukti.' });
+  const note = field({ name: 'note', label: 'Catatan (opsional)', maxlength: 300, placeholder: 'Mis. transfer BCA a.n. Anda' });
+  const proof = photoField('proof', 'Bukti transfer', { required: true, hint: 'Foto atau tangkapan layar bukti transfer.' });
+  const chips = h('div', { class: 'ce-amount-chips' }, [50000, 100000, 200000, 500000].map((value) => button(rupiah(value), { onClick: () => { amount.input.value = String(value); } })));
+  const key = crypto.randomUUID();
+  formDialog({
+    title: 'Top-up saldo', fields: [amount, proof, note], submitLabel: 'Kirim untuk diverifikasi', successMessage: 'Top-up terkirim. Saldo bertambah setelah Admin Keuangan memverifikasi.',
+    intro: 'Saldo dipakai untuk komisi order dan potongan harian. Top-up dicatat setelah diverifikasi Admin Keuangan.',
+    onSubmit: async () => {
+      const value = Number(amount.value());
+      if (!Number.isInteger(value) || value < 10000) throw new ApiError('Isi nominal minimal Rp 10.000.', 400, 'VALIDATION_ERROR', [{ field: 'amount', code: 'too_small' }]);
+      if (!proof.value()) throw new ApiError('Bukti transfer wajib diunggah.', 400, 'VALIDATION_ERROR', [{ field: 'proof', code: 'invalid_type' }]);
+      await post('driver/deposits', { amount: value, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
+      onDone();
+    },
+  }).root.querySelector('.ce-form')?.insertBefore(chips, amount.root.nextSibling);
+}
+
+export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
+  let tab: 'ledger' | 'deposits' | 'claims' = 'ledger';
+  let cursor: string | null = null;
+  const summary = h('div', { class: 'ce-stack' }, skeleton(4));
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Riwayat saldo' });
+  const list = h('div', { class: 'ce-list' });
+  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadList(true)); } });
+  more.hidden = true;
+
+  const drawTabs = () => mount(tabs, (['ledger', 'deposits', 'claims'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; drawTabs(); void loadList(false); } }, value === 'ledger' ? 'Mutasi' : value === 'deposits' ? 'Top-up' : 'Klaim TF')));
+
+  async function loadList(append: boolean): Promise<void> {
+    if (!append) mount(list, skeleton(3));
+    try {
+      const query = '?limit=15' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      let page: PageInfo | null;
+      if (tab === 'ledger') {
+        const result = await get<Entry[]>('driver/wallet/ledger' + query);
+        if (!append) mount(list);
+        if (!result.data.length && !append) list.append(emptyState('wallet', 'Belum ada mutasi', 'Komisi order, potongan harian, dan top-up muncul di sini.'));
+        for (const entry of result.data) list.append(entryRow(entry));
+        page = result.page;
+      } else if (tab === 'claims') {
+        const result = await get<Claim[]>('driver/claims' + query);
+        if (!append) mount(list);
+        if (!result.data.length && !append) list.append(emptyState('file', 'Belum ada klaim', 'Klaim untuk order transfer yang sudah selesai tampil di sini.'));
+        for (const claim of result.data) list.append(claimRow(claim));
+        page = result.page;
+      } else {
+        const result = await get<Deposit[]>('driver/deposits' + query);
+        if (!append) mount(list);
+        if (!result.data.length && !append) list.append(emptyState('upload', 'Belum ada top-up', 'Ketuk “Top-up saldo” untuk menambah saldo.'));
+        for (const deposit of result.data) {
+          const status = DEPOSIT_STATUS[deposit.status]!;
+          list.append(h('article', { class: 'ce-list-item' },
+            h('div', null, h('strong', null, deposit.deposit_number), h('small', null, dateTime(deposit.submitted_at)), deposit.review_note ? h('small', null, 'Catatan: ' + deposit.review_note) : null, badge(status.label, status.tone)),
+            h('strong', { class: 'ce-money' }, rupiah(deposit.amount))));
+        }
+        page = result.page;
+      }
+      cursor = page?.next_cursor ?? null;
+      more.hidden = !page?.has_more || !cursor;
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void loadList(false); })); }
+  }
+
+  async function loadSummary(): Promise<void> {
+    try {
+      const { data } = await get<Wallet>('driver/wallet');
+      const preview = data.close_preview;
+      const penaltyNote = data.targets && preview.penalty > 0
+        ? 'Target ' + (data.targets.min_orders ?? 0) + ' order atau ' + rupiah(data.targets.min_delivery_total ?? 0) + ' belum tercapai — denda ' + rupiah(preview.penalty) + ' jika tidak tercapai hingga 23:59.'
+        : null;
+      mount(summary,
+        h('section', { class: 'ce-hero ce-balance' },
+          h('span', { class: 'ce-hero-label' }, 'SALDO SAYA'),
+          h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)),
+          data.blocked ? badge('Saldo minus — top-up diperlukan', 'danger', 'alert') : data.balance === 0 ? badge('Saldo kosong — top-up untuk membuat order', 'warning', 'alert') : badge('Saldo aktif', 'success'),
+          h('small', null, 'Komisi tiap order dan potongan harian diambil dari saldo ini.'),
+          button('Top-up saldo', { variant: 'primary', icon: 'upload', full: true, onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
+        data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' top-up (' + rupiah(data.pending_deposits.amount) + ') menunggu verifikasi Admin Keuangan.')) : null,
+        claimsSection(() => { if (tab === 'claims') void loadList(false); }),
+        data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo minus. Anda tidak dapat ON BID atau membuat order sampai top-up terverifikasi.')) : null,
+        card('Hari ini', [
+          h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (ongkir + charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
+          keyValues([['Komisi hari ini', rupiah(data.today.commission)]]),
+        ]),
+        card('Perkiraan potongan pukul 23:59 WIB', [
+          h('p', { class: 'ce-muted' }, 'Hanya dipotong jika Anda ON BID hari ini. Angka ini berubah mengikuti order Anda.'),
+          keyValues([
+            ['Iuran operasional', preview.dues ? '−' + rupiah(preview.dues) : '—'], ['BPJS Ketenagakerjaan', preview.bpjstk ? '−' + rupiah(preview.bpjstk) : '—'],
+            ['Denda target', preview.penalty ? '−' + rupiah(preview.penalty) : '—'], ['Reward', preview.reward ? '+' + rupiah(preview.reward) : '—'], ['Perkiraan perubahan saldo', signed(preview.net)],
+          ]),
+          penaltyNote ? h('div', { class: 'ce-inline-notice' }, icon('alert', { size: 18 }), h('span', null, penaltyNote)) : null,
+          data.reward_levels.length ? h('small', { class: 'ce-hint' }, 'Reward: ' + data.reward_levels.map((level) => level.name + ' ' + [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '%').join(' · ')) : null,
+        ]));
+    } catch (error) { mount(summary, errorState(error instanceof Error ? error.message : 'Saldo tidak dapat dimuat.', () => { void loadSummary(); })); }
+  }
+
+  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Saldo'), summary, tabs, list, more));
+  drawTabs();
+  void loadSummary();
+  void loadList(false);
+}

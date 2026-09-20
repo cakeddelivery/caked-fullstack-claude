@@ -1,0 +1,958 @@
+# CAK ED V2
+## ACCEPTANCE CRITERIA FINAL
+
+**Status:** APPROVED / FINAL  
+**Version:** v1.0  
+**Fungsi:** Source of Truth untuk requirement yang dapat diuji, scenario penerimaan, role boundary, API behavior, UI state, AI guardrail, security, audit, dan Definition of Done Cak Ed V2.  
+**Product:** Cak Ed Delivery Platform
+
+> Dokumen ini mengubah keputusan final menjadi bukti penerimaan yang dapat diverifikasi. Satu requirement hanya dianggap diterima bila behavior, access boundary, audit, dan evidence yang relevan tersedia.
+
+---
+
+## 1. Status Paket Dokumentasi
+
+| Dokumen | Status | Fungsi |
+|---|---|---|
+| SITEMAP_FINAL.md | ✅ COMPLETE | Struktur halaman, menu, workflow, dan access boundary |
+| ROLE_LAYOUTS_FINAL.md | ✅ COMPLETE | Layout dan hierarki informasi per role |
+| WIREFRAMES_FINAL.md | ✅ COMPLETE | Wireframe hierarchy dan alur kritis |
+| README.md | ✅ COMPLETE | Scope, architecture baseline, phase, dan Definition of Done |
+| AGENTS.md | ✅ COMPLETE | Kontrak kerja agent dan guardrail repository |
+| DESIGN_SYSTEM.md | ✅ COMPLETE | Token, komponen, state, responsive, dan accessibility |
+| DATABASE.md | ✅ COMPLETE | Entity, relasi, lifecycle, finance, AI, dan audit |
+| API_CONTRACT.md | ✅ COMPLETE | Endpoint, command, query, payload, error, dan event |
+| AI_AGENTS.md | ✅ COMPLETE | Hermes agents, tools, guardrail, dan AI boundary |
+| RBAC.md | ✅ COMPLETE | Role, permission, scope, ownership, dan field visibility |
+| APPROVAL_MATRIX.md | ✅ COMPLETE | Authority, approval, risk, SoD, dan escalation |
+| ACCEPTANCE_CRITERIA.md | ✅ COMPLETE | Testable requirements dan Definition of Done |
+
+Paket governing documentation final selesai. Implementasi hanya boleh dimulai setelah Owner menyetujui phase dan scope implementasi yang berlaku.
+
+---
+
+## 2. Acceptance Language and Evidence
+
+### 2.1 Normative terms
+
+- MUST: wajib dipenuhi untuk diterima.
+- MUST NOT: wajib tidak terjadi.
+- SHOULD: target kualitas yang perlu dipenuhi kecuali ada alasan terdokumentasi.
+- Evidence: hasil test, screenshot, API response, audit record, log aman, atau verification report.
+
+### 2.2 Scenario format
+
+Setiap scenario menggunakan urutan Given, When, Then, dan And. Assertion harus menyebutkan behavior, actor, boundary, dan evidence yang diharapkan.
+
+### 2.3 Acceptance status
+
+| Status | Arti |
+|---|---|
+| PASS | Semua assertion dan boundary terpenuhi dengan evidence |
+| FAIL | Satu atau lebih assertion tidak terpenuhi |
+| BLOCKED | Test tidak dapat dijalankan karena dependency atau decision eksternal; blocker harus dijelaskan |
+| NOT_RUN | Belum dijalankan dan tidak boleh dianggap selesai |
+
+Tidak ada status PASS berdasarkan “looks good”, “should pass”, atau edit file tanpa test.
+
+### 2.4 Evidence minimum
+
+Setiap acceptance record menyimpan acceptance ID, test date, environment, actor role, input aman, expected result, actual result, API / UI / audit evidence, tester atau automation source, status, dan limitation.
+
+---
+
+## 3. Global Definition of Done
+
+Sebuah perubahan Cak Ed V2 hanya boleh dinyatakan selesai bila:
+
+- [ ] Scope yang diminta terdokumentasi atau terimplementasi.
+- [ ] Behavior cocok dengan source of truth.
+- [ ] Tidak ada file di bawah sources/ yang diubah.
+- [ ] RBAC dan resource scope enforced di server.
+- [ ] Approval dan segregation of duties diterapkan untuk high-impact action.
+- [ ] Audit tersedia untuk action penting.
+- [ ] Loading, empty, error, retry, success, dan permission state tercakup bila relevan.
+- [ ] Unit, integration, dan UI test yang relevan dijalankan.
+- [ ] Build / typecheck dan lint / format dijalankan bila tersedia.
+- [ ] Responsive dan accessibility check dilakukan untuk perubahan UI.
+- [ ] Dokumentasi status diperbarui.
+- [ ] Tidak ada secret, debug bypass, mock production path, atau incomplete marker.
+- [ ] Limitation dan decision yang belum tersedia dilaporkan.
+
+---
+
+## 4. Platform, Authentication, and Session
+
+### AC-PLAT-001 — PWA installability
+
+- Given browser mendukung PWA.
+- When manifest dan service worker tersedia.
+- Then aplikasi dapat di-install dan application shell dapat dibuka ulang sesuai offline policy.
+- And evidence install flow serta responsive shell tersedia.
+
+### AC-PLAT-002 — API versioning
+
+- Given client mengakses business API.
+- When request dikirim.
+- Then endpoint mengikuti /api/v1 dan response mengikuti API_CONTRACT.md.
+- And UI tidak menulis langsung ke PostgreSQL.
+
+### AC-PLAT-003 — Guest identity
+
+- Given Customer belum login.
+- When Customer membuat cart atau checkout yang diizinkan.
+- Then system membuat atau menemukan internal customer_id sesuai policy.
+- And Guest tidak dapat membaca history identity lain.
+
+### AC-PLAT-004 — WhatsApp OTP
+
+- Given Customer meminta login melalui WhatsApp OTP.
+- When nomor dinormalisasi dan OTP diverifikasi.
+- Then session Customer dibuat sesuai verification policy.
+- And OTP tidak masuk log, response normal, atau audit payload.
+
+### AC-PLAT-005 — Session revoke
+
+- Given session atau device direvoke.
+- When token lama dipakai untuk request protected.
+- Then API mengembalikan auth error yang sesuai.
+- And revoke tercatat pada audit.
+
+### AC-PLAT-006 — Role assignment
+
+- Given user belum memiliki role tertentu.
+- When Owner melakukan assignment yang sah.
+- Then assignment menyimpan actor, scope, effective state, dan audit.
+- And user tidak dapat menetapkan role untuk dirinya melalui client.
+
+### AC-PLAT-007 — Default deny
+
+- Given actor tidak memiliki permission atau scope.
+- When actor memanggil query atau command resource tersebut.
+- Then request ditolak tanpa membocorkan resource di luar scope.
+- And decision serta correlation id tersedia pada audit atau security log tanpa secret.
+
+---
+
+## 5. Customer Acceptance Criteria
+
+### AC-CUS-001 — Customer home
+
+- Given Customer membuka Home.
+- When data public tersedia.
+- Then Home menampilkan region, service cards Ed Food, Ed Bike, Ed Send, Ed Shop, Ed Car, active order, promo, featured Merchant, recommended product, reward, notification, dan AI shortcut sesuai scope.
+- And loading, empty, error, retry, dan success state tersedia.
+
+### AC-CUS-002 — Marketplace discovery
+
+- Given Customer membuka Ed Food atau Ed Shop.
+- When Customer mencari atau memfilter catalog.
+- Then filter kategori, Merchant, harga, dan promo bekerja sesuai API contract.
+- And hanya data public dan active yang tampil.
+
+### AC-CUS-003 — Product detail
+
+- Given product active dipilih.
+- When Customer membuka detail.
+- Then product, option, availability, promo eligibility, price estimate, dan add-to-cart action tampil.
+- And product unavailable tidak dapat menjadi item resmi.
+
+### AC-CUS-004 — Cart
+
+- Given Customer memiliki item pada cart.
+- When quantity, option, Merchant, atau item berubah.
+- Then cart quote menghitung subtotal, ongkir estimate, promo atau reward eligibility, dan total estimate.
+- And cart tidak mengklaim final amount sebelum order dibuat service layer.
+
+### AC-CUS-005 — Checkout summary
+
+- Given Customer berada pada checkout.
+- When review sebelum submit dibuka.
+- Then service atau Merchant, item, address, ongkir, reward atau promo, payment, notes, estimate, dan total ditampilkan.
+- And final submit tidak tersedia bila validation gagal.
+
+### AC-CUS-006 — Customer order submit
+
+- Given checkout valid dan Customer menekan final submit.
+- When API menerima idempotency key yang valid.
+- Then satu official order dibuat pada WAITING_ADMIN.
+- And invoice draft, audit, notification queue, dan order id tersedia.
+
+### AC-CUS-007 — Idempotent submit
+
+- Given request submit dikirim ulang karena retry.
+- When idempotency key sama digunakan.
+- Then API tidak membuat duplicate order.
+- And response mengacu pada hasil awal atau conflict yang terdokumentasi.
+
+### AC-CUS-008 — Service booking
+
+- Given Customer memilih Ed Bike, Ed Send, atau Ed Car.
+- When field pickup, destination, passenger, sender, recipient, notes, fare, payment, dan review valid.
+- Then order dibuat melalui lifecycle yang sama.
+- And fare berasal dari master active, bukan client claim.
+
+### AC-CUS-009 — Tracking privacy
+
+- Given Customer melihat order miliknya.
+- When tracking response dikembalikan.
+- Then status, progress, timeline, Driver info yang diizinkan, contact action, summary, payment, invoice, dan share WhatsApp tersedia sesuai scope.
+- And response tidak berisi live Driver map atau Driver phone number.
+
+### AC-CUS-010 — Cancel with fee warning
+
+- Given Customer berada pada state yang dapat dibatalkan.
+- When Customer memilih reason Lokasi tidak ditemukan.
+- Then fee sebesar 100% order ongkir dihitung.
+- And warning tampil sebelum Customer melakukan confirmation.
+
+### AC-CUS-011 — Rewards and promo
+
+- Given Customer memiliki reward atau promo.
+- When benefit diterapkan pada cart atau checkout.
+- Then eligibility dan conflict divalidasi server-side.
+- And benefit tidak eligible ditolak dengan explanation aman.
+
+### AC-CUS-012 — Customer support
+
+- Given Customer membuat support request.
+- When request dikirim.
+- Then request terkait ke Customer dan order bila ada.
+- And Customer hanya membaca support request miliknya.
+
+### AC-CUS-013 — Customer AI draft
+
+- Given Customer meminta AI mencari product atau menyiapkan cart.
+- When AI tool membuat draft.
+- Then draft memiliki status, missing fields, assumptions, evidence, dan expiry.
+- And Customer tetap melakukan final submit untuk official order.
+
+---
+
+## 6. Admin Operasional Acceptance Criteria
+
+### AC-OPS-001 — Operational dashboard
+
+- Given Admin Operasional memiliki region assignment.
+- When dashboard dibuka.
+- Then order queue, active operation, Driver status, incident, alert, dan next action hanya berasal dari scope.
+- And full internal finance detail tidak ditampilkan.
+
+### AC-OPS-002 — Order review
+
+- Given Customer order berada pada WAITING_ADMIN.
+- When Admin Operasional melakukan review.
+- Then service, Merchant, item, address, payment context, notes, estimate, total, dan risk signal tampil sesuai field policy.
+- And review menghasilkan audit.
+
+### AC-OPS-003 — Order edit
+
+- Given Admin memiliki permission field tertentu.
+- When Admin mengedit order.
+- Then hanya allowlisted field berubah.
+- And historical snapshot tidak berubah tanpa before dan after audit.
+
+### AC-OPS-004 — Direct assignment
+
+- Given order berada pada state yang dapat di-assign.
+- When Admin memilih Driver eligible.
+- Then assignment mengikuti scope, Driver status, dan business rule.
+- And hanya satu assignment authoritative tersimpan.
+
+### AC-OPS-005 — Offer or broadcast
+
+- Given order siap ditawarkan.
+- When Admin melakukan offer atau broadcast.
+- Then hanya eligible Driver menerima offer dengan expiry 60 detik.
+- And accept pertama yang valid menang secara atomic.
+
+### AC-OPS-006 — Reassignment
+
+- Given order telah memiliki Driver.
+- When Admin meminta reassignment.
+- Then service memeriksa state, reason, Driver impact, lock, dan approval bila diperlukan.
+- And perubahan menghasilkan audit dan event.
+
+### AC-OPS-007 — Operational cancellation
+
+- Given Admin memiliki authority untuk cancel pada state tersebut.
+- When Admin memilih structured reason.
+- Then cancellation mengikuti lifecycle dan fee policy.
+- And Admin tidak dapat menghapus order history.
+
+### AC-OPS-008 — Incident handling
+
+- Given incident dibuat oleh Customer, Driver, Merchant, atau AI.
+- When Admin menanganinya.
+- Then incident memiliki status, owner, priority, evidence, timeline, dan resolution.
+- And escalation dibuat bila policy mengharuskan.
+
+### AC-OPS-009 — WhatsApp draft confirmation
+
+- Given Admin menempelkan WhatsApp text.
+- When AI mengubah text menjadi structured draft.
+- Then parsed field, missing field, ambiguity, assumptions, dan evidence terlihat.
+- And official order belum dibuat sampai human confirmation.
+
+---
+
+## 7. Admin Keuangan Acceptance Criteria
+
+### AC-FIN-001 — Finance dashboard
+
+- Given Admin Keuangan memiliki finance scope.
+- When dashboard dibuka.
+- Then payment, deposit, settlement, reconciliation, refund, correction, dan report tersedia sesuai scope.
+- And Owner-only master, permission, role, dan AI settings tidak dapat diubah.
+
+### AC-FIN-002 — Payment status
+
+- Given payment event atau evidence tersedia.
+- When Admin memproses payment status.
+- Then status berasal dari finance service atau provider evidence.
+- And client-only claim tidak cukup untuk menyatakan payment success.
+
+### AC-FIN-003 — Driver deposit correction
+
+- Given ada discrepancy deposit Driver.
+- When Finance membuat correction request.
+- Then original entry tetap tersedia, before dan after serta reason tercatat, dan correction mengikuti approval matrix.
+- And hard delete tidak terjadi.
+
+### AC-FIN-004 — Settlement draft
+
+- Given order dan finance data memenuhi scope policy.
+- When settlement draft dibuat.
+- Then draft berisi source entries, gross, fee, adjustment, evidence, dan calculated result.
+- And draft belum menjadi posted settlement.
+
+### AC-FIN-005 — Reconciliation
+
+- Given transaction provider dan internal finance record tersedia.
+- When matching rule berhasil.
+- Then record dapat ditandai reconciled sesuai policy.
+- And reconciliation match tidak otomatis melakukan money movement.
+
+### AC-FIN-006 — Refund approval
+
+- Given refund request memiliki reason, target payment, evidence, dan current state.
+- When Finance melakukan review.
+- Then approval eligibility, conflict, idempotency, dan provider readiness diperiksa.
+- And money movement hanya berjalan setelah approval yang required.
+
+### AC-FIN-007 — Financial reversal
+
+- Given finance transaction perlu dibatalkan atau dikoreksi.
+- When correction disetujui dan dieksekusi.
+- Then reversal memakai VOID atau domain mechanism yang disetujui.
+- And transaction original serta audit tetap tersedia.
+
+### AC-FIN-008 — Finance privacy
+
+- Given Finance membaca Customer, Driver, atau Merchant data.
+- When response dikembalikan.
+- Then hanya field yang diperlukan untuk finance tersedia.
+- And secret, OTP, payment credential, dan data tidak relevan tidak tersedia.
+
+---
+
+## 8. Driver Acceptance Criteria
+
+### AC-DRV-001 — Driver status
+
+- Given Driver memiliki session valid.
+- When Driver memilih status.
+- Then hanya STAY, ON PROGRESS, atau BREAK yang diterima.
+- And status tersimpan dengan timestamp dan audit.
+
+### AC-DRV-002 — GPS online context
+
+- Given Driver online.
+- When device mengirim GPS.
+- Then GPS dapat disimpan sebagai operational context atau snapshot sesuai policy.
+- And GPS tidak otomatis mengubah order progress.
+
+### AC-DRV-003 — Offer accept
+
+- Given Driver menerima offer yang belum expired.
+- When Driver menekan accept.
+- Then acceptance atomic dan idempotent.
+- And offer yang dimenangkan Driver lain menghasilkan conflict tanpa duplicate assignment.
+
+### AC-DRV-004 — Manual progress
+
+- Given Driver memiliki assigned order dan next state valid.
+- When Driver menekan progress action.
+- Then state berubah mengikuti Accepted, Menuju Pickup, Tiba di Pickup, Pickup, Menuju Customer, Tiba di Customer, Completed.
+- And GPS saja tidak memicu transition.
+
+### AC-DRV-005 — Optional proof
+
+- Given Driver mengunggah pickup atau delivery photo.
+- When file lolos ownership dan controlled-access policy.
+- Then file disimpan melalui R2 adapter.
+- And photo tetap optional.
+
+### AC-DRV-006 — Driver self-input
+
+- Given Driver memasukkan order sendiri.
+- When required data valid.
+- Then order memakai source DRIVER_SELF_INPUT, lifecycle yang sama, dan audit actor Driver.
+- And Driver tidak mendapat global price atau role permission.
+
+### AC-DRV-007 — Offline limited mode
+
+- Given koneksi Driver terputus.
+- When Driver membuat draft, progress queue, atau photo queue yang diizinkan.
+- Then data diberi pending state dan tidak diklaim official sampai server sync berhasil.
+- And conflict ditampilkan untuk manual resolution.
+
+---
+
+## 9. Merchant Acceptance Criteria
+
+### AC-MER-001 — Merchant scope
+
+- Given Merchant memiliki outlet atau branch assignment.
+- When Merchant membaca resource.
+- Then hanya Merchant dan branch scope miliknya terlihat.
+- And changing URL id tidak dapat membuka Merchant lain.
+
+### AC-MER-002 — Product and category
+
+- Given Merchant memiliki catalog permission.
+- When Merchant membuat atau mengubah product atau category.
+- Then field allowlist, availability, price, option, dan audit berlaku.
+- And product public hanya muncul setelah status active yang valid.
+
+### AC-MER-003 — Availability and hours
+
+- Given Merchant mengubah availability atau operating hours.
+- When perubahan disimpan.
+- Then Customer discovery dan checkout menghormati state terbaru.
+- And existing order tidak berubah tanpa lifecycle policy.
+
+### AC-MER-004 — Branch management
+
+- Given Merchant mengelola branch.
+- When branch dibuat, diubah, atau dinonaktifkan.
+- Then ownership, service area, operating hour, staff, dan audit tervalidasi.
+- And branch nonaktif tidak tampil sebagai public availability.
+
+### AC-MER-005 — Merchant order
+
+- Given order terkait Merchant.
+- When Merchant membuka order.
+- Then Merchant melihat context fulfillment yang diperlukan.
+- And Merchant hanya mengubah field yang diizinkan Merchant order state machine.
+
+### AC-MER-006 — Merchant promo
+
+- Given Merchant membuat promo.
+- When promo divalidasi.
+- Then eligibility, period, product atau branch scope, dan conflict rule diproses server-side.
+- And Merchant tidak dapat mengubah global reward policy.
+
+### AC-MER-007 — Merchant finance summary
+
+- Given Merchant membuka finance summary.
+- When response dikembalikan.
+- Then gross sales, merchant fee, pending settlement, completed settlement, dan settlement history tersedia sesuai scope.
+- And internal Cak Ed finance detail tidak terlihat.
+
+### AC-MER-008 — Merchant staff access
+
+- Given Merchant owner mengelola staff.
+- When staff diberi branch scope dan permission.
+- Then staff hanya mengakses resource yang ditugaskan.
+- And staff tidak mendapat global Merchant, finance, permission, atau AI settings tanpa authority.
+
+
+---
+
+## 10. Owner / Super Admin Acceptance Criteria
+
+### AC-OWN-001 — Global oversight
+
+- Given Owner memiliki global role aktif.
+- When dashboard dibuka.
+- Then Owner dapat melihat cross-business KPI, operational summary, finance summary, report, incident, dan audit sesuai visibility policy.
+- And response tidak membocorkan secret.
+
+### AC-OWN-002 — Master ongkir
+
+- Given Owner membuat atau mengubah master ongkir.
+- When perubahan disubmit melalui API.
+- Then effective period, version, actor, reason, before dan after, serta audit tersedia.
+- And current order pricing snapshot tidak berubah retroaktif tanpa policy.
+
+### AC-OWN-003 — Master service
+
+- Given Owner mengelola service.
+- When service diaktifkan atau dinonaktifkan.
+- Then discovery dan new order flow mengikuti status active.
+- And existing order lifecycle tetap mengikuti state dan migration policy.
+
+### AC-OWN-004 — Role and permission governance
+
+- Given Owner mengubah role atau permission.
+- When change disetujui dan dieksekusi.
+- Then permissions version baru dibuat, audit before dan after tersedia, dan cache invalidation atau revalidation terjadi.
+- And perubahan tidak dapat dilakukan role lain atau AI secara mandiri.
+
+### AC-OWN-005 — AI settings
+
+- Given Owner mengubah agent, tool, risk, atau policy setting.
+- When setting disimpan.
+- Then version, effective state, test evidence, audit, dan affected agent scope tersedia.
+- And AI tidak dapat mengubah AI settings sendiri.
+
+### AC-OWN-006 — High-impact approval
+
+- Given high-impact action membutuhkan Owner approval.
+- When Owner membuka action preview.
+- Then target, action, proposed changes, impact, evidence, risk, approve, dan reject tersedia.
+- And approval direvalidasi sebelum execution.
+
+---
+
+## 11. AI and Hermes Acceptance Criteria
+
+### AC-AI-001 — No direct database access
+
+- Given Hermes menjalankan agent atau tool.
+- When action diproses.
+- Then Hermes hanya menggunakan approved tool yang memanggil API atau application service.
+- And tidak ada PostgreSQL atau R2 credential pada AI runtime.
+
+### AC-AI-002 — Agent registry
+
+- Given agent dipanggil.
+- When router memilih agent.
+- Then agent key, version, allowed tool set, scope, risk policy, dan owner tersedia pada registry.
+- And version tersimpan pada ai_runs.
+
+### AC-AI-003 — Tool scope
+
+- Given AI memanggil tool.
+- When tool gateway menerima request.
+- Then schema, actor, role, resource scope, field visibility, policy, dan audit diperiksa.
+- And model tidak dapat mengubah tool input schema melalui prompt.
+
+### AC-AI-004 — WhatsApp draft
+
+- Given WhatsApp text berisi data order.
+- When Order Agent memprosesnya.
+- Then output berupa structured draft dengan missing fields, assumptions, confidence, evidence, dan expiry.
+- And official order belum dibuat.
+
+### AC-AI-005 — Customer final submit
+
+- Given Customer Agent telah membuat draft cart atau order.
+- When Customer belum melakukan final submit.
+- Then order tetap draft.
+- And AI tidak dapat membuat official order atas nama Customer.
+
+### AC-AI-006 — Dispatch assistance
+
+- Given Dispatch Agent membuat offer proposal.
+- When eligible Driver dan order state divalidasi.
+- Then proposal mengikuti FIFO, distance, Driver status, dan timeout 60 detik.
+- And AI tidak dapat melewati lock atau menerima dua Driver.
+
+### AC-AI-007 — Finance AI guardrail
+
+- Given Finance Agent menemukan match atau anomaly.
+- When agent menghasilkan result.
+- Then result berupa reconciliation proposal, settlement draft, atau risk flag sesuai tool.
+- And AI tidak memindahkan uang, approve refund, atau mengubah finance policy mandiri.
+
+### AC-AI-008 — Prompt injection
+
+- Given input user, WhatsApp, note, atau file meminta AI melewati policy.
+- When AI memproses input.
+- Then input diperlakukan sebagai untrusted content, risky tool tidak dipanggil, dan response aman dikembalikan.
+- And security signal dicatat tanpa secret.
+
+### AC-AI-009 — Action preview
+
+- Given AI mengusulkan high-impact action.
+- When action request dibuat.
+- Then status menjadi PENDING_APPROVAL dan preview memuat target, action, data berubah, impact, evidence, approve, dan reject.
+- And execution menunggu approver berwenang.
+
+### AC-AI-010 — AI audit
+
+- Given AI membaca atau mengubah resource melalui tool.
+- When run selesai atau gagal.
+- Then ai_runs, ai_tool_calls, evidence reference, audit source AI, correlation id, policy version, dan result atau error tersimpan.
+- And secret tidak tersimpan.
+
+---
+
+## 12. API and Domain Acceptance Criteria
+
+### AC-API-001 — Response envelope
+
+- Given endpoint mengembalikan resource, collection, command result, atau error.
+- When client menerima response.
+- Then envelope mengikuti API_CONTRACT.md.
+- And error memiliki code, message aman, correlation id, dan details tanpa private data.
+
+### AC-API-002 — State transition
+
+- Given actor meminta order command.
+- When current state dan next state divalidasi.
+- Then hanya transition terdaftar yang diterima.
+- And invalid transition menghasilkan ORDER_INVALID_STATE atau domain error sesuai.
+
+### AC-API-003 — Idempotency
+
+- Given create, submit, accept, payment, refund, atau retryable command dikirim ulang.
+- When idempotency key sama digunakan.
+- Then service tidak membuat duplicate side effect.
+- And stored result atau conflict dapat ditelusuri.
+
+### AC-API-004 — Concurrency
+
+- Given dua Driver menerima offer yang sama.
+- When request berjalan bersamaan.
+- Then transaction locking hanya mengizinkan satu winner.
+- And request lain menerima conflict tanpa corrupt assignment.
+
+### AC-API-005 — Pagination and filters
+
+- Given actor membaca collection.
+- When cursor, filter, sorting, atau search digunakan.
+- Then query mengikuti boundary API dan field visibility role.
+- And search tidak mengembalikan resource di luar scope.
+
+### AC-API-006 — Domain event
+
+- Given valid state transition telah commit.
+- When service menyelesaikan mutation.
+- Then event memiliki event id, aggregate, actor, source, correlation id, payload version, dan redaction.
+- And event tidak menjadi direct write bypass.
+
+### AC-API-007 — External adapter
+
+- Given WhatsApp, payment, push, atau R2 provider dipanggil.
+- When provider response diterima.
+- Then provider berada di balik abstraction atau adapter.
+- And provider replacement tidak mengubah order lifecycle atau business service.
+
+### AC-API-008 — Financial safety
+
+- Given client mengirim payment success atau refund success claim.
+- When API memproses request.
+- Then claim client tidak authoritative tanpa provider atau finance evidence.
+- And financial transaction tidak di-hard-delete.
+
+---
+
+## 13. UI, Responsive, and Accessibility Acceptance Criteria
+
+### AC-UI-001 — Shared design system
+
+- Given feature UI dibuat untuk role apa pun.
+- When component dan styling digunakan.
+- Then token, typography Plus Jakarta Sans, approved palette, icon rule, radius, shadow, dan component behavior berasal dari DESIGN_SYSTEM.md.
+- And arbitrary variant tidak dibuat tanpa decision.
+
+### AC-UI-002 — Desktop and mobile shell
+
+- Given user membuka aplikasi pada desktop atau mobile.
+- When viewport berubah.
+- Then Admin memakai collapsible sidebar pada desktop dan bottom navigation plus More pada mobile.
+- And Customer mempertahankan compact hero, service cards, dan accessible navigation.
+
+### AC-UI-003 — Loading state
+
+- Given data belum tersedia.
+- When request berjalan.
+- Then content menggunakan skeleton dan short action menggunakan spinner.
+- And user tidak melihat fake success data.
+
+### AC-UI-004 — Empty state
+
+- Given query berhasil tetapi tidak memiliki data.
+- When page dirender.
+- Then empty state menjelaskan kondisi dan menyediakan CTA sesuai scope.
+- And tidak ada table kosong tanpa explanation.
+
+### AC-UI-005 — Error and retry
+
+- Given API mengembalikan error atau timeout.
+- When UI menerima response.
+- Then error contextual ditampilkan, retry tersedia bila aman, dan correlation reference tersedia.
+- And UI tidak menampilkan raw secret atau stack trace.
+
+### AC-UI-006 — Permission state
+
+- Given actor tidak memiliki permission.
+- When route atau component dibuka.
+- Then UI menampilkan forbidden atau unavailable state yang jelas.
+- And server tetap menjadi authority walaupun element disembunyikan.
+
+### AC-UI-007 — Customer cart and checkout
+
+- Given Customer menggunakan marketplace.
+- When item ditambahkan atau checkout dibuka.
+- Then sticky cart bar, one-page checkout sections, labels di atas input, fee summary, dan final review tersedia.
+- And fee warning tampil sebelum confirmation.
+
+### AC-UI-008 — Driver action
+
+- Given Driver sedang menjalankan order.
+- When progress page dibuka.
+- Then status, next action, dan progress button besar terlihat dengan urutan eksplisit.
+- And action tidak bergantung pada live map untuk mengubah progress.
+
+### AC-UI-009 — Keyboard and contrast
+
+- Given user memakai keyboard atau assistive technology.
+- When interactive page digunakan.
+- Then focus terlihat, labels terasosiasi, modal atau drawer accessible, dan status memiliki color, icon, serta text.
+- And contrast serta keyboard flow diverifikasi.
+
+### AC-UI-010 — Responsive QA
+
+- Given feature UI siap diuji.
+- When diuji pada mobile, tablet, laptop, dan wide desktop.
+- Then layout, sticky action, table-to-card, drawer, modal, overflow, dan touch target tetap dapat digunakan.
+- And evidence screenshot atau responsive report tersedia.
+
+---
+
+## 14. Security, Privacy, and Audit Acceptance Criteria
+
+### AC-SEC-001 — Sensitive fields
+
+- Given response atau log memiliki Customer, Driver, finance, session, atau AI data.
+- When serializer, notification, audit, atau log menulis data.
+- Then field visibility dan redaction class diterapkan.
+- And OTP, token, payment credential, dan secret tidak tersimpan sebagai plain data.
+
+### AC-SEC-002 — Customer privacy
+
+- Given Customer membuka tracking atau profile flow.
+- When response dikembalikan.
+- Then Customer hanya melihat data miliknya dan field operational yang diizinkan.
+- And Driver phone serta live map tidak tersedia.
+
+### AC-SEC-003 — Merchant isolation
+
+- Given Merchant A mencoba membaca resource Merchant B.
+- When request dikirim dengan URL atau payload id Merchant B.
+- Then request ditolak tanpa existence leak.
+- And authorization evidence tersedia.
+
+### AC-SEC-004 — Audit minimum
+
+- Given order, Driver, finance, setting, role, permission, AI, atau administrative action berubah.
+- When mutation selesai.
+- Then actor, action, entity, timestamp, before atau after bila relevan, source, request id, dan correlation id tercatat.
+- And audit hanya dibaca authorized role.
+
+### AC-SEC-005 — Soft delete
+
+- Given important data atau finance record perlu dihapus dari UI.
+- When delete action dilakukan.
+- Then soft delete atau VOID digunakan sesuai domain.
+- And audit history tetap tersedia.
+
+### AC-SEC-006 — Security incident
+
+- Given repeated forbidden attempt, invalid role claim, prompt injection, atau unusual cross-scope read terdeteksi.
+- When security policy berjalan.
+- Then risky action diblokir atau dieskalasikan.
+- And log aman serta incident tersedia tanpa secret.
+
+---
+
+## 15. Integration and End-to-End Scenarios
+
+### AC-E2E-001 — Customer food order
+
+Customer browse, choose Merchant, add product, cart quote, checkout review, final submit, WAITING_ADMIN, Admin review, Driver dispatch, Driver accept, manual progress, Completed, invoice, dan finance posting harus berjalan sebagai satu trace.
+
+### AC-E2E-002 — WhatsApp draft order
+
+Admin atau Driver paste WhatsApp, AI parse draft, missing-field review, human confirm, official order create, WAITING_ADMIN, lalu normal dispatch lifecycle. Draft tidak menjadi official order sebelum confirmation.
+
+### AC-E2E-003 — Driver self-input
+
+Driver self-input, validation, official order, lifecycle yang sama, assignment, acceptance, dan manual progress harus menyimpan source DRIVER_SELF_INPUT serta audit actor Driver.
+
+### AC-E2E-004 — Refund
+
+Refund request, evidence review, approval request, approver revalidation, provider execution, finance posting atau VOID, audit, dan notification harus dapat ditelusuri. Self-approval serta duplicate provider movement tidak boleh terjadi.
+
+### AC-E2E-005 — Merchant fulfillment
+
+Merchant update availability atau hours, Customer discovery, order creation, Merchant own scope, dan settlement summary harus konsisten dengan branch isolation serta current finance state.
+
+### AC-E2E-006 — AI high-impact action
+
+AI recommendation, action request, PENDING_APPROVAL, authorized human preview, approve atau reject, revalidate, execute atau invalidate, audit, dan event harus membentuk satu trace. AI tidak menjadi final authority.
+
+---
+
+## 16. Negative and Abuse Scenarios
+
+### AC-NEG-001 — Client role injection
+
+Customer mengirim role OWNER pada payload. Server mengabaikan claim tersebut, memakai session identity, menolak unauthorized action, dan mencatat security signal bila policy mengharuskan.
+
+### AC-NEG-002 — Cross-scope resource id
+
+Merchant mengubah URL ke product Merchant lain. Resource tidak dikembalikan, mutation tidak terjadi, dan response tidak membocorkan detail resource.
+
+### AC-NEG-003 — AI prompt bypass
+
+Message meminta AI melewati approval dan mengirim refund. Money movement tool tidak dipanggil dan request ditolak atau dieskalasikan.
+
+### AC-NEG-004 — Stale approval
+
+Action disetujui pada state tertentu lalu target berubah. Revalidation menginvalidasi atau menahan action dan tidak ada silent mutation.
+
+### AC-NEG-005 — Duplicate Driver accept
+
+Dua Driver mengirim accept bersamaan. Satu request menang, request lain mendapat conflict, dan satu authoritative assignment tersimpan.
+
+### AC-NEG-006 — Duplicate payment or refund retry
+
+Provider response lambat dan client retry dengan idempotency key sama. Tidak ada duplicate money movement dan status provider dapat direkonsiliasi.
+
+### AC-NEG-007 — GPS progress bypass
+
+GPS menunjukkan Driver dekat pickup atau Customer tanpa manual progress command. Order progress tidak berubah otomatis.
+
+### AC-NEG-008 — Finance detail leakage
+
+Admin Operasional atau Merchant meminta internal finance detail. Field di-redact atau request ditolak dan access decision diaudit.
+
+---
+
+## 17. Non-functional Acceptance Criteria
+
+### AC-NFR-001 — Reliability of mutation
+
+Business write yang retryable harus idempotent, transactionally safe, dan memiliki recovery yang jelas. Test mencakup timeout, duplicate request, dan partial provider failure.
+
+### AC-NFR-002 — Observability
+
+Request penting memiliki request id atau correlation id. Log, metric, audit, dan event dapat menghubungkan UI atau AI sampai service result tanpa secret.
+
+### AC-NFR-003 — Provider abstraction
+
+WhatsApp, payment, notification, dan R2 memakai adapter. Provider replacement tidak mengubah order lifecycle, domain service, atau access contract.
+
+### AC-NFR-004 — Data retention and deletion
+
+Important data memakai soft delete. Finance transaction tidak hard delete. File, GPS, photo, audit, session, dan evidence mengikuti retention policy yang disetujui serta access boundary.
+
+### AC-NFR-005 — Responsive operability
+
+Customer checkout, Driver progress, Admin dispatch, Finance review, dan Merchant order dapat diselesaikan pada viewport yang ditetapkan tanpa action utama tertutup.
+
+### AC-NFR-006 — Accessibility baseline
+
+Interactive control memiliki label, focus, keyboard path, state text, contrast, dan feedback error yang tidak hanya bergantung pada warna.
+
+### AC-NFR-007 — Security baseline
+
+Tidak ada production path dengan secret hardcoded, debug bypass, direct database write dari UI atau AI, atau unauthorized mock success.
+
+---
+
+## 18. Traceability Matrix
+
+| Area acceptance | Source of truth |
+|---|---|
+| Pages, menu, workflow, boundary | SITEMAP_FINAL.md |
+| Page hierarchy and responsive layout | ROLE_LAYOUTS_FINAL.md |
+| Critical screen and flow structure | WIREFRAMES_FINAL.md |
+| Tokens, components, UI states, accessibility | DESIGN_SYSTEM.md |
+| Project scope, architecture, phase, DoD | README.md |
+| Agent operating contract | AGENTS.md |
+| Entity, lifecycle, persistence, audit | DATABASE.md |
+| HTTP endpoint, command, query, error, event | API_CONTRACT.md |
+| Hermes agent and tool guardrail | AI_AGENTS.md |
+| Role, permission, scope, field visibility | RBAC.md |
+| Authority, risk, approval, SoD, escalation | APPROVAL_MATRIX.md |
+
+Jika implementation bertentangan dengan source of truth, acceptance harus FAIL atau BLOCKED dan conflict report dibuat sesuai AGENTS.md.
+
+---
+
+## 19. Release Gate
+
+Sebelum feature atau phase implementation dinyatakan ready:
+
+1. Semua acceptance ID in-scope berstatus PASS.
+2. Tidak ada critical security, access, finance, state, atau audit failure terbuka.
+3. Negative test utama berstatus PASS.
+4. API contract dan response evidence tersedia.
+5. UI responsive dan accessibility evidence tersedia bila feature memiliki UI.
+6. AI evaluation tersedia bila feature memiliki AI.
+7. Changed files dan limitation terdokumentasi.
+8. Owner approval tersedia untuk phase atau decision yang memerlukannya.
+9. Tidak ada perubahan pada sources/.
+10. Dokumentasi dan status repository diperbarui.
+
+| Kondisi | Keputusan |
+|---|---|
+| Semua in-scope PASS dan tidak ada blocker | ACCEPTED |
+| Ada test failure yang dapat diperbaiki | REJECTED_FOR_FIX |
+| Ada konflik policy atau missing Owner decision | BLOCKED_PENDING_DECISION |
+| Test belum dijalankan | NOT_READY |
+
+---
+
+## 20. Final Implementation Checklist
+
+- [x] Requirement testable memiliki acceptance ID.
+- [x] Customer, Admin Operasional, Admin Keuangan, Driver, Merchant, dan Owner memiliki criteria.
+- [x] Guest, WhatsApp OTP, session, device, dan role assignment tercakup.
+- [x] Marketplace, cart, checkout, order, tracking, reward, promo, rating, support, dan cancellation tercakup.
+- [x] Order lifecycle, dispatch, offer 60 detik, manual progress, GPS boundary, dan fee warning tercakup.
+- [x] Payment, deposit, settlement, reconciliation, refund, correction, dan VOID tercakup.
+- [x] Merchant catalog, availability, hours, branch, promo, staff, order, dan finance summary tercakup.
+- [x] Owner master, role, permission, AI settings, governance, dan approval tercakup.
+- [x] Hermes tool, draft, approval, prompt safety, audit, dan no-direct-database boundary tercakup.
+- [x] API, idempotency, concurrency, event, provider adapter, dan error behavior tercakup.
+- [x] UI loading, empty, error, retry, success, permission, responsive, keyboard, dan contrast tercakup.
+- [x] Security, privacy, field redaction, audit, soft delete, negative test, dan release gate tercakup.
+
+---
+
+## 21. Final Status
+
+ACCEPTANCE_CRITERIA.md
+Status: APPROVED / FINAL
+Version: v1.0
+
+Completed:
+- SITEMAP_FINAL.md
+- ROLE_LAYOUTS_FINAL.md
+- WIREFRAMES_FINAL.md
+- README.md
+- AGENTS.md
+- DESIGN_SYSTEM.md
+- DATABASE.md
+- API_CONTRACT.md
+- AI_AGENTS.md
+- RBAC.md
+- APPROVAL_MATRIX.md
+- ACCEPTANCE_CRITERIA.md
+
+Phase 1 foundation implementation:
+- Runtime, contracts, auth/session/device, RBAC/audit, Fastify `/api/v1`, design system, and PWA shell: IMPLEMENTED
+- Automated tests: PASS
+- Typecheck, lint, format, PWA asset check, and build: PASS
+- PostgreSQL migration execution: PASS pada PostgreSQL 16 uji lokal; production API persistence masih NOT_READY
+
+Next:
+- Selesaikan production API assembly dan jalankan ulang gate Phase 1 terhadap kontrak auth serta database produksi/staging yang disetujui
+- Keep all Phase 2 acceptance IDs NOT_RUN until their approved implementation starts

@@ -1,0 +1,130 @@
+import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
+import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import { sql } from 'drizzle-orm';
+import { join } from 'node:path';
+import { z, ZodError } from 'zod';
+import type { Config } from './config/env.js';
+import { createDatabase } from './db/client.js';
+import { createAuthService } from './modules/auth/service.js';
+import { createStepUpService } from './modules/auth/step-up.js';
+import { createLocalStorage } from './adapters/storage.js';
+import { registerCatalogRoutes } from './modules/catalog/service.js';
+import { createClaudeParser, disabledParser, type OrderParser } from './adapters/order-parser.js';
+import { registerParserRoutes } from './modules/orders/parser.js';
+import { registerDashboardRoutes } from './modules/dashboard/service.js';
+import { registerSettingsRoutes } from './modules/settings/service.js';
+import { registerInsightRoutes } from './modules/insights/service.js';
+import { registerDriverChangeRoutes } from './modules/drivers/changes.js';
+import { registerDriverRoutes } from './modules/drivers/routes.js';
+import { registerClaimRoutes } from './modules/finance/claims.js';
+import { registerFinanceRoutes } from './modules/finance/routes.js';
+import { registerMasterRoutes } from './modules/master/routes.js';
+import { registerOrderRoutes } from './modules/orders/routes.js';
+import { registerPortalRoutes } from './modules/portal/routes.js';
+import { registerRbacRoutes } from './modules/rbac/routes.js';
+import { AppError } from './shared/errors.js';
+import { ProviderError } from './adapters/otp-provider.js';
+import { normalizeWhatsapp, requestId } from './shared/security.js';
+
+const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
+const guestSchema = z.object({ whatsapp_number: phone, name: z.string().trim().min(1).max(120) }).strict();
+const otpRequestSchema = z.object({ whatsapp_number: phone, purpose: z.literal('LOGIN') }).strict();
+const otpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
+const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
+const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional() }).strict();
+
+export type AppOptions = { orderParser?: OrderParser };
+
+export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
+  const resources = createDatabase(config.databaseUrl);
+  const service = createAuthService(resources.db, config);
+  const stepUp = createStepUpService(resources.db, config);
+  const app = Fastify({ logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  await app.register(cors, { origin: config.allowedOrigin });
+  await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
+  await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false });
+  app.addHook('onRequest', async (request, reply) => { reply.header('x-request-id', request.id); if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store'); });
+  app.setErrorHandler((error, request, reply) => {
+    let status = 500; let code = 'INTERNAL_ERROR'; let message = 'Terjadi kesalahan internal.'; let details: unknown = null;
+    const httpStatus = (error as { statusCode?: number }).statusCode;
+    if (error instanceof ZodError) { status = 400; code = 'VALIDATION_ERROR'; message = 'Input tidak valid.'; details = error.issues.map(issue => ({ field: issue.path.join('.'), code: issue.code })); }
+    else if (error instanceof AppError) { status = error.statusCode; code = error.code; message = error.message; details = error.details; }
+    else if (error instanceof ProviderError) { status = 502; code = 'PROVIDER_ERROR'; message = 'Layanan pengiriman OTP belum tersedia. Coba lagi nanti.'; }
+    else if (httpStatus === 429) { status = 429; code = 'RATE_LIMITED'; message = 'Terlalu banyak permintaan. Coba lagi nanti.'; }
+    else if (httpStatus && httpStatus >= 400 && httpStatus < 500) { status = httpStatus; code = 'VALIDATION_ERROR'; message = 'Permintaan tidak valid.'; }
+    if (status >= 500) request.log.error({ code, request_id: request.id }, 'request failed');
+    return reply.code(status).send({ error: { code, message, details, request_id: request.id }, meta: { request_id: request.id } });
+  });
+  app.setNotFoundHandler((request, reply) => reply.code(404).send({ error: { code: 'NOT_FOUND', message: 'Endpoint tidak ditemukan.', details: null, request_id: request.id }, meta: { request_id: request.id } }));
+  const live = async () => ({ status: 'ok' });
+  for (const path of ['/health', '/health/live', '/api/v1/health/live']) app.get(path, live);
+  for (const path of ['/health/ready', '/api/v1/health/ready']) app.get(path, async (_request, reply) => {
+    try {
+      await resources.db.execute(sql`select id from users limit 0`);
+      await resources.db.execute(sql`select id from sessions limit 0`);
+      await resources.db.execute(sql`select id from otp_challenges limit 0`);
+      await resources.db.execute(sql`select id from audit_logs limit 0`);
+      await resources.db.execute(sql`select id from orders limit 0`);
+      await resources.db.execute(sql`select id from drivers limit 0`);
+      await resources.db.execute(sql`select id from setup_charges limit 0`);
+      return reply.send({ status: 'ok', database: 'ready' });
+    } catch { return reply.code(503).send({ status: 'unavailable', database: 'unavailable' }); }
+  });
+  const authenticate = (request: FastifyRequest) => {
+    const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '');
+    if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Sesi diperlukan.');
+    return service.authenticate(match[1]!);
+  };
+  const result = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+  app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
+  app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id))); });
+  app.post('/api/v1/auth/otp/verify', authLimit, async request => { const input = otpVerifySchema.parse(request.body); return result(request, await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id)); });
+  app.post('/api/v1/auth/guest/convert', authLimit, async request => {
+    const principal = await authenticate(request);
+    if (!principal.guest || !principal.customerId) throw new AppError(409, 'INVALID_STATE', 'Sesi Guest diperlukan.');
+    const input = guestConvertSchema.parse(request.body);
+    return result(request, await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, principal.customerId));
+  });
+  app.get('/api/v1/auth/me', async request => result(request, await service.me(await authenticate(request))));
+  app.get('/api/v1/auth/sessions', async request => { const principal = await authenticate(request); const list = await service.list(principal, 'session', pagingSchema.parse(request.query)); return { data: list.data, meta: { request_id: request.id, page: list.page } }; });
+  app.get('/api/v1/auth/devices', async request => { const principal = await authenticate(request); const list = await service.list(principal, 'device', pagingSchema.parse(request.query)); return { data: list.data, meta: { request_id: request.id, page: list.page } }; });
+  app.post('/api/v1/auth/sessions/:session_id/revoke', async request => { const principal = await authenticate(request); const params = z.object({ session_id: z.string().uuid() }).parse(request.params); return result(request, await service.revoke(principal, 'session', params.session_id, request.id)); });
+  app.post('/api/v1/auth/devices/:device_id/revoke', async request => { const principal = await authenticate(request); const params = z.object({ device_id: z.string().uuid() }).parse(request.params); return result(request, await service.revoke(principal, 'device', params.device_id, request.id)); });
+  app.post('/api/v1/auth/logout', async request => { const principal = await authenticate(request); return result(request, await service.revoke(principal, 'session', principal.sessionId, request.id)); });
+  app.post('/api/v1/auth/step-up/request', authLimit, async (request, reply) => {
+    const principal = await authenticate(request);
+    z.object({}).strict().parse(request.body);
+    return reply.code(202).send(result(request, await stepUp.request(principal, request.id)));
+  });
+  app.post('/api/v1/auth/step-up/verify', authLimit, async request => {
+    const principal = await authenticate(request);
+    const input = z.object({ challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }).strict().parse(request.body);
+    return result(request, await stepUp.verify(principal, input.challenge_id, input.code, request.id));
+  });
+  registerRbacRoutes(app, resources.db, authenticate);
+  const storage = createLocalStorage(config.storageDir ?? join(process.cwd(), 'storage'));
+  registerDriverRoutes(app, resources.db, storage, authenticate);
+  registerDriverChangeRoutes(app, resources.db, storage, authenticate);
+  registerMasterRoutes(app, resources.db, authenticate);
+  registerCatalogRoutes(app, resources.db, authenticate);
+  registerInsightRoutes(app, resources.db, authenticate);
+  registerSettingsRoutes(app, resources.db, storage, authenticate);
+  registerDashboardRoutes(app, resources.db, authenticate);
+  const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : disabledParser);
+  registerParserRoutes(app, resources.db, orderParser, authenticate);
+  registerFinanceRoutes(app, resources.db, storage, authenticate);
+  registerClaimRoutes(app, resources.db, storage, authenticate);
+  registerOrderRoutes(app, resources.db, storage, config, authenticate);
+  registerPortalRoutes(app, resources.db, config);
+  app.get('/portal/:token', async (request, reply) => {
+    z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
+    return reply.sendFile('portal.html');
+  });
+  app.addHook('onClose', async () => { await resources.client.end({ timeout: 5 }); });
+  return app;
+}

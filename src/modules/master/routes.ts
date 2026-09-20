@@ -1,0 +1,78 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { withIdempotency } from '../../shared/idempotency.js';
+import type { Principal } from '../auth/service.js';
+import {
+  areaCreateSchema, areaUpdateSchema, chargeUpdateSchema, commissionSetSchema, geofenceSchema, operatingHoursSchema, serviceUpdateSchema, setupChargeCreateSchema, setupChargeListQuery, setupChargeUpdateSchema,
+} from './contracts.js';
+import { createMasterService } from './service.js';
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerMasterRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
+  const service = createMasterService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const id = (params: unknown, name: string): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
+  const key = (request: FastifyRequest): string | undefined => (typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined);
+  const idempotent = async (request: FastifyRequest, reply: FastifyReply, principal: Principal, path: string, payload: unknown, status: number, work: () => Promise<unknown>) => {
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path, key: key(request), payload }, async () => ({ status, body: envelope(request, await work()) }));
+    if (result.replayed) reply.header('idempotent-replayed', 'true');
+    return reply.code(result.status).send(result.body);
+  };
+
+  app.get('/api/v1/admin/areas', async (request) => envelope(request, await service.listAreas(await authenticate(request))));
+  app.post('/api/v1/admin/areas', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = areaCreateSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/admin/areas', input, 201, () => service.createArea(principal, input, request.id));
+  });
+  app.patch('/api/v1/admin/areas/:area_id', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.updateArea(principal, id(request.params, 'area_id'), areaUpdateSchema.parse(request.body), request.id));
+  });
+  app.get('/api/v1/admin/areas/:area_id/settings', async (request) => envelope(request, await service.getAreaSettings(await authenticate(request), id(request.params, 'area_id'))));
+  app.put('/api/v1/admin/areas/:area_id/operating-hours', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.setOperatingHours(principal, id(request.params, 'area_id'), operatingHoursSchema.parse(request.body), request.id));
+  });
+  app.put('/api/v1/admin/areas/:area_id/geofence', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.setGeofence(principal, id(request.params, 'area_id'), geofenceSchema.parse(request.body), request.id));
+  });
+
+  app.get('/api/v1/admin/service-types', async (request) => envelope(request, await service.listServices(await authenticate(request))));
+  app.patch('/api/v1/admin/service-types/:service_id', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.updateService(principal, id(request.params, 'service_id'), serviceUpdateSchema.parse(request.body), request.id));
+  });
+  app.get('/api/v1/admin/service-types/:service_id/commission', async (request) => envelope(request, await service.commissionHistory(await authenticate(request), id(request.params, 'service_id'))));
+  app.put('/api/v1/admin/service-types/:service_id/commission', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.setCommission(principal, id(request.params, 'service_id'), commissionSetSchema.parse(request.body).percent, request.id));
+  });
+
+  app.get('/api/v1/admin/setup-charges', async (request) => {
+    const principal = await authenticate(request);
+    const result = await service.listSetupCharges(principal, setupChargeListQuery.parse(request.query));
+    return { data: result.data, meta: { request_id: request.id, page: result.page } };
+  });
+  app.post('/api/v1/admin/setup-charges', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = setupChargeCreateSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/admin/setup-charges', input, 201, () => service.createSetupCharge(principal, input, request.id));
+  });
+  app.patch('/api/v1/admin/setup-charges/:charge_id', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.updateSetupCharge(principal, id(request.params, 'charge_id'), setupChargeUpdateSchema.parse(request.body), request.id));
+  });
+
+  app.get('/api/v1/admin/additional-charges', async (request) => envelope(request, await service.listCharges(await authenticate(request))));
+  app.patch('/api/v1/admin/additional-charges/:code', async (request) => {
+    const principal = await authenticate(request);
+    const { code } = z.object({ code: z.enum(['ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP']) }).parse(request.params);
+    return envelope(request, await service.updateCharge(principal, code, chargeUpdateSchema.parse(request.body), request.id));
+  });
+
+  return service;
+}

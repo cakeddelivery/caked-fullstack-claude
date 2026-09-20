@@ -1,0 +1,166 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { drivers, orderPortalLinks, rewardRedemptions, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+const CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
+
+describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and ratings', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let driver: { userId: string; driverId: string; token: string };
+
+  const call = (method: 'GET' | 'POST', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const body = (whatsapp: string, over: Record<string, unknown> = {}) => ({
+    service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+    destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', ...over,
+  });
+  const create = async (whatsapp: string, over: Record<string, unknown> = {}) => (await call('POST', '/driver/orders', driver.token, body(whatsapp, over), idem())).json().data as { id: string; total_amount: number; reward_discount: number; portal_url: string; lines: { kind: string }[] };
+  const complete = async (orderId: string) => { for (const step of CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step }); };
+  const tokenOf = (portalUrl: string) => portalUrl.replace('/portal/', '');
+  const view = (portalUrl: string) => call('GET', '/public/orders/' + tokenOf(portalUrl), null);
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    areaId = await createArea(resources.db, 'PRT');
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
+    await resources.db.update(rewardRules).set({ minOrders: 3, windowDays: 90, rewardPercent: '10', roundTo: 1000, validityDays: null }).where(eq(rewardRules.code, 'FREE_SHIPPING_LOYALTY'));
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3007));
+    driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+  });
+  afterAll(async () => {
+    await resources.db.update(rewardRules).set({ minOrders: 10 }).where(eq(rewardRules.code, 'FREE_SHIPPING_LOYALTY'));
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('lets a customer open the invoice by link, with no session and no internal data', async () => {
+    const order = await create(uniquePhone(), { destination: { address: 'Jl. Panglima Sudirman 21', region_name: 'Lamongan Kota' } });
+    await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'GOING_TO_PICKUP', note: 'catatan internal driver' });
+    const response = await view(order.portal_url);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    expect(data).toMatchObject({ status: 'GOING_TO_PICKUP', invoice: { status: 'DRAFT', total_amount: 14000 }, driver: { name: 'Driver Uji' } });
+    expect(data.invoice.lines.map((line: { kind: string }) => line.kind)).toEqual(['DELIVERY_FEE', 'ADDITIONAL_CHARGE']);
+    expect(data.events.map((event: { status: string }) => event.status)).toEqual(['ASSIGNED', 'GOING_TO_PICKUP']);
+    expect(response.body).not.toMatch(/catatan internal|commission|token_hash|whatsapp|customer_id|driver_id|stateVersion/i);
+  });
+
+  it('rejects unknown, malformed, expired and replaced links with one consistent answer', async () => {
+    const order = await create(uniquePhone());
+    expect((await call('GET', '/public/orders/tidak-valid', null)).statusCode).toBe(400);
+    const unknown = await call('GET', '/public/orders/' + 'A'.repeat(43), null);
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json().error.code).toBe('PORTAL_LINK_INVALID');
+    await resources.db.update(orderPortalLinks).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(orderPortalLinks.orderId, order.id));
+    expect((await view(order.portal_url)).json().error.code).toBe('PORTAL_LINK_INVALID');
+
+    const fresh = await create(uniquePhone());
+    const rotated = (await call('POST', '/driver/orders/' + fresh.id + '/portal-link', driver.token, {})).json().data.portal_url;
+    expect((await view(fresh.portal_url)).statusCode).toBe(404);
+    expect((await view(rotated)).statusCode).toBe(200);
+  });
+
+  it('earns a reward after a full cycle of completed orders and lets the customer claim it once', async () => {
+    const customer = uniquePhone();
+    const orders = [await create(customer), await create(customer), await create(customer)];
+    expect((await call('POST', '/public/orders/' + tokenOf(orders[0]!.portal_url) + '/reward-claim', null, {})).json().error.code).toBe('REWARD_NOT_AVAILABLE');
+    await complete(orders[0]!.id);
+    await complete(orders[1]!.id);
+    expect((await view(orders[1]!.portal_url)).json().data.reward).toMatchObject({ available: null, progress: { orders_in_cycle: 2, min_orders: 3 } });
+    await complete(orders[2]!.id);
+
+    const earned = (await view(orders[2]!.portal_url)).json().data.reward;
+    expect(earned.available.amount).toBe(3000);
+    const claim = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', null, {});
+    expect(claim.statusCode).toBe(200);
+    expect(claim.json().data.summary).toMatchObject({ available: null, claimed: { amount: 3000 } });
+    const again = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', null, {});
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.code).toBe('REWARD_ALREADY_CLAIMED');
+
+    // The reward belongs to the customer, not to one link: any order link of that customer sees the same balance.
+    expect((await view(orders[0]!.portal_url)).json().data.reward.claimed.amount).toBe(3000);
+  });
+
+  it('spends a claimed reward on the next order, shows it on the invoice and gives it back on cancellation', async () => {
+    const customer = uniquePhone();
+    const seed = [await create(customer), await create(customer), await create(customer)];
+    for (const order of seed) await complete(order.id);
+    await call('POST', '/public/orders/' + tokenOf(seed[0]!.portal_url) + '/reward-claim', null, {});
+
+    const quote = await call('POST', '/driver/orders/quote', driver.token, { service_code: 'ED_SEND', tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan Kota', order_count: 1, customer_whatsapp: customer });
+    expect(quote.json().data).toMatchObject({ reward_discount: 3000, total_amount: 11000 });
+    expect(quote.json().data.lines.at(-1)).toMatchObject({ kind: 'DISCOUNT', amount: 3000 });
+
+    const discounted = await create(customer);
+    expect(discounted).toMatchObject({ reward_discount: 3000, total_amount: 11000 });
+    expect(discounted.lines.map((line) => line.kind)).toEqual(['DELIVERY_FEE', 'ADDITIONAL_CHARGE', 'DISCOUNT']);
+    const [redemption] = await resources.db.select().from(rewardRedemptions).where(eq(rewardRedemptions.orderId, discounted.id));
+    expect(redemption).toMatchObject({ status: 'APPLIED', discountAmount: 3000 });
+    expect((await resources.db.select().from(rewards).where(eq(rewards.id, redemption!.rewardId)))[0]!.status).toBe('REDEEMED');
+    expect((await view(discounted.portal_url)).json().data.invoice).toMatchObject({ total_amount: 11000 });
+    expect((await create(customer)).reward_discount).toBe(0);
+
+    await call('POST', '/driver/orders/' + discounted.id + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
+    expect((await resources.db.select().from(rewardRedemptions).where(eq(rewardRedemptions.id, redemption!.id)))[0]!.status).toBe('VOID');
+    expect((await resources.db.select().from(rewards).where(eq(rewards.id, redemption!.rewardId)))[0]!.status).toBe('CLAIMED');
+    expect((await create(customer)).reward_discount).toBe(3000);
+  });
+
+  it('does not re-issue a reward on every order once the threshold is met', async () => {
+    const customer = uniquePhone();
+    const first = [await create(customer), await create(customer), await create(customer)];
+    for (const order of first) await complete(order.id);
+    const extra = await create(customer);
+    await complete(extra.id);
+    const issued = await resources.db.select().from(rewards).where(eq(rewards.sourceOrderId, extra.id));
+    expect(issued).toHaveLength(0);
+    const all = (await view(extra.portal_url)).json().data.reward;
+    expect(all.available.amount).toBe(3000);
+    expect(all.progress.orders_in_cycle).toBe(1);
+  });
+
+  it('accepts one rating per completed order and keeps it on the driver profile', async () => {
+    const order = await create(uniquePhone());
+    const path = '/public/orders/' + tokenOf(order.portal_url) + '/rating';
+    const early = await call('POST', path, null, { score: 5 });
+    expect(early.statusCode).toBe(422);
+    expect((await view(order.portal_url)).json().data.rating.can_rate).toBe(false);
+    await complete(order.id);
+    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: true, score: null });
+    expect((await call('POST', path, null, { score: 0 })).statusCode).toBe(400);
+    expect((await call('POST', path, null, { score: 6 })).statusCode).toBe(400);
+    expect((await call('POST', path, null, { score: 4, extra: 'x' })).statusCode).toBe(400);
+    const ok = await call('POST', path, null, { score: 4, review: 'Cepat dan ramah' });
+    expect(ok.statusCode).toBe(200);
+    const twice = await call('POST', path, null, { score: 1 });
+    expect(twice.statusCode).toBe(409);
+    expect(twice.json().error.code).toBe('RATING_ALREADY_SUBMITTED');
+    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: false, score: 4 });
+    const [row] = await resources.db.select().from(drivers).where(eq(drivers.id, driver.driverId));
+    expect((row!.ratingSummary as { count: number }).count).toBeGreaterThanOrEqual(1);
+    const home = (await call('GET', '/driver/home', driver.token)).json().data.driver;
+    expect(home.rating).toBeGreaterThan(0);
+    expect(home.completed_order_count).toBeGreaterThan(0);
+  });
+
+  it('never lets a cancelled order collect a rating', async () => {
+    const order = await create(uniquePhone());
+    await call('POST', '/driver/orders/' + order.id + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
+    expect((await call('POST', '/public/orders/' + tokenOf(order.portal_url) + '/rating', null, { score: 5 })).statusCode).toBe(422);
+    const data = (await view(order.portal_url)).json().data;
+    expect(data).toMatchObject({ status: 'CANCELLED', cancellation: { fee: 0 } });
+  });
+});

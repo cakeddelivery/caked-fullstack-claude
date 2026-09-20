@@ -1,0 +1,239 @@
+import { randomUUID } from 'node:crypto';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
+import { z } from 'zod';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { driverChangeRequests, driverDocuments, drivers, driverVehicles, fileAssets, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { withIdempotency } from '../../shared/idempotency.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
+import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { safeHash } from '../../shared/security.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { authorize } from '../rbac/policy.js';
+import { requireOwnDriver } from './access.js';
+import { applyBidStatus } from './operations.js';
+
+const photo = z.string().min(64).max(900_000);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(value + 'T00:00:00Z')), 'invalid date');
+const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
+
+/** Everything a driver may ask to change. Identity fields (name, NIK, WhatsApp, birth date) are never self-service. */
+export const changeRequestSchema = z.object({
+  email: z.string().trim().email().max(160).optional(),
+  education: text(60).optional(),
+  address_text: text(500, 5).optional(),
+  region_name: text(120, 2).optional(),
+  bank_name: text(80, 2).optional(),
+  bank_account_number: z.string().trim().regex(/^\d{5,30}$/).optional(),
+  vehicle_brand_model: text(120, 2).optional(),
+  plate_number: z.string().trim().toUpperCase().regex(/^[A-Z0-9 ]{3,12}$/).optional(),
+  vehicle_year: z.number().int().min(1990).max(new Date().getUTCFullYear() + 1).optional(),
+  selfie_photo: photo.optional(),
+  sim_photo: photo.optional(),
+  sim_expires_on: isoDate.optional(),
+  stnk_photo: photo.optional(),
+  stnk_expires_on: isoDate.optional(),
+  vehicle_photo: photo.optional(),
+}).strict().superRefine((value, context) => {
+  const today = businessDate();
+  if (Object.keys(value).length === 0) context.addIssue({ code: 'custom', path: ['email'], message: 'Tidak ada perubahan.' });
+  if (Boolean(value.bank_name) !== Boolean(value.bank_account_number)) context.addIssue({ code: 'custom', path: ['bank_account_number'], message: 'Nama bank dan nomor rekening diisi bersamaan.' });
+  if (value.sim_photo && !value.sim_expires_on) context.addIssue({ code: 'custom', path: ['sim_expires_on'], message: 'Isi masa berlaku SIM.' });
+  if (value.stnk_photo && !value.stnk_expires_on) context.addIssue({ code: 'custom', path: ['stnk_expires_on'], message: 'Isi masa berlaku STNK.' });
+  if (value.sim_expires_on && !value.sim_photo) context.addIssue({ code: 'custom', path: ['sim_photo'], message: 'Unggah foto SIM baru bersama masa berlakunya.' });
+  if (value.stnk_expires_on && !value.stnk_photo) context.addIssue({ code: 'custom', path: ['stnk_photo'], message: 'Unggah foto STNK baru bersama masa berlakunya.' });
+  if (value.sim_expires_on && value.sim_expires_on <= today) context.addIssue({ code: 'custom', path: ['sim_expires_on'], message: 'SIM sudah kedaluwarsa.' });
+  if (value.stnk_expires_on && value.stnk_expires_on <= today) context.addIssue({ code: 'custom', path: ['stnk_expires_on'], message: 'STNK sudah kedaluwarsa.' });
+});
+export type ChangeRequestInput = z.infer<typeof changeRequestSchema>;
+
+const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') });
+const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(500).optional() }).strict().refine((value) => value.decision === 'APPROVE' || (value.note?.length ?? 0) >= 3, { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
+const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
+
+type DocType = 'SELFIE' | 'SIM' | 'STNK' | 'VEHICLE_PHOTO';
+type StoredChanges = {
+  profile?: Record<string, string>;
+  bank?: { bank_name: string; bank_account_number: string };
+  vehicle?: { brand_model?: string; plate_number?: string; manufacture_year?: number };
+  documents?: { type: DocType; file_id: string; expires_on?: string }[];
+};
+
+const CATEGORY_LABEL: Record<string, string> = { PROFILE: 'Data pribadi', BANK: 'Rekening', VEHICLE: 'Kendaraan', DOCUMENT: 'Dokumen' };
+
+export function createDriverChangeService(db: Database, storage: FileStorage) {
+  async function snapshot(store: Database | Transaction, driverId: string) {
+    const [driver] = await store.select().from(drivers).where(eq(drivers.id, driverId));
+    const [vehicle] = await store.select().from(driverVehicles).where(eq(driverVehicles.driverId, driverId)).limit(1);
+    const documents = await store.select({ type: driverDocuments.docType, file_id: driverDocuments.fileAssetId, expires_on: driverDocuments.expiresOn }).from(driverDocuments).where(eq(driverDocuments.driverId, driverId));
+    return {
+      profile: { email: driver?.email ?? null, education: driver?.education ?? null, address_text: driver?.addressText ?? null, region_name: driver?.regionName ?? null },
+      bank: { bank_name: driver?.bankName ?? null, bank_account_number: driver?.bankAccountNumber ? '••••' + driver.bankAccountNumber.slice(-4) : null },
+      vehicle: vehicle ? { brand_model: vehicle.brandModel, plate_number: vehicle.plateNumber, manufacture_year: vehicle.manufactureYear } : null,
+      documents,
+    };
+  }
+
+  const view = (row: typeof driverChangeRequests.$inferSelect, reveal = false) => ({
+    id: row.id, status: row.status, categories: row.categories.split(',').map((code) => ({ code, label: CATEGORY_LABEL[code] ?? code })), changes: reveal ? (row.changes as StoredChanges) : maskBank(row.changes as StoredChanges), before: row.before,
+    submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote,
+  });
+  function maskBank(changes: StoredChanges) {
+    return changes.bank ? { ...changes, bank: { bank_name: changes.bank.bank_name, bank_account_number: '••••' + changes.bank.bank_account_number.slice(-4) } } : changes;
+  }
+
+  async function storePhoto(tx: Transaction, data: string, label: string, requestId: string, uploadedBy: string): Promise<string> {
+    const image = decodeImageDataUrl(data, label);
+    const stored = await storage.put(image.bytes, image.extension, 'driver-changes');
+    const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_CHANGE', ownerId: requestId, uploadedBy }).returning({ id: fileAssets.id });
+    return asset!.id;
+  }
+
+  return {
+    // ---- Driver ---------------------------------------------------------------------------------
+    async submit(principal: Principal, input: ChangeRequestInput, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'drivers.changes.submit.own');
+      if (driver.status !== 'ACTIVE') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Perubahan data hanya untuk akun driver yang aktif.');
+      return db.transaction(async (tx) => {
+        await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, driver.id)).for('update');
+        const [pending] = await tx.select({ id: driverChangeRequests.id }).from(driverChangeRequests).where(and(eq(driverChangeRequests.driverId, driver.id), eq(driverChangeRequests.status, 'PENDING')));
+        if (pending) throw new AppError(409, 'CHANGE_REQUEST_PENDING', 'Masih ada permintaan perubahan yang menunggu verifikasi admin.');
+        const id = randomUUID();
+        const changes: StoredChanges = {};
+        const categories: string[] = [];
+        const profile: Record<string, string> = {};
+        for (const key of ['email', 'education', 'address_text', 'region_name'] as const) if (input[key] !== undefined) profile[key] = input[key];
+        if (Object.keys(profile).length) { changes.profile = profile; categories.push('PROFILE'); }
+        if (input.bank_name && input.bank_account_number) { changes.bank = { bank_name: input.bank_name, bank_account_number: input.bank_account_number }; categories.push('BANK'); }
+        const vehicle: NonNullable<StoredChanges['vehicle']> = {};
+        if (input.vehicle_brand_model) vehicle.brand_model = input.vehicle_brand_model;
+        if (input.plate_number) vehicle.plate_number = input.plate_number;
+        if (input.vehicle_year) vehicle.manufacture_year = input.vehicle_year;
+        if (Object.keys(vehicle).length) {
+          // A driver without a vehicle record must provide both the model and the plate, otherwise approval could not create one.
+          const [existingVehicle] = await tx.select({ id: driverVehicles.id }).from(driverVehicles).where(eq(driverVehicles.driverId, driver.id)).limit(1);
+          if (!existingVehicle && !(vehicle.brand_model && vehicle.plate_number)) throw new AppError(400, 'VALIDATION_ERROR', 'Isi merk/tipe dan nomor plat motor bersamaan.', [{ field: vehicle.brand_model ? 'plate_number' : 'vehicle_brand_model', code: 'too_small' }]);
+          changes.vehicle = vehicle;
+          categories.push('VEHICLE');
+        }
+        const documents: NonNullable<StoredChanges['documents']> = [];
+        const docs: [DocType, string | undefined, string | undefined][] = [['SELFIE', input.selfie_photo, undefined], ['SIM', input.sim_photo, input.sim_expires_on], ['STNK', input.stnk_photo, input.stnk_expires_on], ['VEHICLE_PHOTO', input.vehicle_photo, undefined]];
+        for (const [type, data, expires] of docs) {
+          if (!data) continue;
+          documents.push({ type, file_id: await storePhoto(tx, data, type.toLowerCase(), id, actor.user.id), ...(expires ? { expires_on: expires } : {}) });
+        }
+        if (documents.length) { changes.documents = documents; categories.push('DOCUMENT'); }
+        const before = await snapshot(tx, driver.id);
+        const [created] = await tx.insert(driverChangeRequests).values({ id, driverId: driver.id, categories: categories.join(','), changes, before }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.change_requested', entityType: 'driver_change_request', entityId: id, after: { categories } });
+        return view(created!);
+      });
+    },
+
+    async ownList(principal: Principal, query: { limit: number; cursor?: string | undefined }) {
+      const { driver } = await requireOwnDriver(db, principal, 'drivers.changes.submit.own');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(driverChangeRequests).where(and(eq(driverChangeRequests.driverId, driver.id), cursor ? or(lt(driverChangeRequests.submittedAt, new Date(cursor.t)), and(eq(driverChangeRequests.submittedAt, new Date(cursor.t)), lt(driverChangeRequests.id, cursor.id))) : undefined))
+        .orderBy(desc(driverChangeRequests.submittedAt), desc(driverChangeRequests.id)).limit(query.limit + 1);
+      return pageOf(rows.map((row) => view(row)), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+    },
+
+    // ---- Admin ----------------------------------------------------------------------------------
+    async list(principal: Principal, query: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.changes.review');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ row: driverChangeRequests, driver_code: drivers.driverCode, full_name: users.displayName }).from(driverChangeRequests)
+        .innerJoin(drivers, eq(drivers.id, driverChangeRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(eq(driverChangeRequests.status, query.status), cursor ? or(lt(driverChangeRequests.submittedAt, new Date(cursor.t)), and(eq(driverChangeRequests.submittedAt, new Date(cursor.t)), lt(driverChangeRequests.id, cursor.id))) : undefined))
+        .orderBy(desc(driverChangeRequests.submittedAt), desc(driverChangeRequests.id)).limit(query.limit + 1);
+      return pageOf(rows.map((item) => ({ ...view(item.row, true), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+    },
+
+    async detail(principal: Principal, requestId: string) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.changes.review');
+      const [item] = await db.select({ row: driverChangeRequests, driver_code: drivers.driverCode, full_name: users.displayName }).from(driverChangeRequests)
+        .innerJoin(drivers, eq(drivers.id, driverChangeRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(eq(driverChangeRequests.id, requestId));
+      if (!item) throw new AppError(404, 'NOT_FOUND', 'Permintaan tidak ditemukan.');
+      return { ...view(item.row, true), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name };
+    },
+
+    async review(principal: Principal, changeId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.changes.review');
+        const [row] = await tx.select().from(driverChangeRequests).where(eq(driverChangeRequests.id, changeId)).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Permintaan tidak ditemukan.');
+        if (row.status !== 'PENDING') throw new AppError(409, 'CHANGE_ALREADY_REVIEWED', 'Permintaan ini sudah diproses.', { status: row.status });
+        const now = new Date();
+        if (input.decision === 'APPROVE') {
+          const changes = row.changes as StoredChanges;
+          const patch: Partial<typeof drivers.$inferInsert> = { updatedAt: now };
+          if (changes.profile?.email !== undefined) patch.email = changes.profile.email;
+          if (changes.profile?.education !== undefined) patch.education = changes.profile.education;
+          if (changes.profile?.address_text !== undefined) patch.addressText = changes.profile.address_text;
+          if (changes.profile?.region_name !== undefined) patch.regionName = changes.profile.region_name;
+          if (changes.bank) { patch.bankName = changes.bank.bank_name; patch.bankAccountNumber = changes.bank.bank_account_number; }
+          await tx.update(drivers).set(patch).where(eq(drivers.id, row.driverId));
+          if (changes.vehicle) {
+            const [existing] = await tx.select().from(driverVehicles).where(eq(driverVehicles.driverId, row.driverId)).limit(1);
+            const values = { ...(changes.vehicle.brand_model ? { brandModel: changes.vehicle.brand_model } : {}), ...(changes.vehicle.plate_number ? { plateNumber: changes.vehicle.plate_number } : {}), ...(changes.vehicle.manufacture_year ? { manufactureYear: changes.vehicle.manufacture_year } : {}) };
+            if (existing) await tx.update(driverVehicles).set({ ...values, updatedAt: now }).where(eq(driverVehicles.id, existing.id));
+            else if (changes.vehicle.brand_model && changes.vehicle.plate_number) await tx.insert(driverVehicles).values({ driverId: row.driverId, brandModel: changes.vehicle.brand_model, plateNumber: changes.vehicle.plate_number, ...(changes.vehicle.manufacture_year ? { manufactureYear: changes.vehicle.manufacture_year } : {}) });
+          }
+          for (const doc of changes.documents ?? []) {
+            const [existing] = await tx.select().from(driverDocuments).where(and(eq(driverDocuments.driverId, row.driverId), eq(driverDocuments.docType, doc.type)));
+            if (existing) await tx.update(driverDocuments).set({ fileAssetId: doc.file_id, expiresOn: doc.expires_on ?? existing.expiresOn, verificationStatus: 'VERIFIED' }).where(eq(driverDocuments.id, existing.id));
+            else await tx.insert(driverDocuments).values({ driverId: row.driverId, docType: doc.type, fileAssetId: doc.file_id, expiresOn: doc.expires_on ?? null });
+          }
+        }
+        const [updated] = await tx.update(driverChangeRequests).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null }).where(eq(driverChangeRequests.id, row.id)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'APPROVE' ? 'driver.change_approved' : 'driver.change_rejected', entityType: 'driver_change_request', entityId: row.id, before: { status: 'PENDING' }, after: { status: updated!.status, categories: row.categories } });
+        return view(updated!);
+      });
+    },
+
+    /** Account status and BPJSTK enrolment. Suspending also ends the shift so a blocked driver cannot stay ON BID. */
+    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; reason: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.manage');
+        const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
+        if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+        if (input.status && input.status !== 'ACTIVE' && driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan atau batalkan order aktif driver sebelum menonaktifkan akun.', { active_orders: driver.currentActiveOrderCount });
+        const patch: Partial<typeof drivers.$inferInsert> = { updatedAt: new Date() };
+        if (input.status) patch.status = input.status;
+        if (input.bpjstk_active !== undefined) patch.bpjstkActive = input.bpjstk_active;
+        const [updated] = await tx.update(drivers).set(patch).where(eq(drivers.id, driverId)).returning();
+        if (input.status && input.status !== 'ACTIVE' && driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driverId, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Akun ' + input.status + ': ' + input.reason });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.managed', entityType: 'driver', entityId: driverId, before: { status: driver.status, bpjstk_active: driver.bpjstkActive }, after: { status: updated!.status, bpjstk_active: updated!.bpjstkActive, reason: input.reason } });
+        return { id: updated!.id, status: updated!.status, bpjstk_active: updated!.bpjstkActive };
+      });
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerDriverChangeRoutes(app: FastifyInstance, db: Database, storage: FileStorage, authenticate: Authenticate) {
+  const service = createDriverChangeService(db, storage);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
+  const id = (params: unknown, name: string): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
+
+  app.post('/api/v1/driver/profile-changes', { bodyLimit: 4_500_000 }, async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = changeRequestSchema.parse(request.body);
+    const key = typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined;
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/driver/profile-changes', key, payload: safeHash(JSON.stringify(input)) }, async () => ({ status: 201, body: envelope(request, await service.submit(principal, input, request.id)) }));
+    if (result.replayed) reply.header('idempotent-replayed', 'true');
+    return reply.code(result.status).send(result.body);
+  });
+  app.get('/api/v1/driver/profile-changes', async (request) => paged(request, await service.ownList(await authenticate(request), pageQuery.parse(request.query))));
+
+  app.get('/api/v1/admin/driver-changes', async (request) => paged(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
+  app.get('/api/v1/admin/driver-changes/:change_id', async (request) => envelope(request, await service.detail(await authenticate(request), id(request.params, 'change_id'))));
+  app.post('/api/v1/admin/driver-changes/:change_id/review', async (request) => envelope(request, await service.review(await authenticate(request), id(request.params, 'change_id'), reviewSchema.parse(request.body), request.id)));
+  app.patch('/api/v1/admin/drivers/:driver_id', async (request) => envelope(request, await service.manageDriver(await authenticate(request), id(request.params, 'driver_id'), driverPatchSchema.parse(request.body), request.id)));
+}

@@ -1,0 +1,131 @@
+import { describe, expect, it } from 'vitest';
+import { computeQuote, ceilToThousand, type ChargeRule, type PricingRules, type QuoteInput, type Rate } from '../src/modules/pricing/quote.js';
+import { regionKey } from '../src/modules/master/region.js';
+
+const rate = (name: string, type: 'LAMKOT' | 'NO_LAMKOT', amount: number): Rate => ({ id: name + '-' + type, regionKey: regionKey(name), regionName: name, tariffType: type, amount });
+const RATES: Rate[] = [
+  rate('Lamongan Kota', 'LAMKOT', 10000), rate('Deket', 'LAMKOT', 12000), rate('Babat', 'NO_LAMKOT', 15000), rate('Paciran', 'NO_LAMKOT', 20000),
+  rate('Sukodadi', 'NO_LAMKOT', 8000), rate('Sukodono Barat', 'LAMKOT', 9000), rate('Sukodono Timur', 'LAMKOT', 9500),
+];
+
+const charge = (code: ChargeRule['code'], over: Partial<ChargeRule> = {}): ChargeRule => ({ code, name: code, calculation: 'RATIO', ratioPercent: 0, minimumAmount: 0, fixedAmount: null, thresholdAmount: null, active: true, ...over });
+const CHARGES: PricingRules['charges'] = {
+  ORDER: charge('ORDER', { name: 'Biaya per order', ratioPercent: 30, minimumAmount: 4000 }),
+  EXTRA_STOP: charge('EXTRA_STOP', { name: 'Tambah tempat', calculation: 'FIXED', fixedAmount: 4000 }),
+  WAITING: charge('WAITING', { name: 'Waktu tunggu', calculation: 'FIXED', fixedAmount: 5000 }),
+  NIGHT: charge('NIGHT', { name: 'Charge malam', ratioPercent: 20, thresholdAmount: 20000 }),
+  RAIN: charge('RAIN', { name: 'Charge hujan', ratioPercent: 30, minimumAmount: 3000 }),
+  OUT_OF_OPERATION: charge('OUT_OF_OPERATION', { name: 'Luar operasional', ratioPercent: 30, minimumAmount: 5000 }),
+  ROUND_TRIP: charge('ROUND_TRIP', { name: 'Pulang-pergi', ratioPercent: 50, minimumAmount: 4000 }),
+};
+const rules = (over: Partial<PricingRules['service']> = {}, commission = 15): PricingRules => ({
+  service: { id: 's1', code: 'ED_SEND', name: 'Ed Send', fareRatio: 1, minimumFare: 0, sameDirectionSurcharge: 4000, active: true, ...over },
+  commission: { ruleId: 'c1', percent: commission }, charges: { ...CHARGES },
+});
+const input = (over: Partial<QuoteInput> = {}): QuoteInput => ({
+  tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan Kota', order_count: 0, extra_stops: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false, ...over,
+});
+
+describe('pricing: region names', () => {
+  it('ignores case, accents, punctuation and a trailing tariff label', () => {
+    expect(regionKey('  Lamongan   Kôta ')).toBe('lamongan kota');
+    expect(regionKey('Babat - No Lamkot')).toBe('babat');
+    expect(regionKey('Babat (Lamkot)')).toBe('babat');
+    expect(regionKey('Sub-Distrik/Timur')).toBe('sub distrik timur');
+  });
+  it('rounds any positive amount up to the next thousand', () => {
+    expect([ceilToThousand(0), ceilToThousand(1), ceilToThousand(1000), ceilToThousand(1001), ceilToThousand(12500)]).toEqual([0, 1000, 1000, 2000, 13000]);
+  });
+});
+
+describe('pricing: delivery fee', () => {
+  it('uses the destination LAMKOT tariff as is', () => {
+    const quote = computeQuote(input(), RATES, rules());
+    expect(quote.deliveryFee).toBe(10000);
+    expect(quote.additionalCharge).toBe(0);
+    expect(quote.lines).toEqual([{ kind: 'DELIVERY_FEE', code: 'DELIVERY_FEE', label: 'Ongkos kirim', amount: 10000 }]);
+  });
+  it('applies the service ratio, then the minimum, then rounds up', () => {
+    expect(computeQuote(input(), RATES, rules({ fareRatio: 1.25, minimumFare: 8000 })).deliveryFee).toBe(13000);
+    expect(computeQuote(input(), RATES, rules({ fareRatio: 0.5, minimumFare: 8000 })).deliveryFee).toBe(8000);
+  });
+  it('prices NO LAMKOT by route: SEARAH, SEJALAN (with service surcharge) and BEDA ARAH', () => {
+    const base = { tariff_type: 'NO_LAMKOT' as const, origin_region: 'Sukodadi', destination_region: 'Babat' };
+    expect(computeQuote(input({ ...base, route: 'SEARAH' }), RATES, rules()).deliveryFee).toBe(19000);
+    expect(computeQuote(input({ ...base, route: 'SEJALAN' }), RATES, rules()).deliveryFee).toBe(19000);
+    expect(computeQuote(input({ ...base, route: 'SEJALAN' }), RATES, rules({ sameDirectionSurcharge: 0 })).deliveryFee).toBe(15000);
+    expect(computeQuote(input({ ...base, route: 'BEDA_ARAH' }), RATES, rules()).deliveryFee).toBe(23000);
+  });
+  it('uses a lone NO LAMKOT side as the basis while the order stays LAMKOT', () => {
+    expect(computeQuote(input({ destination_region: 'Paciran' }), RATES, rules()).deliveryFee).toBe(20000);
+    expect(computeQuote(input({ origin_region: 'Paciran', destination_region: 'Lamongan Kota' }), RATES, rules()).deliveryFee).toBe(20000);
+    expect(computeQuote(input({ origin_region: 'Paciran', destination_region: 'Babat', route: 'BEDA_ARAH' }), RATES, rules()).deliveryFee).toBe(35000);
+  });
+  it('honours an explicit tariff type hint when a region has both', () => {
+    const both = [...RATES, rate('Deket', 'NO_LAMKOT', 30000)];
+    expect(computeQuote(input({ destination_region: 'Deket' }), both, rules()).deliveryFee).toBe(12000);
+    expect(computeQuote(input({ destination_region: 'Deket', destination_tariff_type: 'NO_LAMKOT' }), both, rules()).deliveryFee).toBe(30000);
+  });
+  it('matches partial names only when exactly one tariff fits', () => {
+    expect(computeQuote(input({ destination_region: 'Sukodadi Timur' }), RATES, rules({}, 15)).deliveryFee).toBe(8000);
+    expect(() => computeQuote(input({ destination_region: 'Sukodono' }), RATES, rules())).toThrowError(expect.objectContaining({ code: 'REGION_AMBIGUOUS' }));
+  });
+  it('refuses to price what it cannot price', () => {
+    expect(() => computeQuote(input({ destination_region: 'Surabaya' }), RATES, rules())).toThrowError(expect.objectContaining({ code: 'REGION_NOT_PRICED' }));
+    expect(() => computeQuote(input({ tariff_type: 'NO_LAMKOT', destination_region: 'Babat' }), RATES, rules())).toThrowError(expect.objectContaining({ code: 'ORIGIN_REGION_REQUIRED' }));
+    expect(() => computeQuote(input({ tariff_type: 'NO_LAMKOT', origin_region: 'Lamongan Kota', destination_region: 'Babat' }), RATES, rules())).toThrowError(expect.objectContaining({ code: 'ORIGIN_REGION_REQUIRED' }));
+    expect(() => computeQuote(input(), RATES, rules({ active: false }))).toThrowError(expect.objectContaining({ code: 'SERVICE_INACTIVE' }));
+  });
+});
+
+describe('pricing: additional charges', () => {
+  it('charges per order at the ratio, with the minimum and rounding up', () => {
+    expect(computeQuote(input({ destination_region: 'Paciran', order_count: 1 }), RATES, rules()).additionalCharge).toBe(6000);
+    expect(computeQuote(input({ destination_region: 'Sukodadi', order_count: 1 }), RATES, rules()).additionalCharge).toBe(4000);
+    expect(computeQuote(input({ destination_region: 'Babat', order_count: 1 }), RATES, rules()).additionalCharge).toBe(5000);
+    expect(computeQuote(input({ order_count: 0 }), RATES, rules()).additionalCharge).toBe(0);
+  });
+  it('charges extra stops and waiting time in 30 minute blocks after the first block', () => {
+    expect(computeQuote(input({ extra_stops: 2 }), RATES, rules()).additionalCharge).toBe(8000);
+    const waiting = (minutes: number) => computeQuote(input({ waiting_minutes: minutes }), RATES, rules()).additionalCharge;
+    expect([waiting(0), waiting(29), waiting(30), waiting(59), waiting(60), waiting(95)]).toEqual([0, 0, 0, 0, 5000, 10000]);
+  });
+  it('applies the night charge only from the ongkir threshold', () => {
+    expect(computeQuote(input({ destination_region: 'Paciran', night: true }), RATES, rules()).additionalCharge).toBe(4000);
+    expect(computeQuote(input({ destination_region: 'Babat', night: true }), RATES, rules()).additionalCharge).toBe(0);
+  });
+  it('applies rain, out-of-operation and round-trip charges with their own ratio and minimum', () => {
+    const quote = computeQuote(input({ destination_region: 'Paciran', rain: true, out_of_operation: true, round_trip: true }), RATES, rules());
+    expect(quote.lines.filter((line) => line.kind === 'ADDITIONAL_CHARGE').map((line) => [line.code, line.amount])).toEqual([['RAIN', 6000], ['OUT_OF_OPERATION', 6000], ['ROUND_TRIP', 10000]]);
+    expect(computeQuote(input({ destination_region: 'Sukodadi', rain: true, out_of_operation: true, round_trip: true }), RATES, rules()).additionalCharge).toBe(3000 + 5000 + 4000);
+  });
+  it('skips a charge the Owner switched off and lists only what was applied', () => {
+    const off = rules();
+    off.charges.RAIN = { ...off.charges.RAIN!, active: false };
+    const quote = computeQuote(input({ destination_region: 'Paciran', rain: true, extra_stops: 1 }), RATES, off);
+    expect(quote.additionalCharge).toBe(4000);
+    expect(quote.lines.map((line) => line.code)).toEqual(['DELIVERY_FEE', 'EXTRA_STOP']);
+  });
+  it('adds everything up for a full order', () => {
+    const quote = computeQuote(input({ destination_region: 'Paciran', order_count: 2, extra_stops: 1, waiting_minutes: 95, night: true, rain: true, round_trip: true }), RATES, rules());
+    expect(quote.deliveryFee).toBe(20000);
+    expect(quote.additionalCharge).toBe(6000 + 4000 + 10000 + 4000 + 6000 + 10000);
+    expect(quote.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(quote.deliveryFee + quote.additionalCharge);
+  });
+});
+
+describe('pricing: commission and snapshot', () => {
+  it('takes the commission from the delivery fee only, per service rule', () => {
+    expect(computeQuote(input({ destination_region: 'Paciran', order_count: 1 }), RATES, rules({}, 15)).commissionAmount).toBe(3000);
+    expect(computeQuote(input({ destination_region: 'Babat' }), RATES, rules({}, 12.5)).commissionAmount).toBe(1875);
+    expect(computeQuote(input(), RATES, rules({}, 0)).commissionAmount).toBe(0);
+  });
+  it('records the rules used so later edits never change a priced order', () => {
+    const quote = computeQuote(input({ destination_region: 'Babat', order_count: 1 }), RATES, rules({ fareRatio: 1.1 }, 15));
+    expect(quote.snapshot).toMatchObject({
+      service: { code: 'ED_SEND', fare_ratio: 1.1 }, base_amount: 15000, delivery_fee: 17000,
+      rates: { destination: { region: 'Babat', tariff_type: 'NO_LAMKOT', amount: 15000 } }, commission: { percent: 15, amount: 2550 },
+    });
+    expect((quote.snapshot.charges as { code: string }[]).map((item) => item.code)).toEqual(['ORDER']);
+  });
+});

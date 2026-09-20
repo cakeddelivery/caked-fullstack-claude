@@ -1,0 +1,107 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { driverAttendance, driverStatusEvents, setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+
+describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and loyalty settings', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let ops: { userId: string; token: string };
+  let owner: { userId: string; token: string };
+  let ownerPlain: { userId: string; token: string };
+
+  const call = (method: 'GET' | 'POST' | 'PUT', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    areaId = await createArea(resources.db, 'INS');
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3012));
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Insight');
+    owner = await createActor(resources.db, 'OWNER', 'Owner Insight', { type: 'GLOBAL' }, { elevated: true });
+    ownerPlain = await createActor(resources.db, 'OWNER', 'Owner Biasa');
+    // The shared test database survives between runs, so start from the default configuration.
+    await call('PUT', '/admin/rating-config', owner.token, { period_days: 30, weight_customer: 40, weight_performance: 35, weight_professional: 25, target_on_bid_days: 20, target_orders: 150, status: 'ACTIVE' });
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('scores a driver over the configured period with neutral values when there is no data', async () => {
+    const fresh = await createDriver(resources.db, areaId);
+    const empty = (await call('GET', '/driver/rating', fresh.token)).json().data;
+    // customer 3.0 neutral, performance 0.25*2.5 = 0.625, professional 2.5 => (40*3 + 35*0.625 + 25*2.5) / 100 = 2.04
+    expect(empty).toMatchObject({ customer: 3, performance: 0.6, professional: 2.5, score: 2, active: true });
+
+    const driver = await createDriver(resources.db, areaId);
+    await resources.db.insert(driverStatusEvents).values({ driverId: driver.driverId, fromState: 'OFF_BID', toState: 'ON_BID', source: 'DRIVER', occurredAt: new Date() });
+    await resources.db.insert(driverAttendance).values([
+      { driverId: driver.driverId, attendanceType: 'CHECK_IN', businessDate: today(), geofenceStatus: 'DISABLED' },
+      { driverId: driver.driverId, attendanceType: 'CHECK_OUT', businessDate: today(), geofenceStatus: 'DISABLED' },
+    ]);
+    const own = (await call('GET', '/driver/rating', driver.token)).json().data;
+    expect(own.counts).toMatchObject({ on_bid_days: 1, attendance_days: 1, attendance_complete_days: 1, completed_orders: 0 });
+    expect(own.professional).toBe(3.8); // 0.5 * 5 (complete attendance) + 0.5 * 2.5 (no orders)
+    expect((await call('GET', '/driver/rating', ops.token)).statusCode).toBe(403);
+  });
+
+  it('lists driver scores and customer reviews for admins only', async () => {
+    const scores = await call('GET', '/admin/ratings/drivers?limit=5', ops.token);
+    expect(scores.statusCode).toBe(200);
+    expect(scores.json().data[0]).toMatchObject({ driver_code: expect.stringMatching(/^DRE-/), score: expect.any(Number) });
+    const stranger = await createDriver(resources.db, areaId);
+    expect((await call('GET', '/admin/ratings/drivers', stranger.token)).statusCode).toBe(403);
+    expect((await call('GET', '/admin/ratings/reviews', ops.token)).statusCode).toBe(200);
+  });
+
+  it('changes rating and loyalty settings only with verification and validates them', async () => {
+    const body = { period_days: 14, weight_customer: 50, weight_performance: 30, weight_professional: 20, target_on_bid_days: 10, target_orders: 80, status: 'ACTIVE' };
+    expect((await call('PUT', '/admin/rating-config', ops.token, body)).statusCode).toBe(403);
+    expect((await call('PUT', '/admin/rating-config', ownerPlain.token, body)).statusCode).toBe(403);
+    expect((await call('PUT', '/admin/rating-config', owner.token, { ...body, weight_customer: 0, weight_performance: 0, weight_professional: 0 })).statusCode).toBe(400);
+    const saved = await call('PUT', '/admin/rating-config', owner.token, body);
+    expect(saved.json().data).toMatchObject({ period_days: 14, weight_customer: 50 });
+    expect((await call('GET', '/admin/rating-config', ops.token)).json().data.period_days).toBe(14);
+
+    const loyalty = (await call('GET', '/admin/loyalty', ops.token)).json().data;
+    expect(loyalty).toMatchObject({ min_orders: 10, window_days: 90, reward_percent: 10 });
+    const loyaltyBody = { name: 'Gratis ongkir pelanggan setia', min_orders: 10, window_days: 90, reward_percent: 10, round_to: 1000, validity_days: 30, status: 'ACTIVE' };
+    expect((await call('PUT', '/admin/loyalty', ops.token, loyaltyBody)).statusCode).toBe(403);
+    const updated = await call('PUT', '/admin/loyalty', owner.token, loyaltyBody);
+    expect(updated.json().data).toMatchObject({ min_orders: 10, validity_days: 30 });
+    expect((await call('PUT', '/admin/loyalty', owner.token, { ...loyaltyBody, reward_percent: 150 })).statusCode).toBe(400);
+    // Put the shared defaults back so other suites in this database are not affected.
+    await call('PUT', '/admin/rating-config', owner.token, { period_days: 30, weight_customer: 40, weight_performance: 35, weight_professional: 25, target_on_bid_days: 20, target_orders: 150, status: 'ACTIVE' });
+    await call('PUT', '/admin/loyalty', owner.token, { ...loyaltyBody, validity_days: null });
+  });
+
+  it('lists customers with their loyalty progress', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const whatsapp = uniquePhone();
+    const created = await call('POST', '/driver/orders', driver.token, {
+      service_code: 'ED_SEND', customer_name: 'Pak Loyal ' + whatsapp.slice(-4), customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+      destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
+    }, idem());
+    expect(created.statusCode).toBe(201);
+    const before = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp.slice(-6)), ops.token)).json().data[0];
+    expect(before).toMatchObject({ completed_orders: 0, last_order_at: expect.any(String) });
+    for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + created.json().data.id + '/progress', driver.token, { progress_type: step })).statusCode).toBe(200);
+    const listed = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp.slice(-6)), ops.token)).json().data;
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ whatsapp_number: whatsapp, completed_orders: 1, reward: { progress: { orders_in_cycle: 1, min_orders: 10 } } });
+    expect((await call('GET', '/admin/customers', driver.token)).statusCode).toBe(403);
+  });
+});

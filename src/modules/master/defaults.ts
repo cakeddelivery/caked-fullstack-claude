@@ -1,0 +1,61 @@
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Database, Transaction } from '../../db/client.js';
+import { additionalCharges, areas, cancelReasons, commissionRules, operatingHours, rewardRules, serviceTypes } from '../../db/schema.js';
+
+type Store = Database | Transaction;
+
+/** Service catalogue from DATABASE.md §6.3. Ratio and minimum start neutral; the Owner sets real values. */
+export const SERVICE_DEFAULTS = [
+  { code: 'ED_FOOD', name: 'Ed Food', family: 'MARKETPLACE', sameDirectionSurcharge: 4000, sortOrder: 1 },
+  { code: 'ED_BIKE', name: 'Ed Bike', family: 'RIDE', sameDirectionSurcharge: 0, sortOrder: 2 },
+  { code: 'ED_SEND', name: 'Ed Send', family: 'DELIVERY', sameDirectionSurcharge: 4000, sortOrder: 3 },
+  { code: 'ED_SHOP', name: 'Ed Shop', family: 'MARKETPLACE', sameDirectionSurcharge: 4000, sortOrder: 4 },
+  { code: 'ED_CAR', name: 'Ed Car', family: 'RIDE', sameDirectionSurcharge: 0, sortOrder: 5 },
+] as const;
+
+/**
+ * Charge and commission starting values carried over from the legacy application's built-in defaults
+ * (Transaksi.js). They are data, not code: the Owner can change every one without a release.
+ */
+export const CHARGE_DEFAULTS = [
+  { code: 'ORDER', name: 'Biaya per order', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 4000, fixedAmount: null, thresholdAmount: null },
+  { code: 'EXTRA_STOP', name: 'Tambah tempat', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 4000, thresholdAmount: null },
+  { code: 'WAITING', name: 'Waktu tunggu (per 30 menit)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 5000, thresholdAmount: null },
+  { code: 'NIGHT', name: 'Charge malam', calculation: 'RATIO', ratioPercent: '20', minimumAmount: 0, fixedAmount: null, thresholdAmount: 20000 },
+  { code: 'RAIN', name: 'Charge hujan', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 3000, fixedAmount: null, thresholdAmount: null },
+  { code: 'OUT_OF_OPERATION', name: 'Luar jam operasional', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 5000, fixedAmount: null, thresholdAmount: null },
+  { code: 'ROUND_TRIP', name: 'Pulang-pergi (PP)', calculation: 'RATIO', ratioPercent: '50', minimumAmount: 4000, fixedAmount: null, thresholdAmount: null },
+] as const;
+
+export const DEFAULT_COMMISSION_PERCENT = '15';
+
+/** Loyalty program values from the legacy app (10 orders in 90 days earns 10% of ongkir). Validity is left open until the Owner sets it. */
+export const LOYALTY_DEFAULT = { code: 'FREE_SHIPPING_LOYALTY', name: 'Gratis ongkir pelanggan setia', minOrders: 10, windowDays: 90, rewardPercent: '10', roundTo: 1000 } as const;
+
+/** Structured cancellation reasons (AGENTS.md §5.5). Only "Lokasi tidak ditemukan" carries a fee: 100% of the ongkir. */
+export const CANCEL_REASON_DEFAULTS = [
+  { code: 'LOCATION_NOT_FOUND', label: 'Lokasi tidak ditemukan', feePercent: 100, sortOrder: 1 },
+  { code: 'CUSTOMER_NOT_RESPONDING', label: 'Customer tidak merespons', feePercent: 0, sortOrder: 2 },
+  { code: 'CUSTOMER_CHANGED_MIND', label: 'Customer membatalkan pesanan', feePercent: 0, sortOrder: 3 },
+  { code: 'MERCHANT_CLOSED', label: 'Toko atau merchant tutup', feePercent: 0, sortOrder: 4 },
+  { code: 'VEHICLE_ISSUE', label: 'Kendala kendaraan driver', feePercent: 0, sortOrder: 5 },
+  { code: 'OTHER', label: 'Alasan lain (wajib dijelaskan)', feePercent: 0, sortOrder: 6 },
+] as const;
+
+/** Idempotent: creates whatever is missing and never overwrites what an admin has edited. */
+export async function ensureMasterDefaults(store: Store): Promise<void> {
+  for (const item of SERVICE_DEFAULTS) {
+    await store.insert(serviceTypes).values({ code: item.code, name: item.name, serviceFamily: item.family, sameDirectionSurcharge: item.sameDirectionSurcharge, sortOrder: item.sortOrder }).onConflictDoNothing({ target: serviceTypes.code });
+  }
+  for (const item of CHARGE_DEFAULTS) await store.insert(additionalCharges).values(item).onConflictDoNothing({ target: additionalCharges.code });
+  await store.insert(rewardRules).values(LOYALTY_DEFAULT).onConflictDoNothing({ target: rewardRules.code });
+  for (const item of CANCEL_REASON_DEFAULTS) await store.insert(cancelReasons).values(item).onConflictDoNothing({ target: cancelReasons.code });
+  const services = await store.select({ id: serviceTypes.id }).from(serviceTypes);
+  for (const service of services) {
+    const [active] = await store.select({ id: commissionRules.id }).from(commissionRules).where(and(eq(commissionRules.serviceTypeId, service.id), eq(commissionRules.status, 'ACTIVE')));
+    if (!active) await store.insert(commissionRules).values({ serviceTypeId: service.id, percent: DEFAULT_COMMISSION_PERCENT });
+  }
+  for (const area of await store.select({ id: areas.id }).from(areas).where(isNull(areas.deletedAt))) {
+    await store.insert(operatingHours).values({ areaId: area.id }).onConflictDoNothing({ target: operatingHours.areaId });
+  }
+}

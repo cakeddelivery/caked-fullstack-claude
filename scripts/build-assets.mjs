@@ -1,0 +1,20 @@
+import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+
+// Compiled web modules keep their folder layout so relative ES imports resolve under /assets.
+const source = 'dist/src/web';
+const target = 'public/assets';
+await mkdir(target, { recursive: true });
+for (const stale of ['ui', 'views', 'shell']) await rm(join(target, stale), { recursive: true, force: true });
+await rm(join(target, 'orders.js'), { force: true });
+
+async function copyScripts(directory) {
+  for (const entry of await readdir(join(source, directory), { withFileTypes: true })) {
+    const relative = join(directory, entry.name);
+    if (entry.isDirectory()) { await mkdir(join(target, relative), { recursive: true }); await copyScripts(relative); }
+    else if (entry.name.endsWith('.js')) await copyFile(join(source, relative), join(target, relative));
+  }
+}
+await copyScripts('');
+for (const file of ['tokens.css', 'auth.css', 'ui.css']) await copyFile('src/web/' + file, join(target, file));
+console.info('Web assets built: portal mitra, owner access, customer portal.');

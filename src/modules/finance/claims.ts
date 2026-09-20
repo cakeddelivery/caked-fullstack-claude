@@ -1,0 +1,143 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { drivers, fileAssets, orders, payments, transferClaims, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { withIdempotency } from '../../shared/idempotency.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
+import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { authorize } from '../rbac/policy.js';
+
+type ClaimItem = { order_id: string; order_code: string; amount: number };
+
+const claimSchema = z.object({ order_ids: z.array(z.string().uuid()).min(1).max(50) }).strict().refine((value) => new Set(value.order_ids).size === value.order_ids.length, { message: 'Order duplikat.', path: ['order_ids'] });
+const reviewSchema = z.object({ decision: z.enum(['PAY', 'REJECT']), proof: z.string().min(64).max(1_400_000).optional(), note: z.string().trim().max(300).optional() }).strict()
+  .superRefine((value, context) => {
+    if (value.decision === 'PAY' && !value.proof) context.addIssue({ code: 'custom', path: ['proof'], message: 'Bukti pembayaran ke driver wajib diunggah.' });
+    if (value.decision === 'REJECT' && (value.note?.length ?? 0) < 3) context.addIssue({ code: 'custom', path: ['note'], message: 'Alasan penolakan wajib diisi.' });
+  });
+const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'PAID_OUT', 'REJECTED']).optional() });
+
+/** What Cak Ed owes the driver for a transfer order: delivery fee, charges and the goods the driver bought. Commission was already taken from the saldo at completion. */
+const payout = (row: { delivery: number; additional: number; products: number }) => row.delivery + row.additional + row.products;
+
+export function createClaimService(db: Database, storage: FileStorage) {
+  const view = (row: typeof transferClaims.$inferSelect) => ({
+    id: row.id, claim_number: row.claimNumber, status: row.status, total_amount: row.totalAmount, items: row.items as ClaimItem[], submitted_at: row.submittedAt,
+    reviewed_at: row.reviewedAt, review_note: row.reviewNote, pay_proof_file_id: row.payProofAssetId,
+  });
+
+  async function nextNumber(tx: Transaction): Promise<string> {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('code:KTF'))`);
+    const stamp = businessDate().replaceAll('-', '').slice(2);
+    const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(transferClaims).where(sql`${transferClaims.claimNumber} like ${'KTF-' + stamp + '-%'}`);
+    return 'KTF-' + stamp + '-' + String((row?.total ?? 0) + 1).padStart(4, '0');
+  }
+
+  return {
+    async eligible(principal: Principal) {
+      const { driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
+      const rows = await db.select({ id: orders.id, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, completed_at: orders.completedAt, delivery: orders.deliveryFeeAmount, additional: orders.additionalChargeAmount, products: orders.subtotalAmount, total_paid: orders.totalAmount })
+        .from(orders).innerJoin(payments, eq(payments.orderId, orders.id))
+        .where(and(eq(orders.assignedDriverId, driver.id), eq(orders.status, 'COMPLETED'), eq(payments.method, 'BANK_TRANSFER'), eq(payments.claimStatus, 'NOT_CLAIMED')))
+        .orderBy(desc(orders.completedAt)).limit(200);
+      const items = rows.map((row) => ({ order_id: row.id, order_code: row.order_code, customer_name: row.customer_name, completed_at: row.completed_at, total_paid: row.total_paid, amount: payout(row) }));
+      return { items, total_amount: items.reduce((sum, item) => sum + item.amount, 0) };
+    },
+
+    async submit(principal: Principal, input: { order_ids: string[] }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
+      return db.transaction(async (tx) => {
+        const rows = await tx.select({ orderId: orders.id, orderCode: orders.orderCode, status: orders.status, driverId: orders.assignedDriverId, delivery: orders.deliveryFeeAmount, additional: orders.additionalChargeAmount, products: orders.subtotalAmount, method: payments.method, claim: payments.claimStatus, paymentId: payments.id })
+          .from(orders).innerJoin(payments, eq(payments.orderId, orders.id)).where(inArray(orders.id, input.order_ids)).for('update', { of: payments });
+        const invalid = input.order_ids.filter((id) => {
+          const row = rows.find((item) => item.orderId === id);
+          return !row || row.driverId !== driver.id || row.status !== 'COMPLETED' || row.method !== 'BANK_TRANSFER' || row.claim !== 'NOT_CLAIMED';
+        });
+        if (invalid.length) throw new AppError(422, 'CLAIM_ORDER_INVALID', 'Sebagian order tidak dapat diklaim (belum selesai, bukan transfer, atau sudah diklaim).', { order_ids: invalid });
+        const items: ClaimItem[] = rows.map((row) => ({ order_id: row.orderId, order_code: row.orderCode, amount: payout(row) }));
+        const total = items.reduce((sum, item) => sum + item.amount, 0);
+        const number = await nextNumber(tx);
+        const [claim] = await tx.insert(transferClaims).values({ claimNumber: number, driverId: driver.id, totalAmount: total, items }).returning();
+        await tx.update(payments).set({ claimStatus: 'SUBMITTED', claimId: claim!.id, updatedAt: new Date() }).where(inArray(payments.id, rows.map((row) => row.paymentId)));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.claim.submitted', entityType: 'transfer_claim', entityId: claim!.id, after: { claim_number: number, total, orders: items.length } });
+        return view(claim!);
+      });
+    },
+
+    async ownClaims(principal: Principal, query: { limit: number; cursor?: string | undefined }) {
+      const { driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(transferClaims).where(and(eq(transferClaims.driverId, driver.id), cursor ? or(lt(transferClaims.submittedAt, new Date(cursor.t)), and(eq(transferClaims.submittedAt, new Date(cursor.t)), lt(transferClaims.id, cursor.id))) : undefined))
+        .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1);
+      return pageOf(rows.map(view), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+    },
+
+    async list(principal: Principal, query: { status?: 'SUBMITTED' | 'PAID_OUT' | 'REJECTED' | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ row: transferClaims, driver_code: drivers.driverCode, full_name: users.displayName, bank_name: drivers.bankName, bank_account_number: drivers.bankAccountNumber }).from(transferClaims)
+        .innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(query.status ? eq(transferClaims.status, query.status) : undefined, cursor ? or(lt(transferClaims.submittedAt, new Date(cursor.t)), and(eq(transferClaims.submittedAt, new Date(cursor.t)), lt(transferClaims.id, cursor.id))) : undefined))
+        .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1);
+      // Finance pays out to this account, so the number is shown in full to the people allowed to see claims.
+      return pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+    },
+
+    async review(principal: Principal, claimId: string, input: { decision: 'PAY' | 'REJECT'; proof?: string | undefined; note?: string | undefined }, requestId: string) {
+      const image = input.proof ? decodeImageDataUrl(input.proof, 'proof') : null;
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify');
+        const [claim] = await tx.select().from(transferClaims).where(eq(transferClaims.id, claimId)).for('update');
+        if (!claim) throw new AppError(404, 'NOT_FOUND', 'Klaim tidak ditemukan.');
+        if (claim.status !== 'SUBMITTED') throw new AppError(409, 'CLAIM_ALREADY_REVIEWED', 'Klaim ini sudah diproses.', { status: claim.status });
+        const now = new Date();
+        let proofId: string | null = null;
+        if (input.decision === 'PAY' && image) {
+          const stored = await storage.put(image.bytes, image.extension, 'claims');
+          const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'TRANSFER_CLAIM', ownerId: claim.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
+          proofId = asset!.id;
+        }
+        const [updated] = await tx.update(transferClaims).set({ status: input.decision === 'PAY' ? 'PAID_OUT' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, payProofAssetId: proofId }).where(eq(transferClaims.id, claim.id)).returning();
+        const claimed = await tx.select({ orderId: payments.orderId }).from(payments).where(eq(payments.claimId, claim.id));
+        await tx.update(payments).set(input.decision === 'PAY' ? { claimStatus: 'PAID_OUT', status: 'VERIFIED', updatedAt: now } : { claimStatus: 'NOT_CLAIMED', claimId: null, updatedAt: now }).where(eq(payments.claimId, claim.id));
+        // Paying the driver means Finance has confirmed the customer's transfer, so the order counts as paid.
+        if (input.decision === 'PAY' && claimed.length) await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(inArray(orders.id, claimed.map((row) => row.orderId)));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'PAY' ? 'finance.claim.paid' : 'finance.claim.rejected', entityType: 'transfer_claim', entityId: claim.id, before: { status: 'SUBMITTED' }, after: { status: updated!.status, total: claim.totalAmount } });
+        return view(updated!);
+      });
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerClaimRoutes(app: FastifyInstance, db: Database, storage: FileStorage, authenticate: Authenticate) {
+  const service = createClaimService(db, storage);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
+
+  app.get('/api/v1/driver/claims/eligible', async (request) => envelope(request, await service.eligible(await authenticate(request))));
+  app.get('/api/v1/driver/claims', async (request) => paged(request, await service.ownClaims(await authenticate(request), pageQuery.parse(request.query))));
+  app.post('/api/v1/driver/claims', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = claimSchema.parse(request.body);
+    const key = typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined;
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/driver/claims', key, payload: input }, async () => ({ status: 201, body: envelope(request, await service.submit(principal, input, request.id)) }));
+    if (result.replayed) reply.header('idempotent-replayed', 'true');
+    return reply.code(result.status).send(result.body);
+  });
+  app.get('/api/v1/admin/finance/claims', async (request) => paged(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
+  app.post('/api/v1/admin/finance/claims/:claim_id/review', { bodyLimit: 1_800_000 }, async (request) => {
+    const principal = await authenticate(request);
+    const { claim_id } = z.object({ claim_id: z.string().uuid() }).parse(request.params);
+    const input = reviewSchema.parse(request.body);
+    return envelope(request, await service.review(principal, claim_id, input, request.id));
+  });
+}

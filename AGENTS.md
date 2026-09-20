@@ -1,0 +1,851 @@
+# Cak Ed V2 Agent Operating Contract
+
+**Status:** `APPROVED / FINAL`  
+**Version:** `v1.0`  
+**Project:** CAK ED DELIVERY  
+**Scope:** Semua coding agent, reviewer, automation, dan contributor yang bekerja pada Cak Ed V2.
+
+Dokumen ini adalah kontrak kerja repository. Agent wajib membaca file ini dan [`README.md`](README.md) sebelum mengubah file project.
+
+---
+
+## 1. Protected Project Context
+
+This directory is a local mirror of the ChatGPT project “CAK ED DELIVERY”.
+
+- Treat every file under `sources/` as read-only reference material.
+- Do not edit, rename, move, or delete synced project files.
+- These files may be replaced the next time a task is created from this ChatGPT project.
+- Do not use material in `sources/` as writable implementation code.
+- When reference material conflicts with an approved V2 document, stop and report the conflict; do not silently choose a side.
+
+---
+
+## 2. Source of Truth and Reading Order
+
+Read in this order before implementation:
+
+1. `AGENTS.md` — operating contract and guardrails.
+2. `README.md` — project scope, architecture baseline, phases, and Definition of Done.
+3. `SITEMAP_FINAL.md` — page, menu, submenu, workflow, and access boundary.
+4. `ROLE_LAYOUTS_FINAL.md` — layout hierarchy and responsive behavior per role.
+5. `WIREFRAMES_FINAL.md` — critical page and flow structure.
+6. Domain documents when available:
+   - `DESIGN_SYSTEM.md`
+   - `DATABASE.md`
+   - `API_CONTRACT.md`
+   - `AI_AGENTS.md`
+   - `RBAC.md`
+   - `APPROVAL_MATRIX.md`
+   - `ACCEPTANCE_CRITERIA.md`
+
+Priority when interpreting project decisions:
+
+```text
+Direct Owner instruction
+        ↓
+AGENTS.md constraints
+        ↓
+Approved final documents
+        ↓
+Current implementation
+        ↓
+Unapproved suggestion or assumption
+```
+
+If two approved documents contradict one another, pause the affected work and report the exact files and sections in conflict.
+
+---
+
+## 3. Non-negotiable Working Rules
+
+1. Do not change approved product decisions without explicit Owner approval.
+2. Do not invent a missing business rule when the decision affects data, money, access, order state, or AI authority.
+3. Do not mark a phase complete while its acceptance criteria are incomplete.
+4. Do not claim a feature works without fresh verification evidence.
+5. Do not add a dependency when an existing project capability covers the need.
+6. Do not create duplicate components, endpoints, roles, or business rules.
+7. Do not put mock data, debug bypasses, or development secrets into production paths.
+8. Do not expose personal, payment, Driver, or internal finance data outside its access boundary.
+9. Do not make AI the final authority for high-impact actions.
+10. Do not modify `sources/` under any circumstance within normal project work.
+
+When blocked by an unresolved decision, state:
+
+- The exact decision required.
+- The files or flows affected.
+- The safest implementation boundary until a decision is available.
+
+---
+
+## 4. Product and Architecture Guardrails
+
+### 4.1 Platform baseline
+
+- Cak Ed V2 is an installable PWA.
+- API versioning uses `/api/v1`.
+- PostgreSQL is the primary database.
+- Drizzle ORM is the database access layer.
+- Cloudflare R2 stores files, photos, proof, and user assets.
+- WhatsApp integration uses an abstraction layer and provider adapter.
+- Notifications support in-app, WhatsApp, and push / PWA channels.
+- Driver supports limited offline mode.
+
+### 4.2 Layering
+
+```text
+Portal UI
+  ↓
+API /api/v1
+  ↓
+Application service
+  ↓
+Business rules / RBAC / approval / audit
+  ↓
+Repository / ORM
+  ↓
+PostgreSQL or approved external adapter
+```
+
+Business writes must pass through the application service and API contract. UI code must not write directly to the database.
+
+### 4.3 WhatsApp boundary
+
+WhatsApp is a notification and action channel. It is not the primary order database.
+
+Required behavior:
+
+- Customer portal creates the order in the database before opening or sending WhatsApp action.
+- Admin or Driver may paste WhatsApp text into the application.
+- AI converts pasted text into a structured draft.
+- A human confirms the draft before the official order is created.
+- Provider replacement must not require rewriting order or business services.
+
+---
+
+## 5. Order and Dispatch Rules
+
+### 5.1 Entry points
+
+The order engine supports three entry modes:
+
+1. Customer portal.
+2. Admin or Driver pasted WhatsApp order.
+3. Driver self-input order.
+
+All modes converge into one lifecycle and one audit trail.
+
+### 5.2 Customer order
+
+- Customer may continue as Guest.
+- Customer login is optional and uses WhatsApp OTP.
+- Customer portal orders start at `WAITING_ADMIN`.
+- Admin reviews before dispatch.
+- Checkout must show service / merchant, item, address, ongkir, reward / promo, payment, notes, estimate, and total before submit.
+
+### 5.3 Driver assignment
+
+- Admin may direct assign.
+- Admin may request Driver confirmation.
+- Admin may offer or broadcast to eligible Drivers.
+- Offer timeout is 60 seconds.
+- Assignment uses hybrid FIFO + distance + Driver status.
+- Transaction locking must prevent two Drivers from winning one order.
+- There is no system maximum for active orders per Driver.
+
+### 5.4 Driver status and progress
+
+Driver status:
+
+- `STAY`
+- `ON PROGRESS`
+- `BREAK`
+
+Order progress:
+
+```text
+Accepted
+→ Menuju Pickup
+→ Tiba di Pickup
+→ Pickup
+→ Menuju Customer
+→ Tiba di Customer
+→ Completed
+```
+
+Rules:
+
+- Driver updates progress manually.
+- GPS does not automatically change order progress.
+- GPS may be used as operational context and snapshot evidence.
+- Pickup photo is optional.
+- Delivery photo is optional.
+- GPS is active while Driver is online, including STAY and ON PROGRESS.
+
+### 5.5 Cancellation and fee
+
+- Customer, Driver, and Admin may cancel according to lifecycle and authority.
+- Cancellation reason must be structured.
+- Reason `Lokasi tidak ditemukan` charges 100% of the order ongkir.
+- The fee warning must appear before Customer confirmation.
+
+---
+
+## 6. Role and Access Guardrails
+
+### 6.1 Owner / Super Admin
+
+Owner / Super Admin controls:
+
+- Master ongkir.
+- Master layanan.
+- Permission and role configuration.
+- AI settings.
+- Cross-business oversight.
+- High-impact approval.
+
+### 6.2 Admin Operasional
+
+Admin Operasional may:
+
+- Edit order.
+- Change Driver.
+- Cancel order.
+- Override ongkir on an order.
+- See order nominal.
+- Dispatch and handle incidents.
+
+Admin Operasional must not access full internal finance detail.
+
+### 6.3 Admin Keuangan
+
+Admin Keuangan may:
+
+- View order detail required for finance.
+- Update payment status.
+- Correct Driver deposits.
+- Run settlement.
+- Approve refund.
+- View Merchant, Driver, and Customer data required for finance.
+
+Admin Keuangan must not change Owner-only master settings, permissions, or AI settings.
+
+### 6.4 Driver
+
+Driver may access:
+
+- Own self-input orders.
+- Assigned or accepted orders.
+- Manual progress actions.
+- Own income and deposits.
+- Own documents, device, and sessions.
+
+Driver must not change global prices, roles, permissions, or other users’ private data.
+
+### 6.5 Merchant
+
+Merchant may access only its own Merchant / outlet scope:
+
+- Orders.
+- Products.
+- Categories.
+- Availability.
+- Operating hours.
+- Branches.
+- Promos.
+- Ratings.
+- Incidents.
+- Staff access.
+- Finance summary and settlement history.
+
+Merchant must not access internal Cak Ed finance detail, global dispatch, global permission, master ongkir, or AI settings.
+
+### 6.6 Customer
+
+Customer may access only its own:
+
+- Profile.
+- Saved addresses.
+- Orders.
+- Payment history.
+- Invoice history.
+- Rewards.
+- Promo history.
+- Ratings.
+- Support requests.
+
+Customer must not see Driver phone number or live Driver map. Customer performs the final submit for any order drafted by AI.
+
+---
+
+## 7. AI Operating Contract
+
+### 7.1 AI access
+
+Hermes must not access PostgreSQL or R2 directly. Hermes uses approved AI tools that call the Cak Ed API and application services.
+
+```text
+Hermes
+  ↓
+Approved AI Tool
+  ↓
+Cak Ed API / Service
+  ↓
+RBAC + business rule + approval check
+  ↓
+Audited action
+```
+
+### 7.2 Core agents
+
+- Order Agent.
+- Dispatch Agent.
+- Operations Agent.
+- Driver Agent.
+- Customer Agent.
+- Finance Agent.
+- Fraud Agent.
+- Report Agent.
+
+### 7.3 Allowed behavior
+
+AI may:
+
+- Parse WhatsApp text into draft order.
+- Offer and reassign Driver according to dispatch rules.
+- Send reminders.
+- Detect stuck order.
+- Create incident.
+- Escalate exception.
+- Analyze finance and create settlement draft.
+- Mark a matched transaction as reconciled when the matching rule passes.
+- Flag abnormal activity.
+- Apply temporary restriction when the approved fraud rule allows it.
+- Answer Customer FAQ, find products, build cart, and prepare draft order.
+
+### 7.4 Restricted behavior
+
+AI must not independently:
+
+- Transfer money.
+- Approve or execute refund money movement.
+- Ban a Driver or Customer permanently.
+- Change tariff.
+- Change commission.
+- Change reward policy.
+- Change permission.
+- Change AI settings.
+- Submit a Customer order without Customer confirmation.
+
+### 7.5 AI action preview
+
+Any high-impact action must expose:
+
+- Target.
+- Proposed action.
+- Data that will change.
+- Impact.
+- Evidence / reason.
+- Approve.
+- Reject.
+
+Every AI action and decision must be auditable as source `AI`, including the acting agent and tool.
+
+---
+
+## 8. Data, Security, and Audit Rules
+
+### 8.1 Identity and sessions
+
+- WhatsApp is the primary Customer identity signal.
+- System creates internal `customer_id`.
+- Customer login is optional.
+- Sessions are long-lived where appropriate.
+- Device management and session revoke are required.
+- Sensitive actions require the applicable verification step.
+
+### 8.2 Deletion
+
+- Important data uses soft delete.
+- Financial transactions must not be hard deleted.
+- Financial reversal uses `VOID` with audit trail.
+- Audit history must remain available to authorized roles.
+
+### 8.3 Audit minimum
+
+Record at minimum:
+
+- Actor.
+- Action.
+- Entity / object.
+- Timestamp.
+- Before / after change where relevant.
+- Source: human, AI, or system.
+- Request / correlation identifier where available.
+
+Audit coverage includes order, Driver, finance, settings, user, role, permission, AI agent, and administrative actions.
+
+### 8.4 Personal data
+
+- Do not put sensitive Customer data into public URLs.
+- Do not expose Driver phone numbers directly to Customer.
+- Limit Customer address and GPS data to the operational purpose that requires it.
+- Do not log secrets, OTP values, payment credentials, or unnecessary personal data.
+
+---
+
+## 9. Frontend and UX Rules
+
+1. Use the shared design tokens and component library.
+2. Do not create arbitrary colors, spacing, button variants, or icon styles.
+3. Use Plus Jakarta Sans and the approved Cak Ed brand palette.
+4. Use medium rounded corners and subtle shadows.
+5. Use outline icons when inactive and filled icons when active.
+6. Admin uses collapsible sidebar; mobile uses bottom navigation + More.
+7. Customer uses compact hero + service cards.
+8. Customer marketplace uses category chips and advanced filter bottom sheet.
+9. Customer cart uses a sticky cart bar.
+10. Customer checkout is one page divided into clear sections.
+11. Desktop tables become mobile cards unless technical comparison requires horizontal structure.
+12. Modal is for confirmation or short action; drawer is for detail or quick edit.
+13. Labels stay above inputs; hint text is not the only label.
+14. Error uses inline field error and summary when multiple fields fail.
+15. Empty state includes explanation and CTA.
+16. Loading uses skeleton for content and spinner for short actions.
+17. API errors are contextual and include retry.
+18. Status is communicated with color, icon, and label.
+19. Driver progress buttons are large and clear.
+20. Run responsive QA on mobile, tablet, laptop, and wide desktop.
+
+---
+
+## 10. Backend and API Rules
+
+1. Business writes are owned by the API and application service layer.
+2. All endpoints follow the approved API contract and `/api/v1` versioning.
+3. Validate RBAC before executing a command.
+4. Validate business state before changing order lifecycle.
+5. Use idempotency for retryable create / submit operations.
+6. Use transaction locking for Driver offer acceptance.
+7. Keep order lifecycle transitions explicit and auditable.
+8. Do not infer payment success from a client-only state.
+9. Do not infer Driver progress from GPS alone.
+10. Keep external providers behind adapters.
+11. Emit domain events only from valid state transitions.
+12. Include correlation context in logs and audit entries.
+
+---
+
+## 11. Testing and Verification Rules
+
+Every meaningful change must be verified at the appropriate level:
+
+### 11.1 Unit and domain tests
+
+- Pricing and region-based ongkir.
+- Reward and promo conflict.
+- Cancel fee for lokasi tidak ditemukan.
+- Order state transition.
+- FIFO / hybrid dispatch selection.
+- 60-second offer timeout.
+- Multi-order Driver behavior.
+- Settlement and reconciliation.
+- RBAC and approval checks.
+
+### 11.2 Integration tests
+
+- Customer order to `WAITING_ADMIN`.
+- WhatsApp draft to human confirmation.
+- Admin offer to one Driver acceptance.
+- Driver progress to completed order.
+- Completed order to invoice and finance posting.
+- Refund approval.
+- AI tool to API service with audit.
+
+### 11.3 UI verification
+
+- Desktop and mobile shell.
+- Loading, empty, error, retry, success, and permission states.
+- Keyboard navigation and visible focus.
+- Contrast and status labels.
+- Sticky cart and sticky Driver action.
+- No Customer live map.
+- No exposed Driver phone number.
+
+### 11.4 Completion evidence
+
+Before reporting completion, provide evidence for:
+
+- Test command and result.
+- Build or typecheck result where applicable.
+- Lint / format result where applicable.
+- Relevant UI or responsive check.
+- Changed files.
+- Remaining known limitations.
+
+Do not use “should pass”, “looks good”, or similar wording as a substitute for verification.
+
+---
+
+## 12. Change Control
+
+### 12.1 Approved changes
+
+An agent may proceed without extra approval when the change:
+
+- Implements an already approved requirement.
+- Fixes a defect without changing intended behavior.
+- Adds tests or documentation for existing behavior.
+- Refactors internally while preserving public contract and behavior.
+
+### 12.2 Changes requiring Owner decision
+
+Pause and request an Owner decision when a change would:
+
+- Add or remove a role.
+- Change access boundary.
+- Change order status or lifecycle.
+- Change fee, reward, commission, or refund rule.
+- Add a new payment method.
+- Change AI authority.
+- Change service scope.
+- Change source-of-truth behavior.
+- Change a final sitemap, layout, wireframe, or approved technical contract.
+
+### 12.3 Conflict report format
+
+```text
+CONFLICT
+Affected files: <file and section>
+Decision A: <exact current rule>
+Decision B: <exact conflicting rule>
+Impact: <data / UI / API / permission impact>
+Required decision: <specific Owner choice>
+```
+
+---
+
+## 13. Definition of Done for Agents
+
+A task is complete only when:
+
+- The requested scope is implemented or documented.
+- The implementation matches the source-of-truth documents.
+- No protected `sources/` file was changed.
+- Access boundaries are enforced.
+- Audit behavior is present for important actions.
+- Loading, empty, error, retry, success, and permission states are covered where relevant.
+- Tests or verification commands were run and evidence is available.
+- Documentation status is updated.
+- No incomplete marker, secret, debug bypass, or unexplained workaround remains.
+- Any limitation is explicitly reported.
+
+The agent must not mark a task complete merely because files were edited or a build command was started.
+
+---
+
+## 14. Current Documentation Status
+
+```text
+Completed:
+- SITEMAP_FINAL.md
+- ROLE_LAYOUTS_FINAL.md
+- WIREFRAMES_FINAL.md
+- README.md
+- AGENTS.md
+- DESIGN_SYSTEM.md
+- DATABASE.md
+- API_CONTRACT.md
+- AI_AGENTS.md
+- RBAC.md
+- APPROVAL_MATRIX.md
+- ACCEPTANCE_CRITERIA.md
+
+Current implementation:
+- Phase 1 foundation implemented in the Native workspace.
+- Migrasi PostgreSQL telah diverifikasi pada database uji lokal; production API assembly dan acceptance gate Phase 1 masih NOT_READY.
+
+Next:
+- Selesaikan production API assembly, PostgreSQL-backed auth/access/audit, dan verifikasi kontrak auth Phase 1.
+- Jangan mulai implementasi domain Phase 2 sebelum gate Phase 1 lulus dan gate Phase 2 disetujui.
+```
+
+The next task is production API persistence and the Phase 1 acceptance gate; Phase 2 remains NOT_RUN.
+
+<!-- ngodingpakeai:skill:start -->
+# NgodingPakeAI — Codebase Sync
+
+NgodingPakeAI is the **project-memory and codebase-context layer** for AI coding agents.
+It does NOT replace you — it gives you organized project memory and safe codebase
+context through its CLI. When the user asks to **connect, index, or sync** this
+repository with NgodingPakeAI, follow this skill.
+
+> The CLI is the security gate. It decides what may leave the machine. You operate
+> it; you never upload files yourself or call the HTTP API directly.
+
+## Prerequisites
+- Node.js available (the CLI runs via `npx ngodingpakeai …`).
+- Workspace ID: `4f432b52-26f7-4ddc-bf79-cc432364e856`
+- An access token starting with `ngpk_`. Provide it via the `NGODINGPAKEAI_TOKEN`
+  environment variable (preferred) or the `--token` flag on `connect`.
+  Create one at https://www.ngodingpakeai.com/settings (API keys). Synced content is viewable at https://www.ngodingpakeai.com/workspace/4f432b52-26f7-4ddc-bf79-cc432364e856.
+
+## How sync works (one mode — YOU write the summaries)
+NgodingPakeAI never uploads or stores raw source code. Instead **you**, the
+agent, write short natural-language summaries of the code — locally, where you
+already have file access — and the CLI uploads only file metadata + those
+summaries. The server embeds them for semantic search and codebase chat, then
+rolls them up into canonical repository/app/package docs. Every generated doc
+keeps the exact contributing file paths and commit as source metadata.
+
+## Existing codebase? The summary sync builds the pending plan for you
+There are two safe entry points for an existing codebase:
+- When this skill was installed from a Wiki/workspace page, the **Workspace ID
+  above is the exact target**. Connect this repo to that workspace and do not
+  choose a default workspace, create a new one, or follow another workspace
+  link.
+- When onboarding starts without a workspace target, the web app prepares an
+  empty workspace with one **pending baseline plan** before the agent connects.
+
+After the final summary sync, the
+server reads the docs it just built and works BACKWARDS to produce the planning
+documents — a PRD, then fitur and sub-fitur — describing the app **as it already
+is**. Those fitur are created with status `done` and **no tasks**, because the
+code for them already exists.
+
+This means a user with an existing project does NOT have to write a PRD by hand.
+They connect, sync once, and the workspace is populated.
+
+## Project started from a template (`ngodingpakeai create`)
+When the user began from a template in the web app, the copied prompt ran
+`npx ngodingpakeai create --token …`. That command already downloaded the
+source, made the first git commit, wrote `.ngodingpakeai/config.json`, and
+installed this skill. In that case:
+- **Skip `connect`.** The workspace, plan, and repo exist on the server and are
+  bound by the config file. Never create another workspace for this folder.
+- **Run the project's own setup first.** Templates ship their setup instructions
+  (`AGENTS.md` "first prompt" section and/or `.agents/skills/*/SKILL.md`, e.g.
+  `starter-setup`). Follow them to install dependencies, prepare the local
+  database, and start the dev server — before working any task. Explain each
+  step in plain language; the user may never have run a project before.
+- The forked plan already describes what the template contains (fitur marked
+  `done`). New work comes from the plan's planned fitur via `task next`.
+- Commit after each completed task so the user always has a known-good state
+  to return to. If something breaks, run `npm run doctor` (or the template's
+  equivalent) and the dev-server logs before changing code.
+
+## Reverse state transitions
+The server owns the reverse state. Advance it by completing the CLI sync flow;
+never edit the database, call the HTTP API directly, or invent a separate state
+command. The expected transitions are:
+
+- `waiting`: the prepared plan is waiting for the repository connection or first metadata pass.
+- `syncing`: the CLI has started a sync run; wait for `sync` to complete.
+- `awaiting_summaries`: `sync --plan` completed, but the agent still needs to write the requested summaries.
+- `building_wiki`: the final `sync` uploaded summaries successfully and the server is rebuilding repository documentation.
+- `running`: the wiki is ready and the server is generating the reverse PRD and feature inventory.
+- `done`: the reverse plan is populated; its features describe existing code and have no implementation tasks.
+- `error`: the server could not build the reverse plan; show the printed workspace/plan link and ask the user to retry from the web UI.
+
+For a prepared reverse plan, `sync --plan` moves the flow toward
+`awaiting_summaries`; writing `summaries.json` and running the final
+`sync` moves it toward `building_wiki`. The server then advances the state
+to `running` and `done` asynchronously. Run `status` after sync to confirm
+the upload and report the exact link printed by the CLI, but do not poll or
+manually mutate reverse state from the agent.
+
+What you must do about it:
+- The pending plan row exists before sync starts, but its CONTENTS take ~1–6
+  minutes (the server is writing the PRD and reading out the fitur). The CLI
+  prints the workspace link — **give that link to the user** and tell them the
+  plan is still being assembled. Do not wait/poll for it, and do not re-run sync
+  to "make it finish".
+- This reverse bootstrap happens ONLY for the prepared pending plan in its
+  reserved workspace. If the skill above contains a real Workspace ID from an
+  existing Wiki page, keep the sync in that exact workspace; do not redirect it
+  to the reserved/default workspace.
+- Never try to build the PRD or fitur yourself through the CLI. The server does
+  it from the summaries you already wrote.
+
+## Instructions — the sync loop
+1. `npx ngodingpakeai doctor` — check environment + connectivity.
+2. `npx ngodingpakeai connect --workspace 4f432b52-26f7-4ddc-bf79-cc432364e856 --token "$NGODINGPAKEAI_TOKEN"` — link this repo to the workspace (first time only).
+3. `npx ngodingpakeai sync --plan` — detects repository apps/packages, scans + uploads file METADATA (paths/hashes only), then writes `.ngodingpakeai/pending.json`: the list of new/changed files that need summaries (already curated — lockfiles/fixtures/barrels are excluded, so no wasted effort).
+4. **Write the summaries.** Read each file in `pending.json` and produce `.ngodingpakeai/summaries.json` (format below). Only files in the pending list — unchanged files keep their existing summaries.
+5. `npx ngodingpakeai sync` — validates and uploads summaries only. It FAILS with a list if any pending file is missing a summary (fix and re-run; `--allow-missing` skips them only if the user says so). **This final summary pass CLOSES the cycle** — run it only when every task is done (see hard rule 6). The earlier `sync --plan` metadata pass never closes a cycle.
+6. `npx ngodingpakeai status` — confirm; then report to the user: files indexed/summarized, warnings, and the exact plan link printed by the CLI. Its canonical shape is `/workspace/<workspaceId>?plan=<planId>`. Do not guess either id.
+
+## summaries.json format
+A FLAT JSON object keyed by file path — no wrapper, no `version`, no `files` array:
+```json
+{
+  "src/server/services/plan.service.ts": {
+    "summary": "Service layer untuk plan/PRD: CRUD, chat persistence, kompaksi riwayat.",
+    "sections": [
+      { "symbol": "planService.createPlan", "startLine": 1, "endLine": 120,
+        "summary": "Membuat plan baru dari jawaban onboarding; alokasi slug unik." }
+    ]
+  }
+}
+```
+Field names are exact: `summary`, `sections[]`, and inside a section `symbol` (NOT `symbolName`), `startLine`, `endLine`, `summary`. `sections` is optional.
+
+Rules for good summaries:
+- **Bahasa Indonesia**, 1–3 kalimat per summary. Sebut nama simbol, route, dan tabel yang relevan — itu yang membuat pencarian akurat.
+- Every summary (file-level AND section-level) must be **10–2000 characters**; the CLI rejects anything outside that before uploading.
+- Jelaskan peran file dalam app/package-nya serta interface yang dibentuk (route, API, event, export, worker) bila ada. Ringkasan ini menjadi bukti untuk dokumen kanonis, bukan dokumentasi per-folder.
+- `sections`: bagi file per fungsi/kelompok logis dengan rentang baris nyata. File kecil boleh tanpa `sections` sama sekali.
+- Do NOT put file hashes anywhere. The CLI computes them itself while scanning — they appear in neither `pending.json` nor `summaries.json`. If you edit a file after summarizing it, just run `sync --plan` again.
+- **NEVER paste code, credentials, connection strings, or API keys into a summary.** Describe behavior, don't quote source.
+
+`pending.json` (written by `sync --plan`) is `{ repo, generatedForCommit, files: [{ path, reason, language, size }] }` — `reason` is `new` | `changed` | `needs_summary`. Summarize exactly the paths it lists.
+
+## Hard rules — do not violate
+1. Use the CLI for everything. Do not upload files yourself or call the HTTP API directly.
+2. Raw source code must never leave the machine — the CLI only uploads metadata + your summaries, and the server rejects/strips anything else.
+3. Never put secrets in summaries. Never read or print `.env*` files.
+4. Respect `.gitignore` and `.ngodingpakeaiignore`. If the CLI blocks a file, do not bypass it.
+5. Always report the sync summary and https://www.ngodingpakeai.com/workspace/4f432b52-26f7-4ddc-bf79-cc432364e856. Only pass on links the CLI actually printed — never assemble one from an id yourself.
+6. **For active implementation plans, run the final `sync` ONLY when every task is done — never mid-cycle.** The final summaries pass closes the cycle, rebuilds the wiki, and records a wiki version. `sync --plan` is metadata discovery only and is safe. A prepared reverse baseline plan has no tasks, so its first summary sync is the entry point.
+7. **Workspace targeting is fixed.** Use the exact Workspace ID embedded above and the repo's `.ngodingpakeai/config.json`. Never infer a workspace from a plan, account default, URL, or another agent session. If the server reports a workspace conflict or the target looks wrong, STOP and ask the user; never retry with another workspace ID.
+
+## Command reference
+| Command | Purpose |
+| --- | --- |
+| `npx ngodingpakeai doctor` | Verify environment, token, and connectivity. |
+| `npx ngodingpakeai connect --workspace <id> --token <ngpk_…>` | Link the repo to a workspace. |
+| `npx ngodingpakeai status` | Show connection + last sync state. |
+| `npx ngodingpakeai sync --plan` | Upload metadata + write `pending.json` (files needing summaries). |
+| `npx ngodingpakeai sync` | Validate + upload `summaries.json`. Fails if pending summaries are missing. |
+| `npx ngodingpakeai sync --if-changed` | Skip instantly when HEAD commit is already synced (cheap for loops/CI). |
+| `npx ngodingpakeai index` | Local scan preview only (no upload). |
+| `npx ngodingpakeai plan get <planId>` | Print a plan's PRD (project context) before working its tasks. |
+| `npx ngodingpakeai task next --plan <planId>` | Serve the SINGLE next task to work (full prompt inline), page-ordered & frontend-first. The main loop; `--json` to script. |
+| `npx ngodingpakeai task get <ref>` | Fetch a task's title + plan/feature context (no per-task prompt or description; combine with the PRD + your code reading). |
+| `npx ngodingpakeai task start <ref>` | Mark a task in-progress (status: doing). |
+| `npx ngodingpakeai task complete <ref>` | Mark a task done. |
+| `npx ngodingpakeai task fail <ref> "<reason>"` | Report a task stuck/failed with a reason. |
+| `npx ngodingpakeai task reset <ref> "<reason>"` | Put a task back to `todo`; a `done` task asks for confirmation. **Only when the user asks.** |
+| `npx ngodingpakeai disconnect` | Unlink the repo. |
+
+> `<ref>` is a task reference: either the readable path `<plan>/<feature>/<task>`
+> (e.g. `tokoku/autentikasi/buat-form-login`, as shown by `task next`) or the
+> task's UUID. Both resolve to the same task — prefer the readable path.
+
+## What the workspace can do after sync
+- **A plan built from the code** (first sync of an empty workspace): PRD + fitur + sub-fitur describing what already exists, so the user can plan the NEXT change against it instead of starting from a blank page.
+- **Codebase chat**: the user asks questions about their codebase in the web app; answers cite `path:line` from your summaries.
+- **Canonical docs**: one repository overview, one overview per meaningful app/package, plus one interface/user-flow document for each app when applicable. They are rebuilt from summaries, with source paths + commit stored as metadata.
+- Semantic + symbol search over the whole index; feature → file mapping.
+- "Continue project" guidance based on what's already implemented.
+
+## Working on tasks (assigned via a `<task>` block)
+When the user hands you a task — usually by pasting a block like:
+
+```
+Work on NgodingPakeAI task:
+
+<task identifier="manajemen-konten/transaksi/buat-tabel-transaksi-migrasi">
+<title>Buat tabel transaksi & migrasi</title>
+<feature>Manajemen Konten</feature>
+</task>
+```
+
+Use the `identifier` as the `<ref>` below (readable path; the task's UUID also
+works). Drive it through the CLI — do NOT guess the work from the title alone:
+
+1. `npx ngodingpakeai task get <ref>` — read the task's `title` + its feature/plan
+   context. Figure out the work from the `title`, the PRD (`plan get`), and your
+   own reading of the codebase (there's no per-task prompt or description).
+2. `npx ngodingpakeai task start <ref>` — mark it in-progress before you begin.
+3. Do the work. First explore the existing code & conventions, then follow them.
+   Stay within the task's scope — don't invent files/libraries outside the stack.
+4. When done: `npx ngodingpakeai task complete <ref>`.
+
+### If you get stuck (don't go silent)
+If you can't finish — blocked, missing info, repeated failure — REPORT it instead
+of stalling:
+
+```
+npx ngodingpakeai task fail <ref> "alasan singkat: apa yang nge-block & sudah coba apa"
+```
+
+This flips the task to `failed` and records your reason so the human can unblock
+it. Reporting a clear blocker is success, not failure.
+
+### Putting a task back to `todo` (reset) — only when the USER asks
+A task can be sent back to `todo` so it can be picked up fresh later:
+
+```
+npx ngodingpakeai task reset <ref> "alasan singkat kenapa dibalikin"
+```
+
+This clears the "already pulled" mark and appends your reason to the task's log —
+the earlier log lines stay, so the history of what was tried is preserved.
+
+**Never reset a task on your own initiative.** Do it ONLY when the user explicitly
+asks (e.g. "balikin task ini ke todo", "reset task itu", "batalin yang lagi
+dikerjain"). Do not reset to escape a task you find hard — if you're blocked, use
+`task fail` and explain. Resetting a `done` task reopens finished work, so the CLI
+will show the task and require explicit user confirmation. Never answer that prompt
+on the user's behalf or add `--yes` unless the user has explicitly confirmed the
+completed-task reset.
+
+### Working through tasks — ONE task at a time via `task next` (the main loop)
+Never use `task list`; it is retired and does not return tasks. If the plan ID
+is missing, ask the user for the target plan before fetching any tasks.
+Do NOT pull the whole backlog and grind through it in one context — that's what makes
+output degrade. Instead let the server hand you ONE task at a time and give each its own
+clean focus. The backlog is ordered into **phases** (build order) and, within each phase,
+**layers** (`frontend` first, then `backend`), then by page (feature) and position. `task
+next` walks that order for you: it returns the SINGLE next task — the FIRST page's frontend
+tasks first, backend later.
+
+When the user says "kerjakan task" (or hands you a feature/plan instead of a single
+`<task>` block), read the PRD once, then loop:
+
+```
+npx ngodingpakeai plan get <planId>                    # PRD: project goal, features, tech stack (once)
+npx ngodingpakeai task next --plan <planId> --json     # THE single next task
+```
+
+The `task next` JSON is `{ done, task, progress }`:
+- `done: true` → no task left. **STOP and report to the user.** You're finished.
+- `task` → `{ ref, title, ... }` — work from the `title`, backed by the PRD and your own
+  reading of the codebase. There is no per-task `prompt` or `description` field; don't wait
+  for one.
+- `progress` → `{ page, phase: { current, total }, layer, remainingInPage, remainingInLayer }`
+  — mostly context, BUT track `layer` and `phase.current`: a change marks a **checkpoint**
+  where you stop for the user to verify (see below).
+
+**Checkpoints — stop at each layer/phase boundary.** Remember the `layer` and
+`phase.current` of the task you just finished. When `task next` returns a task whose
+`layer` differs (e.g. frontend→backend) OR whose `phase.current` is higher, do NOT
+`task start` it. STOP, report what's done (e.g. "✅ Frontend phase 1 done — click through
+it in the browser"), and WAIT for the user to say "lanjut"/"continue". Then resume
+`task next` and keep going to the next boundary. The FIRST task of a session (no previous
+task) is NOT a checkpoint — just start it.
+
+For each served task:
+1. Read the PRD FIRST (once, at the start) — it's the project's intent.
+2. **Checkpoint gate:** if this task's `layer`/`phase.current` crossed a boundary vs the
+   last one you finished, STOP and wait for the user (above) instead of starting.
+3. `task start <ref>` — mark it in-progress.
+4. Do ONLY this task, to completion: explore the existing code & conventions first, then
+   follow them. Do NOT read or start any other task while this one is open.
+5. `task complete <ref>` (or `task fail <ref> "alasan"` if blocked).
+6. Call `task next` again for the next one. Repeat until `done: true` (pausing at each
+   layer/phase boundary for the user to verify).
+
+**One task per loop = clean context = sharper output.** Trust the order — never batch
+several tasks into one context to "save round-trips"; that defeats the whole point.
+
+**Frontend-first:** `task next` serves `frontend` tasks before `backend`. A frontend task
+builds the UI on mock/stub data, ASSUMING the API contract; backend tasks come later and
+implement that contract. During a frontend task don't wait on backend — stub it. (If you
+ever pull a task by ref directly, `task get` on a locked future phase or the other layer
+returns **423 Locked** — that work isn't available yet; keep following `task next`.)
+
+---
+_Generated by NgodingPakeAI for AI coding agents. Source of truth: https://www.ngodingpakeai.com._
+<!-- ngodingpakeai:skill:end -->

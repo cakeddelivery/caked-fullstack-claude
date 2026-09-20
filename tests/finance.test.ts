@@ -1,0 +1,205 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { dailyCloseRuns, driverBalanceEntries, drivers, setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+
+describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nightly close', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let finance: { userId: string; token: string };
+  let financeElevated: { userId: string; token: string };
+  let ops: { userId: string; token: string };
+
+  const call = (method: 'GET' | 'POST' | 'PUT', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const order = (token: string, over: Record<string, unknown> = {}) => call('POST', '/driver/orders', token, {
+    service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+    destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', ...over,
+  }, idem());
+  const finish = async (token: string, orderId: string) => {
+    for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) {
+      const response = await call('POST', '/driver/orders/' + orderId + '/progress', token, { progress_type: step });
+      expect(response.statusCode).toBe(200);
+    }
+  };
+  const balanceOf = async (driverId: string) => (await resources.db.select().from(drivers).where(eq(drivers.id, driverId)))[0]!.balanceAmount;
+  const entriesOf = (driverId: string) => resources.db.select().from(driverBalanceEntries).where(eq(driverBalanceEntries.driverId, driverId));
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    areaId = await createArea(resources.db, 'FIN');
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3008));
+    finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Uji');
+    financeElevated = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Elevated', { type: 'GLOBAL' }, { elevated: true });
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Uji');
+    // Deterministic rules regardless of seeded defaults.
+    const rules = await call('PUT', '/admin/finance/rules/fees', financeElevated.token, {
+      DAILY_DUES: { amount: 5000, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 10000, status: 'ACTIVE', min_orders: 6, min_delivery_total: 60000 }, BPJSTK_DAILY: { amount: 1000, status: 'ACTIVE' },
+    });
+    expect(rules.statusCode).toBe(200);
+    const level = await call('POST', '/admin/finance/rules/reward-levels', financeElevated.token, { name: 'Tes', min_orders: 2, min_delivery_total: 0, reward_percent: 10, status: 'ACTIVE' });
+    expect(level.statusCode).toBe(201);
+    // Only the level created here should pay out, so the seeded ones are switched off.
+    const listed = (await call('GET', '/admin/finance/rules', finance.token)).json().data;
+    for (const row of listed.reward_levels.filter((item: { name: string }) => item.name !== 'Tes')) {
+      await call('PUT', '/admin/finance/rules/reward-levels/' + row.id, financeElevated.token, { name: row.name, min_orders: row.min_orders, min_delivery_total: row.min_delivery_total, reward_percent: row.reward_percent, status: 'INACTIVE' });
+    }
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('charges the per-service commission when an order completes, exactly once', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 10000 });
+    const created = (await order(driver.token)).json().data;
+    expect(await balanceOf(driver.driverId)).toBe(10000);
+    await finish(driver.token, created.id);
+    const entries = await entriesOf(driver.driverId);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ entryType: 'ORDER_COMMISSION', amount: -created.commission_amount, balanceAfter: 10000 - created.commission_amount, orderId: created.id });
+    expect(await balanceOf(driver.driverId)).toBe(10000 - created.commission_amount);
+    const replay = await call('POST', '/driver/orders/' + created.id + '/progress', driver.token, { progress_type: 'COMPLETED' });
+    expect(replay.statusCode).toBe(422);
+    expect(await entriesOf(driver.driverId)).toHaveLength(1);
+  });
+
+  it('shows the driver wallet with a live preview of what 23:59 will post', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 10000 });
+    for (let index = 0; index < 2; index += 1) await finish(driver.token, (await order(driver.token)).json().data.id);
+    const wallet = (await call('GET', '/driver/wallet', driver.token)).json().data;
+    expect(wallet.today).toMatchObject({ completed_orders: 2, omset: 2 * 14000, commission: 2 * 1500 });
+    // 2 orders reach the Tes level (10% of omset) while both fine targets (6 orders, Rp60.000) are still missed.
+    expect(wallet.close_preview).toMatchObject({ dues: 5000, bpjstk: 1000, penalty: 10000, reward: 2800, net: 2800 - 5000 - 1000 - 10000 });
+    expect((await call('GET', '/driver/wallet', ops.token)).statusCode).toBe(403);
+    const ledger = (await call('GET', '/driver/wallet/ledger', driver.token)).json();
+    expect(ledger.data).toHaveLength(2);
+    expect(ledger.data.every((row: { type: string }) => row.type === 'ORDER_COMMISSION')).toBe(true);
+  });
+
+  it('blocks new work when the balance is negative and unblocks after an approved top-up', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: -2000 });
+    const blocked = await order(driver.token);
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().error.code).toBe('INSUFFICIENT_BALANCE');
+    expect(blocked.json().error.details).toMatchObject({ balance: -2000, required: 1500 });
+    const poor = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 1499 });
+    expect((await order(poor.token)).json().error.code).toBe('INSUFFICIENT_BALANCE');
+    const exact = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 1500 });
+    expect((await order(exact.token)).statusCode).toBe(201);
+
+    const submitted = await call('POST', '/driver/deposits', driver.token, { amount: 50000, proof: tinyJpeg(3), note: 'TF BCA' }, idem());
+    expect(submitted.statusCode).toBe(201);
+    const deposit = submitted.json().data;
+    expect(deposit).toMatchObject({ status: 'PENDING_REVIEW', amount: 50000 });
+    expect(deposit.deposit_number).toMatch(/^TOP-\d{6}-\d{4}$/);
+    expect(await balanceOf(driver.driverId)).toBe(-2000);
+
+    // The proof is private: its owner and finance can open it, other drivers and ops cannot.
+    const stranger = await createDriver(resources.db, areaId);
+    expect((await call('GET', '/files/' + deposit.proof_file_id, driver.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + deposit.proof_file_id, finance.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + deposit.proof_file_id, stranger.token)).statusCode).toBe(404);
+    expect((await call('GET', '/files/' + deposit.proof_file_id, ops.token)).statusCode).toBe(404);
+
+    expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', driver.token, { decision: 'APPROVE' })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', ops.token, { decision: 'APPROVE' })).statusCode).toBe(403);
+    const approved = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE' });
+    expect(approved.statusCode).toBe(200);
+    expect(approved.json().data.status).toBe('APPROVED');
+    expect(await balanceOf(driver.driverId)).toBe(48000);
+    const again = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE' });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.code).toBe('DEPOSIT_ALREADY_REVIEWED');
+    expect(await balanceOf(driver.driverId)).toBe(48000);
+    expect((await order(driver.token)).statusCode).toBe(201);
+  });
+
+  it('rejects a top-up only with a reason and leaves the balance alone', async () => {
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 1000 });
+    const deposit = (await call('POST', '/driver/deposits', driver.token, { amount: 20000, proof: tinyJpeg(4) }, idem())).json().data;
+    expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'REJECT' })).statusCode).toBe(400);
+    const rejected = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'REJECT', note: 'Bukti tidak terbaca' });
+    expect(rejected.json().data).toMatchObject({ status: 'REJECTED', review_note: 'Bukti tidak terbaca' });
+    expect(await balanceOf(driver.driverId)).toBe(1000);
+    const listed = (await call('GET', '/admin/finance/deposits?status=REJECTED&driver_id=' + driver.driverId, finance.token)).json().data;
+    expect(listed).toHaveLength(1);
+    expect(listed[0].driver_code).toMatch(/^DRE-/);
+    expect((await call('POST', '/driver/deposits', driver.token, { amount: 500, proof: tinyJpeg(5) }, idem())).statusCode).toBe(400);
+  });
+
+  it('closes the day: charges only drivers who were ON, credits the reward, ends the shift, and never double-charges', async () => {
+    // The shared test database survives between runs, so start from a day that has not been closed yet.
+    await resources.db.delete(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, today()));
+    const worker = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 100000 });
+    const lazy = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 100000 });
+    const resting = await createDriver(resources.db, areaId, { balanceAmount: 100000 });
+    const busy = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 100000 });
+    for (let index = 0; index < 2; index += 1) await finish(worker.token, (await order(worker.token)).json().data.id);
+    const live = (await order(busy.token)).json().data;
+
+    expect((await call('POST', '/admin/finance/daily-close', finance.token, {})).statusCode).toBe(403);
+    const closed = await call('POST', '/admin/finance/daily-close', financeElevated.token, {});
+    expect(closed.statusCode).toBe(200);
+    const summary = closed.json().data;
+    expect(summary.already_done).toBe(false);
+    expect(summary.skipped_active_orders).toBeGreaterThanOrEqual(1);
+
+    // worker: 2 commissions at completion, then dues, fine (both targets missed), BPJSTK and the 10% reward on omset 28000.
+    const workerEntries = await entriesOf(worker.driverId);
+    const kinds = workerEntries.map((row) => row.entryType).sort();
+    expect(kinds).toEqual(['DAILY_BPJSTK', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_REWARD', 'ORDER_COMMISSION', 'ORDER_COMMISSION']);
+    expect(await balanceOf(worker.driverId)).toBe(100000 - 3000 - 5000 - 10000 - 1000 + 2800);
+    expect((await resources.db.select().from(drivers).where(eq(drivers.id, worker.driverId)))[0]!.bidStatus).toBe('OFF_BID');
+
+    // lazy: ON but no orders -> dues + the fine (both targets missed), no BPJSTK (not enrolled), no reward.
+    expect((await entriesOf(lazy.driverId)).map((row) => row.entryType).sort()).toEqual(['DAILY_DUES', 'DAILY_PENALTY']);
+    expect(await balanceOf(lazy.driverId)).toBe(100000 - 5000 - 10000);
+    // resting: was never ON today.
+    expect(await entriesOf(resting.driverId)).toHaveLength(0);
+    // busy: charged, but the shift stays open until the live order is finished.
+    expect((await resources.db.select().from(drivers).where(eq(drivers.id, busy.driverId)))[0]!.bidStatus).toBe('ON_BID');
+    expect(live.status).toBe('ASSIGNED');
+
+    const [run] = await resources.db.select().from(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, today()));
+    expect(run).toMatchObject({ status: 'COMPLETED', trigger: 'MANUAL' });
+
+    const replay = await call('POST', '/admin/finance/daily-close', financeElevated.token, {});
+    expect(replay.json().data.already_done).toBe(true);
+    expect(await balanceOf(worker.driverId)).toBe(100000 - 3000 - 5000 - 10000 - 1000 + 2800);
+    expect(await balanceOf(lazy.driverId)).toBe(100000 - 5000 - 10000);
+    expect((await call('POST', '/admin/finance/daily-close', financeElevated.token, { business_date: '2999-01-01' })).statusCode).toBe(422);
+  });
+
+  it('adjusts balances only with verification and a reason, and keeps rule changes verified', async () => {
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 0 });
+    expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', finance.token, { amount: 5000, reason: 'Koreksi salah hitung' }, idem())).statusCode).toBe(403);
+    expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', financeElevated.token, { amount: 5000, reason: 'x' }, idem())).statusCode).toBe(400);
+    const done = await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', financeElevated.token, { amount: 5000, reason: 'Koreksi salah hitung' }, idem());
+    expect(done.statusCode).toBe(201);
+    expect(await balanceOf(driver.driverId)).toBe(5000);
+    const ledger = (await call('GET', '/admin/finance/drivers/' + driver.driverId + '/ledger', finance.token)).json().data;
+    expect(ledger.driver.balance).toBe(5000);
+    expect(ledger.entries[0]).toMatchObject({ type: 'ADJUSTMENT', amount: 5000, balance_after: 5000 });
+    const unverified = await call('PUT', '/admin/finance/rules/fees', finance.token, {
+      DAILY_DUES: { amount: 1, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 1, status: 'ACTIVE', min_orders: 1, min_delivery_total: 1 }, BPJSTK_DAILY: { amount: 1, status: 'ACTIVE' },
+    });
+    expect(unverified.statusCode).toBe(403);
+    expect((await call('GET', '/admin/finance/rules', ops.token)).statusCode).toBe(403);
+    const balances = (await call('GET', '/admin/finance/balances?negative_only=true', finance.token)).json().data;
+    expect(balances.every((row: { balance: number }) => row.balance < 0)).toBe(true);
+  });
+});

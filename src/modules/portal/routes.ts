@@ -1,0 +1,23 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { Config } from '../../config/env.js';
+import type { Database } from '../../db/client.js';
+import { createPortalService } from './service.js';
+
+const token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+const ratingSchema = z.object({ score: z.number().int().min(1).max(5), review: z.string().trim().min(1).max(500).optional() }).strict();
+// Public endpoints hold no session, so they get their own tight rate limit on top of the global one.
+const limit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
+
+export function registerPortalRoutes(app: FastifyInstance, db: Database, config: Config) {
+  const service = createPortalService(db, config);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+
+  app.get('/api/v1/public/orders/:token', limit, async (request) => envelope(request, await service.view(token.parse(request.params).token)));
+  app.post('/api/v1/public/orders/:token/reward-claim', limit, async (request) => {
+    z.object({}).strict().parse(request.body ?? {});
+    return envelope(request, await service.claim(token.parse(request.params).token, request.id));
+  });
+  app.post('/api/v1/public/orders/:token/rating', limit, async (request) => envelope(request, await service.rate(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));
+  return service;
+}

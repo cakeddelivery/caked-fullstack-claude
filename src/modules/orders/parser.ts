@@ -1,0 +1,86 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import { OrderParserError, type OrderParser } from '../../adapters/order-parser.js';
+import type { Database } from '../../db/client.js';
+import { aiParserLogs, customers, outlets, products, serviceTypes, setupCharges } from '../../db/schema.js';
+import { AppError } from '../../shared/errors.js';
+import { normalizeWhatsapp } from '../../shared/security.js';
+import type { Principal } from '../auth/service.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { regionKey } from '../master/region.js';
+
+const parseSchema = z.object({ text: z.string().trim().min(10).max(4000) }).strict();
+
+/**
+ * Turns pasted customer chat into a proposal for the order form. The proposal is only ever a suggestion:
+ * every id and name is checked against real master data here, and the driver still reviews and submits the form.
+ */
+export function createParserService(db: Database, parser: OrderParser) {
+  return {
+    status() { return { enabled: parser.enabled }; },
+
+    async parse(principal: Principal, input: { text: string }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.create.own');
+      if (!parser.enabled) throw new AppError(503, 'AI_PARSER_DISABLED', 'AI Order Parser belum diaktifkan. Isi form secara manual.');
+
+      const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
+      const rates = await db.select({ name: setupCharges.regionName, key: setupCharges.regionKey }).from(setupCharges).where(and(eq(setupCharges.areaId, driver.areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
+      const regionByKey = new Map(rates.map((rate) => [rate.key, rate.name]));
+      const outletRows = await db.select({ id: outlets.id, name: outlets.name, address: outlets.address }).from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt))).orderBy(asc(outlets.name)).limit(150);
+      const productRows = await db.select({ id: products.id, name: products.name, price: products.price }).from(products).where(and(eq(products.status, 'ACTIVE'), isNull(products.deletedAt))).orderBy(asc(products.sortOrder)).limit(150);
+
+      let raw;
+      try {
+        raw = await parser.parse(input.text, { services, regions: [...regionByKey.values()], outlets: outletRows, products: productRows });
+      } catch (error) {
+        const code = error instanceof OrderParserError ? error.code : 'PROVIDER_ERROR';
+        await db.insert(aiParserLogs).values({ actorId: actor.user.id, requestId, model: parser.model, status: 'ERROR', errorCode: code, textLength: input.text.length });
+        throw new AppError(code === 'TIMEOUT' ? 504 : 502, 'AI_PARSER_FAILED', 'AI tidak dapat membaca chat ini saat ini. Isi form secara manual atau coba lagi.');
+      }
+
+      const warnings: string[] = [];
+      const service = services.find((item) => item.code === raw.service_code) ?? null;
+      if (raw.service_code && !service) warnings.push('Layanan tidak dikenali, pilih manual.');
+      const regionName = raw.destination_region ? regionByKey.get(regionKey(raw.destination_region)) ?? null : null;
+      if (raw.destination_region && !regionName) warnings.push('Wilayah tujuan "' + raw.destination_region + '" belum ada di tarif ongkir, pilih manual.');
+      const outlet = outletRows.find((item) => item.id === raw.pickup_outlet_id) ?? null;
+      const items = (raw.items ?? []).flatMap((item) => (productRows.some((row) => row.id === item.product_id) ? [{ product_id: item.product_id, quantity: item.quantity }] : []));
+      if ((raw.items ?? []).length !== items.length) warnings.push('Sebagian produk tidak ada di katalog dan diabaikan.');
+      let whatsapp: string | null = null;
+      if (raw.customer_whatsapp) {
+        const normalized = normalizeWhatsapp(raw.customer_whatsapp);
+        if (/^\+[1-9]\d{7,14}$/.test(normalized)) whatsapp = normalized; else warnings.push('Nomor WhatsApp pelanggan tidak valid.');
+      }
+      const [known] = whatsapp ? await db.select({ name: customers.name }).from(customers).where(and(eq(customers.whatsappNumber, whatsapp), isNull(customers.deletedAt))) : [];
+      const confidence = raw.confidence === undefined ? null : Math.round(raw.confidence * 100) / 100;
+
+      await db.insert(aiParserLogs).values({
+        actorId: actor.user.id, requestId, model: parser.model, status: 'OK', serviceDetected: service?.code ?? null, confidence: confidence === null ? null : confidence.toFixed(2), textLength: input.text.length,
+        matches: { region: Boolean(regionName), outlet: Boolean(outlet), items: items.length, customer: Boolean(known) },
+      });
+
+      return {
+        service_code: service?.code ?? null, customer_name: raw.customer_name ?? known?.name ?? null, customer_whatsapp: whatsapp, customer_known: Boolean(known),
+        pickup: { outlet_id: outlet?.id ?? null, outlet_name: outlet?.name ?? null, address: raw.pickup_address ?? outlet?.address ?? null },
+        destination: { address: raw.destination_address ?? null, region_name: regionName },
+        items, item_description: raw.item_description ?? null, payment_method: raw.payment_method ?? null, notes: raw.notes ?? null, confidence, warnings,
+      };
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerParserRoutes(app: FastifyInstance, db: Database, parser: OrderParser, authenticate: Authenticate) {
+  const service = createParserService(db, parser);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  app.get('/api/v1/driver/order-parser', async (request) => {
+    await authenticate(request);
+    return envelope(request, service.status());
+  });
+  app.post('/api/v1/driver/orders/parse', { bodyLimit: 16_384, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.parse(principal, parseSchema.parse(request.body), request.id));
+  });
+}

@@ -1,0 +1,77 @@
+import { z } from 'zod';
+import { normalizeWhatsapp } from '../../shared/security.js';
+
+const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
+const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
+const photo = z.string().min(64).max(700_000);
+const tariffType = z.enum(['LAMKOT', 'NO_LAMKOT']);
+
+export const SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'] as const;
+const pricingFields = {
+  service_code: z.enum(SERVICE_CODES),
+  tariff_type: tariffType,
+  route: z.enum(['SEARAH', 'SEJALAN', 'BEDA_ARAH']),
+  destination_tariff_type: tariffType.optional(),
+  origin_tariff_type: tariffType.optional(),
+  order_count: z.number().int().min(0).max(10_000).default(0),
+  extra_stops: z.number().int().min(0).max(1_000).default(0),
+  waiting_minutes: z.number().int().min(0).max(1_440).default(0),
+  night: z.boolean().default(false),
+  rain: z.boolean().default(false),
+  out_of_operation: z.boolean().default(false),
+  round_trip: z.boolean().default(false),
+};
+
+const itemsField = z.array(z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(999) }).strict()).max(50).default([]);
+
+export const quoteSchema = z.object({ ...pricingFields, destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField }).strict();
+export type QuoteRequest = z.infer<typeof quoteSchema>;
+
+export const orderSchema = z
+  .object({
+    ...pricingFields,
+    customer_name: text(120),
+    customer_whatsapp: phone,
+    pickup: z.object({ outlet_id: z.string().uuid().optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
+    items: itemsField,
+    destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
+    order_unit: text(40).default('Pcs'),
+    item_description: text(1000).optional(),
+    notes: text(1000).optional(),
+    payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']),
+    payment_proof: photo.optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
+    if (!value.pickup.address && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput atau outlet wajib diisi.' });
+    if (value.tariff_type === 'NO_LAMKOT' && !value.pickup.region_name && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'region_name'], message: 'Region asal wajib untuk tarif NO LAMKOT.' });
+  });
+export type OrderRequest = z.infer<typeof orderSchema>;
+
+export const PROGRESS_TYPES = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'] as const;
+export const progressSchema = z
+  .object({
+    progress_type: z.enum(PROGRESS_TYPES),
+    note: text(500).optional(),
+    latitude: z.number().min(-90).max(90).optional(),
+    longitude: z.number().min(-180).max(180).optional(),
+    accuracy_m: z.number().int().min(0).max(100_000).optional(),
+    evidence_photo: photo.optional(),
+    expected_version: z.number().int().min(1).optional(),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if ((value.latitude === undefined) !== (value.longitude === undefined)) context.addIssue({ code: 'custom', path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' });
+  });
+
+export const cancelSchema = z.object({ reason_code: z.string().regex(/^[A-Z_]{3,40}$/), note: text(500).optional() }).strict();
+export const orderListQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
+export const adminOrderListQuery = z
+  .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(), driver_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
+  .strict();
+
+export const correctionSchema = z.object({
+  customer_name: text(120).optional(), pickup_address: text(500, 5).optional(), destination_address: text(500, 5).optional(),
+  item_description: text(1000).nullable().optional(), notes: text(1000).nullable().optional(), reason: text(300, 3),
+}).strict().refine((value) => Object.keys(value).some((key) => key !== 'reason'), { message: 'Tidak ada perubahan.', path: ['notes'] });

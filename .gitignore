@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+reports/screenshots/
+# Legacy Apps Script source: read-only reference, holds project identifiers and must not be committed.
+reference/
+storage/
+backups/
+src.zip
+public/assets/
+.zcode/

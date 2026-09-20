@@ -1,0 +1,184 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, desc, eq, gte, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { customers, driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, ratingConfigs, ratings, rewardRules, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { authorize } from '../rbac/policy.js';
+import { customerRewardSummary } from '../rewards/service.js';
+
+const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+const round1 = (value: number) => Math.round(value * 10) / 10;
+
+const ratingConfigSchema = z.object({
+  period_days: z.number().int().min(7).max(365), weight_customer: z.number().int().min(0).max(100), weight_performance: z.number().int().min(0).max(100), weight_professional: z.number().int().min(0).max(100),
+  target_on_bid_days: z.number().int().min(1).max(366), target_orders: z.number().int().min(1).max(100_000), status: z.enum(['ACTIVE', 'INACTIVE']),
+}).strict().refine((value) => value.weight_customer + value.weight_performance + value.weight_professional > 0, { message: 'Total bobot harus lebih dari 0.', path: ['weight_customer'] });
+const loyaltySchema = z.object({
+  name: z.string().trim().min(3).max(80), min_orders: z.number().int().min(1).max(1000), window_days: z.number().int().min(1).max(730), reward_percent: z.number().min(0).max(100),
+  round_to: z.number().int().min(1).max(100_000), validity_days: z.number().int().min(1).max(730).nullable(), status: z.enum(['ACTIVE', 'INACTIVE']),
+}).strict();
+const reviewsQuery = pageQuery.extend({ driver_id: z.string().uuid().optional() });
+const driversQuery = pageQuery.extend({ q: z.string().trim().max(80).optional() });
+const customersQuery = pageQuery.extend({ q: z.string().trim().max(80).optional() });
+
+type Config = typeof ratingConfigs.$inferSelect;
+
+export function createInsightService(db: Database) {
+  async function config(): Promise<Config> {
+    const [existing] = await db.select().from(ratingConfigs).limit(1);
+    if (existing) return existing;
+    const [created] = await db.insert(ratingConfigs).values({}).returning();
+    return created!;
+  }
+
+  const configView = (row: Config) => ({
+    period_days: row.periodDays, weight_customer: row.weightCustomer, weight_performance: row.weightPerformance, weight_professional: row.weightProfessional,
+    target_on_bid_days: row.targetOnBidDays, target_orders: row.targetOrders, status: row.status,
+  });
+
+  /**
+   * Composite driver score (legacy "Rating 3 Poin") over the configured period:
+   * customer rating, performance (ON BID days, completed orders, reward days) and professionalism
+   * (attendance completeness and orders not cancelled by the driver). Neutral values apply when there is no data.
+   */
+  async function composite(driverId: string, cfg: Config) {
+    const since = new Date(Date.now() - cfg.periodDays * 24 * 60 * 60 * 1000);
+    const sinceDate = businessDate(since);
+    const [rated] = await db.select({ total: sql<number>`count(*)::int`, average: sql<number>`coalesce(avg(${ratings.score}), 0)::float` }).from(ratings)
+      .where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.subjectId, driverId), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, since)));
+    const events = await db.select({ at: driverStatusEvents.occurredAt }).from(driverStatusEvents).where(and(eq(driverStatusEvents.driverId, driverId), eq(driverStatusEvents.toState, 'ON_BID'), gte(driverStatusEvents.occurredAt, since)));
+    const onBidDays = new Set(events.map((row) => businessDate(row.at))).size;
+    const [done] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since)));
+    const [driverCancelled] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since)));
+    const [rewardDays] = await db.select({ total: sql<number>`count(distinct ${driverBalanceEntries.businessDate})::int` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driverId), eq(driverBalanceEntries.entryType, 'DAILY_REWARD'), gte(driverBalanceEntries.businessDate, sinceDate)));
+    const attendance = await db.select({ date: driverAttendance.businessDate, type: driverAttendance.attendanceType }).from(driverAttendance).where(and(eq(driverAttendance.driverId, driverId), gte(driverAttendance.businessDate, sinceDate)));
+    const byDay = new Map<string, Set<string>>();
+    for (const row of attendance) byDay.set(row.date, (byDay.get(row.date) ?? new Set()).add(row.type));
+    const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
+    const complete = [...byDay.values()].filter((types) => types.has('CHECK_IN') && types.has('CHECK_OUT')).length;
+
+    const customer = (rated?.total ?? 0) > 0 ? rated!.average : 3;
+    const orderCount = done?.total ?? 0;
+    const onBidScore = clamp(onBidDays / cfg.targetOnBidDays, 0, 1) * 5;
+    const orderScore = clamp(orderCount / cfg.targetOrders, 0, 1) * 5;
+    const rewardScore = onBidDays > 0 ? clamp((rewardDays?.total ?? 0) / onBidDays, 0, 1) * 5 : 2.5;
+    const performance = 0.4 * onBidScore + 0.35 * orderScore + 0.25 * rewardScore;
+    const attendanceScore = checkedIn > 0 ? (complete / checkedIn) * 5 : 2.5;
+    const cancelled = driverCancelled?.total ?? 0;
+    const completionScore = orderCount + cancelled > 0 ? (orderCount / (orderCount + cancelled)) * 5 : 2.5;
+    const professional = 0.5 * attendanceScore + 0.5 * completionScore;
+    const weights = cfg.weightCustomer + cfg.weightPerformance + cfg.weightProfessional;
+    const score = weights > 0 ? clamp((cfg.weightCustomer * customer + cfg.weightPerformance * performance + cfg.weightProfessional * professional) / weights, 0, 5) : 0;
+    return {
+      score: round1(score), customer: round1(customer), performance: round1(performance), professional: round1(professional), period_days: cfg.periodDays,
+      counts: { rating_count: rated?.total ?? 0, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDays?.total ?? 0, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete },
+    };
+  }
+
+  return {
+    async getConfig(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      return configView(await config());
+    },
+    async setConfig(principal: Principal, input: z.infer<typeof ratingConfigSchema>, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage', true);
+      const current = await config();
+      const [updated] = await db.update(ratingConfigs).set({
+        periodDays: input.period_days, weightCustomer: input.weight_customer, weightPerformance: input.weight_performance, weightProfessional: input.weight_professional,
+        targetOnBidDays: input.target_on_bid_days, targetOrders: input.target_orders, status: input.status, updatedAt: new Date(),
+      }).where(eq(ratingConfigs.id, current.id)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'master.rating_config.updated', entityType: 'rating_config', entityId: current.id, before: configView(current), after: input });
+      return configView(updated!);
+    },
+
+    async ownRating(principal: Principal) {
+      const { driver } = await requireOwnDriver(db, principal, 'drivers.profile.read.own');
+      const cfg = await config();
+      return { active: cfg.status === 'ACTIVE', ...(await composite(driver.id, cfg)) };
+    },
+
+    async driverScores(principal: Principal, query: { q?: string | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
+      const cfg = await config();
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, created_at: drivers.createdAt }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), query.q ? or(ilike(users.displayName, like(query.q)), ilike(drivers.driverCode, like(query.q))) : undefined,
+          cursor ? or(lt(drivers.createdAt, new Date(cursor.t)), and(eq(drivers.createdAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
+        .orderBy(desc(drivers.createdAt), desc(drivers.id)).limit(query.limit + 1);
+      const scored = [];
+      for (const row of rows.slice(0, query.limit)) scored.push({ ...row, ...(await composite(row.id, cfg)) });
+      const page = pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+      return { data: scored, page: page.page, active: cfg.status === 'ACTIVE' };
+    },
+
+    async reviews(principal: Principal, query: { driver_id?: string | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ id: ratings.id, score: ratings.score, review: ratings.review, created_at: ratings.createdAt, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName })
+        .from(ratings).innerJoin(orders, eq(orders.id, ratings.orderId)).innerJoin(drivers, eq(drivers.id, ratings.subjectId)).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(eq(ratings.subjectType, 'DRIVER'), query.driver_id ? eq(ratings.subjectId, query.driver_id) : undefined,
+          cursor ? or(lt(ratings.createdAt, new Date(cursor.t)), and(eq(ratings.createdAt, new Date(cursor.t)), lt(ratings.id, cursor.id))) : undefined))
+        .orderBy(desc(ratings.createdAt), desc(ratings.id)).limit(query.limit + 1);
+      return pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+    },
+
+    // ---- Customers and loyalty program ------------------------------------------------------------
+    async customers(principal: Principal, query: { q?: string | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({
+        id: customers.id, name: customers.name, whatsapp_number: customers.whatsappNumber, created_at: customers.createdAt,
+        completed_orders: sql<number>`(select count(*)::int from orders o where o.customer_id = "customers"."id" and o.status = 'COMPLETED')`,
+        last_order_at: sql<Date | null>`(select max(o.created_at) from orders o where o.customer_id = "customers"."id")`,
+      }).from(customers).where(and(isNull(customers.deletedAt), query.q ? or(ilike(customers.name, like(query.q)), ilike(customers.whatsappNumber, like(query.q))) : undefined,
+        cursor ? or(lt(customers.createdAt, new Date(cursor.t)), and(eq(customers.createdAt, new Date(cursor.t)), lt(customers.id, cursor.id))) : undefined))
+        .orderBy(desc(customers.createdAt), desc(customers.id)).limit(query.limit + 1);
+      const page = pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+      const withRewards = [];
+      for (const row of page.data) withRewards.push({ ...row, reward: await customerRewardSummary(db, row.id) });
+      return { data: withRewards, page: page.page };
+    },
+
+    async getLoyalty(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      const [rule] = await db.select().from(rewardRules).where(eq(rewardRules.code, 'FREE_SHIPPING_LOYALTY'));
+      if (!rule) return null;
+      return { name: rule.name, min_orders: rule.minOrders, window_days: rule.windowDays, reward_percent: Number(rule.rewardPercent), round_to: rule.roundTo, validity_days: rule.validityDays, status: rule.status };
+    },
+    async setLoyalty(principal: Principal, input: z.infer<typeof loyaltySchema>, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage', true);
+      const [rule] = await db.select().from(rewardRules).where(eq(rewardRules.code, 'FREE_SHIPPING_LOYALTY'));
+      if (!rule) throw new AppError(404, 'NOT_FOUND', 'Program loyalty belum tersedia.');
+      const [updated] = await db.update(rewardRules).set({ name: input.name, minOrders: input.min_orders, windowDays: input.window_days, rewardPercent: String(input.reward_percent), roundTo: input.round_to, validityDays: input.validity_days, status: input.status, updatedAt: new Date() }).where(eq(rewardRules.id, rule.id)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'master.loyalty.updated', entityType: 'reward_rule', entityId: rule.id, before: { min_orders: rule.minOrders, window_days: rule.windowDays, reward_percent: Number(rule.rewardPercent), validity_days: rule.validityDays }, after: input });
+      return { name: updated!.name, min_orders: updated!.minOrders, window_days: updated!.windowDays, reward_percent: Number(updated!.rewardPercent), round_to: updated!.roundTo, validity_days: updated!.validityDays, status: updated!.status };
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerInsightRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
+  const service = createInsightService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
+
+  app.get('/api/v1/driver/rating', async (request) => envelope(request, await service.ownRating(await authenticate(request))));
+  app.get('/api/v1/admin/rating-config', async (request) => envelope(request, await service.getConfig(await authenticate(request))));
+  app.put('/api/v1/admin/rating-config', async (request) => envelope(request, await service.setConfig(await authenticate(request), ratingConfigSchema.parse(request.body), request.id)));
+  app.get('/api/v1/admin/ratings/drivers', async (request) => {
+    const result = await service.driverScores(await authenticate(request), driversQuery.parse(request.query));
+    return { data: result.data, meta: { request_id: request.id, page: result.page, rating_active: result.active } };
+  });
+  app.get('/api/v1/admin/ratings/reviews', async (request) => paged(request, await service.reviews(await authenticate(request), reviewsQuery.parse(request.query))));
+  app.get('/api/v1/admin/customers', async (request) => paged(request, await service.customers(await authenticate(request), customersQuery.parse(request.query))));
+  app.get('/api/v1/admin/loyalty', async (request) => envelope(request, await service.getLoyalty(await authenticate(request))));
+  app.put('/api/v1/admin/loyalty', async (request) => envelope(request, await service.setLoyalty(await authenticate(request), loyaltySchema.parse(request.body), request.id)));
+}

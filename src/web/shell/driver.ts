@@ -1,0 +1,54 @@
+import type { AppContext } from '../session.js';
+import { createRouter } from '../ui/router.js';
+import { h, mount } from '../ui/dom.js';
+import { icon, type IconName } from '../ui/icons.js';
+import { renderDriverHome } from '../views/driver-home.js';
+import { renderDriverOrderDetail } from '../views/driver-order-detail.js';
+import { renderDriverOrderForm } from '../views/driver-order-form.js';
+import { renderDriverOrders } from '../views/driver-orders.js';
+import { renderDriverProfile } from '../views/driver-profile.js';
+import { renderDriverWallet } from '../views/driver-wallet.js';
+
+type NavItem = { path: string; label: string; icon: IconName };
+const LEFT: NavItem[] = [{ path: '/beranda', label: 'Beranda', icon: 'home' }, { path: '/riwayat', label: 'Riwayat', icon: 'history' }];
+const RIGHT: NavItem[] = [{ path: '/saldo', label: 'Saldo', icon: 'wallet' }, { path: '/profil', label: 'Profil', icon: 'user' }];
+
+/** Mobile-first shell: bottom navigation with a centre "+" for a new order, as in the legacy driver app. */
+export function mountDriverShell(root: HTMLElement, app: AppContext): () => void {
+  const content = h('div', { class: 'ce-driver-content', id: 'main', tabindex: -1 });
+  const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });
+  const buttons = new Map<string, HTMLButtonElement>();
+
+  const fab = h('button', { type: 'button', class: 'ce-fab', 'aria-label': 'Order baru', onClick: () => router.navigate('/order-baru') }, icon('plus', { size: 28 }));
+
+  function paint(item: NavItem, active: boolean): void {
+    const node = buttons.get(item.path)!;
+    node.classList.toggle('is-active', active);
+    node.setAttribute('aria-current', active ? 'page' : 'false');
+    mount(node, icon(item.icon, { filled: active, size: 22 }), h('span', null, item.label));
+  }
+  function setActive(path: string): void {
+    for (const item of [...LEFT, ...RIGHT]) paint(item, item.path === path);
+    fab.classList.toggle('is-active', path === '/order-baru');
+  }
+
+  for (const item of LEFT) { const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }); buttons.set(item.path, node); nav.append(node); }
+  nav.append(h('div', { class: 'ce-fab-slot' }, fab));
+  for (const item of RIGHT) { const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }); buttons.set(item.path, node); nav.append(node); }
+
+  const router = createRouter(
+    {
+      '/beranda': () => { setActive('/beranda'); renderDriverHome(content, app, router.navigate); },
+      '/riwayat': () => { setActive('/riwayat'); renderDriverOrders(content, app, router.navigate); },
+      '/order-baru': () => { setActive('/order-baru'); renderDriverOrderForm(content, app, router.navigate); },
+      '/order/:id': (route) => { setActive('/riwayat'); renderDriverOrderDetail(content, app, route.params.id ?? '', router.navigate); },
+      '/saldo': () => { setActive('/saldo'); renderDriverWallet(content, app); },
+      '/profil': () => { setActive('/profil'); renderDriverProfile(content, app); },
+    },
+    '/beranda',
+  );
+
+  mount(root, h('div', { class: 'ce-shell ce-shell-driver' }, content, nav));
+  router.start();
+  return () => router.stop();
+}

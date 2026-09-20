@@ -1,0 +1,392 @@
+import { randomBytes } from 'node:crypto';
+import { and, desc, eq, ilike, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Config } from '../../config/env.js';
+import type { Database, Transaction } from '../../db/client.js';
+import {
+  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, operatingHours, orderAssignments, orderEvents, orderPortalLinks, orders, payments, serviceTypes,
+  orderItems, outlets, products, setupCharges, users,
+} from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
+import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { hashToken } from '../../shared/security.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { syncDriverState } from '../drivers/operations.js';
+import { accessContext, authorize } from '../rbac/policy.js';
+import { loadPricingContext } from '../pricing/context.js';
+import { postEntry } from '../finance/ledger.js';
+import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
+import { computeQuote, type QuoteInput } from '../pricing/quote.js';
+import type { OrderRequest, QuoteRequest } from './contracts.js';
+
+type Store = Database | Transaction;
+export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
+const PORTAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** Contract §13.1: the driver moves an order one step at a time, and only forward. */
+export const NEXT_PROGRESS: Record<string, string | undefined> = {
+  ACCEPTED: 'GOING_TO_PICKUP', ASSIGNED: 'GOING_TO_PICKUP', GOING_TO_PICKUP: 'ARRIVED_PICKUP', ARRIVED_PICKUP: 'PICKED_UP', PICKED_UP: 'GOING_TO_CUSTOMER', GOING_TO_CUSTOMER: 'ARRIVED_CUSTOMER', ARRIVED_CUSTOMER: 'COMPLETED',
+};
+
+const toQuoteInput = (input: QuoteRequest, originRegion?: string | undefined): QuoteInput => ({
+  tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
+  destination_tariff_type: input.destination_tariff_type, origin_tariff_type: input.origin_tariff_type, order_count: input.order_count, extra_stops: input.extra_stops,
+  waiting_minutes: input.waiting_minutes, night: input.night, rain: input.rain, out_of_operation: input.out_of_operation, round_trip: input.round_trip,
+});
+
+export type OrderService = ReturnType<typeof createOrderService>;
+
+export function createOrderService(db: Database, storage: FileStorage, config: Config) {
+  const money = (value: number) => value;
+
+  /** Sequential per business day (CED-YYMMDD-0001). The advisory lock stops two orders taking one number. */
+  async function nextCode(tx: Transaction, prefix: 'CED' | 'INV'): Promise<string> {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'code:' + prefix}))`);
+    const stamp = businessDate().replaceAll('-', '').slice(2);
+    const pattern = prefix + '-' + stamp + '-%';
+    const [row] = prefix === 'CED'
+      ? await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(sql`${orders.orderCode} like ${pattern}`)
+      : await tx.select({ total: sql<number>`count(*)::int` }).from(invoices).where(sql`${invoices.invoiceNumber} like ${pattern}`);
+    return prefix + '-' + stamp + '-' + String((row?.total ?? 0) + 1).padStart(4, '0');
+  }
+
+  async function issuePortalLink(tx: Transaction, orderId: string): Promise<{ token: string; expiresAt: Date }> {
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + PORTAL_TTL_MS);
+    const tokenHash = hashToken(token, config.tokenSecret);
+    await tx.insert(orderPortalLinks).values({ orderId, tokenHash, expiresAt }).onConflictDoUpdate({ target: orderPortalLinks.orderId, set: { tokenHash, expiresAt, revokedAt: null, createdAt: new Date() } });
+    return { token, expiresAt };
+  }
+
+  async function storeOrderImage(tx: Transaction, image: string, label: string, orderId: string, uploadedBy: string): Promise<string> {
+    const decoded = decodeImageDataUrl(image, label);
+    const stored = await storage.put(decoded.bytes, decoded.extension, 'orders');
+    const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'ORDER', ownerId: orderId, uploadedBy }).returning({ id: fileAssets.id });
+    return asset!.id;
+  }
+
+  /** Catalogue items are always priced from the server-side product row, never from the client. */
+  async function priceItems(store: Store, items: { product_id: string; quantity: number }[]) {
+    if (!items.length) return [] as { kind: 'PRODUCT'; code: string; label: string; amount: number; product: typeof products.$inferSelect; quantity: number }[];
+    const rows = await store.select().from(products).where(and(inArray(products.id, items.map((item) => item.product_id)), eq(products.status, 'ACTIVE'), isNull(products.deletedAt)));
+    const missing = items.filter((item) => !rows.some((row) => row.id === item.product_id));
+    if (missing.length) throw new AppError(422, 'PRODUCT_NOT_FOUND', 'Sebagian produk tidak tersedia atau sudah nonaktif.', { product_ids: missing.map((item) => item.product_id) });
+    return items.map((item) => {
+      const product = rows.find((row) => row.id === item.product_id)!;
+      return { kind: 'PRODUCT' as const, code: 'PRODUCT', label: product.name + ' × ' + item.quantity, amount: product.price * item.quantity, product, quantity: item.quantity };
+    });
+  }
+
+  /** Shared by driver and admin cancellation so both apply the same reasons, fee and side effects. */
+  async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined }, by: { type: 'DRIVER' | 'ADMIN'; actorId: string }, requestId: string) {
+    if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
+    const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
+    if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
+    if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);
+    const fee = Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
+    const now = new Date();
+    const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee }).where(eq(orders.id, order.id)).returning();
+    const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
+    if (invoice) {
+      if (fee > 0) {
+        await tx.delete(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id));
+        await tx.insert(invoiceItems).values({ invoiceId: invoice.id, kind: 'CANCELLATION_FEE', label: 'Biaya pembatalan (' + reason.label + ')', amount: fee, sortOrder: 0 });
+        await tx.update(invoices).set({ status: 'FINAL', totalAmount: fee, finalizedAt: now, updatedAt: now }).where(eq(invoices.id, invoice.id));
+      } else await tx.update(invoices).set({ status: 'VOID', updatedAt: now }).where(eq(invoices.id, invoice.id));
+    }
+    await tx.update(orderAssignments).set({ status: 'ENDED', endedAt: now }).where(and(eq(orderAssignments.orderId, order.id), eq(orderAssignments.status, 'ACTIVE')));
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee } });
+    await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
+    await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
+    if (order.assignedDriverId) await syncDriverState(tx, order.assignedDriverId);
+    return updated!;
+  }
+
+  const ownOrder = async (store: Store, orderId: string, driverId: string, lock = false) => {
+    const query = store.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.assignedDriverId, driverId), isNull(orders.deletedAt)));
+    const [row] = await (lock ? query.for('update') : query);
+    if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan dalam penugasan Anda.');
+    return row;
+  };
+
+  const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
+    id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: NEXT_PROGRESS[row.status] ?? null,
+    customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
+    pickup: row.pickupSnapshot, destination: row.destinationSnapshot, item_description: row.itemDescription, notes: row.notes,
+    payment_method: row.paymentMethod, payment_status: row.paymentStatus,
+    delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
+    commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
+    cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
+    invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, cancelled_at: row.cancelledAt,
+  });
+
+  return {
+    // ---- Form data and quote ---------------------------------------------------------------------
+    async formData(principal: Principal) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
+      const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
+      const rates = await db.select({ name: setupCharges.regionName, key: setupCharges.regionKey, type: setupCharges.tariffType }).from(setupCharges)
+        .where(and(eq(setupCharges.areaId, driver.areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(setupCharges.regionName);
+      const regions = new Map<string, { name: string; tariff_types: string[] }>();
+      for (const rate of rates) {
+        const entry = regions.get(rate.key) ?? { name: rate.name, tariff_types: [] };
+        entry.tariff_types.push(rate.type);
+        regions.set(rate.key, entry);
+      }
+      const reasons = await db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder);
+      const [hours] = await db.select().from(operatingHours).where(eq(operatingHours.areaId, driver.areaId));
+      const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
+      return {
+        services, regions: [...regions.values()], cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'],
+        night_window: hours ? { starts_at: hours.nightStartsAt, ends_at: hours.nightEndsAt } : null,
+        charges: Object.values(context.rules.charges).filter((rule) => rule?.active).map((rule) => ({ code: rule!.code, name: rule!.name })),
+        can_create: driver.bidStatus === 'ON_BID',
+      };
+    },
+
+    async quote(principal: Principal, input: QuoteRequest) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
+      const context = await loadPricingContext(db, driver.areaId, input.service_code);
+      const quote = computeQuote(toQuoteInput(input), context.rates, context.rules);
+      const gross = quote.deliveryFee + quote.additionalCharge;
+      let discount = 0;
+      if (input.customer_whatsapp) {
+        const [customer] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
+        if (customer) discount = (await pickClaimedReward(db, customer.id, gross))?.discount ?? 0;
+      }
+      const productLines = await priceItems(db, input.items);
+      const productTotal = productLines.reduce((sum, line) => sum + line.amount, 0);
+      const lines = [...quote.lines, ...productLines, ...(discount > 0 ? [{ kind: 'DISCOUNT', code: 'REWARD', label: 'Diskon gratis ongkir', amount: discount }] : [])];
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productTotal, reward_discount: discount, total_amount: gross + productTotal - discount, lines, commission_percent: quote.commissionPercent, commission_amount: quote.commissionAmount };
+    },
+
+    // ---- Creation -----------------------------------------------------------------------------------
+    async create(principal: Principal, input: OrderRequest, requestId: string) {
+      const { actor, driver: preflight } = await requireOwnDriver(db, principal, 'orders.create.own');
+      return db.transaction(async (tx) => {
+        const [driver] = await tx.select().from(drivers).where(eq(drivers.id, preflight.id)).for('update');
+        if (!driver || driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Order hanya dapat dibuat oleh driver yang aktif dan terverifikasi.');
+        if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Aktifkan status ON BID sebelum menambah order.', { bid_status: driver.bidStatus });
+
+        let outlet: typeof outlets.$inferSelect | undefined;
+        if (input.pickup.outlet_id) {
+          [outlet] = await tx.select().from(outlets).where(and(eq(outlets.id, input.pickup.outlet_id), eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
+          if (!outlet) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'pickup.outlet_id', code: 'invalid_enum_value' }]);
+        }
+        const pickupAddress = input.pickup.address ?? outlet?.address ?? '';
+        const pickupRegion = input.pickup.region_name ?? outlet?.regionName ?? undefined;
+        if (input.tariff_type === 'NO_LAMKOT' && !pickupRegion) throw new AppError(400, 'VALIDATION_ERROR', 'Region asal wajib untuk tarif NO LAMKOT.', [{ field: 'pickup.region_name', code: 'too_small' }]);
+        const productLines = await priceItems(tx, input.items);
+        const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
+        const context = await loadPricingContext(tx, driver.areaId, input.service_code);
+        const quote = computeQuote(toQuoteInput({ ...input, destination_region: input.destination.region_name }, pickupRegion), context.rates, context.rules);
+        // Prepaid saldo: the order's commission must be covered before it exists, so completing it can never push the driver below zero.
+        if (driver.balanceAmount < quote.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo tidak cukup untuk komisi order ini. Top-up saldo terlebih dahulu.', { balance: driver.balanceAmount, required: quote.commissionAmount });
+        let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
+        if (!customer) {
+          [customer] = await tx.insert(customers).values({ whatsappNumber: input.customer_whatsapp, name: input.customer_name }).returning();
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.created', entityType: 'customer', entityId: customer!.id, after: { source: 'DRIVER_SELF_INPUT' } });
+        }
+
+        // A claimed free-shipping reward is spent by the customer's next order, never beyond ongkir plus charges.
+        await expireDue(tx, customer!.id);
+        const applied = await pickClaimedReward(tx, customer!.id, quote.deliveryFee + quote.additionalCharge, true);
+        const rewardDiscount = applied?.discount ?? 0;
+        const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal - rewardDiscount;
+
+        const orderCode = await nextCode(tx, 'CED');
+        const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
+        const [order] = await tx.insert(orders).values({
+          orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: driver.areaId, source: 'DRIVER_SELF_INPUT', status: 'ASSIGNED', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
+          assignedDriverId: driver.id, customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
+          pickupSnapshot: { address: pickupAddress, region_name: pickupRegion ?? null, notes: input.pickup.notes ?? null, ...(outlet ? { outlet_id: outlet.id, outlet_name: outlet.name, latitude: outlet.latitude === null ? null : Number(outlet.latitude), longitude: outlet.longitude === null ? null : Number(outlet.longitude) } : {}) },
+          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
+          itemDescription: input.item_description ?? null, notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, rewardDiscountAmount: rewardDiscount, totalAmount,
+          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
+          pricingSnapshot: { ...quote.snapshot, order_unit: input.order_unit },
+        }).returning();
+
+        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, actor.user.id) : null;
+        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+
+        const invoiceNumber = await nextCode(tx, 'INV');
+        const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
+        if (productLines.length) await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: line.product.id, nameSnapshot: line.product.name, productType: line.product.productType, quantity: line.quantity, unitPrice: line.product.price, subtotal: line.amount })));
+        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
+        await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
+        if (applied && rewardDiscount > 0) await redeemReward(tx, applied.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
+
+        await tx.insert(orderAssignments).values({ orderId: order!.id, driverId: driver.id, mode: 'SELF_INPUT' });
+        await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'ASSIGNED', actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER_SELF_INPUT', metadata: { order_code: orderCode } });
+        const link = await issuePortalLink(tx, order!.id);
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'ASSIGNED', total_amount: totalAmount, delivery_fee: quote.deliveryFee } });
+        await syncDriverState(tx, driver.id);
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
+      });
+    },
+
+    // ---- Driver reads -------------------------------------------------------------------------------
+    async list(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined }) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id))
+        .where(and(eq(orders.assignedDriverId, driver.id), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
+          cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
+        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
+      return pageOf(rows.map((row) => summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null)), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
+    },
+
+    async detail(principal: Principal, orderId: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      const order = await ownOrder(db, orderId, driver.id);
+      return orderDetail(db, order, true);
+    },
+
+    async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        const link = await issuePortalLink(tx, order.id);
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.portal_link_rotated', entityType: 'order', entityId: order.id });
+        return { portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
+      });
+    },
+
+    // ---- Progress -----------------------------------------------------------------------------------
+    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      if (input.evidence_photo) decodeImageDataUrl(input.evidence_photo, 'evidence_photo');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if (input.expected_version !== undefined && input.expected_version !== order.stateVersion) throw new AppError(409, 'ORDER_VERSION_CONFLICT', 'Order sudah berubah. Muat ulang lalu coba lagi.', { current_version: order.stateVersion });
+        const expected = NEXT_PROGRESS[order.status];
+        if (!expected || input.progress_type !== expected) {
+          throw new AppError(422, 'ORDER_INVALID_STATE', expected ? 'Tahap berikutnya harus ' + expected + '.' : 'Order sudah berada pada status akhir.', { current_status: order.status, allowed_actions: expected ? [expected] : [] });
+        }
+        const now = new Date();
+        const evidence = input.evidence_photo ? await storeOrderImage(tx, input.evidence_photo, 'evidence_photo', order.id, actor.user.id) : null;
+        const completed = input.progress_type === 'COMPLETED';
+        const [updated] = await tx.update(orders).set({ status: input.progress_type, stateVersion: order.stateVersion + 1, updatedAt: now, ...(completed ? { completedAt: now } : {}) }).where(eq(orders.id, order.id)).returning();
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence } });
+        if (input.latitude !== undefined && input.longitude !== undefined) {
+          await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, evidenceAssetId: evidence, recordedAt: now });
+        }
+        if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
+        // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.
+        if (completed && order.paymentMethod === 'CASH_COD') {
+          await tx.update(payments).set({ status: 'VERIFIED', updatedAt: now }).where(eq(payments.orderId, order.id));
+          await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(eq(orders.id, order.id));
+        }
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.progressed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.progress_type } });
+        if (completed) {
+          await syncDriverState(tx, driver.id);
+          await postEntry(tx, { driverId: driver.id, type: 'ORDER_COMMISSION', amount: -order.commissionAmount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode, createdBy: actor.user.id, metadata: { commission_percent: Number(order.commissionPercent) } });
+          await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
+        }
+        return summary(updated!, null);
+      });
+    },
+
+    // ---- Cancellation -------------------------------------------------------------------------------
+    async cancel(principal: Principal, orderId: string, input: { reason_code: string; note?: string | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.cancel.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        return summary(await cancelInTx(tx, order, input, { type: 'DRIVER', actorId: actor.user.id }, requestId), null);
+      });
+    },
+
+    async adminCancelReasons(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.cancel.all');
+      const rows = await db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent, allowed: cancelReasons.allowedActors }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder);
+      return rows.filter((row) => row.allowed.split(',').includes('ADMIN')).map(({ allowed, ...rest }) => { void allowed; return rest; });
+    },
+
+    /** Admin cancellation: same reasons and fee rules as a driver cancellation, recorded as an ADMIN action. */
+    async adminCancel(principal: Principal, orderId: string, input: { reason_code: string; note?: string | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.cancel.all');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        return summary(await cancelInTx(tx, order, input, { type: 'ADMIN', actorId: actor.user.id }, requestId), null);
+      });
+    },
+
+    /** Limited correction of free-text fields while the order is open. Money, driver and status never change here. */
+    async adminCorrect(principal: Principal, orderId: string, input: { customer_name?: string | undefined; pickup_address?: string | undefined; destination_address?: string | undefined; item_description?: string | null | undefined; notes?: string | null | undefined; reason: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order yang sudah berstatus akhir tidak dapat dikoreksi.', { current_status: order.status });
+        const pickup = order.pickupSnapshot as Record<string, unknown>;
+        const destination = order.destinationSnapshot as Record<string, unknown>;
+        const before = { customer_name: order.customerNameSnapshot, pickup_address: pickup.address, destination_address: destination.address, item_description: order.itemDescription, notes: order.notes };
+        const now = new Date();
+        const [updated] = await tx.update(orders).set({
+          ...(input.customer_name ? { customerNameSnapshot: input.customer_name } : {}),
+          ...(input.pickup_address ? { pickupSnapshot: { ...pickup, address: input.pickup_address } } : {}),
+          ...(input.destination_address ? { destinationSnapshot: { ...destination, address: input.destination_address } } : {}),
+          ...(input.item_description !== undefined ? { itemDescription: input.item_description } : {}), ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          stateVersion: order.stateVersion + 1, updatedAt: now,
+        }).where(eq(orders.id, order.id)).returning();
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.corrected', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { reason: input.reason } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.corrected', entityType: 'order', entityId: order.id, before, after: { ...input } });
+        return summary(updated!, null);
+      });
+    },
+
+    // ---- Admin reads --------------------------------------------------------------------------------
+    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
+      const statusFilter = query.status === 'ACTIVE' ? notInArray(orders.status, [...TERMINAL]) : query.status ? eq(orders.status, query.status) : undefined;
+      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, driverName: users.displayName, driverCode: drivers.driverCode })
+        .from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
+        .where(and(isNull(orders.deletedAt), statusFilter, query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined,
+          term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined,
+          cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
+        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
+      const finance = await seesFinance(db, actor.user.id, principal.sessionId);
+      return pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_code: row.driverCode })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
+    },
+
+    async adminDetail(principal: Principal, orderId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const [order] = await db.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt)));
+      if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+      const detail = await orderDetail(db, order, await seesFinance(db, actor.user.id, principal.sessionId));
+      const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
+      return { ...detail, driver_name: driver?.name ?? null, driver_code: driver?.code ?? null };
+    },
+  };
+
+  async function seesFinance(store: Store, userId: string, sessionId: string): Promise<boolean> {
+    const context = await accessContext(store, userId, sessionId);
+    return context.permissionKeys.includes('settlements.read.all');
+  }
+
+  /** Ops Admin must not see internal finance detail (RBAC.md §8.2): commission stays with finance and the driver. */
+  function adminShape<T extends { commission_percent: number; commission_amount: number }>(view: T, finance: boolean) {
+    if (finance) return view;
+    const { commission_percent, commission_amount, ...rest } = view;
+    void commission_percent; void commission_amount;
+    return rest;
+  }
+
+  async function orderDetail(store: Store, order: typeof orders.$inferSelect, includeCommission: boolean) {
+    const [invoice] = await store.select().from(invoices).where(eq(invoices.orderId, order.id));
+    const items = invoice ? await store.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
+    const events = await store.select({ id: orderEvents.id, event_type: orderEvents.eventType, from_status: orderEvents.fromStatus, to_status: orderEvents.toStatus, actor_type: orderEvents.actorType, occurred_at: orderEvents.occurredAt, metadata: orderEvents.metadata })
+      .from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
+    const [payment] = await store.select({ status: payments.status, method: payments.method, proof_file_id: payments.proofAssetId, claim_status: payments.claimStatus }).from(payments).where(eq(payments.orderId, order.id));
+    const base = summary(order, invoice ? { number: invoice.invoiceNumber, status: invoice.status } : null);
+    const shaped = includeCommission ? base : adminShape(base, false);
+    return { ...shaped, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+  }
+}

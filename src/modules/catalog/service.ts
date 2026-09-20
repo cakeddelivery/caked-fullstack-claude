@@ -1,0 +1,156 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, asc, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { areas, outlets, products } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import type { Principal } from '../auth/service.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { authorize } from '../rbac/policy.js';
+
+const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
+export const normalizeName = (value: string): string => value.trim().toLowerCase().replace(/\s+/g, ' ');
+const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
+
+const outletBase = {
+  name: text(120, 2), service_family: text(40).optional(), address: text(500, 5), region_name: text(120, 2).optional(),
+  latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), maps_url: z.string().trim().url().max(500).optional(),
+};
+export const outletCreateSchema = z.object({ area_id: z.string().uuid(), ...outletBase }).strict().refine((v) => (v.latitude === undefined) === (v.longitude === undefined), { message: 'Isi latitude dan longitude bersamaan.', path: ['longitude'] });
+export const outletUpdateSchema = z.object(outletBase).partial().extend({ status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
+export const productSchema = z.object({
+  name: text(160, 2), product_type: z.enum(['FOOD', 'DRINK', 'GOODS', 'SERVICE']).default('GOODS'), category: text(60).optional(), sku: text(40).optional(), unit: text(20).default('Pcs'),
+  price: z.number().int().min(0).max(100_000_000), description: text(500).optional(), sort_order: z.number().int().min(0).max(100_000).default(0), status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
+}).strict();
+export const productUpdateSchema = productSchema.partial().strict();
+const outletQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), area_id: z.string().uuid().optional() });
+const productQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), type: z.enum(['FOOD', 'DRINK', 'GOODS', 'SERVICE']).optional() });
+
+export function createCatalogService(db: Database) {
+  const outletView = (row: typeof outlets.$inferSelect) => ({
+    id: row.id, area_id: row.areaId, name: row.name, service_family: row.serviceFamily, address: row.address, region_name: row.regionName,
+    latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude), maps_url: row.mapsUrl, status: row.status,
+    created_at: row.createdAt,
+  });
+  const productView = (row: typeof products.$inferSelect) => ({ id: row.id, name: row.name, product_type: row.productType, category: row.category, sku: row.sku, unit: row.unit, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder });
+
+  return {
+    async listOutlets(principal: Principal, query: { q?: string | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined; area_id?: string | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), query.status ? eq(outlets.status, query.status) : undefined, query.area_id ? eq(outlets.areaId, query.area_id) : undefined,
+        query.q ? or(ilike(outlets.name, like(query.q)), ilike(outlets.address, like(query.q))) : undefined,
+        cursor ? or(lt(outlets.createdAt, new Date(cursor.t)), and(eq(outlets.createdAt, new Date(cursor.t)), lt(outlets.id, cursor.id))) : undefined))
+        .orderBy(desc(outlets.createdAt), desc(outlets.id)).limit(query.limit + 1);
+      return pageOf(rows.map(outletView), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+    },
+
+    async createOutlet(principal: Principal, input: z.infer<typeof outletCreateSchema>, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const [area] = await db.select({ id: areas.id }).from(areas).where(and(eq(areas.id, input.area_id), isNull(areas.deletedAt)));
+      if (!area) throw new AppError(404, 'NOT_FOUND', 'Area tidak ditemukan.');
+      return db.transaction(async (tx) => {
+        const [duplicate] = await tx.select({ id: outlets.id }).from(outlets).where(and(eq(outlets.areaId, input.area_id), eq(outlets.nameNormalized, normalizeName(input.name)), isNull(outlets.deletedAt)));
+        if (duplicate) throw new AppError(409, 'OUTLET_NAME_TAKEN', 'Outlet dengan nama ini sudah ada di area tersebut.');
+        const [created] = await tx.insert(outlets).values({
+          areaId: input.area_id, name: input.name, nameNormalized: normalizeName(input.name), serviceFamily: input.service_family ?? null, address: input.address, regionName: input.region_name ?? null,
+          latitude: input.latitude === undefined ? null : input.latitude.toFixed(6), longitude: input.longitude === undefined ? null : input.longitude.toFixed(6), mapsUrl: input.maps_url ?? null,
+        }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.created', entityType: 'outlet', entityId: created!.id, after: { name: input.name } });
+        return outletView(created!);
+      });
+    },
+
+    async updateOutlet(principal: Principal, outletId: string, input: z.infer<typeof outletUpdateSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'catalog.manage');
+        const [existing] = await tx.select().from(outlets).where(and(eq(outlets.id, outletId), isNull(outlets.deletedAt))).for('update');
+        if (!existing) throw new AppError(404, 'NOT_FOUND', 'Outlet tidak ditemukan.');
+        if (input.name && normalizeName(input.name) !== existing.nameNormalized) {
+          const [duplicate] = await tx.select({ id: outlets.id }).from(outlets).where(and(eq(outlets.areaId, existing.areaId), eq(outlets.nameNormalized, normalizeName(input.name)), isNull(outlets.deletedAt)));
+          if (duplicate) throw new AppError(409, 'OUTLET_NAME_TAKEN', 'Outlet dengan nama ini sudah ada di area tersebut.');
+        }
+        const [updated] = await tx.update(outlets).set({
+          ...(input.name ? { name: input.name, nameNormalized: normalizeName(input.name) } : {}), ...(input.service_family !== undefined ? { serviceFamily: input.service_family } : {}), ...(input.address ? { address: input.address } : {}),
+          ...(input.region_name !== undefined ? { regionName: input.region_name } : {}), ...(input.latitude !== undefined ? { latitude: input.latitude.toFixed(6) } : {}), ...(input.longitude !== undefined ? { longitude: input.longitude.toFixed(6) } : {}),
+          ...(input.maps_url !== undefined ? { mapsUrl: input.maps_url } : {}), ...(input.status ? { status: input.status } : {}), updatedAt: new Date(),
+        }).where(eq(outlets.id, outletId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.updated', entityType: 'outlet', entityId: outletId, before: { name: existing.name, status: existing.status }, after: input });
+        return outletView(updated!);
+      });
+    },
+
+    async listProducts(principal: Principal, query: { q?: string | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined; type?: 'FOOD' | 'DRINK' | 'GOODS' | 'SERVICE' | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(products).where(and(isNull(products.deletedAt), query.status ? eq(products.status, query.status) : undefined, query.type ? eq(products.productType, query.type) : undefined,
+        query.q ? or(ilike(products.name, like(query.q)), ilike(products.sku, like(query.q))) : undefined,
+        cursor ? or(lt(products.createdAt, new Date(cursor.t)), and(eq(products.createdAt, new Date(cursor.t)), lt(products.id, cursor.id))) : undefined))
+        .orderBy(desc(products.createdAt), desc(products.id)).limit(query.limit + 1);
+      return pageOf(rows.map((row) => ({ ...productView(row), created_at: row.createdAt })), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+    },
+
+    async createProduct(principal: Principal, input: z.infer<typeof productSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'catalog.manage');
+        const [duplicate] = await tx.select({ id: products.id }).from(products).where(and(eq(products.nameNormalized, normalizeName(input.name)), isNull(products.deletedAt)));
+        if (duplicate) throw new AppError(409, 'PRODUCT_NAME_TAKEN', 'Produk dengan nama ini sudah ada.');
+        const [created] = await tx.insert(products).values({ name: input.name, nameNormalized: normalizeName(input.name), productType: input.product_type, category: input.category ?? null, sku: input.sku ?? null, unit: input.unit, price: input.price, description: input.description ?? null, sortOrder: input.sort_order, status: input.status }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.product.created', entityType: 'product', entityId: created!.id, after: { name: input.name, price: input.price } });
+        return productView(created!);
+      });
+    },
+
+    async updateProduct(principal: Principal, productId: string, input: z.infer<typeof productUpdateSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'catalog.manage');
+        const [existing] = await tx.select().from(products).where(and(eq(products.id, productId), isNull(products.deletedAt))).for('update');
+        if (!existing) throw new AppError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
+        if (input.name && normalizeName(input.name) !== existing.nameNormalized) {
+          const [duplicate] = await tx.select({ id: products.id }).from(products).where(and(eq(products.nameNormalized, normalizeName(input.name)), isNull(products.deletedAt)));
+          if (duplicate) throw new AppError(409, 'PRODUCT_NAME_TAKEN', 'Produk dengan nama ini sudah ada.');
+        }
+        const [updated] = await tx.update(products).set({
+          ...(input.name ? { name: input.name, nameNormalized: normalizeName(input.name) } : {}), ...(input.product_type ? { productType: input.product_type } : {}), ...(input.category !== undefined ? { category: input.category } : {}),
+          ...(input.sku !== undefined ? { sku: input.sku } : {}), ...(input.unit ? { unit: input.unit } : {}), ...(input.price !== undefined ? { price: input.price } : {}), ...(input.description !== undefined ? { description: input.description } : {}),
+          ...(input.sort_order !== undefined ? { sortOrder: input.sort_order } : {}), ...(input.status ? { status: input.status } : {}), updatedAt: new Date(),
+        }).where(eq(products.id, productId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.product.updated', entityType: 'product', entityId: productId, before: { price: existing.price, status: existing.status }, after: input });
+        return productView(updated!);
+      });
+    },
+
+    // ---- Driver-facing lookups for the order form ------------------------------------------------
+    async driverOutlets(principal: Principal, q: string | undefined) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
+      const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), eq(outlets.status, 'ACTIVE'), eq(outlets.areaId, driver.areaId), q ? or(ilike(outlets.name, like(q)), ilike(outlets.address, like(q))) : undefined)).orderBy(asc(outlets.name)).limit(30);
+      return rows.map(outletView);
+    },
+    async driverProducts(principal: Principal, q: string | undefined) {
+      await requireOwnDriver(db, principal, 'orders.create.own');
+      const rows = await db.select().from(products).where(and(isNull(products.deletedAt), eq(products.status, 'ACTIVE'), q ? ilike(products.name, like(q)) : undefined)).orderBy(asc(products.sortOrder), asc(products.name)).limit(200);
+      return rows.map(productView);
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerCatalogRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
+  const service = createCatalogService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
+  const id = (params: unknown, name: string): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
+  const search = z.object({ q: text(80).optional() }).passthrough();
+
+  app.get('/api/v1/admin/outlets', async (request) => paged(request, await service.listOutlets(await authenticate(request), outletQuery.parse(request.query))));
+  app.post('/api/v1/admin/outlets', async (request, reply) => reply.code(201).send(envelope(request, await service.createOutlet(await authenticate(request), outletCreateSchema.parse(request.body), request.id))));
+  app.patch('/api/v1/admin/outlets/:outlet_id', async (request) => envelope(request, await service.updateOutlet(await authenticate(request), id(request.params, 'outlet_id'), outletUpdateSchema.parse(request.body), request.id)));
+  app.get('/api/v1/admin/products', async (request) => paged(request, await service.listProducts(await authenticate(request), productQuery.parse(request.query))));
+  app.post('/api/v1/admin/products', async (request, reply) => reply.code(201).send(envelope(request, await service.createProduct(await authenticate(request), productSchema.parse(request.body), request.id))));
+  app.patch('/api/v1/admin/products/:product_id', async (request) => envelope(request, await service.updateProduct(await authenticate(request), id(request.params, 'product_id'), productUpdateSchema.parse(request.body), request.id)));
+  app.get('/api/v1/driver/outlets', async (request) => envelope(request, await service.driverOutlets(await authenticate(request), search.parse(request.query).q)));
+  app.get('/api/v1/driver/products', async (request) => envelope(request, await service.driverProducts(await authenticate(request), search.parse(request.query).q)));
+}

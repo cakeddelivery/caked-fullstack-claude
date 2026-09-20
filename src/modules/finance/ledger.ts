@@ -1,0 +1,52 @@
+import { and, eq } from 'drizzle-orm';
+import type { Database, Transaction } from '../../db/client.js';
+import { driverBalanceEntries, drivers } from '../../db/schema.js';
+import { AppError } from '../../shared/errors.js';
+
+export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'DEPOSIT' | 'ADJUSTMENT';
+
+export type LedgerPost = {
+  driverId: string;
+  type: EntryType;
+  /** Positive credits the balance, negative debits it. */
+  amount: number;
+  businessDate: string;
+  description: string;
+  orderId?: string | undefined;
+  depositId?: string | undefined;
+  metadata?: Record<string, unknown> | undefined;
+  createdBy?: string | null | undefined;
+};
+
+const DAILY: readonly EntryType[] = ['DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD'];
+
+/**
+ * The only writer of driver balance. The driver row is locked so concurrent postings serialise, and
+ * commission / daily entries are idempotent: posting the same one twice returns null instead of a duplicate.
+ */
+export async function postEntry(tx: Transaction, post: LedgerPost) {
+  if (!Number.isInteger(post.amount) || post.amount === 0) return null;
+  const [driver] = await tx.select({ id: drivers.id, balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, post.driverId)).for('update');
+  if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+  if (post.orderId && post.type === 'ORDER_COMMISSION') {
+    const [existing] = await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.orderId, post.orderId), eq(driverBalanceEntries.entryType, post.type)));
+    if (existing) return null;
+  }
+  if (DAILY.includes(post.type)) {
+    const [existing] = await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, post.driverId), eq(driverBalanceEntries.entryType, post.type), eq(driverBalanceEntries.businessDate, post.businessDate)));
+    if (existing) return null;
+  }
+  const balanceAfter = driver.balance + post.amount;
+  const [entry] = await tx.insert(driverBalanceEntries).values({
+    driverId: post.driverId, entryType: post.type, amount: post.amount, balanceAfter, businessDate: post.businessDate, orderId: post.orderId ?? null, depositId: post.depositId ?? null,
+    description: post.description, metadata: post.metadata ?? {}, createdBy: post.createdBy ?? null,
+  }).returning();
+  await tx.update(drivers).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(drivers.id, post.driverId));
+  return entry!;
+}
+
+/** Negative balance blocks new work until the driver tops up (Rule agreed for M6). */
+export async function assertBalanceAllowsWork(tx: Transaction | Database, driverId: string): Promise<void> {
+  const [driver] = await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driverId));
+  if (driver && driver.balance < 0) throw new AppError(422, 'BALANCE_NEGATIVE', 'Saldo Anda minus. Lakukan top-up saldo dan tunggu verifikasi Admin Keuangan sebelum melanjutkan.', { balance: driver.balance });
+}

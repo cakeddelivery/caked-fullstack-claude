@@ -1,0 +1,68 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Config } from '../../config/env.js';
+import type { Database } from '../../db/client.js';
+import { withIdempotency } from '../../shared/idempotency.js';
+import { safeHash } from '../../shared/security.js';
+import type { Principal } from '../auth/service.js';
+import { adminOrderListQuery, cancelSchema, correctionSchema, orderListQuery, orderSchema, progressSchema, quoteSchema } from './contracts.js';
+import { createOrderService, type OrderService } from './service.js';
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerOrderRoutes(app: FastifyInstance, db: Database, storage: FileStorage, config: Config, authenticate: Authenticate): OrderService {
+  const service = createOrderService(db, storage, config);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
+  const id = (params: unknown, name = 'order_id'): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
+  const key = (request: FastifyRequest): string | undefined => (typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined);
+  const idempotent = async (request: FastifyRequest, reply: FastifyReply, principal: Principal, path: string, payload: unknown, status: number, required: boolean, work: () => Promise<unknown>) => {
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path, key: key(request), payload: safeHash(JSON.stringify(payload)), required }, async () => ({ status, body: envelope(request, await work()) }));
+    if (result.replayed) reply.header('idempotent-replayed', 'true');
+    return reply.code(result.status).send(result.body);
+  };
+
+  app.get('/api/v1/driver/order-form', async (request) => envelope(request, await service.formData(await authenticate(request))));
+  app.post('/api/v1/driver/orders/quote', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.quote(principal, quoteSchema.parse(request.body)));
+  });
+  app.post('/api/v1/driver/orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = orderSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/driver/orders', input, 201, true, () => service.create(principal, input, request.id));
+  });
+  app.get('/api/v1/driver/orders', async (request) => {
+    const principal = await authenticate(request);
+    return paged(request, await service.list(principal, orderListQuery.parse(request.query)));
+  });
+  app.get('/api/v1/driver/orders/:order_id', async (request) => envelope(request, await service.detail(await authenticate(request), id(request.params))));
+  app.post('/api/v1/driver/orders/:order_id/progress', { bodyLimit: 1_200_000 }, async (request, reply) => {
+    const principal = await authenticate(request);
+    const orderId = id(request.params);
+    const input = progressSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/driver/orders/' + orderId + '/progress', input, 200, false, () => service.progress(principal, orderId, input, request.id));
+  });
+  app.post('/api/v1/driver/orders/:order_id/cancel', async (request, reply) => {
+    const principal = await authenticate(request);
+    const orderId = id(request.params);
+    const input = cancelSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/driver/orders/' + orderId + '/cancel', input, 200, false, () => service.cancel(principal, orderId, input, request.id));
+  });
+  app.post('/api/v1/driver/orders/:order_id/portal-link', async (request) => {
+    z.object({}).strict().parse(request.body ?? {});
+    return envelope(request, await service.rotatePortalLink(await authenticate(request), id(request.params), request.id));
+  });
+
+  app.get('/api/v1/admin/orders', async (request) => {
+    const principal = await authenticate(request);
+    return paged(request, await service.adminList(principal, adminOrderListQuery.parse(request.query)));
+  });
+  app.get('/api/v1/admin/order-cancel-reasons', async (request) => envelope(request, await service.adminCancelReasons(await authenticate(request))));
+  app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
+  app.patch('/api/v1/admin/orders/:order_id', async (request) => envelope(request, await service.adminCorrect(await authenticate(request), id(request.params), correctionSchema.parse(request.body), request.id)));
+  app.get('/api/v1/admin/orders/:order_id', async (request) => envelope(request, await service.adminDetail(await authenticate(request), id(request.params))));
+
+  return service;
+}

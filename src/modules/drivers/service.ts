@@ -1,0 +1,237 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
+import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import type { Principal } from '../auth/service.js';
+import { accessContext, authorize } from '../rbac/policy.js';
+import { nextDriverCode } from './codes.js';
+import type { ApplicationInput } from './contracts.js';
+
+const NOT_ALLOWED = () => new AppError(409, 'APPLICATION_NOT_ALLOWED', 'Nomor WhatsApp atau NIK ini tidak dapat didaftarkan. Hubungi admin Cak Ed.');
+const maskAccount = (value: string | null): string | null => (value ? '•'.repeat(Math.max(0, value.length - 4)) + value.slice(-4) : null);
+
+export type DriverService = ReturnType<typeof createDriverService>;
+
+export function createDriverService(db: Database, storage: FileStorage) {
+  const requireUser = (principal: Principal): string => {
+    if (!principal.userId) throw new AppError(403, 'FORBIDDEN', 'Akun staf diperlukan.');
+    return principal.userId;
+  };
+
+  async function ownDriver(store: Database | Transaction, userId: string) {
+    const [row] = await store.select().from(drivers).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt)));
+    if (!row) throw new AppError(403, 'FORBIDDEN', 'Akun ini belum terdaftar sebagai driver.');
+    return row;
+  }
+
+  async function storeImage(tx: Transaction, image: string, label: string, ownerId: string, uploadedBy: string | null): Promise<string> {
+    const decoded = decodeImageDataUrl(image, label);
+    const stored = await storage.put(decoded.bytes, decoded.extension, 'driver-applications');
+    const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_APPLICATION', ownerId, uploadedBy }).returning({ id: fileAssets.id });
+    return asset!.id;
+  }
+
+  return {
+    // ---- Public onboarding ---------------------------------------------------------------
+    async submitApplication(input: ApplicationInput, requestId: string) {
+      // Decode first: an invalid image must fail before anything is written.
+      for (const [label, value] of [['selfie_photo', input.selfie_photo], ['sim_photo', input.sim_photo], ['stnk_photo', input.stnk_photo], ['vehicle_photo', input.vehicle_photo], ['ktp_photo', input.ktp_photo]] as const) {
+        if (value) decodeImageDataUrl(value, label);
+      }
+      const applicationId = randomUUID();
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.whatsapp_number}))`);
+        const [existingDriver] = await tx.select({ id: drivers.id }).from(drivers)
+          .innerJoin(users, eq(users.id, drivers.userId))
+          .where(and(isNull(drivers.deletedAt), or(eq(users.whatsappNumber, input.whatsapp_number), eq(drivers.nik, input.nik))));
+        const [pending] = await tx.select({ id: driverApplications.id }).from(driverApplications)
+          .where(and(eq(driverApplications.status, 'PENDING'), or(eq(driverApplications.whatsappNumber, input.whatsapp_number), eq(driverApplications.nik, input.nik))));
+        // One generic answer for every conflict so the form cannot be used to probe who is registered.
+        if (existingDriver || pending) throw NOT_ALLOWED();
+
+        const selfie = await storeImage(tx, input.selfie_photo, 'selfie_photo', applicationId, null);
+        const sim = await storeImage(tx, input.sim_photo, 'sim_photo', applicationId, null);
+        const stnk = await storeImage(tx, input.stnk_photo, 'stnk_photo', applicationId, null);
+        const vehicle = await storeImage(tx, input.vehicle_photo, 'vehicle_photo', applicationId, null);
+        const ktp = input.ktp_photo ? await storeImage(tx, input.ktp_photo, 'ktp_photo', applicationId, null) : null;
+
+        const [created] = await tx.insert(driverApplications).values({
+          id: applicationId, whatsappNumber: input.whatsapp_number, fullName: input.full_name, email: input.email ?? null, nik: input.nik, gender: input.gender,
+          birthDate: input.birth_date, education: input.education ?? null, addressText: input.address_text, regionName: input.region_name,
+          vehicleBrandModel: input.vehicle_brand_model, plateNumber: input.plate_number, vehicleYear: input.vehicle_year ?? null,
+          simExpiresOn: input.sim_expires_on, stnkExpiresOn: input.stnk_expires_on, bankName: input.bank_name ?? null, bankAccountNumber: input.bank_account_number ?? null,
+          selfieAssetId: selfie, simAssetId: sim, stnkAssetId: stnk, vehiclePhotoAssetId: vehicle, ktpAssetId: ktp,
+        }).returning({ id: driverApplications.id, status: driverApplications.status, submittedAt: driverApplications.submittedAt });
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'driver_application.submitted', entityType: 'driver_application', entityId: applicationId, after: { status: 'PENDING', region: input.region_name } });
+        return { id: created!.id, status: created!.status, submitted_at: created!.submittedAt };
+      });
+    },
+
+    // ---- Admin review ----------------------------------------------------------------------
+    async listApplications(principal: Principal, query: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.applications.review');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({
+        id: driverApplications.id, status: driverApplications.status, full_name: driverApplications.fullName, whatsapp_number: driverApplications.whatsappNumber,
+        region_name: driverApplications.regionName, vehicle_brand_model: driverApplications.vehicleBrandModel, plate_number: driverApplications.plateNumber, submitted_at: driverApplications.submittedAt,
+      }).from(driverApplications)
+        .where(and(eq(driverApplications.status, query.status), cursor ? or(lt(driverApplications.submittedAt, new Date(cursor.t)), and(eq(driverApplications.submittedAt, new Date(cursor.t)), lt(driverApplications.id, cursor.id))) : undefined))
+        .orderBy(desc(driverApplications.submittedAt), desc(driverApplications.id)).limit(query.limit + 1);
+      return pageOf(rows, query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+    },
+
+    async getApplication(principal: Principal, applicationId: string) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.applications.review');
+      const [row] = await db.select().from(driverApplications).where(eq(driverApplications.id, applicationId));
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+      return {
+        id: row.id, status: row.status, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, driver_id: row.driverId,
+        full_name: row.fullName, whatsapp_number: row.whatsappNumber, email: row.email, nik: row.nik, gender: row.gender, birth_date: row.birthDate, education: row.education,
+        address_text: row.addressText, region_name: row.regionName, vehicle_brand_model: row.vehicleBrandModel, plate_number: row.plateNumber, vehicle_year: row.vehicleYear,
+        sim_expires_on: row.simExpiresOn, stnk_expires_on: row.stnkExpiresOn, bank_name: row.bankName, bank_account_number: maskAccount(row.bankAccountNumber),
+        documents: [
+          { type: 'SELFIE', file_id: row.selfieAssetId }, { type: 'SIM', file_id: row.simAssetId }, { type: 'STNK', file_id: row.stnkAssetId },
+          { type: 'VEHICLE_PHOTO', file_id: row.vehiclePhotoAssetId }, ...(row.ktpAssetId ? [{ type: 'KTP', file_id: row.ktpAssetId }] : []),
+        ],
+      };
+    },
+
+    async approveApplication(principal: Principal, applicationId: string, input: { area_id: string; note?: string | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.applications.review');
+        const [application] = await tx.select().from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
+        if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+        if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        const [area] = await tx.select({ id: areas.id }).from(areas).where(and(eq(areas.id, input.area_id), eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt)));
+        if (!area) throw new AppError(422, 'AREA_INVALID', 'Area operasional tidak ditemukan atau tidak aktif.');
+
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${application.whatsappNumber}))`);
+        let [user] = await tx.select().from(users).where(and(eq(users.whatsappNumber, application.whatsappNumber), isNull(users.deletedAt))).for('update');
+        if (user) {
+          const [existing] = await tx.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.userId, user.id), isNull(drivers.deletedAt)));
+          if (existing) throw new AppError(409, 'DRIVER_ALREADY_EXISTS', 'Nomor ini sudah terdaftar sebagai driver.');
+        } else {
+          [user] = await tx.insert(users).values({ userType: 'DRIVER', displayName: application.fullName, whatsappNumber: application.whatsappNumber, ...(application.email ? { email: application.email } : {}) }).returning();
+        }
+
+        const now = new Date();
+        const driverCode = await nextDriverCode(tx, now);
+
+        const [driver] = await tx.insert(drivers).values({
+          userId: user!.id, driverCode, areaId: area.id, nik: application.nik, email: application.email, gender: application.gender, birthDate: application.birthDate,
+          education: application.education, addressText: application.addressText, regionName: application.regionName, bankName: application.bankName, bankAccountNumber: application.bankAccountNumber,
+        }).returning();
+        await tx.insert(driverVehicles).values({ driverId: driver!.id, brandModel: application.vehicleBrandModel, plateNumber: application.plateNumber, manufactureYear: application.vehicleYear });
+        const documents: { docType: string; fileAssetId: string; expiresOn: string | null }[] = [
+          { docType: 'SELFIE', fileAssetId: application.selfieAssetId, expiresOn: null }, { docType: 'SIM', fileAssetId: application.simAssetId, expiresOn: application.simExpiresOn },
+          { docType: 'STNK', fileAssetId: application.stnkAssetId, expiresOn: application.stnkExpiresOn }, { docType: 'VEHICLE_PHOTO', fileAssetId: application.vehiclePhotoAssetId, expiresOn: null },
+          ...(application.ktpAssetId ? [{ docType: 'KTP', fileAssetId: application.ktpAssetId, expiresOn: null }] : []),
+        ];
+        await tx.insert(driverDocuments).values(documents.map((item) => ({ driverId: driver!.id, ...item })));
+        await tx.update(fileAssets).set({ ownerType: 'DRIVER', ownerId: driver!.id }).where(and(eq(fileAssets.ownerType, 'DRIVER_APPLICATION'), eq(fileAssets.ownerId, application.id)));
+
+        const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, 'DRIVER'), isNull(roles.deletedAt)));
+        if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Peran DRIVER belum tersedia. Jalankan seed RBAC.');
+        await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'SELF', scopeId: driver!.id, assignedBy: actor.user.id, reason: 'Pendaftaran driver disetujui', effectiveFrom: now });
+        await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
+
+        await tx.update(driverApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, driverId: driver!.id }).where(eq(driverApplications.id, application.id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.approved', entityType: 'driver_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', driver_id: driver!.id, driver_code: driverCode } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: 'DRIVER', scope: 'SELF', scope_id: driver!.id } });
+        return { application_id: application.id, status: 'APPROVED', driver_id: driver!.id, driver_code: driverCode };
+      });
+    },
+
+    async rejectApplication(principal: Principal, applicationId: string, input: { note: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.applications.review');
+        const [application] = await tx.select({ id: driverApplications.id, status: driverApplications.status }).from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
+        if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+        if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        await tx.update(driverApplications).set({ status: 'REJECTED', reviewedBy: actor.user.id, reviewedAt: new Date(), reviewNote: input.note }).where(eq(driverApplications.id, applicationId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.rejected', entityType: 'driver_application', entityId: applicationId, before: { status: 'PENDING' }, after: { status: 'REJECTED' } });
+        return { application_id: applicationId, status: 'REJECTED' };
+      });
+    },
+
+    // ---- Driver directory --------------------------------------------------------------------
+    async listDrivers(principal: Principal, query: { status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
+      const rows = await db.select({
+        id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, whatsapp_number: users.whatsappNumber, area_name: areas.name, status: drivers.status,
+        verification_status: drivers.verificationStatus, bid_status: drivers.bidStatus, operational_state: drivers.currentOperationalState, joined_at: drivers.joinedAt,
+      }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId))
+        .where(and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term)) : undefined,
+          cursor ? or(lt(drivers.joinedAt, new Date(cursor.t)), and(eq(drivers.joinedAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
+        .orderBy(desc(drivers.joinedAt), desc(drivers.id)).limit(query.limit + 1);
+      return pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id }));
+    },
+
+    async getDriver(principal: Principal, driverId: string) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
+      return profileOf(db, driverId);
+    },
+
+    async ownProfile(principal: Principal) {
+      const userId = requireUser(principal);
+      await authorize(db, userId, principal.sessionId, 'drivers.profile.read.own');
+      const driver = await ownDriver(db, userId);
+      return profileOf(db, driver.id);
+    },
+
+    // ---- Files -------------------------------------------------------------------------------
+    /** Access follows the owner of the file, never the caller's claim about it. */
+    async readFile(principal: Principal, fileId: string) {
+      const userId = requireUser(principal);
+      const context = await accessContext(db, userId, principal.sessionId);
+      const [asset] = await db.select().from(fileAssets).where(and(eq(fileAssets.id, fileId), isNull(fileAssets.deletedAt)));
+      if (!asset) throw new AppError(404, 'NOT_FOUND', 'File tidak ditemukan.');
+      const has = (key: string) => context.permissionKeys.includes(key as never);
+      let allowed = false;
+      if (asset.ownerType === 'DRIVER_APPLICATION') allowed = has('drivers.applications.review');
+      else if (asset.ownerType === 'DRIVER' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(drivers).where(eq(drivers.id, asset.ownerId));
+        allowed = has('drivers.read.all') || has('drivers.applications.review') || owner?.userId === userId;
+      }
+      else if (asset.ownerType === 'ORDER' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(orders).innerJoin(drivers, eq(drivers.id, orders.assignedDriverId)).where(eq(orders.id, asset.ownerId));
+        allowed = has('orders.read.all') || owner?.userId === userId;
+      } else if (asset.ownerType === 'DRIVER_ATTENDANCE' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(driverAttendance).innerJoin(drivers, eq(drivers.id, driverAttendance.driverId)).where(eq(driverAttendance.id, asset.ownerId));
+        allowed = has('drivers.attendance.read.all') || owner?.userId === userId;
+      } else if (asset.ownerType === 'DRIVER_CHANGE' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(driverChangeRequests).innerJoin(drivers, eq(drivers.id, driverChangeRequests.driverId)).where(eq(driverChangeRequests.id, asset.ownerId));
+        allowed = has('drivers.changes.review') || owner?.userId === userId;
+      } else if (asset.ownerType === 'TRANSFER_CLAIM' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(transferClaims).innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).where(eq(transferClaims.id, asset.ownerId));
+        allowed = has('settlements.read.all') || owner?.userId === userId;
+      } else if (asset.ownerType === 'DRIVER_DEPOSIT' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(driverDeposits).innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).where(eq(driverDeposits.id, asset.ownerId));
+        allowed = has('settlements.read.all') || owner?.userId === userId;
+      }
+      if (!allowed) throw new AppError(404, 'NOT_FOUND', 'File tidak ditemukan.');
+      return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };
+    },
+  };
+}
+
+async function profileOf(store: Database | Transaction, driverId: string) {
+  const [row] = await store.select({
+    id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, whatsapp_number: users.whatsappNumber, email: drivers.email, area_id: areas.id, area_name: areas.name,
+    status: drivers.status, verification_status: drivers.verificationStatus, bid_status: drivers.bidStatus, operational_state: drivers.currentOperationalState,
+    active_order_count: drivers.currentActiveOrderCount, gender: drivers.gender, birth_date: drivers.birthDate, education: drivers.education, address_text: drivers.addressText,
+    region_name: drivers.regionName, bpjstk_active: drivers.bpjstkActive, bank_name: drivers.bankName, bank_account: drivers.bankAccountNumber, joined_at: drivers.joinedAt,
+  }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId)).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt)));
+  if (!row) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+  const vehicles = await store.select({ id: driverVehicles.id, brand_model: driverVehicles.brandModel, plate_number: driverVehicles.plateNumber, manufacture_year: driverVehicles.manufactureYear }).from(driverVehicles).where(eq(driverVehicles.driverId, driverId));
+  const documents = await store.select({ type: driverDocuments.docType, file_id: driverDocuments.fileAssetId, expires_on: driverDocuments.expiresOn, verification_status: driverDocuments.verificationStatus }).from(driverDocuments).where(eq(driverDocuments.driverId, driverId));
+  const { bank_account, ...rest } = row;
+  return { ...rest, bank_account_masked: maskAccount(bank_account), vehicles, documents };
+}

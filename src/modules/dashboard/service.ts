@@ -1,0 +1,84 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, drivers, orders, transferClaims, users } from '../../db/schema.js';
+import { AppError } from '../../shared/errors.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { accessContext } from '../rbac/policy.js';
+import { dayRange } from '../finance/daily-close.js';
+
+const querySchema = z.object({ days: z.coerce.number().int().min(1).max(31).default(7) }).strict();
+
+const count = async (query: PromiseLike<{ total: number }[]>): Promise<number> => (await query)[0]?.total ?? 0;
+
+export function createDashboardService(db: Database) {
+  return {
+    async overview(principal: Principal, days: number) {
+      if (!principal.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan izin yang sesuai diperlukan.');
+      const context = await accessContext(db, principal.userId, principal.sessionId);
+      const has = (key: string) => context.permissionKeys.includes(key as never);
+      if (!has('orders.read.all') && !has('settlements.read.all') && !has('drivers.read.all')) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
+      const canFinance = has('settlements.read.all');
+      const today = businessDate();
+      const { start, end } = dayRange(today);
+      const since = dayRange(businessDate(new Date(start.getTime() - (days - 1) * 24 * 60 * 60 * 1000))).start;
+      const result: Record<string, unknown> = { business_date: today, days };
+
+      if (has('orders.read.all')) {
+        const [created] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(gte(orders.createdAt, start), lt(orders.createdAt, end)));
+        const [done] = await db.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
+          .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end)));
+        const [cancelled] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.status, 'CANCELLED'), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end)));
+        const active = await count(db.select({ total: sql<number>`count(*)::int` }).from(orders).where(sql`${orders.status} not in ('COMPLETED', 'CANCELLED', 'FAILED')`));
+        result.today = { orders_created: created?.total ?? 0, completed: done?.total ?? 0, cancelled: cancelled?.total ?? 0, active, omset: done?.omset ?? 0, ...(canFinance ? { commission: done?.commission ?? 0 } : {}) };
+
+        const trend = await db.select({
+          day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`,
+          omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
+        }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`).orderBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`);
+        const byDay = new Map(trend.map((row) => [row.day, row]));
+        const series = [];
+        for (let offset = days - 1; offset >= 0; offset -= 1) {
+          const key = businessDate(new Date(start.getTime() - offset * 24 * 60 * 60 * 1000 + 12 * 60 * 60 * 1000));
+          series.push({ date: key, completed: byDay.get(key)?.completed ?? 0, omset: byDay.get(key)?.omset ?? 0 });
+        }
+        result.trend = series;
+
+        result.top_drivers = await db.select({ driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
+          .from(orders).innerJoin(drivers, eq(drivers.id, orders.assignedDriverId)).innerJoin(users, eq(users.id, drivers.userId))
+          .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(drivers.id, drivers.driverCode, users.displayName).orderBy(desc(sql`count(*)`)).limit(5);
+      }
+
+      if (has('drivers.read.all')) {
+        const rows = await db.select({ bid: drivers.bidStatus, state: drivers.currentOperationalState, total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), eq(drivers.status, 'ACTIVE'))).groupBy(drivers.bidStatus, drivers.currentOperationalState);
+        const sum = (predicate: (row: (typeof rows)[number]) => boolean) => rows.filter(predicate).reduce((total, row) => total + row.total, 0);
+        result.drivers = { total: sum(() => true), on_bid: sum((row) => row.bid === 'ON_BID'), stay: sum((row) => row.state === 'STAY'), on_progress: sum((row) => row.state === 'ON_PROGRESS'), on_break: sum((row) => row.bid === 'BREAK'), off_bid: sum((row) => row.bid === 'OFF_BID') };
+      }
+
+      const queues: Record<string, number> = {};
+      if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(eq(driverApplications.status, 'PENDING')));
+      if (has('drivers.changes.review')) queues.driver_changes = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverChangeRequests).where(eq(driverChangeRequests.status, 'PENDING')));
+      if (canFinance) {
+        queues.deposits = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')));
+        queues.claims = await count(db.select({ total: sql<number>`count(*)::int` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED')));
+        queues.negative_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`)));
+        const [run] = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(1);
+        result.last_close = run ? { business_date: run.businessDate, status: run.status, trigger: run.trigger, finished_at: run.finishedAt } : null;
+      }
+      result.queues = queues;
+      return result;
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+
+export function registerDashboardRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
+  const service = createDashboardService(db);
+  app.get('/api/v1/admin/dashboard', async (request) => {
+    const query = querySchema.parse(request.query);
+    return { data: await service.overview(await authenticate(request), query.days), meta: { request_id: request.id } };
+  });
+}

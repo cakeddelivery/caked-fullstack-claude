@@ -1,0 +1,232 @@
+import { and, desc, eq, gte, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, drivers, fileAssets, orders, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
+import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { authorize } from '../rbac/policy.js';
+import { dayRange } from './daily-close.js';
+import { postEntry } from './ledger.js';
+
+type Store = Database | Transaction;
+type Page = { limit: number; cursor?: string | undefined };
+
+export const FEE_DEFAULTS = [
+  { code: 'DAILY_DUES', name: 'Iuran operasional harian', amount: 5000, minOrders: null, minDeliveryTotal: null },
+  { code: 'DAILY_PENALTY', name: 'Denda target harian', amount: 10000, minOrders: 6, minDeliveryTotal: 60000 },
+  { code: 'BPJSTK_DAILY', name: 'BPJS Ketenagakerjaan harian', amount: 1000, minOrders: null, minDeliveryTotal: null },
+] as const;
+
+/** Legacy defaults, applied once. Finance edits them later; nothing here overwrites an existing rule. */
+export async function ensureFinanceDefaults(db: Store): Promise<void> {
+  for (const rule of FEE_DEFAULTS) await db.insert(driverFeeRules).values(rule).onConflictDoNothing({ target: driverFeeRules.code });
+  const [level] = await db.select({ id: driverRewardLevels.id }).from(driverRewardLevels).limit(1);
+  if (!level) {
+    // Legacy Level 1 targets. The percentage was never in the legacy defaults, so it starts switched off until Finance sets it.
+    await db.insert(driverRewardLevels).values({ name: 'Level 1', minOrders: 10, minDeliveryTotal: 125000, rewardPercent: '5', status: 'INACTIVE' });
+  }
+}
+
+export function createFinanceService(db: Database, storage: FileStorage) {
+  const ruleView = (row: typeof driverFeeRules.$inferSelect) => ({ code: row.code, name: row.name, amount: row.amount, min_orders: row.minOrders, min_delivery_total: row.minDeliveryTotal, status: row.status, updated_at: row.updatedAt });
+  const levelView = (row: typeof driverRewardLevels.$inferSelect) => ({ id: row.id, name: row.name, min_orders: row.minOrders, min_delivery_total: row.minDeliveryTotal, reward_percent: Number(row.rewardPercent), status: row.status });
+  const entryView = (row: typeof driverBalanceEntries.$inferSelect) => ({ id: row.id, type: row.entryType, amount: row.amount, balance_after: row.balanceAfter, business_date: row.businessDate, description: row.description, order_id: row.orderId, created_at: row.createdAt });
+  const depositView = (row: typeof driverDeposits.$inferSelect) => ({
+    id: row.id, deposit_number: row.depositNumber, amount: row.amount, deposit_date: row.depositDate, status: row.status, note: row.note, proof_file_id: row.proofAssetId,
+    submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote,
+  });
+
+  async function nextDepositNumber(tx: Transaction): Promise<string> {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('code:TOP'))`);
+    const stamp = businessDate().replaceAll('-', '').slice(2);
+    const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(sql`${driverDeposits.depositNumber} like ${'TOP-' + stamp + '-%'}`);
+    return 'TOP-' + stamp + '-' + String((row?.total ?? 0) + 1).padStart(4, '0');
+  }
+
+  /** What has this driver done today — the same figures the nightly close will use, so the Beranda never surprises them. */
+  async function todayFigures(store: Store, driverId: string, date: string) {
+    const { start, end } = dayRange(date);
+    const [row] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
+      .from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end)));
+    return { orders: row?.total ?? 0, omset: row?.omset ?? 0, commission: row?.commission ?? 0 };
+  }
+
+  const pageCursor = <T extends { created_at: Date; id: string }>(rows: T[], limit: number) => pageOf(rows, limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+
+  return {
+    // ---- Driver -------------------------------------------------------------------------------------
+    async wallet(principal: Principal) {
+      const { driver } = await requireOwnDriver(db, principal, 'settlements.read.own');
+      const date = businessDate();
+      const today = await todayFigures(db, driver.id, date);
+      const rules = await db.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE'));
+      const levels = await db.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE')).orderBy(driverRewardLevels.minOrders);
+      const [pending] = await db.select({ total: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW')));
+      const [fresh] = await db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driver.id));
+      const rule = (code: string) => rules.find((row) => row.code === code);
+      const penalty = rule('DAILY_PENALTY');
+      const dues = rule('DAILY_DUES')?.amount ?? 0;
+      const bpjs = driver.bpjstkActive ? (rule('BPJSTK_DAILY')?.amount ?? 0) : 0;
+      const willBePenalised = Boolean(penalty && penalty.amount > 0 && today.orders < (penalty.minOrders ?? 0) && today.omset < (penalty.minDeliveryTotal ?? 0));
+      let bestReward = 0;
+      for (const level of levels) {
+        const hit = (level.minOrders > 0 && today.orders >= level.minOrders) || (level.minDeliveryTotal > 0 && today.omset >= level.minDeliveryTotal);
+        bestReward = Math.max(bestReward, hit ? Math.round(today.omset * (Number(level.rewardPercent) / 100)) : 0);
+      }
+      return {
+        balance: fresh?.balance ?? 0, blocked: (fresh?.balance ?? 0) < 0, business_date: date, bid_status: driver.bidStatus,
+        today: { completed_orders: today.orders, omset: today.omset, commission: today.commission },
+        // Estimate of what 23:59 will post if the driver stays ON today.
+        close_preview: { dues, bpjstk: bpjs, penalty: willBePenalised ? penalty!.amount : 0, reward: bestReward, net: bestReward - dues - bpjs - (willBePenalised ? penalty!.amount : 0) },
+        targets: penalty && penalty.amount > 0 ? { min_orders: penalty.minOrders, min_delivery_total: penalty.minDeliveryTotal, amount: penalty.amount } : null,
+        reward_levels: levels.map(levelView), pending_deposits: { count: pending?.total ?? 0, amount: pending?.amount ?? 0 },
+      };
+    },
+
+    async ownLedger(principal: Principal, query: Page & { type?: string | undefined }) {
+      const { driver } = await requireOwnDriver(db, principal, 'settlements.read.own');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), query.type ? eq(driverBalanceEntries.entryType, query.type) : undefined,
+        cursor ? or(lt(driverBalanceEntries.createdAt, new Date(cursor.t)), and(eq(driverBalanceEntries.createdAt, new Date(cursor.t)), lt(driverBalanceEntries.id, cursor.id))) : undefined))
+        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1);
+      const shaped = pageCursor(rows.map(entryView), query.limit);
+      return shaped;
+    },
+
+    async submitDeposit(principal: Principal, input: { amount: number; proof: string; note?: string | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.submit.own');
+      const image = decodeImageDataUrl(input.proof, 'proof');
+      return db.transaction(async (tx) => {
+        const [pending] = await tx.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW')));
+        if ((pending?.total ?? 0) >= 3) throw new AppError(422, 'DEPOSIT_TOO_MANY_PENDING', 'Masih ada 3 top-up yang menunggu verifikasi. Tunggu Admin Keuangan memprosesnya.');
+        const stored = await storage.put(image.bytes, image.extension, 'deposits');
+        const number = await nextDepositNumber(tx);
+        const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: input.amount, depositDate: businessDate(), note: input.note ?? null }).returning();
+        const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_DEPOSIT', ownerId: created!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
+        const [updated] = await tx.update(driverDeposits).set({ proofAssetId: asset!.id }).where(eq(driverDeposits.id, created!.id)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.deposit.submitted', entityType: 'driver_deposit', entityId: created!.id, after: { deposit_number: number, amount: input.amount } });
+        return depositView(updated!);
+      });
+    },
+
+    async ownDeposits(principal: Principal, query: Page) {
+      const { driver } = await requireOwnDriver(db, principal, 'settlements.read.own');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id),
+        cursor ? or(lt(driverDeposits.submittedAt, new Date(cursor.t)), and(eq(driverDeposits.submittedAt, new Date(cursor.t)), lt(driverDeposits.id, cursor.id))) : undefined))
+        .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1);
+      return pageOf(rows.map(depositView), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+    },
+
+    // ---- Finance admin ------------------------------------------------------------------------------
+    async listDeposits(principal: Principal, query: Page & { status?: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | undefined; driver_id?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ row: driverDeposits, driver_code: drivers.driverCode, full_name: users.displayName }).from(driverDeposits)
+        .innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(query.status ? eq(driverDeposits.status, query.status) : undefined, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined,
+          cursor ? or(lt(driverDeposits.submittedAt, new Date(cursor.t)), and(eq(driverDeposits.submittedAt, new Date(cursor.t)), lt(driverDeposits.id, cursor.id))) : undefined))
+        .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1);
+      return pageOf(rows.map((item) => ({ ...depositView(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+    },
+
+    async reviewDeposit(principal: Principal, depositId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify');
+        const [deposit] = await tx.select().from(driverDeposits).where(eq(driverDeposits.id, depositId)).for('update');
+        if (!deposit) throw new AppError(404, 'NOT_FOUND', 'Top-up tidak ditemukan.');
+        if (deposit.status !== 'PENDING_REVIEW') throw new AppError(409, 'DEPOSIT_ALREADY_REVIEWED', 'Top-up ini sudah diproses.', { status: deposit.status });
+        const now = new Date();
+        let ledgerEntryId: string | null = null;
+        if (input.decision === 'APPROVE') {
+          const entry = await postEntry(tx, { driverId: deposit.driverId, type: 'DEPOSIT', amount: deposit.amount, businessDate: businessDate(), depositId: deposit.id, description: 'Top-up saldo ' + deposit.depositNumber, createdBy: actor.user.id });
+          ledgerEntryId = entry?.id ?? null;
+        }
+        const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId }).where(eq(driverDeposits.id, deposit.id)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'APPROVE' ? 'finance.deposit.approved' : 'finance.deposit.rejected', entityType: 'driver_deposit', entityId: deposit.id, before: { status: 'PENDING_REVIEW' }, after: { status: updated!.status, amount: deposit.amount } });
+        return depositView(updated!);
+      });
+    },
+
+    async listBalances(principal: Principal, query: Page & { q?: string | undefined; negative_only?: 'true' | 'false' | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, balance: drivers.balanceAmount, bid_status: drivers.bidStatus, created_at: drivers.createdAt })
+        .from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), query.negative_only === 'true' ? sql`${drivers.balanceAmount} < 0` : undefined,
+          query.q ? or(ilike(users.displayName, '%' + query.q.replace(/[%_]/g, '') + '%'), ilike(drivers.driverCode, '%' + query.q.replace(/[%_]/g, '') + '%')) : undefined,
+          cursor ? or(lt(drivers.createdAt, new Date(cursor.t)), and(eq(drivers.createdAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
+        .orderBy(desc(drivers.createdAt), desc(drivers.id)).limit(query.limit + 1);
+      return pageCursor(rows, query.limit);
+    },
+
+    async driverLedger(principal: Principal, driverId: string, query: Page) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const [driver] = await db.select({ id: drivers.id, driver_code: drivers.driverCode, balance: drivers.balanceAmount, full_name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, driverId));
+      if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driverId),
+        cursor ? or(lt(driverBalanceEntries.createdAt, new Date(cursor.t)), and(eq(driverBalanceEntries.createdAt, new Date(cursor.t)), lt(driverBalanceEntries.id, cursor.id))) : undefined))
+        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1);
+      return { driver, ...pageCursor(rows.map(entryView), query.limit) };
+    },
+
+    /** Manual correction: append-only, always with a reason, and needs fresh verification because it moves money. */
+    async adjust(principal: Principal, driverId: string, input: { amount: number; reason: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const entry = await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: input.amount, businessDate: businessDate(), description: 'Penyesuaian: ' + input.reason, createdBy: actor.user.id, metadata: { reason: input.reason } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.balance.adjusted', entityType: 'driver', entityId: driverId, after: { amount: input.amount, reason: input.reason } });
+        return entryView(entry!);
+      });
+    },
+
+    // ---- Rules --------------------------------------------------------------------------------------
+    async getRules(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const rules = await db.select().from(driverFeeRules).orderBy(driverFeeRules.code);
+      const levels = await db.select().from(driverRewardLevels).orderBy(driverRewardLevels.minOrders, driverRewardLevels.name);
+      return { fees: rules.map(ruleView), reward_levels: levels.map(levelView) };
+    },
+
+    async updateFees(principal: Principal, input: { DAILY_DUES: { amount: number; status: 'ACTIVE' | 'INACTIVE' }; DAILY_PENALTY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; min_orders: number; min_delivery_total: number }; BPJSTK_DAILY: { amount: number; status: 'ACTIVE' | 'INACTIVE' } }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'finance.rules.manage', true);
+        const now = new Date();
+        const set = (code: string, values: Partial<typeof driverFeeRules.$inferInsert>) => tx.update(driverFeeRules).set({ ...values, updatedBy: actor.user.id, updatedAt: now }).where(eq(driverFeeRules.code, code));
+        await set('DAILY_DUES', { amount: input.DAILY_DUES.amount, status: input.DAILY_DUES.status });
+        await set('DAILY_PENALTY', { amount: input.DAILY_PENALTY.amount, status: input.DAILY_PENALTY.status, minOrders: input.DAILY_PENALTY.min_orders, minDeliveryTotal: input.DAILY_PENALTY.min_delivery_total });
+        await set('BPJSTK_DAILY', { amount: input.BPJSTK_DAILY.amount, status: input.BPJSTK_DAILY.status });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.fees.updated', entityType: 'driver_fee_rule', entityId: null, after: input });
+        return (await tx.select().from(driverFeeRules).orderBy(driverFeeRules.code)).map(ruleView);
+      });
+    },
+
+    async saveRewardLevel(principal: Principal, levelId: string | null, input: { name: string; min_orders: number; min_delivery_total: number; reward_percent: number; status: 'ACTIVE' | 'INACTIVE' }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'finance.rules.manage', true);
+        const values = { name: input.name, minOrders: input.min_orders, minDeliveryTotal: input.min_delivery_total, rewardPercent: String(input.reward_percent), status: input.status, updatedAt: new Date() };
+        let row: typeof driverRewardLevels.$inferSelect | undefined;
+        if (levelId) {
+          [row] = await tx.update(driverRewardLevels).set(values).where(eq(driverRewardLevels.id, levelId)).returning();
+          if (!row) throw new AppError(404, 'NOT_FOUND', 'Level reward tidak ditemukan.');
+        } else [row] = await tx.insert(driverRewardLevels).values(values).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: levelId ? 'finance.reward_level.updated' : 'finance.reward_level.created', entityType: 'driver_reward_level', entityId: row!.id, after: input });
+        return levelView(row!);
+      });
+    },
+
+    async closeRuns(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const rows = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(14);
+      return rows.map((row) => ({ business_date: row.businessDate, status: row.status, trigger: row.trigger, summary: row.summary, started_at: row.startedAt, finished_at: row.finishedAt }));
+    },
+  };
+}
+
+export type FinanceService = ReturnType<typeof createFinanceService>;

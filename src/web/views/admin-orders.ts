@@ -1,0 +1,134 @@
+import type { AppContext } from '../session.js';
+import { get, patch, post, type PageInfo } from '../ui/api.js';
+import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, openDialog, skeleton, withBusy } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { authImage } from '../ui/files.js';
+import { dateTime, rupiah } from '../ui/format.js';
+import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+
+type Row = {
+  id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null }; total_amount: number; payment_method: string; payment_status: string;
+  created_at: string; driver_name: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
+};
+type Detail = Row & {
+  customer_whatsapp: string; pickup: { address: string; region_name: string | null }; item_description: string | null; notes: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
+  commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
+  lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
+  payment: { proof_file_id: string | null; claim_status: string } | null;
+};
+
+type Reason = { code: string; label: string; fee_percent: number };
+
+/** Ops cancels with the same structured reasons as drivers; a reason with a fee shows it before confirming. */
+function openCancel(orderId: string, code: string, onDone: () => void): void {
+  const reasonField = field({ name: 'reason_code', label: 'Alasan pembatalan', required: true, options: [] });
+  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 500, hint: 'Wajib untuk alasan lain.' });
+  const hint = h('p', { class: 'ce-muted' });
+  let reasons: Reason[] = [];
+  void get<Reason[]>('admin/order-cancel-reasons').then(({ data }) => {
+    reasons = data;
+    for (const item of data) reasonField.input.append(h('option', { value: item.code }, item.label + (item.fee_percent ? ' (biaya ' + item.fee_percent + '% ongkir)' : '')));
+  });
+  reasonField.input.addEventListener('change', () => {
+    const chosen = reasons.find((item) => item.code === reasonField.value());
+    hint.textContent = chosen && chosen.fee_percent ? 'Pelanggan ditagih ' + chosen.fee_percent + '% dari ongkos kirim sebagai biaya pembatalan.' : '';
+  });
+  formDialog({
+    title: 'Batalkan ' + code, fields: [reasonField, note], submitLabel: 'Batalkan order', successMessage: 'Order dibatalkan.',
+    intro: 'Pembatalan tidak dapat dibatalkan kembali. Driver akan dibebaskan dari order ini.',
+    onSubmit: async () => { await post('admin/orders/' + orderId + '/cancel', { reason_code: reasonField.value(), ...(note.value() ? { note: note.value() } : {}) }); onDone(); },
+  }).root.querySelector('.ce-form')?.insertBefore(hint, note.root);
+}
+
+/** Corrects text fields only; prices, driver and status stay untouched. */
+function openCorrection(detail: { id: string; order_code: string; customer_name: string; pickup: { address: string }; destination: { address: string }; item_description: string | null; notes: string | null }, onDone: () => void): void {
+  const name = field({ name: 'customer_name', label: 'Nama pelanggan', maxlength: 120, value: detail.customer_name });
+  const pickup = field({ name: 'pickup_address', label: 'Alamat jemput', multiline: true, maxlength: 500, value: detail.pickup.address });
+  const destination = field({ name: 'destination_address', label: 'Alamat tujuan', multiline: true, maxlength: 500, value: detail.destination.address });
+  const item = field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000, value: detail.item_description ?? '' });
+  const notes = field({ name: 'notes', label: 'Catatan', multiline: true, maxlength: 1000, value: detail.notes ?? '' });
+  const reason = field({ name: 'reason', label: 'Alasan koreksi', required: true, maxlength: 300, minlength: 3 });
+  formDialog({
+    title: 'Koreksi ' + detail.order_code, fields: [name, pickup, destination, item, notes, reason], submitLabel: 'Simpan koreksi', successMessage: 'Koreksi tersimpan dan tercatat di riwayat order.',
+    intro: 'Hanya data teks yang dapat dikoreksi. Ongkir, produk, driver, dan status tidak berubah.',
+    onSubmit: async () => {
+      const body: Record<string, string | null> = { reason: reason.value() };
+      if (name.value() && name.value() !== detail.customer_name) body.customer_name = name.value();
+      if (pickup.value() && pickup.value() !== detail.pickup.address) body.pickup_address = pickup.value();
+      if (destination.value() && destination.value() !== detail.destination.address) body.destination_address = destination.value();
+      if (item.value() !== (detail.item_description ?? '')) body.item_description = item.value() || null;
+      if (notes.value() !== (detail.notes ?? '')) body.notes = notes.value() || null;
+      await patch('admin/orders/' + detail.id, body);
+      onDone();
+    },
+  });
+}
+
+function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(4));
+  const dialog = openDialog({ title: row.order_code, body, variant: 'drawer' });
+  void (async () => {
+    try {
+      const { data } = await get<Detail>('admin/orders/' + row.id);
+      mount(body,
+        h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[data.status] ?? data.status, statusTone(data.status), STATUS_ICON[data.status] ?? 'package'), data.invoice ? badge(data.invoice.number + ' · ' + data.invoice.status, 'brand', 'file') : null),
+        card('Ringkasan', keyValues([
+          ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
+          ['Jemput', data.pickup.address], ['Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')],
+          ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ['Dibuat', dateTime(data.created_at)],
+        ])),
+        card('Tagihan', keyValues([
+          ...data.lines.map((line) => [line.label, rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total', rupiah(data.total_amount)],
+          ...(data.commission_amount === undefined ? [] : [['Komisi driver (' + data.commission_percent + '%)', rupiah(data.commission_amount)] as const]),
+        ])),
+        card('Pembayaran', [keyValues([['Metode', PAYMENT_LABEL[data.payment_method] ?? data.payment_method], ['Status', PAYMENT_STATUS_LABEL[data.payment_status] ?? data.payment_status]]), data.payment?.proof_file_id ? authImage(data.payment.proof_file_id, 'Bukti transfer') : null]),
+        !['COMPLETED', 'CANCELLED', 'FAILED'].includes(data.status) && (app.identity.permissions.includes('orders.cancel.all') || app.identity.permissions.includes('orders.correct'))
+          ? card('Tindakan admin', h('div', { class: 'ce-stack' },
+            app.identity.permissions.includes('orders.correct') ? button('Koreksi data order', { icon: 'sliders', full: true, onClick: () => openCorrection(data, () => { dialog.close(); onChanged(); }) }) : null,
+            app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan order', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
+          : null,
+        card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), event.metadata.note ? h('small', null, event.metadata.note) : null))))));
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Order tidak dapat dimuat.')); }
+  })();
+}
+
+export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
+  let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = 'ACTIVE';
+  let cursor: string | null = null;
+  const search = field({ name: 'q', label: 'Cari kode order atau pelanggan', type: 'search' });
+  const list = h('div', { class: 'ce-list' });
+  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  more.hidden = true;
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter status order' });
+  const options = [['ACTIVE', 'Aktif'], ['COMPLETED', 'Selesai'], ['CANCELLED', 'Dibatalkan'], ['', 'Semua']] as const;
+  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, label)));
+  let timer = 0;
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+
+  async function load(append: boolean): Promise<void> {
+    if (!append) mount(list, skeleton(3));
+    try {
+      const params = new URLSearchParams({ limit: '20' });
+      if (status) params.set('status', status);
+      if (search.value()) params.set('q', search.value());
+      if (append && cursor) params.set('cursor', cursor);
+      const { data, page } = await get<Row[]>('admin/orders?' + params.toString());
+      if (!append) mount(list);
+      if (!data.length && !append) list.append(emptyState('package', 'Tidak ada order', 'Belum ada order pada filter ini.'));
+      for (const row of data) {
+        list.append(h('article', { class: 'ce-list-item' },
+          h('div', null, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.driver_name ?? 'Tanpa driver')), h('small', null, row.destination.address),
+            h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
+            h('strong', { class: 'ce-money' }, rupiah(row.total_amount))),
+          button('Detail', { icon: 'eye', onClick: () => openOrder(row, app, () => { void load(false); }) })));
+      }
+      const info: PageInfo | null = page;
+      cursor = info?.next_cursor ?? null;
+      more.hidden = !info?.has_more || !cursor;
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+  }
+
+  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order dan Invoice'), search.root, tabs, list, more));
+  drawTabs();
+  void load(false);
+}

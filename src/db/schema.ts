@@ -1,0 +1,737 @@
+import { sql } from 'drizzle-orm';
+import { boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+
+const time = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
+const timestamps = () => ({ createdAt: time('created_at').notNull().defaultNow(), updatedAt: time('updated_at').notNull().defaultNow(), deletedAt: time('deleted_at') });
+
+export const users = pgTable('users', {
+  id: uuid('id').primaryKey().defaultRandom(), userType: text('user_type').notNull(), displayName: text('display_name').notNull(),
+  whatsappNumber: text('whatsapp_number').notNull(), email: text('email'), status: text('status').notNull().default('ACTIVE'), permissionsVersion: uuid('permissions_version').notNull().defaultRandom(), lastLoginAt: time('last_login_at'), ...timestamps(),
+}, (t) => [uniqueIndex('users_whatsapp_active_unique').on(t.whatsappNumber).where(sql`${t.deletedAt} is null`)]);
+export const customers = pgTable('customers', {
+  id: uuid('id').primaryKey().defaultRandom(), userId: uuid('user_id').references(() => users.id), whatsappNumber: text('whatsapp_number').notNull(),
+  name: text('name').notNull(), status: text('status').notNull().default('ACTIVE'), guestSince: time('guest_since'), accountConvertedAt: time('account_converted_at'), ...timestamps(),
+}, (t) => [uniqueIndex('customers_whatsapp_active_unique').on(t.whatsappNumber).where(sql`${t.deletedAt} is null`), uniqueIndex('customers_user_unique').on(t.userId)]);
+export const roles = pgTable('roles', { id: uuid('id').primaryKey().defaultRandom(), code: text('code').notNull().unique(), name: text('name').notNull(), status: text('status').notNull().default('ACTIVE'), ...timestamps() });
+export const permissions = pgTable('permissions', { id: uuid('id').primaryKey().defaultRandom(), code: text('code').notNull().unique(), resource: text('resource').notNull(), action: text('action').notNull(), scope: text('scope').notNull() });
+export const rolePermissions = pgTable('role_permissions', { roleId: uuid('role_id').notNull().references(() => roles.id), permissionId: uuid('permission_id').notNull().references(() => permissions.id) }, (t) => [primaryKey({ columns: [t.roleId, t.permissionId] })]);
+export const userRoles = pgTable('user_roles', { id: uuid('id').primaryKey().defaultRandom(), userId: uuid('user_id').notNull().references(() => users.id), roleId: uuid('role_id').notNull().references(() => roles.id), scopeType: text('scope_type').notNull(), scopeId: uuid('scope_id'), status: text('status').notNull().default('ACTIVE'), assignedBy: uuid('assigned_by').references(() => users.id), reason: text('reason'), effectiveFrom: time('effective_from').notNull().defaultNow(), effectiveUntil: time('effective_until'), revokedAt: time('revoked_at'), ...timestamps() }, (t) => [uniqueIndex('user_roles_active_unique').on(t.userId, t.roleId, t.scopeType, sql`coalesce(${t.scopeId}, '00000000-0000-0000-0000-000000000000'::uuid)`).where(sql`${t.deletedAt} is null`)]);
+export const devices = pgTable('devices', { id: uuid('id').primaryKey().defaultRandom(), userId: uuid('user_id').references(() => users.id), customerId: uuid('customer_id').references(() => customers.id), name: text('name').notNull(), platform: text('platform').notNull(), issuedAt: time('issued_at').notNull().defaultNow(), lastSeenAt: time('last_seen_at').notNull().defaultNow(), revokedAt: time('revoked_at') }, (t) => [check('device_has_identity', sql`${t.userId} is not null or ${t.customerId} is not null`)]);
+export const sessions = pgTable('sessions', { id: uuid('id').primaryKey().defaultRandom(), verificationLevel: text('verification_level').notNull().default('BASIC'), elevatedUntil: time('elevated_until'), userId: uuid('user_id').references(() => users.id), customerId: uuid('customer_id').references(() => customers.id), deviceId: uuid('device_id').notNull().references(() => devices.id), tokenHash: text('token_hash').notNull().unique(), kind: text('kind').notNull(), issuedAt: time('issued_at').notNull().defaultNow(), expiresAt: time('expires_at').notNull(), revokedAt: time('revoked_at'), lastSeenAt: time('last_seen_at').notNull().defaultNow() }, (t) => [index('sessions_user_index').on(t.userId), check('session_identity_kind', sql`(${t.kind} = 'ACCOUNT' and ${t.userId} is not null) or (${t.kind} = 'GUEST' and ${t.userId} is null and ${t.customerId} is not null)`)]);
+export const otpChallenges = pgTable('otp_challenges', { id: uuid('id').primaryKey(), whatsappNumber: text('whatsapp_number').notNull(), purpose: text('purpose').notNull(), codeHash: text('code_hash').notNull(), attempts: integer('attempts').notNull().default(0), maxAttempts: integer('max_attempts').notNull().default(5), deliveryStatus: text('delivery_status').notNull().default('PENDING'), issuedAt: time('issued_at').notNull().defaultNow(), expiresAt: time('expires_at').notNull(), consumedAt: time('consumed_at') }, (t) => [index('otp_identity_issued_index').on(t.whatsappNumber, t.issuedAt), check('otp_attempt_bounds', sql`${t.attempts} >= 0 and ${t.attempts} <= ${t.maxAttempts}`)]);
+export const stepUpChallenges = pgTable('step_up_challenges', {
+  id: uuid('id').primaryKey(), userId: uuid('user_id').notNull().references(() => users.id), sessionId: uuid('session_id').notNull().references(() => sessions.id), deviceId: uuid('device_id').notNull().references(() => devices.id),
+  whatsappNumber: text('whatsapp_number').notNull(), codeHash: text('code_hash').notNull(), attempts: integer('attempts').notNull().default(0), maxAttempts: integer('max_attempts').notNull().default(5), deliveryStatus: text('delivery_status').notNull().default('PENDING'),
+  issuedAt: time('issued_at').notNull().defaultNow(), expiresAt: time('expires_at').notNull(), consumedAt: time('consumed_at'),
+}, t => [index('step_up_account_issued_index').on(t.userId, t.issuedAt), index('step_up_phone_issued_index').on(t.whatsappNumber, t.issuedAt), check('step_up_attempt_bounds', sql`${t.attempts} >= 0 and ${t.attempts} <= ${t.maxAttempts} and ${t.maxAttempts} = 5`)]);
+export const aiActionRequests = pgTable('ai_action_requests', {
+  id: uuid('id').primaryKey().defaultRandom(), actorType: text('actor_type').notNull().default('HUMAN'), requesterId: uuid('requester_id').notNull().references(() => users.id), requesterSessionId: uuid('requester_session_id').notNull().references(() => sessions.id), requesterVersion: uuid('requester_version').notNull(), actionKey: text('action_key').notNull(), targetType: text('target_type').notNull(), targetId: uuid('target_id').notNull(), command: jsonb('command').notNull(), targetSnapshot: jsonb('target_snapshot').notNull(), evidenceId: uuid('evidence_id').notNull(), policyVersion: text('policy_version').notNull(), status: text('status').notNull().default('PENDING_APPROVAL'), expiresAt: time('expires_at').notNull(), createdAt: time('created_at').notNull().defaultNow(), executedAt: time('executed_at'),
+});
+export const aiActionApprovals = pgTable('ai_action_approvals', {
+  id: uuid('id').primaryKey().defaultRandom(), requestId: uuid('request_id').notNull().references(() => aiActionRequests.id), approverId: uuid('approver_id').notNull().references(() => users.id), decision: text('decision').notNull(), reason: text('reason').notNull(), evidenceRefs: jsonb('evidence_refs').notNull(), createdAt: time('created_at').notNull().defaultNow(),
+}, t => [uniqueIndex('rbac_approval_once').on(t.requestId)]);
+export const rbacIdempotency = pgTable('rbac_idempotency', {
+  id: uuid('id').primaryKey().defaultRandom(), actorId: uuid('actor_id').notNull().references(() => users.id), path: text('path').notNull(), key: text('key').notNull(), fingerprint: text('fingerprint').notNull(), requestId: uuid('request_id').notNull().references(() => aiActionRequests.id), result: jsonb('result'), createdAt: time('created_at').notNull().defaultNow(),
+}, t => [uniqueIndex('rbac_idempotency_actor_path_key').on(t.actorId, t.path, t.key)]);
+export const auditLogs = pgTable('audit_logs', { id: uuid('id').primaryKey().defaultRandom(), actorType: text('actor_type').notNull(), actorId: uuid('actor_id'), source: text('source').notNull(), action: text('action').notNull(), entityType: text('entity_type').notNull(), entityId: uuid('entity_id'), beforeData: jsonb('before_data'), afterData: jsonb('after_data'), metadata: jsonb('metadata').notNull().default({}), correlationId: text('correlation_id').notNull(), occurredAt: time('occurred_at').notNull().defaultNow() }, (t) => [index('audit_occurred_index').on(t.occurredAt, t.id)]);
+
+// ---- Module M1: areas, files, drivers and onboarding (DATABASE.md §6, §9, §14.4) ----------------
+
+export const areas = pgTable('areas', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  parentAreaId: uuid('parent_area_id'),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [check('areas_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`)]);
+
+export const fileAssets = pgTable('file_assets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  storageProvider: text('storage_provider').notNull().default('LOCAL'),
+  bucket: text('bucket').notNull().default('local'),
+  objectKey: text('object_key').notNull().unique(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  checksum: text('checksum').notNull(),
+  visibility: text('visibility').notNull().default('PRIVATE'),
+  ownerType: text('owner_type').notNull(),
+  ownerId: uuid('owner_id'),
+  uploadedBy: uuid('uploaded_by').references(() => users.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+  deletedAt: time('deleted_at'),
+}, (t) => [index('file_assets_owner_index').on(t.ownerType, t.ownerId), check('file_assets_visibility_valid', sql`${t.visibility} in ('PRIVATE', 'PUBLIC')`)]);
+
+export const idempotencyRecords = pgTable('idempotency_records', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  actorKey: text('actor_key').notNull(),
+  path: text('path').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  fingerprint: text('fingerprint').notNull(),
+  status: text('status').notNull().default('IN_PROGRESS'),
+  responseStatus: integer('response_status'),
+  response: jsonb('response'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  completedAt: time('completed_at'),
+}, (t) => [uniqueIndex('idempotency_actor_path_key').on(t.actorKey, t.path, t.idempotencyKey), check('idempotency_status_valid', sql`${t.status} in ('IN_PROGRESS', 'COMPLETED')`)]);
+
+export const drivers = pgTable('drivers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id).unique(),
+  driverCode: text('driver_code').notNull().unique(),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  status: text('status').notNull().default('ACTIVE'),
+  verificationStatus: text('verification_status').notNull().default('VERIFIED'),
+  bidStatus: text('bid_status').notNull().default('OFF_BID'),
+  currentOperationalState: text('current_operational_state'),
+  currentActiveOrderCount: integer('current_active_order_count').notNull().default(0),
+  ratingSummary: jsonb('rating_summary'),
+  balanceAmount: integer('balance_amount').notNull().default(0),
+  lastOnlineAt: time('last_online_at'),
+  nik: text('nik'),
+  email: text('email'),
+  gender: text('gender'),
+  birthDate: text('birth_date'),
+  education: text('education'),
+  addressText: text('address_text'),
+  regionName: text('region_name'),
+  bpjstkActive: boolean('bpjstk_active').notNull().default(false),
+  bankName: text('bank_name'),
+  bankAccountNumber: text('bank_account_number'),
+  joinedAt: time('joined_at').notNull().defaultNow(),
+  ...timestamps(),
+}, (t) => [
+  index('drivers_area_state_index').on(t.areaId, t.currentOperationalState, t.verificationStatus),
+  uniqueIndex('drivers_nik_active_unique').on(t.nik).where(sql`${t.deletedAt} is null and ${t.nik} is not null`),
+  check('drivers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE', 'SUSPENDED')`),
+  check('drivers_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
+  check('drivers_bid_valid', sql`${t.bidStatus} in ('OFF_BID', 'ON_BID', 'BREAK')`),
+  check('drivers_state_valid', sql`${t.currentOperationalState} is null or ${t.currentOperationalState} in ('STAY', 'ON_PROGRESS', 'BREAK')`),
+]);
+
+export const driverVehicles = pgTable('driver_vehicles', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  brandModel: text('brand_model').notNull(),
+  plateNumber: text('plate_number').notNull(),
+  manufactureYear: integer('manufacture_year'),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [index('driver_vehicles_driver_index').on(t.driverId)]);
+
+export const driverDocuments = pgTable('driver_documents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  docType: text('doc_type').notNull(),
+  fileAssetId: uuid('file_asset_id').notNull().references(() => fileAssets.id),
+  expiresOn: text('expires_on'),
+  verificationStatus: text('verification_status').notNull().default('VERIFIED'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('driver_documents_driver_index').on(t.driverId),
+  check('driver_documents_type_valid', sql`${t.docType} in ('KTP', 'SIM', 'STNK', 'VEHICLE_PHOTO', 'SELFIE')`),
+]);
+
+export const driverApplications = pgTable('driver_applications', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  status: text('status').notNull().default('PENDING'),
+  whatsappNumber: text('whatsapp_number').notNull(),
+  fullName: text('full_name').notNull(),
+  email: text('email'),
+  nik: text('nik').notNull(),
+  gender: text('gender').notNull(),
+  birthDate: text('birth_date').notNull(),
+  education: text('education'),
+  addressText: text('address_text').notNull(),
+  regionName: text('region_name').notNull(),
+  vehicleBrandModel: text('vehicle_brand_model').notNull(),
+  plateNumber: text('plate_number').notNull(),
+  vehicleYear: integer('vehicle_year'),
+  simExpiresOn: text('sim_expires_on').notNull(),
+  stnkExpiresOn: text('stnk_expires_on').notNull(),
+  bankName: text('bank_name'),
+  bankAccountNumber: text('bank_account_number'),
+  selfieAssetId: uuid('selfie_asset_id').notNull().references(() => fileAssets.id),
+  simAssetId: uuid('sim_asset_id').notNull().references(() => fileAssets.id),
+  stnkAssetId: uuid('stnk_asset_id').notNull().references(() => fileAssets.id),
+  vehiclePhotoAssetId: uuid('vehicle_photo_asset_id').notNull().references(() => fileAssets.id),
+  ktpAssetId: uuid('ktp_asset_id').references(() => fileAssets.id),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  driverId: uuid('driver_id').references(() => drivers.id),
+}, (t) => [
+  index('driver_applications_status_index').on(t.status, t.submittedAt),
+  uniqueIndex('driver_applications_pending_phone').on(t.whatsappNumber).where(sql`${t.status} = 'PENDING'`),
+  uniqueIndex('driver_applications_pending_nik').on(t.nik).where(sql`${t.status} = 'PENDING'`),
+  check('driver_applications_status_valid', sql`${t.status} in ('PENDING', 'APPROVED', 'REJECTED')`),
+]);
+
+// ---- Module M2: driver status, attendance and geofence (DATABASE.md §9.3, §6.4) ----------------
+
+export const driverStatusEvents = pgTable('driver_status_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  fromState: text('from_state').notNull(),
+  toState: text('to_state').notNull(),
+  reason: text('reason'),
+  source: text('source').notNull(),
+  actorId: uuid('actor_id').references(() => users.id),
+  occurredAt: time('occurred_at').notNull().defaultNow(),
+}, (t) => [
+  index('driver_status_events_driver_index').on(t.driverId, t.occurredAt),
+  check('driver_status_events_source_valid', sql`${t.source} in ('DRIVER', 'ADMIN', 'SYSTEM')`),
+]);
+
+export const driverAttendance = pgTable('driver_attendance', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  attendanceType: text('attendance_type').notNull(),
+  businessDate: text('business_date').notNull(),
+  occurredAt: time('occurred_at').notNull().defaultNow(),
+  photoAssetId: uuid('photo_asset_id').references(() => fileAssets.id),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }),
+  accuracyM: integer('accuracy_m'),
+  locationNote: text('location_note'),
+  geofenceStatus: text('geofence_status').notNull(),
+  distanceM: integer('distance_m'),
+  dresscodeStatus: text('dresscode_status').notNull().default('UNCHECKED'),
+}, (t) => [
+  index('driver_attendance_driver_date_index').on(t.driverId, t.businessDate),
+  uniqueIndex('driver_attendance_once_per_type_day').on(t.driverId, t.businessDate, t.attendanceType),
+  check('driver_attendance_type_valid', sql`${t.attendanceType} in ('CHECK_IN', 'CHECK_OUT')`),
+  check('driver_attendance_geofence_valid', sql`${t.geofenceStatus} in ('INSIDE', 'OUTSIDE', 'UNKNOWN', 'DISABLED')`),
+]);
+
+export const geofenceConfigs = pgTable('geofence_configs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  name: text('name').notNull(),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }).notNull(),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }).notNull(),
+  radiusM: integer('radius_m').notNull(),
+  enforced: boolean('enforced').notNull().default(false),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('geofence_active_area_unique').on(t.areaId).where(sql`${t.status} = 'ACTIVE' and ${t.deletedAt} is null`),
+  check('geofence_radius_valid', sql`${t.radiusM} between 50 and 100000`),
+  check('geofence_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+// ---- Module M3: service, tariff and rule master data (DATABASE.md §6.3, §6.4, §11) ----------------
+
+export const serviceTypes = pgTable('service_types', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description'),
+  serviceFamily: text('service_family').notNull(),
+  fareRatio: numeric('fare_ratio', { precision: 6, scale: 3 }).notNull().default('1'),
+  minimumFare: integer('minimum_fare').notNull().default(0),
+  sameDirectionSurcharge: integer('same_direction_surcharge').notNull().default(0),
+  status: text('status').notNull().default('ACTIVE'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [
+  check('service_types_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('service_types_pricing_valid', sql`${t.fareRatio} > 0 and ${t.minimumFare} >= 0 and ${t.sameDirectionSurcharge} >= 0`),
+]);
+
+export const setupCharges = pgTable('setup_charges', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  regionName: text('region_name').notNull(),
+  regionKey: text('region_key').notNull(),
+  tariffType: text('tariff_type').notNull(),
+  amount: integer('amount').notNull(),
+  effectiveStart: time('effective_start').notNull().defaultNow(),
+  effectiveEnd: time('effective_end'),
+  status: text('status').notNull().default('ACTIVE'),
+  createdBy: uuid('created_by').references(() => users.id),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('setup_charges_active_unique').on(t.areaId, t.regionKey, t.tariffType).where(sql`${t.status} = 'ACTIVE' and ${t.deletedAt} is null`),
+  index('setup_charges_lookup_index').on(t.areaId, t.status, t.regionKey),
+  check('setup_charges_type_valid', sql`${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
+  check('setup_charges_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('setup_charges_amount_valid', sql`${t.amount} > 0`),
+]);
+
+export const additionalCharges = pgTable('additional_charges', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  calculation: text('calculation').notNull(),
+  ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }),
+  minimumAmount: integer('minimum_amount').notNull().default(0),
+  fixedAmount: integer('fixed_amount'),
+  thresholdAmount: integer('threshold_amount'),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP')`),
+  check('additional_charges_calculation_valid', sql`${t.calculation} in ('RATIO', 'FIXED')`),
+  check('additional_charges_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('additional_charges_amounts_valid', sql`${t.minimumAmount} >= 0 and (${t.ratioPercent} is null or ${t.ratioPercent} between 0 and 100)`),
+]);
+
+export const commissionRules = pgTable('commission_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  serviceTypeId: uuid('service_type_id').notNull().references(() => serviceTypes.id),
+  percent: numeric('percent', { precision: 5, scale: 2 }).notNull(),
+  effectiveStart: time('effective_start').notNull().defaultNow(),
+  effectiveEnd: time('effective_end'),
+  status: text('status').notNull().default('ACTIVE'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('commission_rules_active_unique').on(t.serviceTypeId).where(sql`${t.status} = 'ACTIVE'`),
+  check('commission_rules_percent_valid', sql`${t.percent} between 0 and 100`),
+  check('commission_rules_status_valid', sql`${t.status} in ('ACTIVE', 'SUPERSEDED')`),
+]);
+
+export const operatingHours = pgTable('operating_hours', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  areaId: uuid('area_id').notNull().references(() => areas.id).unique(),
+  opensAt: text('opens_at').notNull().default('07:00'),
+  closesAt: text('closes_at').notNull().default('22:00'),
+  nightStartsAt: text('night_starts_at').notNull().default('18:00'),
+  nightEndsAt: text('night_ends_at').notNull().default('22:00'),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [check('operating_hours_format_valid', sql`${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.nightStartsAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.nightEndsAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`)]);
+
+// ---- Module M4: orders, lifecycle, invoices (DATABASE.md §10-12) -------------------------------
+
+export const ORDER_STATUSES = ['WAITING_ADMIN', 'WAITING_DRIVER', 'ACCEPTED', 'ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED', 'CANCELLED', 'FAILED'] as const;
+const statusList = sql.raw(ORDER_STATUSES.map((status) => "'" + status + "'").join(', '));
+
+export const cancelReasons = pgTable('cancel_reasons', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  label: text('label').notNull(),
+  feePercent: integer('fee_percent').notNull().default(0),
+  allowedActors: text('allowed_actors').notNull().default('CUSTOMER,DRIVER,ADMIN'),
+  status: text('status').notNull().default('ACTIVE'),
+  sortOrder: integer('sort_order').notNull().default(0),
+}, (t) => [check('cancel_reasons_fee_valid', sql`${t.feePercent} between 0 and 100`)]);
+
+export const orders = pgTable('orders', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderCode: text('order_code').notNull().unique(),
+  serviceTypeId: uuid('service_type_id').notNull().references(() => serviceTypes.id),
+  customerId: uuid('customer_id').notNull().references(() => customers.id),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  source: text('source').notNull(),
+  status: text('status').notNull(),
+  stateVersion: integer('state_version').notNull().default(1),
+  paymentMethod: text('payment_method').notNull(),
+  paymentStatus: text('payment_status').notNull().default('PENDING'),
+  assignedDriverId: uuid('assigned_driver_id').references(() => drivers.id),
+  customerNameSnapshot: text('customer_name_snapshot').notNull(),
+  customerWhatsappSnapshot: text('customer_whatsapp_snapshot').notNull(),
+  pickupSnapshot: jsonb('pickup_snapshot').notNull(),
+  destinationSnapshot: jsonb('destination_snapshot').notNull(),
+  itemDescription: text('item_description'),
+  notes: text('notes'),
+  subtotalAmount: integer('subtotal_amount').notNull().default(0),
+  deliveryFeeAmount: integer('delivery_fee_amount').notNull(),
+  additionalChargeAmount: integer('additional_charge_amount').notNull().default(0),
+  promoDiscountAmount: integer('promo_discount_amount').notNull().default(0),
+  rewardDiscountAmount: integer('reward_discount_amount').notNull().default(0),
+  totalAmount: integer('total_amount').notNull(),
+  currency: text('currency').notNull().default('IDR'),
+  commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }).notNull(),
+  commissionAmount: integer('commission_amount').notNull(),
+  pricingSnapshot: jsonb('pricing_snapshot').notNull(),
+  cancellationReasonCode: text('cancellation_reason_code'),
+  cancellationNote: text('cancellation_note'),
+  cancelledByType: text('cancelled_by_type'),
+  cancellationFeeAmount: integer('cancellation_fee_amount').notNull().default(0),
+  completedAt: time('completed_at'),
+  cancelledAt: time('cancelled_at'),
+  ...timestamps(),
+}, (t) => [
+  index('orders_status_created_index').on(t.status, t.createdAt),
+  index('orders_area_status_created_index').on(t.areaId, t.status, t.createdAt),
+  index('orders_driver_status_index').on(t.assignedDriverId, t.status),
+  index('orders_customer_created_index').on(t.customerId, t.createdAt),
+  check('orders_status_valid', sql`${t.status} in (${statusList})`),
+  check('orders_source_valid', sql`${t.source} in ('CUSTOMER_PORTAL', 'ADMIN_INPUT', 'DRIVER_SELF_INPUT', 'WHATSAPP_DRAFT')`),
+  check('orders_payment_method_valid', sql`${t.paymentMethod} in ('CASH_COD', 'BANK_TRANSFER', 'QRIS')`),
+  check('orders_payment_status_valid', sql`${t.paymentStatus} in ('PENDING', 'INSTRUCTION_SENT', 'SUBMITTED', 'VERIFIED', 'FAILED', 'REFUNDED')`),
+  check('orders_amounts_valid', sql`${t.deliveryFeeAmount} >= 0 and ${t.additionalChargeAmount} >= 0 and ${t.subtotalAmount} >= 0 and ${t.promoDiscountAmount} >= 0 and ${t.rewardDiscountAmount} >= 0 and ${t.totalAmount} >= 0 and ${t.commissionAmount} >= 0 and ${t.cancellationFeeAmount} >= 0`),
+  check('orders_total_consistent', sql`${t.totalAmount} = ${t.subtotalAmount} + ${t.deliveryFeeAmount} + ${t.additionalChargeAmount} - ${t.promoDiscountAmount} - ${t.rewardDiscountAmount}`),
+]);
+
+export const orderEvents = pgTable('order_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  eventType: text('event_type').notNull(),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status'),
+  actorType: text('actor_type').notNull(),
+  actorId: uuid('actor_id'),
+  source: text('source').notNull(),
+  occurredAt: time('occurred_at').notNull().defaultNow(),
+  metadata: jsonb('metadata').notNull().default({}),
+}, (t) => [index('order_events_order_time_index').on(t.orderId, t.occurredAt)]);
+
+export const orderAssignments = pgTable('order_assignments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  mode: text('mode').notNull(),
+  status: text('status').notNull().default('ACTIVE'),
+  assignedAt: time('assigned_at').notNull().defaultNow(),
+  endedAt: time('ended_at'),
+}, (t) => [
+  uniqueIndex('order_assignments_one_active').on(t.orderId).where(sql`${t.status} = 'ACTIVE'`),
+  index('order_assignments_driver_index').on(t.driverId, t.status),
+  check('order_assignments_mode_valid', sql`${t.mode} in ('SELF_INPUT', 'DIRECT_ASSIGN', 'OFFER_ACCEPTED')`),
+  check('order_assignments_status_valid', sql`${t.status} in ('ACTIVE', 'ENDED')`),
+]);
+
+export const driverProgressSnapshots = pgTable('driver_progress_snapshots', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  progressType: text('progress_type').notNull(),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }),
+  accuracyM: integer('accuracy_m'),
+  evidenceAssetId: uuid('evidence_asset_id').references(() => fileAssets.id),
+  source: text('source').notNull().default('DRIVER'),
+  recordedAt: time('recorded_at').notNull().defaultNow(),
+}, (t) => [index('driver_progress_order_index').on(t.orderId, t.progressType, t.recordedAt)]);
+
+export const payments = pgTable('payments', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id).unique(),
+  method: text('method').notNull(),
+  status: text('status').notNull().default('PENDING'),
+  amount: integer('amount').notNull(),
+  proofAssetId: uuid('proof_asset_id').references(() => fileAssets.id),
+  claimStatus: text('claim_status').notNull().default('NOT_APPLICABLE'),
+  claimId: uuid('claim_id'),
+  ...timestamps(),
+}, (t) => [
+  index('payments_status_created_index').on(t.status, t.createdAt),
+  check('payments_method_valid', sql`${t.method} in ('CASH_COD', 'BANK_TRANSFER', 'QRIS')`),
+  check('payments_status_valid', sql`${t.status} in ('PENDING', 'INSTRUCTION_SENT', 'SUBMITTED', 'VERIFIED', 'FAILED', 'REFUNDED')`),
+  check('payments_claim_valid', sql`${t.claimStatus} in ('NOT_APPLICABLE', 'NOT_CLAIMED', 'SUBMITTED', 'PAID_OUT')`),
+]);
+
+export const invoices = pgTable('invoices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id).unique(),
+  invoiceNumber: text('invoice_number').notNull().unique(),
+  status: text('status').notNull().default('DRAFT'),
+  totalAmount: integer('total_amount').notNull(),
+  issuedAt: time('issued_at').notNull().defaultNow(),
+  finalizedAt: time('finalized_at'),
+  ...timestamps(),
+}, (t) => [check('invoices_status_valid', sql`${t.status} in ('DRAFT', 'FINAL', 'VOID')`)]);
+
+export const invoiceItems = pgTable('invoice_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  invoiceId: uuid('invoice_id').notNull().references(() => invoices.id),
+  kind: text('kind').notNull(),
+  label: text('label').notNull(),
+  amount: integer('amount').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+}, (t) => [index('invoice_items_invoice_index').on(t.invoiceId, t.sortOrder), check('invoice_items_kind_valid', sql`${t.kind} in ('DELIVERY_FEE', 'ADDITIONAL_CHARGE', 'DISCOUNT', 'CANCELLATION_FEE', 'PRODUCT')`)]);
+
+export const orderPortalLinks = pgTable('order_portal_links', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id).unique(),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: time('expires_at').notNull(),
+  revokedAt: time('revoked_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [index('order_portal_links_expiry_index').on(t.expiresAt)]);
+
+// ---- Module M5: rewards and ratings (DATABASE.md §12.3, §12.4) ----------------------------------
+
+export const rewardRules = pgTable('reward_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  minOrders: integer('min_orders').notNull().default(10),
+  windowDays: integer('window_days').notNull().default(90),
+  rewardPercent: numeric('reward_percent', { precision: 5, scale: 2 }).notNull().default('10'),
+  roundTo: integer('round_to').notNull().default(1000),
+  validityDays: integer('validity_days'),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  check('reward_rules_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('reward_rules_values_valid', sql`${t.minOrders} >= 1 and ${t.windowDays} >= 1 and ${t.rewardPercent} between 0 and 100 and ${t.roundTo} >= 1`),
+]);
+
+export const rewards = pgTable('rewards', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id),
+  ruleId: uuid('rule_id').notNull().references(() => rewardRules.id),
+  ruleSnapshot: jsonb('rule_snapshot').notNull(),
+  amount: integer('amount').notNull(),
+  status: text('status').notNull().default('AVAILABLE'),
+  earnedAt: time('earned_at').notNull().defaultNow(),
+  expiresAt: time('expires_at'),
+  claimedAt: time('claimed_at'),
+  sourceOrderId: uuid('source_order_id').references(() => orders.id),
+}, (t) => [
+  index('rewards_customer_status_index').on(t.customerId, t.status, t.earnedAt),
+  uniqueIndex('rewards_one_per_source_order').on(t.sourceOrderId),
+  check('rewards_status_valid', sql`${t.status} in ('AVAILABLE', 'CLAIMED', 'REDEEMED', 'EXPIRED')`),
+  check('rewards_amount_valid', sql`${t.amount} > 0`),
+]);
+
+export const rewardRedemptions = pgTable('reward_redemptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  rewardId: uuid('reward_id').notNull().references(() => rewards.id),
+  orderId: uuid('order_id').notNull().references(() => orders.id).unique(),
+  customerId: uuid('customer_id').notNull().references(() => customers.id),
+  discountAmount: integer('discount_amount').notNull(),
+  status: text('status').notNull().default('APPLIED'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  voidedAt: time('voided_at'),
+}, (t) => [check('reward_redemptions_status_valid', sql`${t.status} in ('APPLIED', 'VOID')`), check('reward_redemptions_amount_valid', sql`${t.discountAmount} > 0`)]);
+
+export const ratings = pgTable('ratings', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  subjectType: text('subject_type').notNull(),
+  subjectId: uuid('subject_id').notNull(),
+  raterType: text('rater_type').notNull(),
+  raterId: uuid('rater_id').notNull(),
+  score: integer('score').notNull(),
+  review: text('review'),
+  visibility: text('visibility').notNull().default('VISIBLE'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('ratings_one_per_order_subject').on(t.orderId, t.subjectType, t.raterType),
+  index('ratings_subject_index').on(t.subjectType, t.subjectId, t.createdAt),
+  check('ratings_score_valid', sql`${t.score} between 1 and 5`),
+  check('ratings_subject_valid', sql`${t.subjectType} in ('DRIVER', 'MERCHANT', 'CUSTOMER')`),
+  check('ratings_rater_valid', sql`${t.raterType} in ('CUSTOMER', 'DRIVER')`),
+  check('ratings_visibility_valid', sql`${t.visibility} in ('VISIBLE', 'HIDDEN')`),
+]);
+
+// ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
+
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'DEPOSIT', 'ADJUSTMENT'] as const;
+const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
+
+/** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
+export const driverBalanceEntries = pgTable('driver_balance_entries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  entryType: text('entry_type').notNull(),
+  amount: integer('amount').notNull(),
+  balanceAfter: integer('balance_after').notNull(),
+  businessDate: text('business_date').notNull(),
+  orderId: uuid('order_id').references(() => orders.id),
+  depositId: uuid('deposit_id'),
+  description: text('description').notNull(),
+  metadata: jsonb('metadata').notNull().default({}),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('driver_balance_driver_time_index').on(t.driverId, t.createdAt),
+  uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType).where(sql`${t.orderId} is not null`),
+  uniqueIndex('driver_balance_one_daily_entry').on(t.driverId, t.entryType, t.businessDate).where(sql`${t.entryType} in ('DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD')`),
+  check('driver_balance_type_valid', sql`${t.entryType} in (${entryTypeList})`),
+  check('driver_balance_amount_nonzero', sql`${t.amount} <> 0`),
+]);
+
+export const driverDeposits = pgTable('driver_deposits', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  depositNumber: text('deposit_number').notNull().unique(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  amount: integer('amount').notNull(),
+  depositDate: text('deposit_date').notNull(),
+  proofAssetId: uuid('proof_asset_id').references(() => fileAssets.id),
+  status: text('status').notNull().default('PENDING_REVIEW'),
+  note: text('note'),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  ledgerEntryId: uuid('ledger_entry_id').references(() => driverBalanceEntries.id),
+}, (t) => [
+  index('driver_deposits_driver_status_index').on(t.driverId, t.status, t.depositDate),
+  index('driver_deposits_status_submitted_index').on(t.status, t.submittedAt),
+  check('driver_deposits_status_valid', sql`${t.status} in ('PENDING_REVIEW', 'APPROVED', 'REJECTED')`),
+  check('driver_deposits_amount_valid', sql`${t.amount} > 0`),
+]);
+
+export const driverFeeRules = pgTable('driver_fee_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull().unique(),
+  name: text('name').notNull(),
+  amount: integer('amount').notNull().default(0),
+  minOrders: integer('min_orders'),
+  minDeliveryTotal: integer('min_delivery_total'),
+  status: text('status').notNull().default('ACTIVE'),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  check('driver_fee_rules_code_valid', sql`${t.code} in ('DAILY_DUES', 'DAILY_PENALTY', 'BPJSTK_DAILY')`),
+  check('driver_fee_rules_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('driver_fee_rules_amount_valid', sql`${t.amount} >= 0`),
+]);
+
+export const driverRewardLevels = pgTable('driver_reward_levels', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  minOrders: integer('min_orders').notNull().default(0),
+  minDeliveryTotal: integer('min_delivery_total').notNull().default(0),
+  rewardPercent: numeric('reward_percent', { precision: 5, scale: 2 }).notNull(),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [check('driver_reward_levels_percent_valid', sql`${t.rewardPercent} between 0 and 100`), check('driver_reward_levels_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`)]);
+
+export const dailyCloseRuns = pgTable('daily_close_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  businessDate: text('business_date').notNull().unique(),
+  status: text('status').notNull(),
+  trigger: text('trigger').notNull(),
+  summary: jsonb('summary').notNull().default({}),
+  startedAt: time('started_at').notNull().defaultNow(),
+  finishedAt: time('finished_at'),
+  runBy: uuid('run_by').references(() => users.id),
+}, (t) => [check('daily_close_status_valid', sql`${t.status} in ('RUNNING', 'COMPLETED', 'FAILED')`)]);
+
+// ---- Module M7: driver profile change requests (every self-service change needs admin verification) -----
+
+export const driverChangeRequests = pgTable('driver_change_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  categories: text('categories').notNull(),
+  changes: jsonb('changes').notNull(),
+  before: jsonb('before').notNull(),
+  status: text('status').notNull().default('PENDING'),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+}, (t) => [
+  index('driver_change_status_index').on(t.status, t.submittedAt),
+  uniqueIndex('driver_change_one_pending').on(t.driverId).where(sql`${t.status} = 'PENDING'`),
+  check('driver_change_status_valid', sql`${t.status} in ('PENDING', 'APPROVED', 'REJECTED')`),
+]);
+
+// ---- Module M8: bank-transfer claims (customer paid Cak Ed, Finance pays the driver) --------------------
+
+export const transferClaims = pgTable('transfer_claims', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  claimNumber: text('claim_number').notNull().unique(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  status: text('status').notNull().default('SUBMITTED'),
+  totalAmount: integer('total_amount').notNull(),
+  items: jsonb('items').notNull(),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  payProofAssetId: uuid('pay_proof_asset_id').references(() => fileAssets.id),
+}, (t) => [
+  index('transfer_claims_driver_index').on(t.driverId, t.submittedAt),
+  index('transfer_claims_status_index').on(t.status, t.submittedAt),
+  check('transfer_claims_status_valid', sql`${t.status} in ('SUBMITTED', 'PAID_OUT', 'REJECTED')`),
+  check('transfer_claims_amount_valid', sql`${t.totalAmount} > 0`),
+]);
+
+// ---- Module M9: catalog (outlets, products), rating configuration, application settings ---------------
+
+export const outlets = pgTable('outlets', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  name: text('name').notNull(),
+  nameNormalized: text('name_normalized').notNull(),
+  serviceFamily: text('service_family'),
+  address: text('address').notNull(),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }),
+  mapsUrl: text('maps_url'),
+  regionName: text('region_name'),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('outlets_area_name_unique').on(t.areaId, t.nameNormalized).where(sql`${t.deletedAt} is null`),
+  index('outlets_area_status_index').on(t.areaId, t.status),
+  check('outlets_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+export const products = pgTable('products', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  nameNormalized: text('name_normalized').notNull(),
+  productType: text('product_type').notNull().default('GOODS'),
+  category: text('category'),
+  sku: text('sku'),
+  unit: text('unit').notNull().default('Pcs'),
+  price: integer('price').notNull(),
+  description: text('description'),
+  status: text('status').notNull().default('ACTIVE'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('products_name_unique').on(t.nameNormalized).where(sql`${t.deletedAt} is null`),
+  check('products_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('products_type_valid', sql`${t.productType} in ('FOOD', 'DRINK', 'GOODS', 'SERVICE')`),
+  check('products_price_valid', sql`${t.price} >= 0`),
+]);
+
+export const orderItems = pgTable('order_items', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  productId: uuid('product_id').references(() => products.id),
+  nameSnapshot: text('name_snapshot').notNull(),
+  productType: text('product_type').notNull(),
+  quantity: integer('quantity').notNull(),
+  unitPrice: integer('unit_price').notNull(),
+  subtotal: integer('subtotal').notNull(),
+}, (t) => [index('order_items_order_index').on(t.orderId), check('order_items_qty_valid', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`)]);
+
+export const ratingConfigs = pgTable('rating_configs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  periodDays: integer('period_days').notNull().default(30),
+  weightCustomer: integer('weight_customer').notNull().default(40),
+  weightPerformance: integer('weight_performance').notNull().default(35),
+  weightProfessional: integer('weight_professional').notNull().default(25),
+  targetOnBidDays: integer('target_on_bid_days').notNull().default(20),
+  targetOrders: integer('target_orders').notNull().default(150),
+  status: text('status').notNull().default('ACTIVE'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+}, (t) => [
+  check('rating_config_values_valid', sql`${t.periodDays} between 7 and 365 and ${t.weightCustomer} >= 0 and ${t.weightPerformance} >= 0 and ${t.weightProfessional} >= 0 and ${t.targetOnBidDays} >= 1 and ${t.targetOrders} >= 1`),
+  check('rating_config_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedBy: uuid('updated_by').references(() => users.id),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+});
+
+// ---- Module M11: AI order parser audit log (no chat text is stored, only outcome metadata) ---------------
+
+export const aiParserLogs = pgTable('ai_parser_logs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  actorId: uuid('actor_id').references(() => users.id),
+  requestId: text('request_id').notNull(),
+  model: text('model').notNull(),
+  status: text('status').notNull(),
+  errorCode: text('error_code'),
+  serviceDetected: text('service_detected'),
+  confidence: numeric('confidence', { precision: 3, scale: 2 }),
+  textLength: integer('text_length').notNull(),
+  matches: jsonb('matches').notNull().default({}),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [index('ai_parser_logs_created_index').on(t.createdAt), check('ai_parser_status_valid', sql`${t.status} in ('OK', 'ERROR')`)]);

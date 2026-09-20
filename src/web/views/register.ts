@@ -1,0 +1,116 @@
+import { post } from '../ui/api.js';
+import { button, card, field, showIssues, toast, withBusy, type Field } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { compressImage } from '../ui/files.js';
+import { icon } from '../ui/icons.js';
+import { brandHeader } from './login.js';
+
+export type PhotoField = Field & { input: HTMLInputElement };
+
+/** Photo input that compresses on the phone before upload and previews what will be sent. */
+export function photoField(name: string, label: string, options: { required?: boolean; hint: string; camera?: boolean }): PhotoField {
+  let dataUrl = '';
+  const id = 'f-' + name;
+  const errorNode = h('small', { id: id + '-error', class: 'ce-field-error' });
+  const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau ' + label, hidden: true });
+  const input = h('input', { id, name, type: 'file', accept: 'image/jpeg,image/png', capture: options.camera ? 'user' : undefined, required: options.required, 'aria-describedby': id + '-hint ' + id + '-error' });
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    dataUrl = '';
+    preview.hidden = true;
+    errorNode.textContent = '';
+    if (!file) return;
+    void compressImage(file).then(
+      (result) => { dataUrl = result; preview.src = result; preview.hidden = false; },
+      (error: unknown) => { input.value = ''; errorNode.textContent = error instanceof Error ? error.message : 'Foto tidak dapat diproses.'; },
+    );
+  });
+  const root = h('div', { class: 'ce-field' }, h('label', { for: id }, label, options.required ? h('span', { class: 'ce-required' }, ' (wajib)') : null), input, preview, h('small', { id: id + '-hint', class: 'ce-hint' }, options.hint), errorNode);
+  return { root, input, name, value: () => dataUrl, setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
+}
+
+const GENDER = [{ value: 'L', label: 'Laki-laki' }, { value: 'P', label: 'Perempuan' }] as const;
+const EDUCATION = ['SD', 'SMP', 'SMA/SMK', 'D3', 'S1', 'Lainnya'].map((value) => ({ value, label: value }));
+
+export function renderRegister(root: HTMLElement, options: { onBack: () => void }): void {
+  const idempotencyKey = crypto.randomUUID();
+
+  const text = {
+    full_name: field({ name: 'full_name', label: 'Nama lengkap', required: true, autocomplete: 'name', maxlength: 120 }),
+    whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor ini dipakai untuk masuk dengan kode OTP.' }),
+    email: field({ name: 'email', label: 'Email', type: 'email', autocomplete: 'email', hint: 'Opsional.' }),
+    nik: field({ name: 'nik', label: 'NIK (16 digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
+    gender: field({ name: 'gender', label: 'Jenis kelamin', required: true, options: GENDER }),
+    birth_date: field({ name: 'birth_date', label: 'Tanggal lahir', type: 'date', required: true }),
+    education: field({ name: 'education', label: 'Pendidikan terakhir', options: EDUCATION, hint: 'Opsional.' }),
+    address_text: field({ name: 'address_text', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500 }),
+    region_name: field({ name: 'region_name', label: 'Kecamatan / wilayah domisili', required: true, maxlength: 120 }),
+    vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek dan tipe motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125' }),
+    plate_number: field({ name: 'plate_number', label: 'Nomor plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
+    vehicle_year: field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', inputmode: 'numeric', min: 1990, hint: 'Opsional.' }),
+    sim_expires_on: field({ name: 'sim_expires_on', label: 'Masa berlaku SIM', type: 'date', required: true }),
+    stnk_expires_on: field({ name: 'stnk_expires_on', label: 'Masa berlaku STNK', type: 'date', required: true }),
+    bank_name: field({ name: 'bank_name', label: 'Nama bank', maxlength: 80, hint: 'Opsional, diisi bersama nomor rekening.' }),
+    bank_account_number: field({ name: 'bank_account_number', label: 'Nomor rekening', inputmode: 'numeric', maxlength: 30 }),
+  };
+  const photos = {
+    selfie_photo: photoField('selfie_photo', 'Foto selfie', { required: true, camera: true, hint: 'Wajah terlihat jelas, tanpa masker atau kacamata gelap.' }),
+    sim_photo: photoField('sim_photo', 'Foto SIM', { required: true, hint: 'Seluruh kartu terlihat dan terbaca.' }),
+    stnk_photo: photoField('stnk_photo', 'Foto STNK', { required: true, hint: 'Seluruh dokumen terlihat dan terbaca.' }),
+    vehicle_photo: photoField('vehicle_photo', 'Foto motor', { required: true, hint: 'Tampak samping, plat nomor terlihat.' }),
+    ktp_photo: photoField('ktp_photo', 'Foto KTP', { hint: 'Opsional.' }),
+  };
+  const all: Field[] = [...Object.values(text), ...Object.values(photos)];
+
+  const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const submit = button('Kirim Pendaftaran', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'check' });
+  const form = h('form', { class: 'ce-form', novalidate: true },
+    summary,
+    card('Data diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]),
+    card('Alamat', [text.address_text.root, text.region_name.root]),
+    card('Kendaraan dan dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
+    card('Rekening (opsional)', [text.bank_name.root, text.bank_account_number.root]),
+    card('Foto dokumen', Object.values(photos).map((item) => item.root)),
+    submit,
+  );
+
+  function collect(): Record<string, unknown> {
+    const body: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries({ ...text, ...photos })) {
+      const value = item.value();
+      if (value !== '') body[key] = key === 'vehicle_year' ? Number(value) : value;
+    }
+    return body;
+  }
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    summary.hidden = true;
+    for (const item of all) item.setError(null);
+    const missing = all.filter((item) => item.input.required && item.value() === '');
+    if (missing.length) {
+      for (const item of missing) item.setError('Wajib diisi.');
+      summary.hidden = false;
+      summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
+      missing[0]!.input.focus();
+      return;
+    }
+    void withBusy(submit, async () => {
+      await post('public/driver-applications', collect(), { anonymous: true, idempotencyKey, timeoutMs: 90_000 });
+      mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
+        brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data Anda.'),
+        h('div', { class: 'ce-auth-body' },
+          card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk dengan kode OTP ke nomor WhatsApp yang Anda daftarkan.')),
+          button('Kembali ke halaman masuk', { variant: 'primary', full: true, onClick: options.onBack })))));
+    }, (error) => {
+      if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }
+      else toast(error.message, 'error');
+    });
+  });
+
+  mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
+    h('section', { class: 'ce-auth-card' },
+      brandHeader('DAFTAR MITRA DRIVER', 'Isi data dan unggah dokumen. Data Anda hanya dipakai untuk verifikasi mitra.'),
+      h('div', { class: 'ce-auth-body' }, form, button('Sudah punya akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
+    h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Dokumen disimpan privat dan hanya dilihat admin yang berwenang.')));
+}

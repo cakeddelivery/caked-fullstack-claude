@@ -1,0 +1,137 @@
+import { AppError } from '../../shared/errors.js';
+import { regionKey } from '../master/region.js';
+
+export type TariffType = 'LAMKOT' | 'NO_LAMKOT';
+export type RouteType = 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH';
+export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP';
+
+export type QuoteInput = {
+  tariff_type: TariffType;
+  route: RouteType;
+  destination_region: string;
+  origin_region?: string | undefined;
+  destination_tariff_type?: TariffType | undefined;
+  origin_tariff_type?: TariffType | undefined;
+  order_count: number;
+  extra_stops: number;
+  waiting_minutes: number;
+  night: boolean;
+  rain: boolean;
+  out_of_operation: boolean;
+  round_trip: boolean;
+};
+
+export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
+export type ChargeRule = { code: ChargeCode; name: string; calculation: 'RATIO' | 'FIXED'; ratioPercent: number | null; minimumAmount: number; fixedAmount: number | null; thresholdAmount: number | null; active: boolean };
+export type PricingRules = {
+  service: { id: string; code: string; name: string; fareRatio: number; minimumFare: number; sameDirectionSurcharge: number; active: boolean };
+  commission: { ruleId: string | null; percent: number };
+  charges: Partial<Record<ChargeCode, ChargeRule>>;
+};
+
+export type QuoteLine = { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE'; code: string; label: string; amount: number };
+export type Quote = {
+  deliveryFee: number;
+  additionalCharge: number;
+  lines: QuoteLine[];
+  commissionPercent: number;
+  commissionAmount: number;
+  snapshot: Record<string, unknown>;
+};
+
+/** Legacy rounding: any positive amount goes up to the next thousand rupiah. */
+export const ceilToThousand = (value: number): number => (value > 0 ? Math.ceil(value / 1000) * 1000 : 0);
+
+const NIGHT_THRESHOLD_FALLBACK = 20_000;
+const WAITING_BLOCK_MINUTES = 30;
+
+function findRate(rates: readonly Rate[], key: string, type: TariffType): Rate | null {
+  if (!key) return null;
+  const exact = rates.find((rate) => rate.regionKey === key && rate.tariffType === type);
+  if (exact) return exact;
+  // A partial match is accepted only when it is unambiguous; guessing between two regions would misprice an order.
+  const partial = rates.filter((rate) => rate.tariffType === type && (rate.regionKey.includes(key) || key.includes(rate.regionKey)));
+  if (partial.length > 1) throw new AppError(422, 'REGION_AMBIGUOUS', 'Nama region cocok dengan lebih dari satu tarif. Tulis nama region yang lebih lengkap.', { candidates: partial.map((rate) => rate.regionName) });
+  return partial[0] ?? null;
+}
+
+function rateInfo(rates: readonly Rate[], region: string, hint: TariffType | undefined) {
+  const key = regionKey(region);
+  const noLamkot = findRate(rates, key, 'NO_LAMKOT');
+  const lamkot = findRate(rates, key, 'LAMKOT');
+  const selected = hint === 'NO_LAMKOT' ? noLamkot : hint === 'LAMKOT' ? lamkot : (lamkot ?? noLamkot);
+  return { selected, noLamkot, lamkot, isNoLamkot: Boolean(selected && noLamkot && selected === noLamkot) };
+}
+
+function ratioCharge(rule: ChargeRule, deliveryFee: number): number {
+  return Math.max(rule.minimumAmount, ceilToThousand(deliveryFee * ((rule.ratioPercent ?? 0) / 100)));
+}
+
+/**
+ * Pure pricing: ported from the legacy server calculation (Transaksi.js) with the rule values moved into master data.
+ * Everything a later invoice or audit needs is returned in the snapshot, so master edits never rewrite history.
+ */
+export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: PricingRules): Quote {
+  if (!rules.service.active) throw new AppError(422, 'SERVICE_INACTIVE', 'Layanan sedang tidak aktif.');
+  const destination = rateInfo(rates, input.destination_region, input.tariff_type === 'NO_LAMKOT' ? 'NO_LAMKOT' : input.destination_tariff_type);
+  const origin = rateInfo(rates, input.origin_region ?? '', input.tariff_type === 'NO_LAMKOT' ? 'NO_LAMKOT' : input.origin_tariff_type);
+  const destinationRate = destination.selected?.amount ?? 0;
+  const originRate = origin.selected?.amount ?? 0;
+  if (destinationRate <= 0) throw new AppError(422, 'REGION_NOT_PRICED', 'Region tujuan tidak memiliki tarif aktif.', { region: input.destination_region });
+  if ((input.tariff_type === 'NO_LAMKOT' || origin.isNoLamkot) && originRate <= 0) throw new AppError(422, 'ORIGIN_REGION_REQUIRED', 'Region asal wajib dipilih untuk tarif NO LAMKOT.');
+  if (input.tariff_type === 'NO_LAMKOT' && !origin.noLamkot) throw new AppError(422, 'ORIGIN_REGION_REQUIRED', 'Region asal harus memiliki tarif NO LAMKOT.', { region: input.origin_region ?? null });
+
+  let base = destinationRate;
+  if (input.tariff_type === 'NO_LAMKOT' || (destination.isNoLamkot && origin.isNoLamkot)) {
+    if (input.route === 'SEARAH') base = Math.min(originRate, destinationRate) * 0.5 + Math.max(originRate, destinationRate);
+    else if (input.route === 'SEJALAN') base = Math.max(originRate, destinationRate) + rules.service.sameDirectionSurcharge;
+    else base = originRate + destinationRate;
+  } else if (destination.isNoLamkot || origin.isNoLamkot) {
+    // One NO LAMKOT side is the tariff basis while the order type stays LAMKOT.
+    base = destination.isNoLamkot ? destinationRate : originRate;
+  }
+
+  const deliveryFee = ceilToThousand(Math.max(rules.service.minimumFare, base * rules.service.fareRatio));
+  const lines: QuoteLine[] = [{ kind: 'DELIVERY_FEE', code: 'DELIVERY_FEE', label: 'Ongkos kirim', amount: deliveryFee }];
+  const applied: { code: ChargeCode; amount: number; rule: Omit<ChargeRule, 'code' | 'name' | 'active'> }[] = [];
+  const add = (code: ChargeCode, amount: number, extra = '') => {
+    const rule = rules.charges[code];
+    if (!rule || amount <= 0) return;
+    lines.push({ kind: 'ADDITIONAL_CHARGE', code, label: rule.name + extra, amount });
+    applied.push({ code, amount, rule: { calculation: rule.calculation, ratioPercent: rule.ratioPercent, minimumAmount: rule.minimumAmount, fixedAmount: rule.fixedAmount, thresholdAmount: rule.thresholdAmount } });
+  };
+  const usable = (code: ChargeCode): ChargeRule | null => {
+    const rule = rules.charges[code];
+    return rule?.active ? rule : null;
+  };
+
+  const orderRule = usable('ORDER');
+  if (input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, deliveryFee), ' (' + input.order_count + ' order)');
+  const stopRule = usable('EXTRA_STOP');
+  if (input.extra_stops > 0 && stopRule) add('EXTRA_STOP', input.extra_stops * (stopRule.fixedAmount ?? 0), ' (' + input.extra_stops + ' titik)');
+  const waitingRule = usable('WAITING');
+  const waitingBlocks = Math.max(0, Math.floor(input.waiting_minutes / WAITING_BLOCK_MINUTES) - 1);
+  if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)');
+  const nightRule = usable('NIGHT');
+  if (input.night && nightRule && deliveryFee >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, deliveryFee));
+  for (const [flag, code] of [[input.rain, 'RAIN'], [input.out_of_operation, 'OUT_OF_OPERATION'], [input.round_trip, 'ROUND_TRIP']] as const) {
+    const rule = usable(code);
+    if (flag && rule) add(code, ratioCharge(rule, deliveryFee));
+  }
+
+  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0);
+  const commissionAmount = Math.round(deliveryFee * (rules.commission.percent / 100));
+  return {
+    deliveryFee, additionalCharge, lines, commissionPercent: rules.commission.percent, commissionAmount,
+    snapshot: {
+      service: { id: rules.service.id, code: rules.service.code, fare_ratio: rules.service.fareRatio, minimum_fare: rules.service.minimumFare, same_direction_surcharge: rules.service.sameDirectionSurcharge },
+      inputs: input,
+      rates: {
+        destination: destination.selected ? { id: destination.selected.id, region: destination.selected.regionName, tariff_type: destination.selected.tariffType, amount: destination.selected.amount } : null,
+        origin: origin.selected ? { id: origin.selected.id, region: origin.selected.regionName, tariff_type: origin.selected.tariffType, amount: origin.selected.amount } : null,
+      },
+      base_amount: base, delivery_fee: deliveryFee, charges: applied,
+      commission: { rule_id: rules.commission.ruleId, percent: rules.commission.percent, amount: commissionAmount },
+    },
+  };
+}

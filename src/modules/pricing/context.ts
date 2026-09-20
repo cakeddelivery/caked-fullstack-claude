@@ -1,0 +1,31 @@
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Database, Transaction } from '../../db/client.js';
+import { additionalCharges, commissionRules, serviceTypes, setupCharges } from '../../db/schema.js';
+import { AppError } from '../../shared/errors.js';
+import type { ChargeCode, ChargeRule, PricingRules, Rate } from './quote.js';
+
+type Store = Database | Transaction;
+
+/** Reads the master data a quote needs, at one moment, so the priced order and its snapshot agree. */
+export async function loadPricingContext(store: Store, areaId: string, serviceCode: string): Promise<{ rates: Rate[]; rules: PricingRules }> {
+  const [service] = await store.select().from(serviceTypes).where(and(eq(serviceTypes.code, serviceCode), isNull(serviceTypes.deletedAt)));
+  if (!service) throw new AppError(422, 'SERVICE_UNKNOWN', 'Layanan tidak dikenal.', { service_code: serviceCode });
+  const rateRows = await store.select().from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
+  const [commission] = await store.select().from(commissionRules).where(and(eq(commissionRules.serviceTypeId, service.id), eq(commissionRules.status, 'ACTIVE')));
+  const chargeRows = await store.select().from(additionalCharges);
+  const charges: Partial<Record<ChargeCode, ChargeRule>> = {};
+  for (const row of chargeRows) {
+    charges[row.code as ChargeCode] = {
+      code: row.code as ChargeCode, name: row.name, calculation: row.calculation as 'RATIO' | 'FIXED', ratioPercent: row.ratioPercent === null ? null : Number(row.ratioPercent),
+      minimumAmount: row.minimumAmount, fixedAmount: row.fixedAmount, thresholdAmount: row.thresholdAmount, active: row.status === 'ACTIVE',
+    };
+  }
+  return {
+    rates: rateRows.map((row) => ({ id: row.id, regionKey: row.regionKey, regionName: row.regionName, tariffType: row.tariffType as 'LAMKOT' | 'NO_LAMKOT', amount: row.amount })),
+    rules: {
+      service: { id: service.id, code: service.code, name: service.name, fareRatio: Number(service.fareRatio), minimumFare: service.minimumFare, sameDirectionSurcharge: service.sameDirectionSurcharge, active: service.status === 'ACTIVE' },
+      commission: { ruleId: commission?.id ?? null, percent: commission ? Number(commission.percent) : 15 },
+      charges,
+    },
+  };
+}

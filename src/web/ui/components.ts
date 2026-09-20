@@ -1,0 +1,232 @@
+import { ApiError } from './api.js';
+import { h, type Child } from './dom.js';
+import { icon, type IconName } from './icons.js';
+
+export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'brand';
+
+const TONE_ICON: Record<Tone, IconName> = { success: 'check', warning: 'alert', danger: 'cross', info: 'bell', neutral: 'more', brand: 'star' };
+
+/** Status is always color + icon + label, never color alone. */
+export function badge(label: string, tone: Tone, iconName?: IconName): HTMLElement {
+  return h('span', { class: 'ce-badge ce-tone-' + tone }, icon(iconName ?? TONE_ICON[tone], { size: 14 }), label);
+}
+
+type ButtonOptions = { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; icon?: IconName; type?: 'button' | 'submit'; full?: boolean; large?: boolean; onClick?: (event: MouseEvent, button: HTMLButtonElement) => void; label?: string };
+
+export function button(content: Child, options: ButtonOptions = {}): HTMLButtonElement {
+  const node = h(
+    'button',
+    {
+      type: options.type ?? 'button',
+      class: ['ce-btn', 'ce-btn-' + (options.variant ?? 'secondary'), options.full ? 'ce-btn-full' : '', options.large ? 'ce-btn-lg' : ''].filter(Boolean).join(' '),
+      'aria-label': options.label,
+    },
+    options.icon ? icon(options.icon, { size: 18 }) : null,
+    typeof content === 'string' ? content : h('span', null, content),
+  );
+  if (options.onClick) node.addEventListener('click', (event) => options.onClick?.(event, node));
+  return node;
+}
+
+// ---- Feedback ---------------------------------------------------------------------------
+
+let toastHost: HTMLElement | null = null;
+export function toast(message: string, kind: 'success' | 'error' | 'info' = 'info'): void {
+  if (!toastHost) {
+    toastHost = h('div', { class: 'ce-toasts', 'aria-live': 'polite', 'aria-atomic': 'false' });
+    document.body.appendChild(toastHost);
+  }
+  const tone: Tone = kind === 'success' ? 'success' : kind === 'error' ? 'danger' : 'info';
+  const node = h('div', { class: 'ce-toast ce-tone-' + tone, role: kind === 'error' ? 'alert' : 'status' }, icon(TONE_ICON[tone], { size: 18 }), h('span', null, message));
+  toastHost.appendChild(node);
+  window.setTimeout(() => node.remove(), kind === 'error' ? 8000 : 4500);
+}
+
+/** Runs an async action with a busy button and turns failures into a contextual toast. */
+export async function withBusy<T>(target: HTMLButtonElement | null, work: () => Promise<T>, onError?: (error: ApiError) => void): Promise<T | undefined> {
+  if (target?.disabled) return undefined;
+  if (target) { target.disabled = true; target.setAttribute('aria-busy', 'true'); target.classList.add('is-busy'); }
+  try { return await work(); }
+  catch (error) {
+    const failure = error instanceof ApiError ? error : new ApiError('Terjadi kesalahan tak terduga.', 0, 'UNEXPECTED');
+    if (onError) onError(failure); else toast(failure.message, 'error');
+    return undefined;
+  } finally {
+    if (target) { target.disabled = false; target.removeAttribute('aria-busy'); target.classList.remove('is-busy'); }
+  }
+}
+
+export function skeleton(lines = 3): HTMLElement {
+  return h('div', { class: 'ce-skeleton', 'aria-hidden': 'true' }, Array.from({ length: lines }, () => h('span', { class: 'ce-skeleton-line' })));
+}
+
+export function emptyState(iconName: IconName, title: string, text: string, action?: HTMLElement): HTMLElement {
+  return h('div', { class: 'ce-empty' }, icon(iconName, { size: 32 }), h('strong', null, title), h('p', null, text), action ?? null);
+}
+
+export function errorState(message: string, retry?: () => void): HTMLElement {
+  return h('div', { class: 'ce-empty ce-empty-error', role: 'alert' }, icon('alert', { size: 32 }), h('strong', null, 'Gagal memuat'), h('p', null, message), retry ? button('Coba lagi', { icon: 'refresh', onClick: retry }) : null);
+}
+
+// ---- Overlays ---------------------------------------------------------------------------
+
+type DialogOptions = { title: string; body: Child; footer?: Child; variant?: 'modal' | 'sheet' | 'drawer'; dismissible?: boolean; onClose?: () => void };
+export type DialogHandle = { root: HTMLDialogElement; close: () => void };
+
+/** Native dialog: focus is trapped and Esc closes while the page behind stays inert. */
+export function openDialog(options: DialogOptions): DialogHandle {
+  const titleId = 'dlg-' + crypto.randomUUID();
+  const dismissible = options.dismissible ?? true;
+  const root = h('dialog', { class: 'ce-dialog ce-dialog-' + (options.variant ?? 'modal'), 'aria-labelledby': titleId });
+  const closeButton = dismissible ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => close() }) : null;
+  root.append(h('header', { class: 'ce-dialog-head' }, h('h2', { id: titleId }, options.title), closeButton), h('div', { class: 'ce-dialog-body' }, options.body));
+  if (options.footer) root.append(h('footer', { class: 'ce-dialog-foot' }, options.footer));
+  function close(): void { if (root.open) root.close(); }
+  root.addEventListener('close', () => { root.remove(); options.onClose?.(); });
+  root.addEventListener('cancel', (event) => { if (!dismissible) event.preventDefault(); });
+  root.addEventListener('click', (event) => { if (dismissible && event.target === root) close(); });
+  document.body.appendChild(root);
+  root.showModal();
+  return { root, close };
+}
+
+export function confirmDialog(title: string, message: string, confirmLabel: string, destructive = false): Promise<boolean> {
+  return new Promise((resolve) => {
+    let decided = false;
+    const settle = (value: boolean) => { if (!decided) { decided = true; resolve(value); } };
+    const dialog = openDialog({
+      title,
+      body: h('p', null, message),
+      footer: [
+        button('Batal', { onClick: () => { settle(false); dialog.close(); } }),
+        button(confirmLabel, { variant: destructive ? 'danger' : 'primary', onClick: () => { settle(true); dialog.close(); } }),
+      ],
+      onClose: () => settle(false),
+    });
+  });
+}
+
+// ---- Forms ------------------------------------------------------------------------------
+
+export type FieldOptions = {
+  name: string; label: string; type?: string; required?: boolean; hint?: string; placeholder?: string; autocomplete?: string; inputmode?: string;
+  maxlength?: number; minlength?: number; min?: number | string; max?: number | string; pattern?: string; multiline?: boolean; value?: string; accept?: string;
+  options?: readonly { value: string; label: string }[];
+};
+export type Field = { root: HTMLElement; input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; name: string; value(): string; setError(message: string | null): void };
+
+export function field(options: FieldOptions): Field {
+  const id = 'f-' + options.name + '-' + Math.random().toString(36).slice(2, 7);
+  const hintId = id + '-hint';
+  const errorId = id + '-error';
+  let input: Field['input'];
+  if (options.options) {
+    input = h('select', { id, name: options.name, required: options.required });
+    input.append(h('option', { value: '' }, options.placeholder ?? 'Pilih…'));
+    for (const item of options.options) input.append(h('option', { value: item.value }, item.label));
+  } else if (options.multiline) {
+    input = h('textarea', { id, name: options.name, rows: 3, required: options.required, maxlength: options.maxlength, placeholder: options.placeholder });
+  } else {
+    input = h('input', {
+      id, name: options.name, type: options.type ?? 'text', required: options.required, maxlength: options.maxlength, minlength: options.minlength, min: options.min, max: options.max,
+      pattern: options.pattern, placeholder: options.placeholder, autocomplete: options.autocomplete, inputmode: options.inputmode, accept: options.accept,
+    });
+  }
+  if (options.value !== undefined) input.value = options.value;
+  const describedBy = [options.hint ? hintId : '', errorId].filter(Boolean).join(' ');
+  input.setAttribute('aria-describedby', describedBy);
+  const error = h('small', { id: errorId, class: 'ce-field-error' });
+  const root = h(
+    'div',
+    { class: 'ce-field' },
+    h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' (wajib)') : null),
+    input,
+    options.hint ? h('small', { id: hintId, class: 'ce-hint' }, options.hint) : null,
+    error,
+  );
+  return {
+    root, input, name: options.name,
+    value: () => input.value.trim(),
+    setError(message) {
+      error.textContent = message ?? '';
+      if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    },
+  };
+}
+
+const ISSUE_TEXT: Record<string, string> = {
+  invalid_type: 'Isian belum lengkap atau tidak sesuai.', too_small: 'Isian terlalu pendek atau terlalu kecil.', too_big: 'Isian terlalu panjang atau terlalu besar.',
+  invalid_string: 'Format isian tidak sesuai.', invalid_enum_value: 'Pilihan tidak valid.', unrecognized_keys: 'Isian tidak dikenali.',
+};
+
+/** Puts server validation messages under the matching field and returns whether any field matched. */
+export function showIssues(fields: readonly Field[], error: ApiError): boolean {
+  for (const item of fields) item.setError(null);
+  let first: Field | null = null;
+  for (const issue of error.issues) {
+    const match = fields.find((item) => item.name === issue.field);
+    if (!match) continue;
+    match.setError(ISSUE_TEXT[issue.code] ?? 'Periksa kembali isian ini.');
+    first ??= match;
+  }
+  first?.input.focus();
+  return first !== null;
+}
+
+export function clearIssues(fields: readonly Field[]): void { for (const item of fields) item.setError(null); }
+
+// ---- Layout pieces ----------------------------------------------------------------------
+
+export function card(title: Child, body: Child, options: { action?: Child; footer?: Child; className?: string } = {}): HTMLElement {
+  return h(
+    'section', { class: 'ce-card ' + (options.className ?? '') },
+    title || options.action ? h('header', { class: 'ce-card-head' }, h('h3', null, title), options.action ?? null) : null,
+    h('div', { class: 'ce-card-body' }, body),
+    options.footer ? h('footer', { class: 'ce-card-foot' }, options.footer) : null,
+  );
+}
+
+export function keyValues(rows: readonly (readonly [string, Child])[]): HTMLElement {
+  return h('dl', { class: 'ce-kv' }, rows.map(([label, value]) => h('div', null, h('dt', null, label), h('dd', null, value))));
+}
+
+export function stat(label: string, value: Child, hint?: string): HTMLElement {
+  return h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, label), h('strong', { class: 'ce-stat-value' }, value), hint ? h('small', null, hint) : null);
+}
+
+export function progressBar(percent: number, label: string): HTMLElement {
+  const value = Math.max(0, Math.min(100, Math.round(percent)));
+  // The CSP forbids style attributes, so the width goes through the CSSOM.
+  const bar = h('span');
+  bar.style.width = value + '%';
+  return h('div', { class: 'ce-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': value, 'aria-label': label }, bar);
+}
+
+/** Guides the Owner to the step-up panel when a sensitive write needs fresh verification. */
+export function friendlyError(error: ApiError): string {
+  return error.code === 'ELEVATION_REQUIRED' ? error.message + ' Buka Profil Saya lalu aktifkan Verifikasi tambahan Owner.' : error.message;
+}
+
+/** A modal form: server validation lands under the right field, success closes and reports. */
+export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string }): DialogHandle {
+  const submit = button(options.submitLabel, { variant: 'primary', type: 'submit', icon: 'check' });
+  const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const form = h('form', { class: 'ce-form', novalidate: true }, options.intro ? h('p', { class: 'ce-muted' }, options.intro) : null, summary, options.fields.map((item) => item.root), h('div', { class: 'ce-dialog-foot' }, submit));
+  const dialog = openDialog({ title: options.title, body: form });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    clearIssues(options.fields);
+    summary.hidden = true;
+    void withBusy(submit, async () => {
+      await options.onSubmit();
+      toast(options.successMessage, 'success');
+      dialog.close();
+    }, (error) => {
+      if (showIssues(options.fields, error)) return;
+      summary.hidden = false;
+      summary.textContent = friendlyError(error);
+    });
+  });
+  options.fields[0]?.input.focus();
+  return dialog;
+}

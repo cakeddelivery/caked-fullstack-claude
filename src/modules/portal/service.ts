@@ -1,0 +1,70 @@
+import { and, avg, count, eq, gt, isNull } from 'drizzle-orm';
+import type { Config } from '../../config/env.js';
+import type { Database } from '../../db/client.js';
+import { drivers, driverVehicles, invoiceItems, invoices, orderEvents, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { hashToken } from '../../shared/security.js';
+import { claimReward, customerRewardSummary } from '../rewards/service.js';
+
+const invalidLink = () => new AppError(404, 'PORTAL_LINK_INVALID', 'Link invoice tidak ditemukan atau sudah kedaluwarsa.');
+
+/**
+ * Customer portal: the link is the credential, scoped to one order. It never exposes a driver phone number,
+ * internal commission, other customers' data or free-text progress notes (AGENTS.md §8.4).
+ */
+export function createPortalService(db: Database, config: Config) {
+  async function resolve(token: string) {
+    const [row] = await db.select({ order: orders }).from(orderPortalLinks).innerJoin(orders, eq(orders.id, orderPortalLinks.orderId))
+      .where(and(eq(orderPortalLinks.tokenHash, hashToken(token, config.tokenSecret)), isNull(orderPortalLinks.revokedAt), gt(orderPortalLinks.expiresAt, new Date()), isNull(orders.deletedAt)));
+    if (!row) throw invalidLink();
+    return row.order;
+  }
+
+  return {
+    async view(token: string) {
+      const order = await resolve(token);
+      const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
+      const lines = invoice ? await db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
+      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
+      const [payment] = await db.select({ status: payments.status, method: payments.method }).from(payments).where(eq(payments.orderId, order.id));
+      const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
+      const [vehicle] = order.assignedDriverId ? await db.select({ brand: driverVehicles.brandModel }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : [];
+      const [rated] = await db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER')));
+      const reward = await customerRewardSummary(db, order.customerId);
+      const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
+      const destination = order.destinationSnapshot as { address: string; region_name: string | null };
+      return {
+        order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
+        pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name }, item_description: order.itemDescription,
+        driver: driver ? { name: driver.name, vehicle: vehicle?.brand ?? null } : null,
+        payment: payment ? { method: payment.method, status: payment.status } : { method: order.paymentMethod, status: order.paymentStatus },
+        invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
+        cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
+        events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null },
+      };
+    },
+
+    async claim(token: string, requestId: string) {
+      const order = await resolve(token);
+      return db.transaction(async (tx) => {
+        const claimed = await claimReward(tx, order.customerId, requestId);
+        return { ...claimed, summary: await customerRewardSummary(tx, order.customerId) };
+      });
+    },
+
+    async rate(token: string, input: { score: number; review?: string | undefined }, requestId: string) {
+      const order = await resolve(token);
+      if (order.status !== 'COMPLETED' || !order.assignedDriverId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rating dapat diberikan setelah pesanan selesai.', { current_status: order.status });
+      return db.transaction(async (tx) => {
+        const [created] = await tx.insert(ratings).values({ orderId: order.id, subjectType: 'DRIVER', subjectId: order.assignedDriverId!, raterType: 'CUSTOMER', raterId: order.customerId, score: input.score, review: input.review ?? null })
+          .onConflictDoNothing().returning({ id: ratings.id });
+        if (!created) throw new AppError(409, 'RATING_ALREADY_SUBMITTED', 'Anda sudah memberi rating untuk pesanan ini.');
+        const [stats] = await tx.select({ average: avg(ratings.score), total: count() }).from(ratings).where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.subjectId, order.assignedDriverId!), eq(ratings.visibility, 'VISIBLE')));
+        await tx.update(drivers).set({ ratingSummary: { average: Number(Number(stats?.average ?? 0).toFixed(2)), count: Number(stats?.total ?? 0) }, updatedAt: new Date() }).where(eq(drivers.id, order.assignedDriverId!));
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'rating.submitted', entityType: 'rating', entityId: created.id, after: { order_id: order.id, score: input.score } });
+        return { score: input.score };
+      });
+    },
+  };
+}

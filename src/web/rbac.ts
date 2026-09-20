@@ -1,0 +1,310 @@
+export type AccessIdentity = {
+  id?: string;
+  guest: boolean;
+  elevated_until?: string | null;
+  roles?: { role: string; scope: string }[];
+  permissions?: string[];
+  permissions_version?: number | string;
+  verification_level?: string;
+};
+type Row = Record<string, unknown>;
+type Catalog = 'users' | 'roles' | 'permissions';
+type Envelope = {
+  data: unknown;
+  meta?: { pagination?: { next_cursor: string | null; has_more: boolean } };
+  error?: { code?: string; message?: string; details?: { field?: string }[] };
+};
+class AccessError extends Error {
+  constructor(readonly status: number, readonly code: string) { super(code); }
+}
+const object = (value: unknown): Row => value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Row : {};
+const scalar = (value: unknown): string => typeof value === 'string' || typeof value === 'number' ? String(value) : 'Tidak tersedia';
+const rows = (value: unknown): Row[] => Array.isArray(value) ? value.map(object) : [];
+function node<K extends keyof HTMLElementTagNameMap>(tag: K, text = '', className = ''): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  element.className = className;
+  return element;
+}
+function button(text: string, action: () => void, style = 'secondary'): HTMLButtonElement {
+  const element = node('button', text, `button ${style}`);
+  element.type = 'button'; element.addEventListener('click', action); return element;
+}
+function detail(parent: HTMLElement, label: string, value: unknown): void {
+  parent.append(node('dt', label), node('dd', scalar(value)));
+}
+function errorText(error: unknown): string {
+  if (!(error instanceof AccessError)) return 'Koneksi terputus atau waktu tunggu habis. Coba lagi dengan permintaan yang sama.';
+  if (error.code === 'ELEVATION_REQUIRED' || error.code === 'VERIFICATION_REQUIRED') return 'Verifikasi elevated diperlukan. OTP biasa hanya VERIFIED; halaman ini tidak menyediakan bypass verifikasi.';
+  if (error.code === 'APPROVAL_REQUIRED') return 'Persetujuan masih diperlukan. Tinjau action request sebelum perubahan dapat berlaku.';
+  if (error.status === 401) return 'Sesi berakhir. Masuk kembali untuk melanjutkan.';
+  if (error.status === 403) return 'Akses ditolak (FORBIDDEN). Izin dan scope ditentukan oleh server; muat ulang profil Anda.';
+  if (error.status === 404) return 'Data tidak ditemukan, di luar scope, atau endpoint belum tersedia. Tidak ada data pengganti.';
+  if (error.status === 409) return `Konflik (${error.code}). Muat ulang data dan tinjau status request sebelum mengajukan perubahan lain.`;
+  if (error.status === 400 || error.status === 422) return `Isian atau state tidak valid (${error.code}). Periksa target, scope, alasan, dan evidence.`;
+  return `Permintaan gagal (${error.code || error.status}). Coba lagi nanti.`;
+}
+
+// UI visibility is a convenience only. Every read, proposal and decision is authorized by the API.
+export function createOwnerAccess(host: HTMLElement, getToken: () => string, expireSession: () => void) {
+  let generation = 0;
+  let identity: AccessIdentity | null = null;
+  let uncertain = false;
+  let writing = false;
+  let identityKey = '';
+  let previewRevision = 0;
+  let pending: { path: string; method: string; payload: unknown; key: string } | null = null;
+  const controllers = new Set<AbortController>();
+  const catalogs: Record<Catalog, Row[]> = { users: [], roles: [], permissions: [] };
+  const cursors: Record<Catalog, string | null> = { users: null, roles: null, permissions: null };
+  const revisions: Record<Catalog, number> = { users: 0, roles: 0, permissions: 0 };
+  const panels = new Map<Catalog, { list: HTMLElement; status: HTMLElement; more: HTMLButtonElement; load: HTMLButtonElement }>();
+  const forms: HTMLFieldSetElement[] = [];
+  let notice = node('div');
+  let review = node('div');
+  let reviewId = node('input');
+  let userSelect = node('select');
+  let roleSelect = node('select');
+  let updateRoleSelect = node('select');
+
+  function reset(preservePending = false): void {
+    generation++; previewRevision++; controllers.forEach(controller => controller.abort()); controllers.clear();
+    identity = null; writing = false;
+    if (!preservePending) { pending = null; identityKey = ''; }
+    uncertain = pending !== null;
+    host.hidden = true; host.replaceChildren(); panels.clear(); forms.length = 0;
+    for (const kind of ['users', 'roles', 'permissions'] as const) { catalogs[kind] = []; cursors[kind] = null; revisions[kind]++; }
+  }
+  async function request(path: string, method = 'GET', payload?: unknown, key?: string): Promise<Envelope> {
+    const current = generation;
+    const controller = new AbortController(); controllers.add(controller);
+    const timeout = window.setTimeout(() => controller.abort(), 15000);
+    const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${getToken()}`, 'X-Request-Id': crypto.randomUUID() };
+    if (payload !== undefined) headers['Content-Type'] = 'application/json';
+    if (key) headers['Idempotency-Key'] = key;
+    try {
+      const response = await fetch(`/api/v1/${path}`, { method, headers, ...(payload === undefined ? {} : { body: JSON.stringify(payload) }), signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error' });
+      if (current !== generation) throw new DOMException('Session changed', 'AbortError');
+      if (response.status === 401) { expireSession(); throw new AccessError(401, 'AUTH_REQUIRED'); }
+      let result: Envelope;
+      try { result = await response.json() as Envelope; } catch { throw new AccessError(502, 'INVALID_RESPONSE'); }
+      if (current !== generation) throw new DOMException('Session changed', 'AbortError');
+      if (!response.ok || result.error) throw new AccessError(response.status, result.error?.code ?? 'REQUEST_FAILED');
+      return result;
+    } finally { window.clearTimeout(timeout); controllers.delete(controller); }
+  }
+  function isElevated(): boolean { return identity?.verification_level === 'ELEVATED' && Boolean(identity.elevated_until && Date.parse(identity.elevated_until) > Date.now()); }
+  function lockForms(): void { forms.forEach(fieldset => { fieldset.disabled = writing || uncertain || !isElevated(); }); }
+  function message(text: string, style: 'loading' | 'error' | 'success', retry?: () => void): void {
+    notice.className = `notice ${style}`; notice.hidden = false;
+    notice.setAttribute('role', style === 'error' ? 'alert' : 'status');
+    notice.replaceChildren(node('p', text));
+    if (retry) notice.append(button('Coba lagi — request yang sama', retry));
+  }
+  function fillSelect(select: HTMLSelectElement, items: Row[], label: (item: Row) => string): void {
+    const previous = select.value;
+    const placeholder = node('option', 'Pilih dari data API'); placeholder.value = '';
+    select.replaceChildren(placeholder);
+    for (const item of items) {
+      if (typeof item.id !== 'string') continue;
+      const option = node('option', label(item)); option.value = item.id; select.append(option);
+    }
+    select.value = previous;
+  }
+  function updateSelections(): void {
+    fillSelect(userSelect, catalogs.users, item => `${scalar(item.display_name)} · ${scalar(item.id)}`);
+    for (const select of [roleSelect, updateRoleSelect]) fillSelect(select, catalogs.roles, item => `${scalar(item.code)} · ${scalar(item.name)}`);
+  }
+  function renderRow(kind: Catalog, item: Row): HTMLElement {
+    const article = node('article', '', 'record rbac-record');
+    article.append(node('h4', scalar(kind === 'users' ? item.display_name : item.code)));
+    const list = node('dl'); detail(list, 'ID', item.id);
+    if (kind === 'users') {
+      detail(list, 'Jenis akun', item.user_type); detail(list, 'Status', item.status); detail(list, 'Versi permission', item.permissions_version);
+      for (const assignment of rows(item.role_assignments)) {
+        detail(list, 'Role / scope', `${scalar(assignment.role_code)} · ${scalar(assignment.scope_type)}${assignment.scope_id ? ` · ${scalar(assignment.scope_id)}` : ''}`);
+        detail(list, 'Status assignment', assignment.status);
+        if (assignment.effective_from) detail(list, 'Berlaku mulai', assignment.effective_from);
+        if (assignment.effective_until) detail(list, 'Berlaku sampai', assignment.effective_until);
+        if (assignment.revoked_at) detail(list, 'Dicabut', assignment.revoked_at);
+      }
+    } else if (kind === 'roles') {
+      detail(list, 'Nama', item.name); detail(list, 'Status', item.status);
+      detail(list, 'Permission', Array.isArray(item.permission_keys) ? item.permission_keys.map(scalar).join(', ') || 'Tidak ada permission' : undefined);
+    } else {
+      detail(list, 'Resource', item.resource); detail(list, 'Action', item.action); detail(list, 'Scope', item.scope);
+    }
+    article.append(list); return article;
+  }
+  async function load(kind: Catalog, more = false): Promise<void> {
+    const panel = panels.get(kind); if (!panel) return;
+    const current = generation; const revision = ++revisions[kind];
+    panel.load.disabled = true; panel.more.disabled = true;
+    panel.list.setAttribute('aria-busy', 'true');
+    panel.status.className = 'skeleton'; panel.status.textContent = 'Memuat data dari API…';
+    panel.status.removeAttribute('role');
+    if (!more) { catalogs[kind] = []; cursors[kind] = null; panel.more.hidden = true; panel.list.replaceChildren(); updateSelections(); }
+    try {
+      const cursor = more ? cursors[kind] : null;
+      const result = await request(`owner/${kind}?limit=25${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      if (current !== generation || revision !== revisions[kind]) return;
+      if (!Array.isArray(result.data)) throw new AccessError(502, 'INVALID_RESPONSE');
+      const incoming = rows(result.data); catalogs[kind].push(...incoming);
+      panel.list.append(...incoming.map(item => renderRow(kind, item)));
+      panel.status.textContent = catalogs[kind].length ? `${catalogs[kind].length} data dimuat dari API.` : 'Belum ada data dalam scope ini. Gunakan Muat ulang untuk memeriksa kembali.';
+      panel.status.className = 'muted';
+      cursors[kind] = result.meta?.pagination?.next_cursor ?? null;
+      panel.more.hidden = !result.meta?.pagination?.has_more || !cursors[kind]; updateSelections();
+    } catch (error) {
+      if (current !== generation || revision !== revisions[kind]) return;
+      if (error instanceof AccessError && error.status === 403) {
+        catalogs[kind] = []; cursors[kind] = null; panel.more.hidden = true; panel.list.replaceChildren(); updateSelections();
+        previewRevision++; review.replaceChildren();
+      }
+      panel.status.className = 'field-error'; panel.status.setAttribute('role', 'alert');
+      panel.status.replaceChildren(node('p', errorText(error)), button('Coba lagi', () => { void load(kind, more && cursors[kind] !== null); }));
+    } finally {
+      if (current === generation && revision === revisions[kind]) { panel.load.disabled = false; panel.more.disabled = false; panel.list.removeAttribute('aria-busy'); }
+    }
+  }
+  function field(parent: HTMLElement, labelText: string, input: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement, name: string): void {
+    input.id = `rbac-${name}`; input.name = name;
+    const label = node('label', labelText); label.htmlFor = input.id;
+    parent.append(label, input);
+  }
+  function reasonField(parent: HTMLElement, name: string): HTMLTextAreaElement {
+    const input = node('textarea'); input.required = true; input.minLength = 3; input.maxLength = 500; input.rows = 3;
+    field(parent, 'Alasan perubahan / keputusan', input, name); return input;
+  }
+  function form(title: string): { form: HTMLFormElement; fields: HTMLFieldSetElement } {
+    const element = node('form', '', 'rbac-form'); const fields = node('fieldset');
+    fields.append(node('legend', title)); element.append(fields); forms.push(fields); return { form: element, fields };
+  }
+  async function command(path: string, method: string, payload: unknown): Promise<void> {
+    if (writing || pending || !isElevated()) { lockForms(); return; }
+    pending = { path, method, payload, key: crypto.randomUUID() };
+    await retryPending();
+  }
+  async function retryPending(): Promise<void> {
+    if (writing || !pending || !isElevated()) { lockForms(); return; }
+    const operation = pending; const current = generation;
+    previewRevision++; writing = true; uncertain = true; lockForms(); message('Mengirim permintaan…', 'loading');
+    try {
+      const result = await request(operation.path, operation.method, operation.payload, operation.key);
+      if (current !== generation) return;
+      pending = null; uncertain = false;
+      const data = object(result.data); renderReview(data);
+      if (typeof data.action_request_id === 'string') reviewId.value = data.action_request_id;
+      message(data.status === 'PENDING_APPROVAL' ? 'Menunggu persetujuan (PENDING_APPROVAL). Proposal tersimpan; akses belum berubah.' : `Server mengembalikan status: ${scalar(data.status)}. Muat ulang profil dan daftar untuk melihat hak akses terbaru.`, 'success');
+    } catch (error) {
+      if (current !== generation) return;
+      uncertain = !(error instanceof AccessError) || error.status >= 500 || error.status === 429;
+      if (!uncertain) pending = null;
+      message(`${errorText(error)}${uncertain ? ' Hasil belum pasti atau dibatasi; pengajuan baru dikunci. Retry menggunakan Idempotency-Key yang sama, termasuk setelah muat ulang profil.' : ''}`, 'error', uncertain ? () => { void retryPending(); } : undefined);
+    } finally { if (current === generation) { writing = false; lockForms(); } }
+  }
+  function renderReview(data: Row): void {
+    review.replaceChildren();
+    const details = node('dl');
+    for (const [key, label] of [['action_request_id', 'Request ID'], ['action_key', 'Usulan aksi'], ['status', 'Status'], ['risk_level', 'Dampak / risiko'], ['required_approver_role', 'Approver'], ['permissions_version', 'Versi permission'], ['expires_at', 'Kedaluwarsa'], ['reason', 'Alasan']] as const) detail(details, label, data[key]);
+    review.append(details);
+    // These are server-redacted governance preview fields, rendered only as text, never markup.
+    for (const [key, label] of [['target', 'Target'], ['current_state_snapshot', 'Data saat ini'], ['proposed_changes', 'Data yang diusulkan'], ['evidence_refs', 'Referensi evidence']] as const) {
+      review.append(node('h4', label), node('pre', data[key] === undefined ? 'Tidak tersedia' : JSON.stringify(data[key], null, 2)));
+    }
+    if (data.status !== 'PENDING_APPROVAL' || typeof data.action_request_id !== 'string') return;
+    const requestId = data.action_request_id;
+    const decision = form('Keputusan Owner');
+    const reason = reasonField(decision.fields, 'decision-reason');
+    const evidence = node('textarea'); evidence.rows = 2; evidence.readOnly = true;
+    const serverEvidence = Array.isArray(data.evidence_refs) ? data.evidence_refs.filter((item): item is string => typeof item === 'string') : [];
+    evidence.value = serverEvidence.join(', ');
+    field(decision.fields, 'Evidence audit dari preview API (read-only)', evidence, 'decision-evidence');
+    const errors = node('p', '', 'field-error'); errors.setAttribute('role', 'alert'); decision.fields.append(errors);
+    for (const action of ['approve', 'reject'] as const) {
+      decision.fields.append(button(action === 'approve' ? 'Setujui & jalankan' : 'Tolak usulan', () => {
+        if (!decision.form.reportValidity()) return;
+        const refs = evidence.value.split(',').map(item => item.trim()).filter(Boolean);
+        if ((action === 'approve' && !refs.length) || refs.some(ref => !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref))) {
+          errors.textContent = 'Gunakan UUID evidence yang valid; approve membutuhkan minimal satu evidence.'; evidence.setAttribute('aria-invalid', 'true'); evidence.focus(); return;
+        }
+        evidence.removeAttribute('aria-invalid'); errors.textContent = '';
+        if (!window.confirm(`${action === 'approve' ? 'Setujui dan jalankan' : 'Tolak'} request ${requestId}? Server akan memvalidasi ulang izin, scope, evidence, dan state.`)) return;
+        void command(`ai/action-requests/${encodeURIComponent(requestId)}/${action}`, 'POST', { reason: reason.value.trim(), evidence_refs: refs });
+      }, action === 'approve' ? 'primary' : 'danger'));
+    }
+    decision.form.addEventListener('submit', event => event.preventDefault()); review.append(decision.form); lockForms();
+  }
+  async function lookup(id: string): Promise<void> {
+    if (!id || writing || uncertain) return;
+    const current = generation; const revision = ++previewRevision;
+    review.replaceChildren(node('p', 'Memuat preview persetujuan…', 'skeleton'));
+    try {
+      const result = await request(`ai/action-requests/${encodeURIComponent(id)}`);
+      if (current !== generation || revision !== previewRevision) return;
+      renderReview(object(result.data));
+    } catch (error) {
+      if (current !== generation || revision !== previewRevision) return;
+      review.replaceChildren(node('p', errorText(error), 'field-error'), button('Coba lagi', () => { void lookup(id); }));
+    }
+  }
+  function setIdentity(data: AccessIdentity): void {
+    const nextIdentityKey = data.id ? `${getToken()}\n${data.id}` : '';
+    reset(Boolean(nextIdentityKey && nextIdentityKey === identityKey));
+    identityKey = nextIdentityKey;
+    const canView = !data.guest && (data.roles?.some(role => role.role === 'OWNER' && role.scope.toUpperCase() === 'GLOBAL') || data.permissions?.some(permission => ['owner.users.manage', 'owner.roles.manage', 'owner.permissions.manage'].includes(permission)));
+    if (!canView) return;
+    identity = data; host.hidden = false; host.className = 'card rbac'; host.setAttribute('aria-labelledby', 'rbac-title');
+    const title = node('h2', 'Akses Owner'); title.id = 'rbac-title';
+    host.append(node('span', 'GOVERNANCE · RBAC', 'eyebrow'), title, node('p', 'Kelola usulan akses melalui API. Tampilan ini bukan otorisasi: server selalu memvalidasi role, permission, scope, approval, dan audit.', 'muted'));
+    const context = node('dl'); detail(context, 'Versi permission sesi', data.permissions_version); detail(context, 'Verifikasi sesi', data.verification_level); host.append(context);
+    if (!isElevated()) host.append(node('p', 'Verifikasi elevated diperlukan untuk proposal dan keputusan. Gunakan verifikasi tambahan Owner pada bagian profil, lalu muat ulang profil dari API. Formulir tetap dikunci sampai /me mengonfirmasi sesi elevated yang belum kedaluwarsa.', 'guest-note'));
+    const catalogGrid = node('div', '', 'rbac-catalogs');
+    for (const [kind, label] of [['users', 'Pengguna'], ['roles', 'Role'], ['permissions', 'Permission (read-only)']] as const) {
+      const section = node('section', '', 'rbac-catalog'); const list = node('div', '', 'records'); const status = node('div'); status.setAttribute('aria-live', 'polite');
+      const loadButton = button('Muat ulang', () => { void load(kind); }); loadButton.setAttribute('aria-label', `Muat ulang ${label}`);
+      const more = button('Muat berikutnya', () => { void load(kind, true); }); more.hidden = true;
+      section.append(node('h3', label), loadButton, status, list, more); panels.set(kind, { list, status, more, load: loadButton }); catalogGrid.append(section);
+    }
+    host.append(catalogGrid);
+    notice = node('div'); notice.hidden = true; notice.setAttribute('aria-live', 'polite'); host.append(notice);
+    const assignment = form('Usulan assignment role');
+    userSelect = node('select'); userSelect.required = true; roleSelect = node('select'); roleSelect.required = true;
+    field(assignment.fields, 'Pengguna (dari halaman daftar yang dimuat)', userSelect, 'assignment-user');
+    field(assignment.fields, 'Role (dari halaman daftar yang dimuat)', roleSelect, 'assignment-role');
+    const operation = node('select');
+    for (const [value, label] of [['GRANT', 'Berikan role'], ['REVOKE', 'Cabut role']] as const) { const option = node('option', label); option.value = value; operation.append(option); }
+    field(assignment.fields, 'Operasi', operation, 'assignment-operation');
+    const scope = node('select'); for (const value of ['GLOBAL', 'SELF']) { const option = node('option', value); option.value = value; scope.append(option); }
+    field(assignment.fields, 'Scope (akan divalidasi oleh server)', scope, 'assignment-scope');
+    const scopeId = node('input'); scopeId.maxLength = 36;
+    field(assignment.fields, 'Scope ID (opsional, sesuai target yang sah)', scopeId, 'assignment-scope-id');
+    const reason = reasonField(assignment.fields, 'assignment-reason');
+    const send = node('button', 'Ajukan — belum mengubah akses', 'button primary'); send.type = 'submit'; assignment.fields.append(send);
+    assignment.form.addEventListener('submit', event => {
+      event.preventDefault(); if (writing || uncertain || !isElevated()) { lockForms(); return; }
+      void command(`owner/users/${encodeURIComponent(userSelect.value)}/roles`, 'POST', { operation: operation.value, role_id: roleSelect.value, scope_type: scope.value, ...(scopeId.value.trim() ? { scope_id: scopeId.value.trim() } : {}), reason: reason.value.trim() });
+    });
+    const roleUpdate = form('Usulan perubahan nama role');
+    updateRoleSelect = node('select'); updateRoleSelect.required = true;
+    field(roleUpdate.fields, 'Role', updateRoleSelect, 'update-role');
+    const name = node('input'); name.required = true; name.maxLength = 120; field(roleUpdate.fields, 'Nama baru', name, 'role-name');
+    const roleReason = reasonField(roleUpdate.fields, 'role-reason');
+    const saveRole = node('button', 'Ajukan perubahan nama', 'button primary'); saveRole.type = 'submit'; roleUpdate.fields.append(saveRole);
+    roleUpdate.form.addEventListener('submit', event => {
+      event.preventDefault(); if (writing || uncertain || !isElevated()) { lockForms(); return; }
+      void command(`owner/roles/${encodeURIComponent(updateRoleSelect.value)}`, 'PATCH', { name: name.value.trim(), reason: roleReason.value.trim() });
+    });
+    host.append(assignment.form, roleUpdate.form, node('p', 'Permission registry ditampilkan read-only. API yang tersedia hanya mendukung perubahan nama role, bukan perubahan daftar permission. Tidak ada role switch atau pemberian akses lokal.', 'footnote'));
+    const reviewSection = node('section', '', 'rbac-review'); reviewSection.append(node('h3', 'Tinjau persetujuan'));
+    reviewSection.append(node('p', 'Cari action request berdasarkan ID. Endpoint daftar persetujuan belum tersedia; tidak ada daftar buatan.', 'muted'));
+    const search = node('form'); reviewId = node('input'); reviewId.required = true; reviewId.maxLength = 100;
+    field(search, 'Action request ID', reviewId, 'review-id'); const searchButton = node('button', 'Muat preview dari API', 'button secondary'); searchButton.type = 'submit'; search.append(searchButton);
+    reviewId.addEventListener('input', () => { previewRevision++; review.replaceChildren(); });
+    search.addEventListener('submit', event => { event.preventDefault(); void lookup(reviewId.value.trim()); });
+    review = node('div'); review.setAttribute('aria-live', 'polite'); reviewSection.append(search, review); host.append(reviewSection);
+    if (pending) message('Permintaan sebelumnya belum dipastikan. Pengajuan baru tetap dikunci; retry memakai payload dan Idempotency-Key yang sama. Verifikasi tambahan harus aktif untuk retry.', 'error', () => { void retryPending(); });
+    lockForms(); for (const kind of ['users', 'roles', 'permissions'] as const) void load(kind);
+  }
+  return { reset, setIdentity };
+}

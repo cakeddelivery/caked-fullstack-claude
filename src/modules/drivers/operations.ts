@@ -1,0 +1,164 @@
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { areas, driverAttendance, driverDocuments, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { distanceMeters } from '../../shared/geo.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
+import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { authorize } from '../rbac/policy.js';
+import { assertBalanceAllowsWork } from '../finance/ledger.js';
+import { requireOwnDriver } from './access.js';
+
+export type BidStatus = 'OFF_BID' | 'ON_BID' | 'BREAK';
+type Source = 'DRIVER' | 'ADMIN' | 'SYSTEM';
+type DriverRow = typeof drivers.$inferSelect;
+
+/** OFF BID -> ON BID needs today's check-in; BREAK is a pause inside a shift, never a way to start one. */
+const TRANSITIONS: Record<BidStatus, readonly BidStatus[]> = { OFF_BID: ['ON_BID'], ON_BID: ['BREAK', 'OFF_BID'], BREAK: ['ON_BID', 'OFF_BID'] };
+
+export const operationalState = (bid: BidStatus, activeOrders: number): 'STAY' | 'ON_PROGRESS' | 'BREAK' | null =>
+  bid === 'OFF_BID' ? null : bid === 'BREAK' ? 'BREAK' : activeOrders > 0 ? 'ON_PROGRESS' : 'STAY';
+
+/** Extension point: settlement and balance rules (M6) add their own blocks here. */
+export async function assertCanGoOnBid(tx: Transaction | Database, driver: DriverRow, today: string): Promise<void> {
+  if (driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'ON BID hanya tersedia untuk akun driver yang aktif dan terverifikasi.');
+  const [checkIn] = await tx.select({ id: driverAttendance.id }).from(driverAttendance)
+    .where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today), eq(driverAttendance.attendanceType, 'CHECK_IN')));
+  if (!checkIn) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk hari ini diperlukan sebelum ON BID.');
+  await assertBalanceAllowsWork(tx, driver.id);
+}
+
+/** Single writer for BID state so every path (driver, attendance, admin, night close) leaves the same trail. */
+export async function applyBidStatus(tx: Transaction, driverId: string, to: BidStatus, context: { source: Source; actorId: string | null; requestId: string; reason?: string | null }) {
+  const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
+  if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+  const from = driver.bidStatus as BidStatus;
+  if (from === to) return { driver, changed: false as const };
+  if (!TRANSITIONS[from].includes(to)) throw new AppError(422, 'DRIVER_INVALID_STATE', 'Status ' + from + ' tidak dapat langsung menjadi ' + to + '.', { current_status: from, allowed: TRANSITIONS[from] });
+  if (to === 'ON_BID') await assertCanGoOnBid(tx, driver, businessDate());
+  const now = new Date();
+  const state = operationalState(to, driver.currentActiveOrderCount);
+  const [updated] = await tx.update(drivers).set({ bidStatus: to, currentOperationalState: state, updatedAt: now, ...(to === 'ON_BID' ? { lastOnlineAt: now } : {}) }).where(eq(drivers.id, driverId)).returning();
+  await tx.insert(driverStatusEvents).values({ driverId, fromState: from, toState: to, reason: context.reason ?? null, source: context.source, actorId: context.actorId, occurredAt: now });
+  await writeAudit(tx, { correlationId: context.requestId, actorId: context.actorId, source: context.source === 'SYSTEM' ? 'system' : 'human', action: 'driver.bid_status_changed', entityType: 'driver', entityId: driverId, before: { bid_status: from }, after: { bid_status: to } });
+  return { driver: updated!, changed: true as const };
+}
+
+/** Recomputes the active order count and STAY / ON PROGRESS after any order change. Order counts come from orders, never from a client. */
+export async function syncDriverState(tx: Transaction, driverId: string): Promise<void> {
+  const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
+  if (!driver) return;
+  const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED'])));
+  const active = row?.total ?? 0;
+  await tx.update(drivers).set({ currentActiveOrderCount: active, currentOperationalState: operationalState(driver.bidStatus as BidStatus, active), updatedAt: new Date() }).where(eq(drivers.id, driverId));
+}
+
+export type DriverOperations = ReturnType<typeof createDriverOperations>;
+
+export function createDriverOperations(db: Database, storage: FileStorage) {
+  const requireOwn = (principal: Principal, permission: 'drivers.status.update.own' | 'drivers.attendance.submit.own' | 'drivers.profile.read.own') => requireOwnDriver(db, principal, permission);
+
+  async function geofenceFor(store: Database | Transaction, areaId: string) {
+    const [config] = await store.select().from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));
+    return config ?? null;
+  }
+
+  function evaluate(config: Awaited<ReturnType<typeof geofenceFor>>, latitude?: number, longitude?: number) {
+    if (!config) return { status: 'DISABLED' as const, distance: null };
+    if (latitude === undefined || longitude === undefined) return { status: 'UNKNOWN' as const, distance: null };
+    const distance = distanceMeters({ lat: latitude, lng: longitude }, { lat: Number(config.latitude), lng: Number(config.longitude) });
+    return { status: distance <= config.radiusM ? ('INSIDE' as const) : ('OUTSIDE' as const), distance };
+  }
+
+  const attendanceView = (row: typeof driverAttendance.$inferSelect) => ({
+    id: row.id, type: row.attendanceType, business_date: row.businessDate, occurred_at: row.occurredAt, photo_file_id: row.photoAssetId, latitude: row.latitude, longitude: row.longitude,
+    accuracy_m: row.accuracyM, location_note: row.locationNote, geofence_status: row.geofenceStatus, distance_m: row.distanceM,
+  });
+
+  return {
+    /** Everything the driver Beranda needs in one read. Order and reward figures join in with their modules. */
+    async home(principal: Principal) {
+      const { driver } = await requireOwn(principal, 'drivers.profile.read.own');
+      const today = businessDate();
+      const [identity] = await db.select({ full_name: users.displayName, area_name: areas.name }).from(users).innerJoin(areas, eq(areas.id, driver.areaId)).where(eq(users.id, driver.userId));
+      const [vehicle] = await db.select({ brand_model: driverVehicles.brandModel, plate_number: driverVehicles.plateNumber, manufacture_year: driverVehicles.manufactureYear }).from(driverVehicles).where(eq(driverVehicles.driverId, driver.id)).limit(1);
+      const [selfie] = await db.select({ file_id: driverDocuments.fileAssetId }).from(driverDocuments).where(and(eq(driverDocuments.driverId, driver.id), eq(driverDocuments.docType, 'SELFIE'))).limit(1);
+      const todays = await db.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today)));
+      const config = await geofenceFor(db, driver.areaId);
+      const [done] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driver.id), eq(orders.status, 'COMPLETED')));
+      const summary = driver.ratingSummary as { average: number; count: number } | null;
+      const checkIn = todays.find((row) => row.attendanceType === 'CHECK_IN');
+      const checkOut = todays.find((row) => row.attendanceType === 'CHECK_OUT');
+      return {
+        driver: {
+          id: driver.id, driver_code: driver.driverCode, full_name: identity?.full_name ?? '', area_name: identity?.area_name ?? '', status: driver.status, verification_status: driver.verificationStatus,
+          bid_status: driver.bidStatus, operational_state: driver.currentOperationalState, active_order_count: driver.currentActiveOrderCount, vehicle: vehicle ?? null, avatar_file_id: selfie?.file_id ?? null,
+          balance: driver.balanceAmount, completed_order_count: done?.total ?? 0, rating: summary && summary.count > 0 ? summary.average : null, rating_count: summary?.count ?? 0,
+        },
+        business_date: today,
+        attendance: { checked_in: Boolean(checkIn), checked_out: Boolean(checkOut), check_in_at: checkIn?.occurredAt ?? null, check_out_at: checkOut?.occurredAt ?? null },
+        geofence: config ? { name: config.name, latitude: config.latitude, longitude: config.longitude, radius_m: config.radiusM, enforced: config.enforced } : null,
+      };
+    },
+
+    async changeStatus(principal: Principal, input: { bid_status: BidStatus; reason?: string | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwn(principal, 'drivers.status.update.own');
+      return db.transaction(async (tx) => {
+        const result = await applyBidStatus(tx, driver.id, input.bid_status, { source: 'DRIVER', actorId: actor.user.id, requestId, reason: input.reason ?? null });
+        return { bid_status: result.driver.bidStatus, operational_state: result.driver.currentOperationalState, changed: result.changed };
+      });
+    },
+
+    async submitAttendance(principal: Principal, input: { type: 'CHECK_IN' | 'CHECK_OUT'; photo: string; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; location_note?: string | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwn(principal, 'drivers.attendance.submit.own');
+      const image = decodeImageDataUrl(input.photo, 'photo');
+      const today = businessDate();
+      return db.transaction(async (tx) => {
+        await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, driver.id)).for('update');
+        const existing = await tx.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today)));
+        if (existing.some((row) => row.attendanceType === input.type)) throw new AppError(409, input.type === 'CHECK_IN' ? 'ALREADY_CHECKED_IN' : 'ALREADY_CHECKED_OUT', input.type === 'CHECK_IN' ? 'Absen masuk hari ini sudah tercatat.' : 'Absen pulang hari ini sudah tercatat.');
+        if (input.type === 'CHECK_OUT' && !existing.some((row) => row.attendanceType === 'CHECK_IN')) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk diperlukan sebelum absen pulang.');
+        if (driver.status !== 'ACTIVE') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Absensi hanya untuk akun driver yang aktif.');
+
+        const config = await geofenceFor(tx, driver.areaId);
+        const geo = evaluate(config, input.latitude, input.longitude);
+        if (config?.enforced && geo.status !== 'INSIDE') {
+          throw geo.status === 'UNKNOWN'
+            ? new AppError(422, 'GEOFENCE_LOCATION_REQUIRED', 'Lokasi GPS diperlukan untuk absensi. Aktifkan izin lokasi lalu coba lagi.')
+            : new AppError(422, 'GEOFENCE_OUTSIDE', 'Anda berada di luar jangkauan absensi (' + geo.distance + ' m dari titik, batas ' + config.radiusM + ' m).', { distance_m: geo.distance, radius_m: config.radiusM });
+        }
+
+        const attendanceId = randomUUID();
+        const stored = await storage.put(image.bytes, image.extension, 'attendance');
+        const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_ATTENDANCE', ownerId: attendanceId, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
+        const [row] = await tx.insert(driverAttendance).values({
+          id: attendanceId, driverId: driver.id, attendanceType: input.type, businessDate: today, photoAssetId: asset!.id,
+          latitude: input.latitude === undefined ? null : input.latitude.toFixed(6), longitude: input.longitude === undefined ? null : input.longitude.toFixed(6),
+          accuracyM: input.accuracy_m ?? null, locationNote: input.location_note ?? null, geofenceStatus: geo.status, distanceM: geo.distance,
+        }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.type === 'CHECK_IN' ? 'driver.checked_in' : 'driver.checked_out', entityType: 'driver_attendance', entityId: attendanceId, after: { geofence_status: geo.status, distance_m: geo.distance } });
+        // Going home ends the shift; the status writer records the event.
+        if (input.type === 'CHECK_OUT') await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'DRIVER', actorId: actor.user.id, requestId, reason: 'Absen pulang' });
+        return attendanceView(row!);
+      });
+    },
+
+    async listAttendance(principal: Principal, query: { date?: string | undefined; driver_id?: string | undefined; limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.attendance.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({
+        id: driverAttendance.id, type: driverAttendance.attendanceType, business_date: driverAttendance.businessDate, occurred_at: driverAttendance.occurredAt, photo_file_id: driverAttendance.photoAssetId,
+        geofence_status: driverAttendance.geofenceStatus, distance_m: driverAttendance.distanceM, location_note: driverAttendance.locationNote, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName,
+      }).from(driverAttendance).innerJoin(drivers, eq(drivers.id, driverAttendance.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(eq(driverAttendance.businessDate, query.date ?? businessDate()), query.driver_id ? eq(driverAttendance.driverId, query.driver_id) : undefined,
+          cursor ? or(lt(driverAttendance.occurredAt, new Date(cursor.t)), and(eq(driverAttendance.occurredAt, new Date(cursor.t)), lt(driverAttendance.id, cursor.id))) : undefined))
+        .orderBy(desc(driverAttendance.occurredAt), desc(driverAttendance.id)).limit(query.limit + 1);
+      return pageOf(rows, query.limit, (row) => ({ t: row.occurred_at.toISOString(), id: row.id }));
+    },
+  };
+}
