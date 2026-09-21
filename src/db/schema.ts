@@ -87,6 +87,8 @@ export const drivers = pgTable('drivers', {
   bidStatus: text('bid_status').notNull().default('OFF_BID'),
   currentOperationalState: text('current_operational_state'),
   currentActiveOrderCount: integer('current_active_order_count').notNull().default(0),
+  /** When the driver last became STAY (waiting for work). Oldest first is the FIFO queue admins see. Null unless STAY. */
+  staySince: time('stay_since'),
   ratingSummary: jsonb('rating_summary'),
   balanceAmount: integer('balance_amount').notNull().default(0),
   lastOnlineAt: time('last_online_at'),
@@ -171,6 +173,15 @@ export const driverApplications = pgTable('driver_applications', {
 ]);
 
 // ---- Module M2: driver status, attendance and geofence (DATABASE.md §9.3, §6.4) ----------------
+
+/** Latest known position of a driver who is ON BID or on BREAK. One row per driver, overwritten on every report and deleted at OFF BID: no location history is kept. */
+export const driverLocations = pgTable('driver_locations', {
+  driverId: uuid('driver_id').primaryKey().references(() => drivers.id),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }).notNull(),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }).notNull(),
+  accuracyM: integer('accuracy_m'),
+  recordedAt: time('recorded_at').notNull().defaultNow(),
+}, (t) => [check('driver_locations_range_valid', sql`${t.latitude} between -90 and 90 and ${t.longitude} between -180 and 180`)]);
 
 export const driverStatusEvents = pgTable('driver_status_events', {
   id: uuid('id').primaryKey().defaultRandom(),

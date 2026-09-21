@@ -1,0 +1,37 @@
+# Operasional: Live Tracking dan Dashboard Operasional
+
+Menu **Operasional** (Owner dan Ops, izin `operations.read`) berisi dua halaman.
+
+## Dashboard Operasional (`/operasional`)
+Order hari ini menurut tahap, beban driver (ON, STAY, ON PROGRESS, BREAK, OFF BID, jumlah driver yang terblokir saldo minus), merchant (jumlah outlet, produk, order per outlet hari ini), dan **order yang perlu perhatian** (order aktif tanpa progres lebih dari 30 menit). Angka uang dan saldo driver tetap di menu Keuangan.
+
+## Live Tracking (`/live`)
+Total driver ON, **antrean STAY** (siapa yang paling lama menunggu di urutan pertama, per area), driver menurut tahap order (Order diterima, Menuju pickup, Tiba di pickup, Pesanan diambil, Menuju customer, Tiba di customer), daftar driver BREAK beserta lamanya, dan denah posisi. Halaman memuat ulang sendiri tiap 30 detik selama terbuka.
+
+Catatan cara kerja:
+- **Order dibuat oleh driver**, jadi tidak ada status "menunggu driver". Antrean STAY saat ini informatif (untuk memantau dan kelak dispatch), belum dipakai untuk membagikan order.
+- **Antrean STAY** dihitung dari `drivers.stay_since`: diisi saat driver menjadi STAY (ON BID tanpa order, atau selesai/batal order) dan dikosongkan saat ON PROGRESS, BREAK, atau OFF BID.
+
+## Posisi driver dan privasi
+- Aplikasi driver mengirim posisi tiap 30 detik ke `POST /api/v1/driver/location` **hanya** saat status ON BID atau BREAK dan aplikasi terbuka di depan (browser menghentikan halaman di latar belakang). Izin lokasi diminta browser; bila ditolak, pengiriman berhenti dan driver diberi tahu.
+- Yang disimpan hanya **posisi terakhir** per driver (`driver_locations`, satu baris). **Tidak ada riwayat perjalanan.** Baris dihapus saat driver OFF BID.
+- Server menolak laporan saat OFF BID, terlalu sering (< 8 detik), atau akurasi lebih buruk dari 1,5 km.
+- Posisi yang lebih tua dari 3 menit ditandai "belum diperbarui".
+- Driver melihat catatan di Beranda: lokasi dibagikan ke admin operasional selama ON BID atau BREAK.
+- Keterbatasan: tanpa aplikasi native, posisi tidak terkirim saat layar mati atau aplikasi ditutup. Untuk pelacakan terus-menerus perlu aplikasi Android (di luar cakupan saat ini).
+
+## Denah dan penyedia peta
+Denah saat ini digambar sendiri (SVG, tanpa layanan peta): jarak asli dari titik pusat area, batas geofence, dan pin per driver. Setiap driver punya tautan **Buka di peta** (Google Maps, tanpa API dan tanpa biaya).
+
+Peta jalan sungguhan menunggu keputusan penyedia peta:
+
+| | Google Maps Platform | OpenStreetMap (MapLibre) |
+|---|---|---|
+| Biaya | Pay-as-you-go per pemuatan peta setelah kuota gratis bulanan; wajib akun penagihan dan kartu | Pustaka gratis (MapLibre). Ubin peta: layanan gratis dengan batas (MapTiler, Stadia, dll.) atau **PMTiles di Cloudflare R2** sendiri, biaya hampir hanya penyimpanan |
+| Skala kecil (puluhan driver, beberapa admin) | Biasanya masih dalam kuota gratis, tetapi wajib pantau | Gratis atau hampir gratis |
+| Jangka panjang | Biaya naik seiring jumlah pemuatan; harga dan kuota bisa berubah sepihak | Biaya stabil dan terkendali; tidak terkunci ke satu vendor |
+| Kualitas data | Sangat baik, lalu lintas dan ETA | Bagus di kota, kadang kurang rinci di pelosok Indonesia |
+| Fitur tambahan | Pencarian alamat, rute, lalu lintas siap pakai | Pencarian alamat dan rute perlu layanan terpisah |
+| CSP dan keamanan | Perlu membuka `script-src` untuk domain Google | Pustaka bisa disalin ke `public/` (sesuai CSP ketat); hanya `img-src` ubin yang dibuka |
+
+Harga dan kuota berubah; selalu cek halaman harga resmi sebelum memutuskan.

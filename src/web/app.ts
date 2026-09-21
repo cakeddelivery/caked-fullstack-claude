@@ -4,6 +4,7 @@ import { button, card } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { mountAdminShell } from './shell/admin.js';
 import { mountDriverShell } from './shell/driver.js';
+import { locationReporter } from './ui/location-reporter.js';
 import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
 
@@ -18,6 +19,7 @@ function reset(): void {
 }
 
 function showLogin(notice?: string): void {
+  locationReporter.stop();
   reset();
   credentials.clear();
   window.history.replaceState(null, '', window.location.pathname);

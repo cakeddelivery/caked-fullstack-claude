@@ -1,4 +1,6 @@
 import type { AppContext } from '../session.js';
+import { get } from '../ui/api.js';
+import { locationReporter } from '../ui/location-reporter.js';
 import { createRouter } from '../ui/router.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -50,5 +52,7 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
 
   mount(root, h('div', { class: 'ce-shell ce-shell-driver' }, content, nav));
   router.start();
-  return () => router.stop();
+  // Reopening the app on any screen must resume sharing the position when the driver is still ON BID.
+  void get<{ driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK' } }>('driver/home').then(({ data }) => locationReporter.sync(data.driver.bid_status), () => undefined);
+  return () => { router.stop(); locationReporter.stop(); };
 }

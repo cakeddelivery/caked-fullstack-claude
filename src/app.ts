@@ -14,6 +14,7 @@ import { createStepUpService } from './modules/auth/step-up.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
+import { registerOperationRoutes } from './modules/operations/service.js';
 import { createClaudeParser, disabledParser, type OrderParser } from './adapters/order-parser.js';
 import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
@@ -149,6 +150,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMessagingRoutes(app, messaging, authenticate);
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
+  registerOperationRoutes(app, resources.db, authenticate);
   registerNotificationRoutes(app, resources.db, authenticate);
   const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : disabledParser);
   registerParserRoutes(app, resources.db, orderParser, authenticate);

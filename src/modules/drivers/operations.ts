@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverAttendance, driverDocuments, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
+import { areas, driverAttendance, driverDocuments, driverLocations, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { distanceMeters } from '../../shared/geo.js';
@@ -43,7 +43,11 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
   if (to === 'ON_BID') await assertCanGoOnBid(tx, driver, businessDate());
   const now = new Date();
   const state = operationalState(to, driver.currentActiveOrderCount);
-  const [updated] = await tx.update(drivers).set({ bidStatus: to, currentOperationalState: state, updatedAt: now, ...(to === 'ON_BID' ? { lastOnlineAt: now } : {}) }).where(eq(drivers.id, driverId)).returning();
+  // The FIFO queue starts the moment a driver becomes STAY and keeps its place while STAY.
+  const staySince = state === 'STAY' ? (driver.currentOperationalState === 'STAY' ? driver.staySince ?? now : now) : null;
+  const [updated] = await tx.update(drivers).set({ bidStatus: to, currentOperationalState: state, staySince, updatedAt: now, ...(to === 'ON_BID' ? { lastOnlineAt: now } : {}) }).where(eq(drivers.id, driverId)).returning();
+  // Nobody is tracked while OFF BID: the last known position is erased, not archived.
+  if (to === 'OFF_BID') await tx.delete(driverLocations).where(eq(driverLocations.driverId, driverId));
   await tx.insert(driverStatusEvents).values({ driverId, fromState: from, toState: to, reason: context.reason ?? null, source: context.source, actorId: context.actorId, occurredAt: now });
   await writeAudit(tx, { correlationId: context.requestId, actorId: context.actorId, source: context.source === 'SYSTEM' ? 'system' : 'human', action: 'driver.bid_status_changed', entityType: 'driver', entityId: driverId, before: { bid_status: from }, after: { bid_status: to } });
   return { driver: updated!, changed: true as const };
@@ -55,7 +59,10 @@ export async function syncDriverState(tx: Transaction, driverId: string): Promis
   if (!driver) return;
   const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED'])));
   const active = row?.total ?? 0;
-  await tx.update(drivers).set({ currentActiveOrderCount: active, currentOperationalState: operationalState(driver.bidStatus as BidStatus, active), updatedAt: new Date() }).where(eq(drivers.id, driverId));
+  const now = new Date();
+  const state = operationalState(driver.bidStatus as BidStatus, active);
+  const staySince = state === 'STAY' ? (driver.currentOperationalState === 'STAY' ? driver.staySince ?? now : now) : null;
+  await tx.update(drivers).set({ currentActiveOrderCount: active, currentOperationalState: state, staySince, updatedAt: now }).where(eq(drivers.id, driverId));
 }
 
 export type DriverOperations = ReturnType<typeof createDriverOperations>;

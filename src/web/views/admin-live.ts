@@ -1,0 +1,147 @@
+import type { AppContext } from '../session.js';
+import { get } from '../ui/api.js';
+import { badge, button, card, emptyState, errorState, field, skeleton, stat } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { clock } from '../ui/format.js';
+import { icon } from '../ui/icons.js';
+import { STATUS_LABEL } from './order-meta.js';
+
+type Location = { latitude: number; longitude: number; accuracy_m: number | null; recorded_at: string; age_seconds: number | null; stale: boolean };
+type LiveDriver = {
+  id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; bid_status: 'ON_BID' | 'BREAK'; operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null;
+  queue_position: number | null; stay_minutes: number | null; break_minutes: number | null;
+  order: { order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null } | null;
+  location: Location | null;
+};
+type Live = {
+  generated_at: string; refresh_seconds: number; stale_after_seconds: number; areas: { id: string; name: string; code: string }[];
+  center: { name: string; latitude: number; longitude: number; radius_m: number } | null;
+  counts: { on_bid: number; stay: number; on_progress: number; on_break: number; with_location: number }; stages: Record<string, number>; drivers: LiveDriver[];
+};
+
+const NS = 'http://www.w3.org/2000/svg';
+const STAGES = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'] as const;
+const VIEW_W = 640; const VIEW_H = 360;
+
+function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, ...children: (Node | string)[]): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(NS, tag);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, String(value));
+  for (const child of children) node.append(child);
+  return node;
+}
+const minutes = (value: number | null): string => (value === null ? '-' : value < 1 ? 'baru saja' : value < 60 ? value + ' menit' : Math.floor(value / 60) + ' jam ' + (value % 60) + ' menit');
+const ageText = (location: Location | null): string => {
+  if (!location || location.age_seconds === null) return 'Belum ada posisi';
+  const seconds = location.age_seconds;
+  return (seconds < 60 ? seconds + ' detik' : seconds < 3600 ? Math.round(seconds / 60) + ' menit' : Math.round(seconds / 3600) + ' jam') + ' lalu';
+};
+const mapsLink = (location: Location): string => 'https://www.google.com/maps?q=' + location.latitude.toFixed(6) + ',' + location.longitude.toFixed(6);
+const stateBadge = (driver: LiveDriver): HTMLElement => driver.bid_status === 'BREAK' ? badge('BREAK', 'warning', 'coffee') : driver.operational_state === 'ON_PROGRESS' ? badge('ON PROGRESS', 'info', 'progress') : badge('STAY', 'success', 'stay');
+
+/**
+ * A plot of the drivers around the area centre, drawn locally: no map tiles and no third-party requests.
+ * Distances are true (metres), so rings and the geofence read correctly; roads and names of places arrive when a map provider is chosen.
+ */
+function plot(data: Live): SVGSVGElement {
+  const located = data.drivers.filter((driver) => driver.location);
+  const centre = data.center ?? (located.length ? { latitude: located.reduce((sum, d) => sum + d.location!.latitude, 0) / located.length, longitude: located.reduce((sum, d) => sum + d.location!.longitude, 0) / located.length, radius_m: 0, name: 'Pusat' } : null);
+  const chart = svg('svg', { viewBox: '0 0 ' + VIEW_W + ' ' + VIEW_H, class: 'ce-map', role: 'img', 'aria-label': 'Denah posisi ' + located.length + ' driver terhadap titik pusat area' });
+  chart.append(svg('rect', { class: 'ce-map-bg', width: VIEW_W, height: VIEW_H, rx: 10 }));
+  if (!centre) { chart.append(svg('text', { class: 'ce-map-empty', x: VIEW_W / 2, y: VIEW_H / 2 }, 'Belum ada posisi driver')); return chart; }
+  const metersPerLat = 110_540; const metersPerLng = 111_320 * Math.cos((centre.latitude * Math.PI) / 180);
+  const offset = (location: Location) => ({ x: (location.longitude - centre.longitude) * metersPerLng, y: -(location.latitude - centre.latitude) * metersPerLat });
+  const far = Math.max(centre.radius_m, ...located.map((driver) => Math.hypot(offset(driver.location!).x, offset(driver.location!).y)), 500);
+  const reach = far * 1.15;
+  const scale = Math.min(VIEW_W, VIEW_H) / 2 / reach * 0.92;
+  const cx = VIEW_W / 2; const cy = VIEW_H / 2;
+  const ringLabel = (meters: number) => (meters >= 1000 ? (meters / 1000).toFixed(meters % 1000 ? 1 : 0).replace('.', ',') + ' km' : Math.round(meters) + ' m');
+  for (const fraction of [0.5, 1]) {
+    const meters = (far * fraction);
+    chart.append(svg('circle', { class: 'ce-map-ring', cx, cy, r: meters * scale }), svg('text', { class: 'ce-map-label', x: cx + meters * scale * 0.72 + 4, y: cy - meters * scale * 0.72 - 4 }, ringLabel(meters)));
+  }
+  if (data.center) chart.append(svg('circle', { class: 'ce-map-fence', cx, cy, r: data.center.radius_m * scale }));
+  chart.append(svg('circle', { class: 'ce-map-center', cx, cy, r: 5 }), svg('text', { class: 'ce-map-label', x: cx + 9, y: cy + 4 }, centre.name));
+  for (const driver of located) {
+    const { x, y } = offset(driver.location!);
+    const kind = driver.bid_status === 'BREAK' ? 'break' : driver.operational_state === 'ON_PROGRESS' ? 'progress' : 'stay';
+    const text = driver.queue_position ? String(driver.queue_position) : kind === 'progress' ? 'P' : 'B';
+    const pin = svg('g', { class: 'ce-pin ce-pin-' + kind + (driver.location!.stale ? ' is-stale' : ''), transform: 'translate(' + (cx + x * scale).toFixed(1) + ' ' + (cy + y * scale).toFixed(1) + ')' },
+      svg('title', {}, driver.full_name + ' · ' + driver.driver_code + ' · ' + ageText(driver.location)), svg('circle', { r: 14 }), svg('text', { y: 4 }, text));
+    chart.append(pin);
+  }
+  return chart;
+}
+
+/** Live view for the operations admin. Refreshes itself while the page is open. */
+export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
+  const root = h('div', { class: 'ce-stack' });
+  mount(host, root);
+  let areaId = ''; let query = '';
+  const area = field({ name: 'area', label: 'Area', options: [{ value: '', label: 'Semua area' }] });
+  const search = field({ name: 'q', label: 'Cari driver', type: 'search', placeholder: 'Nama atau kode driver', maxlength: 80 });
+  const stamp = h('span', { class: 'ce-muted', role: 'status' }, 'Memuat…');
+  const body = h('div', { class: 'ce-stack' }, skeleton(5));
+  let timer = 0; let busy = false; let areasReady = false;
+
+  async function load(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      const params = new URLSearchParams(); if (areaId) params.set('area_id', areaId); if (query) params.set('q', query);
+      const { data } = await get<Live>('admin/operations/live' + (params.size ? '?' + params : ''));
+      if (!areasReady) {
+        areasReady = true;
+        (area.input as HTMLSelectElement).replaceChildren(...[{ id: '', name: 'Semua area' }, ...data.areas].map((item) => h('option', { value: item.id }, item.name)));
+      }
+      stamp.textContent = 'Diperbarui ' + clock(data.generated_at) + ' · otomatis tiap ' + data.refresh_seconds + ' detik';
+      draw(data);
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Live Tracking tidak dapat dimuat.', () => { void load(); })); }
+    finally { busy = false; }
+  }
+
+  function draw(data: Live): void {
+    const queue = data.drivers.filter((driver) => driver.operational_state === 'STAY');
+    const working = data.drivers.filter((driver) => driver.operational_state === 'ON_PROGRESS');
+    const resting = data.drivers.filter((driver) => driver.bid_status === 'BREAK');
+    const driverLine = (driver: LiveDriver) => h('article', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, driver.full_name), h('small', null, driver.driver_code + ' · ' + driver.area_name + ' · ' + ageText(driver.location))),
+      h('div', { class: 'ce-badges' }, stateBadge(driver), driver.location?.stale ? badge('Posisi belum diperbarui', 'warning') : null,
+        driver.location ? h('a', { class: 'ce-btn', href: mapsLink(driver.location), target: '_blank', rel: 'noopener noreferrer' }, icon('pin', { size: 18 }), 'Buka di peta') : null));
+
+    mount(body,
+      h('div', { class: 'ce-stat-grid' }, stat('Total driver ON', String(data.counts.on_bid), 'STAY + ON PROGRESS'), stat('STAY', String(data.counts.stay), 'Antrean menunggu order'), stat('ON PROGRESS', String(data.counts.on_progress), 'Sedang mengantar'), stat('BREAK', String(data.counts.on_break), 'Istirahat sejenak'), stat('Posisi terbaru', String(data.counts.with_location), 'dari ' + data.drivers.length + ' driver')),
+      h('div', { class: 'ce-split' },
+        card('Denah posisi driver', h('div', { class: 'ce-stack' }, plot(data),
+          h('div', { class: 'ce-badges' }, badge('Angka = urutan antrean STAY', 'success', 'stay'), badge('P = ON PROGRESS', 'info', 'progress'), badge('B = BREAK', 'warning', 'coffee')),
+          h('p', { class: 'ce-muted' }, 'Denah menunjukkan jarak sebenarnya dari titik pusat area (lingkaran putus-putus = batas geofence). Pin pudar berarti posisi belum diperbarui lebih dari ' + Math.round(data.stale_after_seconds / 60) + ' menit. Peta jalan menyusul setelah penyedia peta dipilih.'))),
+        card('Antrean STAY (siapa duluan)', queue.length
+          ? h('ol', { class: 'ce-queue-list' }, queue.map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
+            h('span', { class: 'ce-queue-no' }, String(driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.queue_position === 1 ? badge('Berikutnya', 'brand') : null)))
+          : emptyState('stay', 'Tidak ada driver STAY', 'Driver yang ON BID dan tidak sedang mengantar muncul di sini, yang paling lama menunggu di urutan pertama.'))),
+      card('Driver berdasarkan progres order', h('div', { class: 'ce-stack' },
+        h('div', { class: 'ce-stat-grid' }, STAGES.map((stage) => stat(STATUS_LABEL[stage] ?? stage, String(data.stages[stage] ?? 0)))),
+        working.length
+          ? h('div', { class: 'ce-list' }, working.map((driver) => h('article', { class: 'ce-list-item' },
+            h('div', null, h('strong', null, driver.full_name + ' · ' + (driver.order?.order_code ?? '-')), h('small', null, driver.order ? (driver.order.pickup_address ?? '-') + ' → ' + (driver.order.destination_address ?? '-') + ' · ' + driver.order.customer_name : 'Order tidak ditemukan')),
+            h('div', { class: 'ce-badges' }, driver.order ? badge(STATUS_LABEL[driver.order.status] ?? driver.order.status, 'info', 'route') : null, driver.order ? badge(minutes(driver.order.minutes_in_status) + ' di tahap ini', 'neutral') : null))))
+          : h('p', { class: 'ce-muted' }, 'Tidak ada driver yang sedang mengantar.'))),
+      card('Driver BREAK', resting.length
+        ? h('div', { class: 'ce-list' }, resting.map((driver) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, driver.full_name), h('small', null, driver.driver_code + ' · BREAK ' + minutes(driver.break_minutes))),
+          h('a', { class: 'ce-btn', href: 'https://wa.me/' + driver.whatsapp_number.replace(/^\+/, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 18 }), 'Hubungi lewat WhatsApp'))))
+        : h('p', { class: 'ce-muted' }, 'Tidak ada driver yang sedang BREAK.')),
+      card('Posisi semua driver ON', data.drivers.length ? h('div', { class: 'ce-list' }, data.drivers.map(driverLine)) : emptyState('users', 'Belum ada driver ON', 'Driver yang ON BID atau BREAK tampil di sini. Posisi muncul bila aplikasi driver terbuka dan izin lokasi diberikan.')),
+    );
+  }
+
+  mount(root,
+    h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, 'Live Tracking Driver'), h('div', { class: 'ce-import-actions' }, stamp, button('Muat ulang', { icon: 'refresh', onClick: () => { void load(); } }))),
+    h('p', { class: 'ce-inline-notice' }, 'Posisi hanya tampil untuk driver yang ON BID atau BREAK, saat aplikasi driver terbuka dan izin lokasi diberikan. Tidak ada riwayat perjalanan yang disimpan; posisi dihapus saat driver OFF BID.'),
+    h('div', { class: 'ce-filters' }, area.root, search.root), body);
+  area.input.addEventListener('change', () => { areaId = area.value(); void load(); });
+  let typing = 0;
+  search.input.addEventListener('input', () => { window.clearTimeout(typing); typing = window.setTimeout(() => { query = search.value(); void load(); }, 350); });
+
+  void load();
+  // The page refreshes itself, and stops as soon as the admin leaves it (the root is replaced by the next screen).
+  timer = window.setInterval(() => { if (!root.isConnected) { window.clearInterval(timer); return; } if (document.visibilityState === 'visible') void load(); }, 30_000);
+}

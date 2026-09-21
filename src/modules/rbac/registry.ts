@@ -34,12 +34,14 @@ export const PERMISSION_KEYS = [
   'masterdata.manage',
   'catalog.manage',
   'notifications.manage',
+  'drivers.location.report.own',
+  'operations.read',
 ] as const;
 export type PermissionKey = typeof PERMISSION_KEYS[number];
-export const POLICY_VERSION = 'rbac-mvp-v9';
+export const POLICY_VERSION = 'rbac-mvp-v10';
 const GRANTS: Record<Exclude<(typeof ROLE_CODES)[number], 'OWNER'>, PermissionKey[]> = {
-  DRIVER: ['orders.create.own', 'orders.read.own', 'orders.progress.own', 'orders.cancel.own', 'settlements.read.own', 'settlements.submit.own', 'settlements.claim.own', 'drivers.profile.read.own', 'drivers.status.update.own', 'drivers.attendance.submit.own', 'drivers.changes.submit.own'],
-  OPS_ADMIN: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage'],
+  DRIVER: ['orders.create.own', 'orders.read.own', 'orders.progress.own', 'orders.cancel.own', 'settlements.read.own', 'settlements.submit.own', 'settlements.claim.own', 'drivers.profile.read.own', 'drivers.status.update.own', 'drivers.attendance.submit.own', 'drivers.changes.submit.own', 'drivers.location.report.own'],
+  OPS_ADMIN: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read'],
   FINANCE_ADMIN: ['orders.read.all', 'settlements.read.all', 'settlements.verify', 'settlements.adjust', 'finance.rules.manage', 'drivers.read.all', 'masterdata.read', 'notifications.manage'],
   MERCHANT: [],
   CUSTOMER: [],

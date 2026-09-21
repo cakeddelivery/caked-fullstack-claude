@@ -4,6 +4,7 @@ import { badge, button, card, errorState, openDialog, skeleton, toast, withBusy,
 import { h, mount } from '../ui/dom.js';
 import { clock, dateOnly, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
+import { locationReporter } from '../ui/location-reporter.js';
 import { describeDistance, openAttendanceDialog, readPosition, type Geofence, type Position } from './attendance-dialog.js';
 import { orderCard, type OrderRow } from './driver-orders.js';
 
@@ -63,6 +64,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   function draw(data: Home, activeOrders: OrderRow[], score: number | null): void {
     const { driver, attendance, geofence } = data;
+    locationReporter.sync(driver.bid_status);
     const state = statusBadge(driver);
     const online = driver.bid_status !== 'OFF_BID';
 
@@ -95,6 +97,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       h('div', { class: 'ce-hero-panel' },
         h('span', { class: 'ce-hero-label' }, 'STATUS ON/OFF BID'),
         h('div', { class: 'ce-hero-switch' }, toggle, h('strong', null, state.label)),
+        online ? h('small', { class: 'ce-hero-note' }, icon('pin', { size: 14 }), h('span', null, 'Lokasi Anda dibagikan ke admin operasional selama ON BID atau BREAK, dan dihapus saat OFF BID.')) : null,
         h('small', null, online ? (driver.bid_status === 'BREAK' ? 'Sedang istirahat. Ketuk saklar untuk kembali ON BID.' : 'Siap menerima order pengiriman.') : 'Aktifkan saklar untuk mulai menerima order.'),
         h('div', null, badge(state.label, state.tone, state.icon), driver.active_order_count > 0 ? h('small', { class: 'ce-hero-orders' }, driver.active_order_count + ' order aktif') : null),
         locationLine),

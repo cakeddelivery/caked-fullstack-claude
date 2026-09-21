@@ -120,6 +120,13 @@
       "when": 1789930535250,
       "tag": "0016_m13_persistent_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1789977971552,
+      "tag": "0017_m14_operations",
+      "breakpoints": true
     }
   ]
 }

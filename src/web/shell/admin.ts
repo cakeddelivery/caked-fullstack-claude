@@ -14,7 +14,9 @@ import { renderAdminCustomers } from '../views/admin-customers.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
+import { renderAdminLive } from '../views/admin-live.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
+import { renderAdminOperations } from '../views/admin-operations.js';
 import { renderAdminImport } from '../views/admin-import.js';
 import { renderAdminSettings } from '../views/admin-settings.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
@@ -28,6 +30,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const can = (permission?: string | readonly string[]) => !permission || (typeof permission === 'string' ? app.identity.permissions.includes(permission) : permission.some((key) => app.identity.permissions.includes(key)));
   const groups: NavGroup[] = [
     { label: 'Ringkasan', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
+    { label: 'Operasional', items: [{ path: '/operasional', label: 'Dashboard Operasional', icon: 'gauge', permission: 'operations.read' }, { path: '/live', label: 'Live Tracking', icon: 'radar', permission: 'operations.read' }] },
     { label: 'Order', items: [{ path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' }, { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' }] },
     { label: 'Driver', items: [{ path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' }, { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', icon: 'shield', permission: 'drivers.applications.review' }, { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' }, { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' }, { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' }] },
     { label: 'Keuangan', items: [{ path: '/keuangan', label: 'Saldo dan Top-up', icon: 'wallet', permission: 'settlements.read.all' }] },
@@ -63,7 +66,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
 
   const allItems = groups.flatMap((group) => group.items).filter((item) => can(item.permission));
-  const primaryItems = allItems.length > 4 ? allItems.slice(0, 3) : allItems;
+  // The bottom bar keeps the same three everyday screens for every role; new menus live under "Lainnya".
+  const everyday = allItems.filter((item) => ['/dashboard', '/order', '/pelanggan'].includes(item.path));
+  const primaryItems = allItems.length > 4 ? (everyday.length === 3 ? everyday : allItems.slice(0, 3)) : allItems;
   const openMore = () => {
     const dialog = openDialog({
       title: 'Menu lainnya', variant: 'sheet',
@@ -109,6 +114,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const router = createRouter(
     {
       '/dashboard': guarded('/dashboard', undefined, () => renderAdminDashboard(body, app, (path) => router.navigate(path))),
+      '/operasional': guarded('/operasional', 'operations.read', () => renderAdminOperations(body, app, (path) => router.navigate(path))),
+      '/live': guarded('/live', 'operations.read', () => renderAdminLive(body, app)),
       '/order': guarded('/order', 'orders.read.all', () => renderAdminOrders(body, app)),
       '/driver': guarded('/driver', 'drivers.read.all', () => renderDriverDirectory(body, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', () => renderDriverApplications(body, app)),
