@@ -19,6 +19,8 @@ import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
+import { createMessagingSettings, registerMessagingRoutes, type MessagingSettings } from './modules/settings/messaging.js';
+import { createSystemStatus, registerSystemRoutes } from './modules/settings/system.js';
 import { registerInsightRoutes } from './modules/insights/service.js';
 import { registerDriverChangeRoutes } from './modules/drivers/changes.js';
 import { registerDriverRoutes } from './modules/drivers/routes.js';
@@ -39,12 +41,13 @@ const otpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.strin
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser };
+export type AppOptions = { orderParser?: OrderParser; messaging?: MessagingSettings };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl);
-  const service = createAuthService(resources.db, config);
-  const stepUp = createStepUpService(resources.db, config);
+  const messaging = options.messaging ?? createMessagingSettings(resources.db, config);
+  const service = createAuthService(resources.db, config, messaging);
+  const stepUp = createStepUpService(resources.db, config, messaging);
   const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cors, { origin: config.allowedOrigin });
@@ -143,6 +146,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerImportRoutes(app, resources.db, storage, authenticate);
   registerInsightRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
+  registerMessagingRoutes(app, messaging, authenticate);
+  registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
   registerNotificationRoutes(app, resources.db, authenticate);
   const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : disabledParser);

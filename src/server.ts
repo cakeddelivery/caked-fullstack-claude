@@ -1,17 +1,18 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config/env.js';
 import { createDatabase } from './db/client.js';
-import { senderFromConfig } from './adapters/messaging.js';
+import { createMessagingSettings } from './modules/settings/messaging.js';
 import { startDailyCloseScheduler } from './modules/finance/daily-close.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
 
 async function main() {
   const config = loadConfig();
-  const app = await buildApp(config);
-  // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
   const database = createDatabase(config.databaseUrl);
+  const messaging = createMessagingSettings(database.db, config);
+  const app = await buildApp(config, { messaging });
+  // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
   const stopScheduler = startDailyCloseScheduler(database.db, app.log);
-  const stopOutbox = startOutboxWorker(database.db, senderFromConfig(config), app.log);
+  const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), app.log);
   app.addHook('onClose', async () => { stopScheduler(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {

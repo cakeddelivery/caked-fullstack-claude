@@ -3,7 +3,7 @@ import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { devices, sessions, stepUpChallenges } from '../../db/schema.js';
-import { createOtpProvider, otpProviderReady, ProviderError } from '../../adapters/otp-provider.js';
+import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, otpCode, verifySecret } from '../../shared/security.js';
 import { authorize } from '../rbac/policy.js';
@@ -29,8 +29,8 @@ async function currentOwner(tx: Transaction, p: Principal) {
   return context;
 }
 
-export function createStepUpService(db: Database, config: Config) {
-  const provider = createOtpProvider(config);
+export function createStepUpService(db: Database, config: Config, live?: LiveOtpConfig) {
+  const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
   async function transaction<T>(p: Principal, requestId: string, action: string, work: (tx: Transaction) => Promise<T>): Promise<T> {
     const result = await db.transaction(async tx => {
       await lockIdentity(tx);
@@ -46,9 +46,10 @@ export function createStepUpService(db: Database, config: Config) {
   }
   return {
     async request(p: Principal, requestId: string) {
+      const otp = await currentOtpConfig();
       const pending = await transaction(p, requestId, 'request', async tx => {
         const context = await currentOwner(tx, p);
-        if (!otpProviderReady(config)) throw new ProviderError();
+        if (!otpProviderReady(otp)) throw new ProviderError();
         const now = new Date();
         const phone = context.user.whatsappNumber;
         const [recent] = await tx.select({ id: stepUpChallenges.id }).from(stepUpChallenges).where(and(or(eq(stepUpChallenges.userId, context.user.id), eq(stepUpChallenges.whatsappNumber, phone)), gt(stepUpChallenges.issuedAt, new Date(now.getTime() - COOLDOWN_MS)))).limit(1);
@@ -61,7 +62,7 @@ export function createStepUpService(db: Database, config: Config) {
         await audit(tx, requestId, 'auth.step_up.requested', 'step_up_challenge', id, p.userId, { status: 'PENDING' });
         return { id, code, phone, expiresAt };
       });
-      try { await provider.sendCode(pending.phone, pending.code, requestId); }
+      try { await createOtpProvider(otp).sendCode(pending.phone, pending.code, requestId); }
       catch {
         await transaction(p, requestId, 'delivery', async tx => {
           await tx.update(stepUpChallenges).set({ deliveryStatus: 'FAILED', consumedAt: new Date() }).where(eq(stepUpChallenges.id, pending.id));

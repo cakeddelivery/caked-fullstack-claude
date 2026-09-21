@@ -97,6 +97,12 @@ Menu **Master Data → Impor Massal** (Owner, Ops, Finance sesuai izin). Untuk t
 
 Urutan yang disarankan: Layanan → Biaya Tambahan → Rates → Jam Operasional → Geofence → Outlet → Produk → Loyalty → Reward Driver → Iuran/Denda/BPJSTK → Rating. Kolom `Area` (kode area, mis. LMG) wajib bila ada lebih dari satu area. Charge tidak diimpor (tidak ada padanan). Data transaksi, kata sandi, dan PIN lama tidak diimpor.
 
+## 5e. Koneksi WhatsApp dan status sistem di Pengaturan
+
+Owner dapat mengatur token Fonnte di **Pengaturan → WhatsApp (Fonnte)** tanpa mengubah file atau restart: token diperiksa ke Fonnte, disimpan **terenkripsi** di database (AES-256-GCM, kunci turunan `TOKEN_SECRET`) dan tidak pernah ditampilkan lagi. Token di sini menggantikan `FONNTE_TOKEN` di `.env`; **Hapus token** mengembalikan ke `.env`. Simpan/hapus butuh verifikasi tambahan Owner. Tombol *Periksa koneksi* memeriksa status perangkat WhatsApp dan dapat mengirim satu pesan tes. Jangan mengganti `TOKEN_SECRET` setelah token disimpan (token tersimpan tidak terbaca lagi; simpan ulang).
+
+**Pengaturan → Sistem** hanya menampilkan status (baca-saja): database (terhubung, versi, ukuran, migrasi) dan penyimpanan media (jenis, jumlah berkas, terhubung atau tidak). `DATABASE_URL` dan kunci `R2_*` sengaja tetap di file konfigurasi server, karena dibutuhkan sebelum aplikasi bisa berjalan.
+
 ## 6. Backup (otomatis) dan uji restore
 
 - Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.

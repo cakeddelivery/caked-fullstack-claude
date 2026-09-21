@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { button, card, errorState, field, friendlyError, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { systemTab, whatsappTab } from './admin-connections.js';
 import { photoField } from './register.js';
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
@@ -112,8 +113,13 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
 
 export function renderAdminSettings(host: HTMLElement, app: AppContext): void {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
-  const tabsDef = [{ id: 'loyalty', label: 'Loyalty', run: loyaltyTab }, { id: 'rating', label: 'Rating driver', run: ratingTab }, { id: 'branding', label: 'Logo dan invoice', run: brandingTab }] as const;
-  let active: (typeof tabsDef)[number]['id'] = 'loyalty';
+  type TabId = 'loyalty' | 'rating' | 'branding' | 'whatsapp' | 'system';
+  const tabsDef: { id: TabId; label: string; run: (host: HTMLElement, canWrite: boolean) => Promise<void> }[] = [
+    { id: 'loyalty', label: 'Loyalty', run: loyaltyTab }, { id: 'rating', label: 'Rating driver', run: ratingTab }, { id: 'branding', label: 'Logo dan invoice', run: brandingTab },
+    // Connection settings hold credentials, so they belong to the Owner only.
+    ...(canWrite ? [{ id: 'whatsapp' as const, label: 'WhatsApp (Fonnte)', run: whatsappTab }, { id: 'system' as const, label: 'Sistem', run: systemTab }] : []),
+  ];
+  let active: TabId = 'loyalty';
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Pengaturan' });
   const panel = h('div', { class: 'ce-stack' });
   const draw = () => {

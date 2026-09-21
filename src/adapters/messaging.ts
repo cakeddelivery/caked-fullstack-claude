@@ -48,3 +48,24 @@ export function createFonnteSender(options: { token: string; fetcher?: typeof fe
 export function senderFromConfig(config: { otpProvider?: 'generic' | 'fonnte' | undefined; fonnteToken?: string | undefined }): MessageSender {
   return config.otpProvider === 'fonnte' && config.fonnteToken ? createFonnteSender({ token: config.fonnteToken }) : disabledSender;
 }
+
+export type DeviceCheck = { valid: boolean; connected: boolean; name: string | null; number: string | null; message: string };
+
+/** Asks Fonnte about the device behind a token: whether the token is accepted and whether the WhatsApp number is currently linked. */
+export async function checkFonnteDevice(token: string, options: { fetcher?: typeof fetch; baseUrl?: string } = {}): Promise<DeviceCheck> {
+  const fetcher = options.fetcher ?? fetch;
+  let response: Response;
+  try {
+    response = await fetcher((options.baseUrl ?? 'https://api.fonnte.com') + '/device', { method: 'POST', headers: { authorization: token }, signal: AbortSignal.timeout(15_000) });
+  } catch {
+    throw new MessageError('PROVIDER_ERROR', 'Fonnte tidak dapat dihubungi. Periksa koneksi internet server.');
+  }
+  if (!response.ok) throw new MessageError('PROVIDER_ERROR', 'Fonnte menjawab HTTP ' + response.status + '.');
+  const body = (await response.json().catch(() => null)) as { status?: unknown; reason?: unknown; device?: unknown; name?: unknown; device_status?: unknown } | null;
+  if (!body || body.status !== true) return { valid: false, connected: false, name: null, number: null, message: 'Token ditolak Fonnte' + (typeof body?.reason === 'string' ? ': ' + body.reason.slice(0, 120) : '.') };
+  const connected = typeof body.device_status === 'string' && body.device_status.toLowerCase() === 'connect';
+  return {
+    valid: true, connected, name: typeof body.name === 'string' ? body.name.slice(0, 80) : null, number: typeof body.device === 'string' ? body.device.slice(0, 20) : null,
+    message: connected ? 'Token valid dan perangkat WhatsApp terhubung.' : 'Token valid, tetapi perangkat WhatsApp belum terhubung di Fonnte. Sambungkan dulu dengan memindai kode QR di dasbor Fonnte.',
+  };
+}

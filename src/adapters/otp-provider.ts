@@ -32,3 +32,6 @@ export function createOtpProvider(config: OtpConfig, options: { fetcher?: typeof
     if (!response.ok) throw new ProviderError();
   } };
 }
+
+/** Lets the OTP flows pick up a provider token saved in Settings without a restart. */
+export type LiveOtpConfig = { otpConfig(): Promise<OtpConfig> };

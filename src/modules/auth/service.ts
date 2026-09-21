@@ -5,7 +5,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { auditLogs, customers, devices, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
-import { createOtpProvider, otpProviderReady, ProviderError } from '../../adapters/otp-provider.js';
+import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, hashToken, otpCode, verifySecret } from '../../shared/security.js';
 
@@ -23,8 +23,8 @@ export const audit = (tx: Transaction, requestId: string, action: string, entity
 const unauthorized = () => new AppError(401, 'UNAUTHENTICATED', 'Sesi tidak valid atau telah berakhir.');
 const invalidOtp = () => new AppError(422, 'OTP_INVALID', 'Kode verifikasi tidak valid atau telah berakhir.');
 
-export function createAuthService(db: Database, config: Config) {
-  const provider = createOtpProvider(config);
+export function createAuthService(db: Database, config: Config, live?: LiveOtpConfig) {
+  const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
   const lockPhone = (tx: Transaction, phone: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${phone}))`);
   async function createSession(tx: Transaction, identity: { userId: string | null; customerId: string | null }, device: { name: string; platform: string }, requestId: string, persistence?: RefreshPolicy) {
     const accessToken = randomBytes(32).toString('base64url');
@@ -48,7 +48,8 @@ export function createAuthService(db: Database, config: Config) {
   }
   return {
     async requestOtp(phone: string, requestId: string) {
-      if (!otpProviderReady(config)) throw new ProviderError();
+      const otp = await currentOtpConfig();
+      if (!otpProviderReady(otp)) throw new ProviderError();
       const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
       await db.transaction(async tx => {
@@ -59,7 +60,7 @@ export function createAuthService(db: Database, config: Config) {
         await tx.insert(otpChallenges).values({ id, whatsappNumber: phone, purpose: 'LOGIN', codeHash, expiresAt });
         await audit(tx, requestId, 'otp.requested', 'otp_challenge', id, null, { status: 'PENDING' });
       });
-      try { await provider.sendCode(phone, code, requestId); }
+      try { await createOtpProvider(otp).sendCode(phone, code, requestId); }
       catch {
         await db.transaction(async tx => { await tx.update(otpChallenges).set({ deliveryStatus: 'FAILED', consumedAt: new Date() }).where(eq(otpChallenges.id, id)); await audit(tx, requestId, 'otp.delivery_failed', 'otp_challenge', id, null, { status: 'FAILED' }); });
         throw new ProviderError();

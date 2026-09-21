@@ -78,13 +78,15 @@ export async function runOutboxOnce(db: Database, sender: MessageSender, options
 const jitter = (min: number, max: number) => new Promise<void>((resolve) => setTimeout(resolve, min + Math.random() * (max - min)));
 
 /** Polls every 5 seconds. Messages go out 2–6 seconds apart, which looks like a person rather than a script to the gateway. */
-export function startOutboxWorker(db: Database, sender: MessageSender, log: { error: (message: string) => void }): () => void {
-  if (!sender.enabled) return () => undefined;
+export function startOutboxWorker(db: Database, source: MessageSender | (() => Promise<MessageSender>), log: { error: (message: string) => void }): () => void {
+  if (typeof source !== 'function' && !source.enabled) return () => undefined;
   let busy = false;
   const timer = setInterval(() => {
     if (busy) return;
     busy = true;
-    runOutboxOnce(db, sender, { pace: () => jitter(2000, 6000) }).catch((error: unknown) => log.error('Outbox pass failed: ' + (error instanceof Error ? error.message : 'unknown'))).finally(() => { busy = false; });
+    // A function source is re-read on every pass, so a token saved in Settings takes effect without a restart.
+    Promise.resolve(typeof source === 'function' ? source() : source)
+      .then((sender) => (sender.enabled ? runOutboxOnce(db, sender, { pace: () => jitter(2000, 6000) }) : undefined)).catch((error: unknown) => log.error('Outbox pass failed: ' + (error instanceof Error ? error.message : 'unknown'))).finally(() => { busy = false; });
   }, 5000);
   timer.unref();
   return () => clearInterval(timer);

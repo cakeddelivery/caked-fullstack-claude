@@ -40,6 +40,7 @@
     "test:admin": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/admin-ops.test.ts",
     "test:parser": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/order-parser.test.ts",
     "test:import": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/bulk-import.test.ts",
+    "test:messaging": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/messaging-settings.test.ts",
     "test:notify": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/notifications.test.ts",
     "test:session": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/session-refresh.test.ts",
     "dev:otp": "node scripts/dev-otp-provider.mjs",
