@@ -4,6 +4,8 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { additionalCharges, areas, commissionRules, driverFeeRules, driverRewardLevels, geofenceConfigs, operatingHours, outlets, products, ratingConfigs, rewardRules, serviceTypes, setupCharges } from '../../db/schema.js';
+import { writeAuditBatch } from '../../shared/audit.js';
+import { authorize } from '../rbac/policy.js';
 import { normalizeName, outletCreateSchema, productSchema, type createCatalogService } from '../catalog/service.js';
 import type { createFinanceService } from '../finance/service.js';
 import { feeRuleSchema, rewardLevelSchema } from '../finance/contracts.js';
@@ -16,7 +18,9 @@ import type { Principal } from '../auth/service.js';
 import { headerKey, parseClock, parseNumber, parseStatus } from './csv.js';
 
 export type RowStatus = 'NEW' | 'CHANGE' | 'SAME' | 'ERROR' | 'SKIP';
-export type Outcome = { status: RowStatus; label: string; message?: string; changes?: string[]; key?: string; write?: () => Promise<unknown> };
+/** Rows that only create data can be written together: the framework collects the items of one `batch.key` and calls `run` once. */
+export type Batch = { key: string; item: unknown; run: (items: unknown[], env: Env) => Promise<unknown> };
+export type Outcome = { status: RowStatus; label: string; message?: string; changes?: string[]; key?: string; write?: () => Promise<unknown>; batch?: Batch };
 export type Row = { line: number; get(column: string): string };
 export type Column = { name: string; required?: boolean; note?: string };
 
@@ -38,6 +42,17 @@ export type SheetDef = {
 
 /** A problem with one row; the framework turns it into an ERROR outcome. */
 export class RowError extends Error {}
+
+const CHUNK = 500;
+/** Inserts new rows in chunks with one audit row each; permission is checked once for the whole batch. */
+async function insertMany<V extends object>(env: Env, access: { permission: PermissionKey; elevated: boolean }, values: V[], insert: (chunk: V[]) => Promise<{ id: string }[]>, audit: { action: string; entityType: string; describe: (value: V) => unknown }): Promise<void> {
+  const actor = await authorize(env.store, env.principal.userId, env.principal.sessionId, access.permission, access.elevated);
+  for (let start = 0; start < values.length; start += CHUNK) {
+    const chunk = values.slice(start, start + CHUNK);
+    const rows = await insert(chunk);
+    await writeAuditBatch(env.store, rows.map((row, index) => ({ correlationId: env.requestId, actorId: actor.user.id, action: audit.action, entityType: audit.entityType, entityId: row.id, after: audit.describe(chunk[index]!) })));
+  }
+}
 
 // ---- helpers -----------------------------------------------------------------------------------
 
@@ -130,7 +145,17 @@ const rates: SheetDef = {
     const current = await env.memo('setup', async () => new Map((await env.store.select().from(setupCharges).where(and(eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)))).map((item) => [item.areaId + '|' + item.regionKey + '|' + item.tariffType, item])));
     const existing = current.get(area.id + '|' + key + '|' + tariff);
     const id = area.id + '|' + key + '|' + tariff;
-    if (!existing) return { status: 'NEW', label, key: id, changes: ['Ongkir: ' + idr(amount)], write: () => env.master.createSetupCharge(env.principal, input, env.requestId) };
+    if (!existing) {
+      return {
+        status: 'NEW', label, key: id, changes: ['Ongkir: ' + idr(amount)],
+        batch: {
+          key: 'rates', item: { areaId: area.id, regionName: region, regionKey: key, tariffType: tariff, amount },
+          run: (items, batchEnv) => insertMany(batchEnv, { permission: 'masterdata.manage', elevated: true }, items as { areaId: string; regionName: string; regionKey: string; tariffType: 'LAMKOT' | 'NO_LAMKOT'; amount: number }[],
+            (chunk) => batchEnv.store.insert(setupCharges).values(chunk.map((item) => ({ ...item, createdBy: batchEnv.principal.userId }))).returning({ id: setupCharges.id }),
+            { action: 'master.setup_charge.created', entityType: 'setup_charge', describe: (item) => ({ region: item.regionName, tariff_type: item.tariffType, amount: item.amount }) }),
+        },
+      };
+    }
     if (existing.amount === amount) return { status: 'SAME', label, key: id };
     return { status: 'CHANGE', label, key: id, changes: diff([['Ongkir', idr(existing.amount), idr(amount)]]), write: () => env.master.updateSetupCharge(env.principal, existing.id, { amount }, env.requestId) };
   },
@@ -307,7 +332,16 @@ const produk: SheetDef = {
     const key = normalizeName(input.name);
     const map = await env.memo('products', async () => new Map((await env.store.select().from(products).where(isNull(products.deletedAt))).map((item) => [item.nameNormalized, item])));
     const existing = map.get(key);
-    if (!existing) return { status: 'NEW', label: input.name, key, changes: created([['Harga', idr(input.price)], ['Tipe', input.product_type], ['Kategori', input.category], ['Status', input.status]]), write: () => env.catalog.createProduct(env.principal, input, env.requestId) };
+    if (!existing) {
+      return {
+        status: 'NEW', label: input.name, key, changes: created([['Harga', idr(input.price)], ['Tipe', input.product_type], ['Kategori', input.category], ['Status', input.status]]),
+        batch: {
+          key: 'products', item: { name: input.name, nameNormalized: key, productType: input.product_type, category: input.category ?? null, sku: input.sku ?? null, unit: input.unit, price: input.price, description: input.description ?? null, sortOrder: input.sort_order, status: input.status },
+          run: (items, batchEnv) => insertMany(batchEnv, { permission: 'catalog.manage', elevated: false }, items as (typeof products.$inferInsert)[],
+            (chunk) => batchEnv.store.insert(products).values(chunk).returning({ id: products.id }), { action: 'catalog.product.created', entityType: 'product', describe: (item) => ({ name: item.name, price: item.price }) }),
+        },
+      };
+    }
     // A blank cell keeps the stored value, except Status and Urutan which have their own defaults above.
     const update: Partial<z.infer<typeof productSchema>> = {};
     if (input.name !== existing.name) update.name = input.name;
@@ -348,9 +382,13 @@ const outlet: SheetDef = {
     if (!existing) {
       return {
         status: 'NEW', label, key, changes: created([['Alamat', input.address], ['Region ongkir', input.region_name], ['Status', wantedStatus ?? 'ACTIVE']]),
-        write: async () => {
-          const made = await env.catalog.createOutlet(env.principal, input, env.requestId);
-          if (wantedStatus === 'INACTIVE') await env.catalog.updateOutlet(env.principal, made.id, { status: 'INACTIVE' }, env.requestId);
+        batch: {
+          key: 'outlets', item: {
+            areaId: area.id, name: input.name, nameNormalized: normalizeName(input.name), serviceFamily: input.service_family ?? null, address: input.address, regionName: input.region_name ?? null,
+            latitude: input.latitude === undefined ? null : input.latitude.toFixed(6), longitude: input.longitude === undefined ? null : input.longitude.toFixed(6), mapsUrl: input.maps_url ?? null, status: wantedStatus ?? 'ACTIVE',
+          },
+          run: (items, batchEnv) => insertMany(batchEnv, { permission: 'catalog.manage', elevated: false }, items as (typeof outlets.$inferInsert)[],
+            (chunk) => batchEnv.store.insert(outlets).values(chunk).returning({ id: outlets.id }), { action: 'catalog.outlet.created', entityType: 'outlet', describe: (item) => ({ name: item.name }) }),
         },
       };
     }

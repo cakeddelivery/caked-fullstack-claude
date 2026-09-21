@@ -9,13 +9,13 @@ import { createInsightService } from '../insights/service.js';
 import { createMasterService } from '../master/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { headerKey, parseCsv, parseStatus, type CsvTable } from './csv.js';
-import { SHEETS, sheetByKey, RowError, type Env, type Outcome, type Row, type RowStatus, type SheetDef } from './sheets.js';
+import { SHEETS, sheetByKey, RowError, type Batch, type Env, type Outcome, type Row, type RowStatus, type SheetDef } from './sheets.js';
 
 export type RowReport = { line: number; status: RowStatus; label: string; message?: string; changes?: string[] };
 export type ImportReport = {
   sheet: string; total_rows: number; summary: Record<'new' | 'change' | 'same' | 'error' | 'skip', number>; rows: RowReport[]; ignored_columns: string[]; applied: boolean;
 };
-type Planned = { report: RowReport; write?: () => Promise<unknown> };
+type Planned = { report: RowReport; write?: () => Promise<unknown>; batch?: Batch };
 
 const emptySummary = () => ({ new: 0, change: 0, same: 0, error: 0, skip: 0 });
 
@@ -61,7 +61,7 @@ async function planSheet(def: SheetDef, rows: Row[], env: Env): Promise<Planned[
       if (first !== undefined) { planned.push({ report: { line: row.line, status: 'ERROR', label: outcome.label, message: 'Data ganda: sama dengan baris ' + first + '. Hapus salah satunya.' } }); continue; }
       seen.set(outcome.key, row.line);
     }
-    planned.push({ report: { line: row.line, status: outcome.status, label: outcome.label, ...(outcome.message ? { message: outcome.message } : {}), ...(outcome.changes?.length ? { changes: outcome.changes } : {}) }, ...(outcome.write ? { write: outcome.write } : {}) });
+    planned.push({ report: { line: row.line, status: outcome.status, label: outcome.label, ...(outcome.message ? { message: outcome.message } : {}), ...(outcome.changes?.length ? { changes: outcome.changes } : {}) }, ...(outcome.write ? { write: outcome.write } : {}), ...(outcome.batch ? { batch: outcome.batch } : {}) });
   }
   return planned;
 }
@@ -116,6 +116,22 @@ export function createImportService(db: Database, storage: FileStorage) {
           catch (error) {
             if (error instanceof AppError) throw new AppError(error.statusCode, error.code, 'Baris ' + item.report.line + ' (' + item.report.label + '): ' + error.message + ' Tidak ada data yang disimpan.', error.details);
             throw error;
+          }
+        }
+        // Rows that only create data go in together, one statement per chunk.
+        const batches = new Map<string, { run: Batch['run']; items: unknown[] }>();
+        for (const item of planned) {
+          if (!item.batch) continue;
+          const group = batches.get(item.batch.key) ?? { run: item.batch.run, items: [] };
+          group.items.push(item.batch.item);
+          batches.set(item.batch.key, group);
+        }
+        const batchEnv = envFor(tx as unknown as Database, principal, requestId);
+        for (const group of batches.values()) {
+          try { await group.run(group.items, batchEnv); }
+          catch (error) {
+            if (error instanceof AppError) throw error;
+            throw new AppError(409, 'IMPORT_CONFLICT', 'Data berubah saat impor berjalan atau ada data ganda. Tidak ada data yang disimpan; coba unggah ulang.');
           }
         }
         const report = reportOf(def, planned, ignored, true);

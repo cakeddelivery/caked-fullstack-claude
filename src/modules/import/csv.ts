@@ -1,7 +1,7 @@
 /** Small CSV reader for the bulk-import feature. Handles quotes, CRLF, a UTF-8 BOM, and the semicolon separator Indonesian Excel writes. */
 import { AppError } from '../../shared/errors.js';
 
-export const MAX_IMPORT_ROWS = 2000;
+export const MAX_IMPORT_ROWS = 5000;
 
 export type CsvRow = { line: number; cells: string[] };
 export type CsvTable = { headers: string[]; rows: CsvRow[] };
@@ -31,7 +31,8 @@ export function parseCsv(input: string): CsvTable {
   const endCell = () => { cells.push(cell); cell = ''; };
   const endRecord = () => {
     endCell();
-    if (touched || cells.some((value) => value.trim() !== '')) records.push({ line: recordLine, cells });
+    // Excel and Sheets often export thousands of empty rows made only of separators (",,,"): they carry no data and must not count.
+    if (cells.some((value) => value.trim() !== '')) records.push({ line: recordLine, cells });
     cells = []; touched = false;
   };
 

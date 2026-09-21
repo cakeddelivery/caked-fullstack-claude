@@ -21,8 +21,17 @@ describe('CSV reader', () => {
     expect(() => parseCsv('a,b\n"x,z')).toThrow();
     expect(() => parseCsv('   ')).toThrow();
   });
-  it('limits a file to 2000 rows', () => {
-    expect(() => parseCsv('a\n' + Array.from({ length: 2001 }, (_, index) => String(index)).join('\n'))).toThrow(/2000/);
+  it('limits a file to 5000 data rows', () => {
+    expect(() => parseCsv('a\n' + Array.from({ length: 5001 }, (_, index) => String(index)).join('\n'))).toThrow(/5000/);
+    expect(parseCsv('a\n' + Array.from({ length: 5000 }, (_, index) => String(index)).join('\n')).rows).toHaveLength(5000);
+  });
+  it('ignores the empty rows spreadsheets append (only separators or spaces)', () => {
+    const table = parseCsv('A,B,C\n1,2,3\n' + ',,\n'.repeat(6000) + ' , ,\n4,5,6\n');
+    expect(table.rows.map((row) => row.cells)).toEqual([['1', '2', '3'], ['4', '5', '6']]);
+    expect(table.rows[1]!.line).toBe(6004);
+  });
+  it('keeps a row that has data in only one column', () => {
+    expect(parseCsv('A,B\n,x\n').rows.map((row) => row.cells)).toEqual([['', 'x']]);
   });
   it('reads Indonesian numbers, statuses and clock times', () => {
     expect(parseNumber('Rp 14.000', 'money')).toBe(14000);
@@ -182,6 +191,21 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     expect(summaryOf(await preview('rates', changed))).toMatchObject({ change: 1, same: 1 });
     await apply('rates', changed);
     expect((await db.select().from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.tariffType, 'LAMKOT'))))[0]!.amount).toBe(11000);
+  });
+
+  it('imports a full-size tariff file (thousands of rows, with trailing empty rows) in one go', { timeout: 180_000 }, async () => {
+    const count = 3000;
+    const rows = Array.from({ length: count }, (_, index) => [areaCode, 'Desa Besar ' + tag + ' ' + index, index % 2 ? 'LAMKOT' : 'NO LAMKOT', String(8000 + (index % 50) * 100)]);
+    const csv = toCsv(['Area', 'Region', 'Tipe', 'Ongkir'], rows) + ',,,\r\n'.repeat(4000);
+    const started = Date.now();
+    const report = await preview('rates', csv);
+    expect(report.statusCode).toBe(200);
+    expect(summaryOf(report)).toMatchObject({ new: count, error: 0 });
+    const applied = await apply('rates', csv);
+    expect(applied.statusCode).toBe(200);
+    expect(summaryOf(applied)).toMatchObject({ new: count });
+    console.info('bulk rates: ' + count + ' rows preview+apply in ' + (Date.now() - started) + ' ms');
+    expect(summaryOf(await preview('rates', csv))).toMatchObject({ same: count });
   });
 
   it('replays the same idempotency key and requires one', async () => {

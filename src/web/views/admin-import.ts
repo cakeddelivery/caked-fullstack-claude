@@ -60,7 +60,7 @@ function openPreview(sheet: Sheet, fileName: string, csv: string, report: Report
       void (async () => {
         if (!(await confirmDialog('Terapkan impor?', changes + ' baris pada "' + sheet.label + '" akan disimpan. Perubahan dicatat di audit log.', 'Terapkan'))) return;
         await withBusy(target, async () => {
-          const { data } = await post<Report>('admin/import/' + sheet.key + '/apply', { csv }, { idempotent: true, timeoutMs: 120_000 });
+          const { data } = await post<Report>('admin/import/' + sheet.key + '/apply', { csv }, { idempotent: true, timeoutMs: 300_000 });
           toast('Impor selesai: ' + summaryLine(data.summary) + '.', 'success');
           dialog.close();
           onApplied();
