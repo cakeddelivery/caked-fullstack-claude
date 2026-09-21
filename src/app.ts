@@ -13,6 +13,7 @@ import { createAuthService } from './modules/auth/service.js';
 import { createStepUpService } from './modules/auth/step-up.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
+import { registerImportRoutes } from './modules/import/routes.js';
 import { createClaudeParser, disabledParser, type OrderParser } from './adapters/order-parser.js';
 import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
@@ -139,6 +140,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerDriverChangeRoutes(app, resources.db, storage, authenticate);
   registerMasterRoutes(app, resources.db, authenticate);
   registerCatalogRoutes(app, resources.db, authenticate);
+  registerImportRoutes(app, resources.db, storage, authenticate);
   registerInsightRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);

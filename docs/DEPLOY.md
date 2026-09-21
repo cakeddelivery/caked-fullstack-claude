@@ -91,6 +91,12 @@ Pesan yang dikirim otomatis: OTP login/verifikasi; invoice pelanggan saat order 
 - Service worker (`public/sw.js`) hanya menyimpan aset aplikasi agar terbuka di sinyal lemah; API, berkas privat, dan halaman invoice pelanggan tidak pernah disimpan.
 - Caddy/HTTPS wajib untuk PWA dan cookie `Secure`; `TRUST_PROXY=true` sudah diatur di compose.
 
+## 5d. Impor master data massal (CSV)
+
+Menu **Master Data → Impor Massal** (Owner, Ops, Finance sesuai izin). Untuk tiap tabel: **Unduh template** → isi → simpan **CSV UTF-8** → **Unggah CSV** → periksa pratinjau (baru / ubah / sama / dilewati / error) → **Terapkan**. Semua-atau-tidak: bila ada satu baris error, tidak ada data yang tersimpan. Tabel Owner (tarif, layanan, biaya, jam, geofence, loyalty, rating) dan aturan Finance (iuran, denda, BPJSTK, reward driver) butuh **verifikasi tambahan Owner/Finance** (Profil Saya). Header template sama dengan sheet lama, jadi ekspor Supabase bisa langsung dipakai; angka boleh `Rp 14.000`, `14000` atau `0,3`.
+
+Urutan yang disarankan: Layanan → Biaya Tambahan → Rates → Jam Operasional → Geofence → Outlet → Produk → Loyalty → Reward Driver → Iuran/Denda/BPJSTK → Rating. Kolom `Area` (kode area, mis. LMG) wajib bila ada lebih dari satu area. Charge tidak diimpor (tidak ada padanan). Data transaksi, kata sandi, dan PIN lama tidak diimpor.
+
 ## 6. Backup (otomatis) dan uji restore
 
 - Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.

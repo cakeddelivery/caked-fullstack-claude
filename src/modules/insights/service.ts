@@ -16,11 +16,11 @@ const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const round1 = (value: number) => Math.round(value * 10) / 10;
 
-const ratingConfigSchema = z.object({
+export const ratingConfigSchema = z.object({
   period_days: z.number().int().min(7).max(365), weight_customer: z.number().int().min(0).max(100), weight_performance: z.number().int().min(0).max(100), weight_professional: z.number().int().min(0).max(100),
   target_on_bid_days: z.number().int().min(1).max(366), target_orders: z.number().int().min(1).max(100_000), status: z.enum(['ACTIVE', 'INACTIVE']),
 }).strict().refine((value) => value.weight_customer + value.weight_performance + value.weight_professional > 0, { message: 'Total bobot harus lebih dari 0.', path: ['weight_customer'] });
-const loyaltySchema = z.object({
+export const loyaltySchema = z.object({
   name: z.string().trim().min(3).max(80), min_orders: z.number().int().min(1).max(1000), window_days: z.number().int().min(1).max(730), reward_percent: z.number().min(0).max(100),
   round_to: z.number().int().min(1).max(100_000), validity_days: z.number().int().min(1).max(730).nullable(), status: z.enum(['ACTIVE', 'INACTIVE']),
 }).strict();

@@ -1,0 +1,20 @@
+{
+  "version": "0.0.1",
+  "autoPort": true,
+  "configurations": [
+    {
+      "name": "dev",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["tsx", "watch", "--env-file=.env.auth-local", "src/server.ts"],
+      "port": 3000,
+      "autoPort": true
+    },
+    {
+      "name": "cak-ed-local",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["--env-file=.env.auth-local", "dist/src/server.js"],
+      "port": 3000,
+      "autoPort": true
+    }
+  ]
+}

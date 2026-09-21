@@ -15,21 +15,23 @@ import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
+import { renderAdminImport } from '../views/admin-import.js';
 import { renderAdminSettings } from '../views/admin-settings.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
 
-type NavItem = { path: string; label: string; icon: IconName; permission?: string };
+type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[] };
 type NavGroup = { label: string; items: NavItem[] };
 
 /** Desktop collapsible sidebar; DESIGN_SYSTEM.md §8.4 collapses to bottom nav + More under 768px via CSS. */
 export function mountAdminShell(root: HTMLElement, app: AppContext): () => void {
-  const can = (permission?: string) => !permission || app.identity.permissions.includes(permission);
+  const IMPORT_PERMISSIONS = ['masterdata.manage', 'catalog.manage', 'finance.rules.manage'] as const;
+  const can = (permission?: string | readonly string[]) => !permission || (typeof permission === 'string' ? app.identity.permissions.includes(permission) : permission.some((key) => app.identity.permissions.includes(key)));
   const groups: NavGroup[] = [
     { label: 'Ringkasan', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
     { label: 'Order', items: [{ path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' }, { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' }] },
     { label: 'Driver', items: [{ path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' }, { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', icon: 'shield', permission: 'drivers.applications.review' }, { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' }, { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' }, { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' }] },
     { label: 'Keuangan', items: [{ path: '/keuangan', label: 'Saldo dan Top-up', icon: 'wallet', permission: 'settlements.read.all' }] },
-    { label: 'Master Data', items: [{ path: '/master/ongkir', label: 'Ongkir dan Layanan', icon: 'sliders', permission: 'masterdata.read' }, { path: '/master/katalog', label: 'Outlet dan Produk', icon: 'pin', permission: 'masterdata.read' }, { path: '/pengaturan', label: 'Pengaturan', icon: 'key', permission: 'masterdata.read' }] },
+    { label: 'Master Data', items: [{ path: '/master/ongkir', label: 'Ongkir dan Layanan', icon: 'sliders', permission: 'masterdata.read' }, { path: '/master/katalog', label: 'Outlet dan Produk', icon: 'pin', permission: 'masterdata.read' }, { path: '/master/impor', label: 'Impor Massal', icon: 'upload', permission: IMPORT_PERMISSIONS }, { path: '/pengaturan', label: 'Pengaturan', icon: 'key', permission: 'masterdata.read' }] },
     { label: 'Pesan', items: [{ path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' }] },
     { label: 'Akun', items: [{ path: '/profil', label: 'Profil Saya', icon: 'user' }] },
   ];
@@ -92,7 +94,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
 
   /** A route the account may not open shows an explanation instead of a failed request. */
-  function guarded(path: string, permission: string | undefined, render: () => void): () => void {
+  function guarded(path: string, permission: string | readonly string[] | undefined, render: () => void): () => void {
     return () => {
       setActive(path);
       if (can(permission)) render();
@@ -114,6 +116,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', () => renderDriverRatings(body, app)),
       '/pelanggan': guarded('/pelanggan', 'orders.read.all', () => renderAdminCustomers(body, app)),
       '/master/katalog': guarded('/master/katalog', 'masterdata.read', () => renderAdminCatalog(body, app)),
+      '/master/impor': guarded('/master/impor', IMPORT_PERMISSIONS, () => renderAdminImport(body, app)),
       '/pesan': guarded('/pesan', 'notifications.manage', () => renderAdminMessages(body, app)),
       '/pengaturan': guarded('/pengaturan', 'masterdata.read', () => renderAdminSettings(body, app)),
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', () => renderAdminAttendance(body, app)),

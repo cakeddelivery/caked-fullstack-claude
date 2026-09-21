@@ -280,3 +280,13 @@ a.ce-btn { text-decoration: none; }
 
 /* Type scale: <small> would otherwise fall back to the browser's 11px, below the caption token. */
 small { font-size: var(--text-small); }
+
+/* Bulk import */
+.ce-visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.ce-import-card { align-items: center; }
+.ce-import-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ce-import-summary { margin: 0; font-weight: 700; }
+.ce-import-error { color: var(--status-danger); }
+.ce-inline-notice-danger { color: var(--status-danger); background: var(--status-danger-soft); }
+.ce-dialog-wide { width: min(94vw, 760px); }
+@media (max-width: 767px) { .ce-import-actions { width: 100%; } .ce-import-actions .ce-btn { flex: 1 1 140px; } }

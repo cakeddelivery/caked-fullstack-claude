@@ -1,0 +1,499 @@
+/** The 14 legacy sheets: their template columns and how each row maps onto the current master data.
+ *  A handler only PLANS a row (new / change / same / error) and returns a `write` closure; the closures run later, inside one transaction. */
+import { and, eq, isNull } from 'drizzle-orm';
+import type { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { additionalCharges, areas, commissionRules, driverFeeRules, driverRewardLevels, geofenceConfigs, operatingHours, outlets, products, ratingConfigs, rewardRules, serviceTypes, setupCharges } from '../../db/schema.js';
+import { normalizeName, outletCreateSchema, productSchema, type createCatalogService } from '../catalog/service.js';
+import type { createFinanceService } from '../finance/service.js';
+import { feeRuleSchema, rewardLevelSchema } from '../finance/contracts.js';
+import { loyaltySchema, ratingConfigSchema, type createInsightService } from '../insights/service.js';
+import { geofenceSchema, serviceUpdateSchema, setupChargeCreateSchema } from '../master/contracts.js';
+import { regionKey } from '../master/region.js';
+import type { createMasterService } from '../master/service.js';
+import type { PermissionKey } from '../rbac/registry.js';
+import type { Principal } from '../auth/service.js';
+import { headerKey, parseClock, parseNumber, parseStatus } from './csv.js';
+
+export type RowStatus = 'NEW' | 'CHANGE' | 'SAME' | 'ERROR' | 'SKIP';
+export type Outcome = { status: RowStatus; label: string; message?: string; changes?: string[]; key?: string; write?: () => Promise<unknown> };
+export type Row = { line: number; get(column: string): string };
+export type Column = { name: string; required?: boolean; note?: string };
+
+export type Env = {
+  store: Database; principal: Principal; requestId: string;
+  master: ReturnType<typeof createMasterService>; catalog: ReturnType<typeof createCatalogService>; insights: ReturnType<typeof createInsightService>; finance: ReturnType<typeof createFinanceService>;
+  memo<T>(key: string, load: () => Promise<T>): Promise<T>;
+};
+
+export type SheetDef = {
+  key: string; label: string; description: string; order: number;
+  columns: Column[]; ignored: string[]; example: string[][];
+  permission: PermissionKey; elevated: boolean;
+  /** Sheets that keep one configuration: only one row is used (the last active one). */
+  singleRow?: boolean;
+  unsupported?: string;
+  plan(row: Row, env: Env): Promise<Outcome>;
+};
+
+/** A problem with one row; the framework turns it into an ERROR outcome. */
+export class RowError extends Error {}
+
+// ---- helpers -----------------------------------------------------------------------------------
+
+const idr = (value: number) => 'Rp ' + value.toLocaleString('id-ID');
+const show = (value: unknown): string => (value === null || value === undefined || value === '' ? '(kosong)' : String(value));
+type Change = readonly [string, unknown, unknown];
+const diff = (pairs: readonly Change[]): string[] => pairs.filter(([, before, after]) => String(before ?? '') !== String(after ?? '')).map(([label, before, after]) => label + ': ' + show(before) + ' → ' + show(after));
+const created = (pairs: readonly (readonly [string, unknown])[]): string[] => pairs.filter(([, value]) => value !== undefined && value !== null && value !== '').map(([label, value]) => label + ': ' + show(value));
+
+function issueText(issue: z.ZodIssue, labels: Record<string, string>): string {
+  const field = labels[String(issue.path[0] ?? '')] ?? String(issue.path[0] ?? 'Baris');
+  switch (issue.code) {
+    case 'too_small': return field + ' kosong atau terlalu kecil';
+    case 'too_big': return field + ' terlalu besar';
+    case 'invalid_type': return field + ' wajib diisi dengan format yang benar';
+    case 'invalid_string': return field + ' formatnya tidak valid';
+    case 'invalid_enum_value': return field + ' berisi nilai yang tidak dikenal';
+    default: return (issue.path.length ? field + ': ' : '') + issue.message;
+  }
+}
+function parseWith<S extends z.ZodTypeAny>(schema: S, value: unknown, labels: Record<string, string>): z.output<S> {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new RowError([...new Set(result.error.issues.map((issue) => issueText(issue, labels)))].join('; '));
+  return result.data as z.output<S>;
+}
+
+const money = (row: Row, column: string, required = false): number | undefined => {
+  const raw = row.get(column);
+  if (!raw) { if (required) throw new RowError(column + ' wajib diisi'); return undefined; }
+  const value = parseNumber(raw, 'money');
+  if (value === null || !Number.isInteger(value)) throw new RowError(column + ' "' + raw + '" bukan angka bulat yang valid');
+  return value;
+};
+const decimal = (row: Row, column: string, required = false): number | undefined => {
+  const raw = row.get(column);
+  if (!raw) { if (required) throw new RowError(column + ' wajib diisi'); return undefined; }
+  const value = parseNumber(raw, 'decimal');
+  if (value === null) throw new RowError(column + ' "' + raw + '" bukan angka yang valid');
+  return value;
+};
+const status = (row: Row, column = 'Status'): 'ACTIVE' | 'INACTIVE' | undefined => {
+  const value = parseStatus(row.get(column));
+  if (value === null) throw new RowError(column + ' "' + row.get(column) + '" tidak dikenal (gunakan Aktif atau Nonaktif)');
+  return value;
+};
+const clock = (row: Row, column: string): string | undefined => {
+  const raw = row.get(column);
+  if (!raw) return undefined;
+  const value = parseClock(raw);
+  if (!value) throw new RowError(column + ' "' + raw + '" bukan jam yang valid (contoh 07:00)');
+  return value;
+};
+const blankToUndefined = (value: string): string | undefined => (value === '' ? undefined : value);
+const sameNumber = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+
+type AreaRow = typeof areas.$inferSelect;
+async function areaOf(row: Row, env: Env): Promise<AreaRow> {
+  const list = await env.memo('areas', () => env.store.select().from(areas).where(and(isNull(areas.deletedAt), eq(areas.status, 'ACTIVE'))).orderBy(areas.code));
+  const raw = row.get('Area');
+  if (!raw) {
+    if (list.length === 1) return list[0]!;
+    throw new RowError('Kolom Area wajib diisi. Kode area yang tersedia: ' + (list.map((item) => item.code).join(', ') || '(belum ada area)'));
+  }
+  const found = list.find((item) => item.code.toLowerCase() === raw.toLowerCase() || normalizeName(item.name) === normalizeName(raw));
+  if (!found) throw new RowError('Area "' + raw + '" tidak ditemukan. Kode area yang tersedia: ' + (list.map((item) => item.code).join(', ') || '(belum ada area)'));
+  return found;
+}
+
+// ---- Rates -> setup_charges --------------------------------------------------------------------
+
+function tariffOf(raw: string): 'LAMKOT' | 'NO_LAMKOT' {
+  const value = raw.trim().toUpperCase().replace(/[\s-]+/g, '_');
+  if (value === 'LAMKOT' || value === 'NO_LAMKOT') return value;
+  throw new RowError('Tipe "' + raw + '" tidak dikenal (gunakan LAMKOT atau NO LAMKOT)');
+}
+
+const rates: SheetDef = {
+  key: 'rates', label: 'Rates (Ongkir per region)', order: 4, permission: 'masterdata.manage', elevated: true,
+  description: 'Tarif dasar per region. Baris baru dibuat, nominal yang berbeda diubah.',
+  columns: [{ name: 'Area', note: 'Kode area (mis. LMG). Boleh kosong bila hanya ada satu area.' }, { name: 'Region', required: true }, { name: 'Tipe', required: true, note: 'LAMKOT atau NO LAMKOT' }, { name: 'Ongkir', required: true, note: 'Rupiah, mis. 14000 atau 14.000' }],
+  ignored: ['ID', 'Created_At', 'Updated_At'],
+  example: [['LMG', 'Lamongan Kota', 'LAMKOT', '10000'], ['LMG', 'Lamongan Kota', 'NO LAMKOT', '14000']],
+  async plan(row, env) {
+    const area = await areaOf(row, env);
+    const region = row.get('Region'); const tariff = tariffOf(row.get('Tipe')); const amount = money(row, 'Ongkir', true)!;
+    const key = regionKey(region);
+    const input = parseWith(setupChargeCreateSchema, { area_id: area.id, region_name: region, tariff_type: tariff, amount }, { region_name: 'Region', tariff_type: 'Tipe', amount: 'Ongkir' });
+    if (!key) throw new RowError('Region tidak valid');
+    const label = area.code + ' · ' + region + ' · ' + (tariff === 'LAMKOT' ? 'Lamkot' : 'No Lamkot');
+    const current = await env.memo('setup', async () => new Map((await env.store.select().from(setupCharges).where(and(eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)))).map((item) => [item.areaId + '|' + item.regionKey + '|' + item.tariffType, item])));
+    const existing = current.get(area.id + '|' + key + '|' + tariff);
+    const id = area.id + '|' + key + '|' + tariff;
+    if (!existing) return { status: 'NEW', label, key: id, changes: ['Ongkir: ' + idr(amount)], write: () => env.master.createSetupCharge(env.principal, input, env.requestId) };
+    if (existing.amount === amount) return { status: 'SAME', label, key: id };
+    return { status: 'CHANGE', label, key: id, changes: diff([['Ongkir', idr(existing.amount), idr(amount)]]), write: () => env.master.updateSetupCharge(env.principal, existing.id, { amount }, env.requestId) };
+  },
+};
+
+// ---- Layanan -> service_types + commission_rules -----------------------------------------------
+
+const layanan: SheetDef = {
+  key: 'layanan', label: 'Layanan', order: 2, permission: 'masterdata.manage', elevated: true,
+  description: 'Memperbarui layanan yang sudah ada (rasio, tarif minimum, komisi, status). Layanan baru tidak dibuat dari file.',
+  columns: [{ name: 'ID_Layanan', required: true, note: 'Kode layanan di aplikasi (atau isi Nama_Layanan yang sama persis)' }, { name: 'Nama_Layanan' }, { name: 'Ratio', note: 'Pengali tarif, mis. 1 atau 1,5' }, { name: 'Minimal', note: 'Tarif minimum (Rupiah)' }, { name: 'Komisi', note: 'Persen komisi, mis. 10' }, { name: 'Status', note: 'Aktif / Nonaktif' }],
+  ignored: ['Form_Order'],
+  example: [['CAK_KILAT', 'Cak Kilat', '1', '10000', '10', 'Aktif']],
+  async plan(row, env) {
+    const services = await env.memo('services', async () => {
+      const list = await env.store.select().from(serviceTypes).where(isNull(serviceTypes.deletedAt));
+      const rules = await env.store.select().from(commissionRules).where(eq(commissionRules.status, 'ACTIVE'));
+      const percent = new Map(rules.map((rule) => [rule.serviceTypeId, Number(rule.percent)]));
+      return list.map((item) => ({ ...item, commission: percent.get(item.id) ?? null }));
+    });
+    const id = row.get('ID_Layanan'); const name = row.get('Nama_Layanan');
+    const existing = services.find((item) => item.code.toLowerCase() === id.toLowerCase()) ?? (name ? services.find((item) => normalizeName(item.name) === normalizeName(name)) : undefined);
+    if (!existing) throw new RowError('Layanan "' + (id || name) + '" tidak ada di aplikasi. Layanan yang tersedia: ' + services.map((item) => item.code + ' (' + item.name + ')').join(', '));
+    const next = { name: name || existing.name, fare_ratio: decimal(row, 'Ratio'), minimum_fare: money(row, 'Minimal'), status: status(row), commission: decimal(row, 'Komisi') };
+    const update: z.infer<typeof serviceUpdateSchema> = {};
+    if (next.name !== existing.name) update.name = next.name;
+    if (next.fare_ratio !== undefined && !sameNumber(next.fare_ratio, Number(existing.fareRatio))) update.fare_ratio = next.fare_ratio;
+    if (next.minimum_fare !== undefined && next.minimum_fare !== existing.minimumFare) update.minimum_fare = next.minimum_fare;
+    if (next.status !== undefined && next.status !== existing.status) update.status = next.status;
+    parseWith(serviceUpdateSchema, Object.keys(update).length ? update : { name: existing.name }, { name: 'Nama_Layanan', fare_ratio: 'Ratio', minimum_fare: 'Minimal', status: 'Status' });
+    if (next.commission !== undefined && (next.commission < 0 || next.commission > 100)) throw new RowError('Komisi harus antara 0 dan 100');
+    const commissionChanged = next.commission !== undefined && (existing.commission === null || !sameNumber(next.commission, existing.commission));
+    const changes = diff([['Nama', existing.name, update.name ?? existing.name], ['Ratio', Number(existing.fareRatio), update.fare_ratio ?? Number(existing.fareRatio)], ['Minimal', existing.minimumFare, update.minimum_fare ?? existing.minimumFare], ['Status', existing.status, update.status ?? existing.status], ['Komisi (%)', existing.commission, commissionChanged ? next.commission : existing.commission]]);
+    const label = existing.code + ' · ' + existing.name;
+    if (!changes.length) return { status: 'SAME', label, key: existing.id };
+    return {
+      status: 'CHANGE', label, key: existing.id, changes,
+      write: async () => {
+        if (Object.keys(update).length) await env.master.updateService(env.principal, existing.id, update, env.requestId);
+        if (commissionChanged) await env.master.setCommission(env.principal, existing.id, next.commission!, env.requestId);
+      },
+    };
+  },
+};
+
+// ---- Biaya_Tambahan -> additional_charges ------------------------------------------------------
+
+const CHARGE_CODES = ['ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP'];
+const biaya: SheetDef = {
+  key: 'biaya', label: 'Biaya Tambahan', order: 3, permission: 'masterdata.manage', elevated: true,
+  description: 'Memperbarui 7 biaya tambahan (order, titik tambahan, tunggu, malam, hujan, di luar operasional, pulang-pergi).',
+  columns: [{ name: 'ID_Biaya', required: true, note: 'BYT-001…BYT-007 atau kode: ' + CHARGE_CODES.join(', ') }, { name: 'Nama_Biaya' }, { name: 'Jumlah_Minimal', note: 'Rupiah (minimum untuk biaya persen, nominal untuk biaya tetap)' }, { name: 'Rasio_Persen', note: 'Persen (30) atau pecahan (0,3)' }],
+  ignored: ['Satuan', 'Keterangan'],
+  example: [['BYT-001', 'Biaya Order', '3000', '30'], ['BYT-002', 'Titik Tambahan', '2000', '']],
+  async plan(row, env) {
+    const raw = row.get('ID_Biaya').toUpperCase();
+    const legacy = /^BYT-?0*([1-7])$/.exec(raw);
+    const code = legacy ? CHARGE_CODES[Number(legacy[1]) - 1]! : raw.replace(/[\s-]+/g, '_');
+    const list = await env.memo('charges', () => env.store.select().from(additionalCharges));
+    const existing = list.find((item) => item.code === code);
+    if (!existing) throw new RowError('Biaya "' + row.get('ID_Biaya') + '" tidak dikenal. Gunakan BYT-001 sampai BYT-007 atau salah satu kode: ' + CHARGE_CODES.join(', '));
+    const amount = money(row, 'Jumlah_Minimal');
+    let percent = decimal(row, 'Rasio_Persen');
+    if (percent !== undefined && percent > 0 && percent <= 1) percent = Math.round(percent * 10000) / 100;
+    if (percent !== undefined && (percent < 0 || percent > 100)) throw new RowError('Rasio_Persen harus antara 0 dan 100');
+    const name = row.get('Nama_Biaya');
+    const input: { name?: string; ratio_percent?: number; minimum_amount?: number; fixed_amount?: number } = {};
+    if (name && name !== existing.name) input.name = name;
+    if (existing.calculation === 'RATIO') {
+      if (percent !== undefined && !sameNumber(percent, Number(existing.ratioPercent ?? 0))) input.ratio_percent = percent;
+      if (amount !== undefined && amount !== existing.minimumAmount) input.minimum_amount = amount;
+    } else if (amount !== undefined && amount !== existing.fixedAmount) input.fixed_amount = amount;
+    if (input.name !== undefined && (input.name.length < 2 || input.name.length > 80)) throw new RowError('Nama_Biaya harus 2–80 karakter');
+    if (amount !== undefined && (amount < 0 || amount > 100_000_000)) throw new RowError('Jumlah_Minimal di luar batas');
+    const changes = diff([['Nama', existing.name, input.name ?? existing.name], ['Persen', existing.ratioPercent, input.ratio_percent ?? existing.ratioPercent], ['Minimal', existing.minimumAmount, input.minimum_amount ?? existing.minimumAmount], ['Nominal tetap', existing.fixedAmount, input.fixed_amount ?? existing.fixedAmount]]);
+    const label = code + ' · ' + existing.name;
+    if (!changes.length) return { status: 'SAME', label, key: code };
+    return { status: 'CHANGE', label, key: code, changes, write: () => env.master.updateCharge(env.principal, code, input, env.requestId) };
+  },
+};
+
+// ---- Charge (no equivalent) --------------------------------------------------------------------
+
+const charge: SheetDef = {
+  key: 'charge', label: 'Charge', order: 99, permission: 'masterdata.manage', elevated: true,
+  description: 'Tidak diimpor: aplikasi baru tidak punya tabel yang setara (fungsinya sudah ada di Biaya Tambahan dan aturan layanan). File tetap dibaca agar Anda bisa melihat isinya.',
+  columns: [{ name: 'ID_Charge' }, { name: 'Layanan' }, { name: 'Satuan' }, { name: 'Qty' }, { name: 'Rasio' }, { name: 'Status' }],
+  ignored: [], example: [['CHG-001', 'Cak Kilat', 'Order', '1', '0,3', 'Aktif']],
+  unsupported: 'Tidak ada padanan di aplikasi baru; baris tidak diimpor.',
+  async plan(row) {
+    return { status: 'SKIP', label: [row.get('ID_Charge'), row.get('Layanan')].filter(Boolean).join(' · ') || 'Baris ' + row.line, message: 'Tidak diimpor — tidak ada padanan di aplikasi baru.' };
+  },
+};
+
+// ---- Charge_Rules_Config -> operating_hours + NIGHT threshold ----------------------------------
+
+const chargeRules: SheetDef = {
+  key: 'charge-rules', label: 'Aturan Jam Operasional (Charge_Rules_Config)', order: 5, permission: 'masterdata.manage', elevated: true, singleRow: false,
+  description: 'Jam buka/tutup, jam malam, dan ambang ongkir untuk biaya malam, per area.',
+  columns: [{ name: 'Area', note: 'Kode area. Boleh kosong bila hanya ada satu area.' }, { name: 'Jam_Buka' }, { name: 'Jam_Tutup' }, { name: 'Jam_Malam_Mulai' }, { name: 'Jam_Malam_Selesai' }, { name: 'Min_Ongkir_Malam', note: 'Ambang ongkir (Rupiah) untuk biaya malam' }],
+  ignored: ['ID_Config', 'Status'],
+  example: [['LMG', '07:00', '22:00', '18:00', '22:00', '15000']],
+  async plan(row, env) {
+    const area = await areaOf(row, env);
+    const [current] = await env.store.select().from(operatingHours).where(eq(operatingHours.areaId, area.id));
+    const values = { opens_at: clock(row, 'Jam_Buka') ?? current?.opensAt, closes_at: clock(row, 'Jam_Tutup') ?? current?.closesAt, night_starts_at: clock(row, 'Jam_Malam_Mulai') ?? current?.nightStartsAt, night_ends_at: clock(row, 'Jam_Malam_Selesai') ?? current?.nightEndsAt };
+    if (Object.values(values).some((value) => value === undefined)) throw new RowError('Isi Jam_Buka, Jam_Tutup, Jam_Malam_Mulai dan Jam_Malam_Selesai (area ini belum punya jam operasional)');
+    const hours = { opens_at: values.opens_at!, closes_at: values.closes_at!, night_starts_at: values.night_starts_at!, night_ends_at: values.night_ends_at! };
+    const threshold = money(row, 'Min_Ongkir_Malam');
+    if (threshold !== undefined && threshold > 100_000_000) throw new RowError('Min_Ongkir_Malam di luar batas');
+    const night = (await env.memo('charges', () => env.store.select().from(additionalCharges))).find((item) => item.code === 'NIGHT');
+    const hoursChanged = !current || current.opensAt !== hours.opens_at || current.closesAt !== hours.closes_at || current.nightStartsAt !== hours.night_starts_at || current.nightEndsAt !== hours.night_ends_at;
+    const thresholdChanged = threshold !== undefined && night !== undefined && night.thresholdAmount !== threshold;
+    const changes = diff([['Jam buka', current?.opensAt, hours.opens_at], ['Jam tutup', current?.closesAt, hours.closes_at], ['Malam mulai', current?.nightStartsAt, hours.night_starts_at], ['Malam selesai', current?.nightEndsAt, hours.night_ends_at], ['Ambang ongkir malam', night?.thresholdAmount, thresholdChanged ? threshold : night?.thresholdAmount]]);
+    const label = area.code + ' · ' + area.name;
+    if (!changes.length) return { status: 'SAME', label, key: area.id };
+    return {
+      status: 'CHANGE', label, key: area.id, changes,
+      write: async () => {
+        if (hoursChanged) await env.master.setOperatingHours(env.principal, area.id, hours, env.requestId);
+        if (thresholdChanged) await env.master.updateCharge(env.principal, 'NIGHT', { threshold_amount: threshold! }, env.requestId);
+      },
+    };
+  },
+};
+
+// ---- System_Config -> geofence_configs ---------------------------------------------------------
+
+const systemConfig: SheetDef = {
+  key: 'system-config', label: 'Titik Pusat & Geofence (System_Config)', order: 6, permission: 'masterdata.manage', elevated: true,
+  description: 'Titik pusat dan radius absensi per area. Geofence_Status "Aktif" diperlakukan sebagai geofence diwajibkan (asumsi).',
+  columns: [{ name: 'Area', note: 'Kode area. Boleh kosong bila hanya ada satu area.' }, { name: 'Nama_Pusat', required: true }, { name: 'Latitude_Pusat', required: true }, { name: 'Longitude_Pusat', required: true }, { name: 'Radius_Maksimal_Meter', required: true, note: '50 – 100000' }, { name: 'Geofence_Status', note: 'Aktif = wajib berada dalam radius' }],
+  ignored: ['ID_Config', 'Keterangan'],
+  example: [['LMG', 'Pusat Lamongan', '-7,1187', '112,4170', '5000', 'Aktif']],
+  async plan(row, env) {
+    const area = await areaOf(row, env);
+    const [current] = await env.store.select().from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, area.id), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));
+    const enforced = status(row, 'Geofence_Status');
+    const input = parseWith(geofenceSchema, { name: row.get('Nama_Pusat'), latitude: decimal(row, 'Latitude_Pusat', true), longitude: decimal(row, 'Longitude_Pusat', true), radius_m: money(row, 'Radius_Maksimal_Meter', true), enforced: enforced === undefined ? (current?.enforced ?? true) : enforced === 'ACTIVE' }, { name: 'Nama_Pusat', latitude: 'Latitude_Pusat', longitude: 'Longitude_Pusat', radius_m: 'Radius_Maksimal_Meter', enforced: 'Geofence_Status' });
+    const label = area.code + ' · ' + input.name;
+    const next = { name: input.name, lat: input.latitude.toFixed(6), lng: input.longitude.toFixed(6), radius: input.radius_m, enforced: input.enforced };
+    if (!current) return { status: 'NEW', label, key: area.id, changes: created([['Pusat', next.name], ['Koordinat', next.lat + ', ' + next.lng], ['Radius', next.radius + ' m'], ['Diwajibkan', next.enforced ? 'ya' : 'tidak']]), write: () => env.master.setGeofence(env.principal, area.id, input, env.requestId) };
+    const changes = diff([['Nama', current.name, next.name], ['Latitude', Number(current.latitude).toFixed(6), next.lat], ['Longitude', Number(current.longitude).toFixed(6), next.lng], ['Radius (m)', current.radiusM, next.radius], ['Diwajibkan', current.enforced ? 'ya' : 'tidak', next.enforced ? 'ya' : 'tidak']]);
+    if (!changes.length) return { status: 'SAME', label, key: area.id };
+    return { status: 'CHANGE', label, key: area.id, changes, write: () => env.master.setGeofence(env.principal, area.id, input, env.requestId) };
+  },
+};
+
+// ---- Produk -> products ------------------------------------------------------------------------
+
+function productTypeOf(raw: string): 'FOOD' | 'DRINK' | 'GOODS' | 'SERVICE' {
+  const value = raw.trim().toLowerCase();
+  if (!value) return 'GOODS';
+  if (['food', 'makanan', 'makan'].includes(value)) return 'FOOD';
+  if (['drink', 'minuman', 'minum'].includes(value)) return 'DRINK';
+  if (['goods', 'shop', 'toko', 'barang'].includes(value)) return 'GOODS';
+  if (['service', 'jasa', 'layanan'].includes(value)) return 'SERVICE';
+  throw new RowError('Tipe "' + raw + '" tidak dikenal (gunakan FOOD, DRINK, GOODS/SHOP atau SERVICE)');
+}
+
+const produk: SheetDef = {
+  key: 'produk', label: 'Produk', order: 8, permission: 'catalog.manage', elevated: false,
+  description: 'Katalog produk untuk form order driver. Dicocokkan lewat nama produk.',
+  columns: [{ name: 'Nama_Produk', required: true }, { name: 'Tipe', note: 'FOOD / DRINK / GOODS (SHOP) / SERVICE' }, { name: 'Kategori' }, { name: 'SKU' }, { name: 'Satuan', note: 'Default Pcs' }, { name: 'Harga', required: true }, { name: 'Deskripsi' }, { name: 'Status', note: 'Aktif / Nonaktif' }, { name: 'Urutan' }],
+  ignored: ['ID_Produk', 'Created_At', 'Updated_At'],
+  example: [['Nasi Goreng Spesial', 'FOOD', 'Makanan', 'NG-01', 'Porsi', '18000', '', 'Aktif', '1']],
+  async plan(row, env) {
+    const wanted = productSchema.safeParse({
+      name: row.get('Nama_Produk'), product_type: productTypeOf(row.get('Tipe')), category: blankToUndefined(row.get('Kategori')), sku: blankToUndefined(row.get('SKU')), unit: blankToUndefined(row.get('Satuan')) ?? 'Pcs',
+      price: money(row, 'Harga', true), description: blankToUndefined(row.get('Deskripsi')), sort_order: money(row, 'Urutan') ?? 0, status: status(row) ?? 'ACTIVE',
+    });
+    if (!wanted.success) throw new RowError([...new Set(wanted.error.issues.map((issue) => issueText(issue, { name: 'Nama_Produk', product_type: 'Tipe', category: 'Kategori', sku: 'SKU', unit: 'Satuan', price: 'Harga', description: 'Deskripsi', sort_order: 'Urutan', status: 'Status' })))].join('; '));
+    const input = wanted.data;
+    const key = normalizeName(input.name);
+    const map = await env.memo('products', async () => new Map((await env.store.select().from(products).where(isNull(products.deletedAt))).map((item) => [item.nameNormalized, item])));
+    const existing = map.get(key);
+    if (!existing) return { status: 'NEW', label: input.name, key, changes: created([['Harga', idr(input.price)], ['Tipe', input.product_type], ['Kategori', input.category], ['Status', input.status]]), write: () => env.catalog.createProduct(env.principal, input, env.requestId) };
+    // A blank cell keeps the stored value, except Status and Urutan which have their own defaults above.
+    const update: Partial<z.infer<typeof productSchema>> = {};
+    if (input.name !== existing.name) update.name = input.name;
+    if (input.product_type !== existing.productType) update.product_type = input.product_type;
+    if (row.get('Kategori') && input.category !== (existing.category ?? undefined)) update.category = input.category;
+    if (row.get('SKU') && input.sku !== (existing.sku ?? undefined)) update.sku = input.sku;
+    if (row.get('Satuan') && input.unit !== existing.unit) update.unit = input.unit;
+    if (input.price !== existing.price) update.price = input.price;
+    if (row.get('Deskripsi') && input.description !== (existing.description ?? undefined)) update.description = input.description;
+    if (input.sort_order !== existing.sortOrder && row.get('Urutan')) update.sort_order = input.sort_order;
+    if (row.get('Status') && input.status !== existing.status) update.status = input.status;
+    const changes = diff([['Nama', existing.name, update.name ?? existing.name], ['Tipe', existing.productType, update.product_type ?? existing.productType], ['Kategori', existing.category, update.category ?? existing.category], ['SKU', existing.sku, update.sku ?? existing.sku], ['Satuan', existing.unit, update.unit ?? existing.unit], ['Harga', idr(existing.price), idr(update.price ?? existing.price)], ['Deskripsi', existing.description, update.description ?? existing.description], ['Urutan', existing.sortOrder, update.sort_order ?? existing.sortOrder], ['Status', existing.status, update.status ?? existing.status]]);
+    if (!changes.length) return { status: 'SAME', label: existing.name, key };
+    return { status: 'CHANGE', label: existing.name, key, changes, write: () => env.catalog.updateProduct(env.principal, existing.id, update, env.requestId) };
+  },
+};
+
+// ---- Outlet_Toko -> outlets --------------------------------------------------------------------
+
+const outlet: SheetDef = {
+  key: 'outlet', label: 'Outlet / Toko', order: 7, permission: 'catalog.manage', elevated: false,
+  description: 'Daftar outlet/toko untuk lokasi jemput. Dicocokkan lewat area + nama.',
+  columns: [{ name: 'Area', note: 'Kode area. Boleh kosong bila hanya ada satu area.' }, { name: 'Nama', required: true }, { name: 'Jenis_Layanan', note: 'mis. FOOD atau SHOP' }, { name: 'Alamat', required: true }, { name: 'Latitude' }, { name: 'Longitude' }, { name: 'Maps_URL' }, { name: 'Region_Ongkir' }, { name: 'Status', note: 'Aktif / Nonaktif' }],
+  ignored: ['ID_Outlet_Toko', 'Nama_Normalized', 'Created_At', 'Updated_At'],
+  example: [['LMG', 'Warung Bu Tini', 'FOOD', 'Jl. Veteran No. 12, Lamongan', '-7,1180', '112,4170', 'https://maps.google.com/?q=-7.118,112.417', 'Lamongan Kota', 'Aktif']],
+  async plan(row, env) {
+    const area = await areaOf(row, env);
+    const lat = decimal(row, 'Latitude'); const lng = decimal(row, 'Longitude');
+    const input = parseWith(outletCreateSchema, {
+      area_id: area.id, name: row.get('Nama'), service_family: blankToUndefined(row.get('Jenis_Layanan')), address: row.get('Alamat'), region_name: blankToUndefined(row.get('Region_Ongkir')),
+      ...(lat === undefined ? {} : { latitude: lat }), ...(lng === undefined ? {} : { longitude: lng }), ...(row.get('Maps_URL') ? { maps_url: row.get('Maps_URL') } : {}),
+    }, { name: 'Nama', service_family: 'Jenis_Layanan', address: 'Alamat', region_name: 'Region_Ongkir', latitude: 'Latitude', longitude: 'Longitude', maps_url: 'Maps_URL' });
+    const wantedStatus = status(row);
+    const key = area.id + '|' + normalizeName(input.name);
+    const label = area.code + ' · ' + input.name;
+    const map = await env.memo('outlets', async () => new Map((await env.store.select().from(outlets).where(isNull(outlets.deletedAt))).map((item) => [item.areaId + '|' + item.nameNormalized, item])));
+    const existing = map.get(key);
+    if (!existing) {
+      return {
+        status: 'NEW', label, key, changes: created([['Alamat', input.address], ['Region ongkir', input.region_name], ['Status', wantedStatus ?? 'ACTIVE']]),
+        write: async () => {
+          const made = await env.catalog.createOutlet(env.principal, input, env.requestId);
+          if (wantedStatus === 'INACTIVE') await env.catalog.updateOutlet(env.principal, made.id, { status: 'INACTIVE' }, env.requestId);
+        },
+      };
+    }
+    const update: Record<string, unknown> = {};
+    if (input.name !== existing.name) update.name = input.name;
+    if (input.address !== existing.address) update.address = input.address;
+    if (row.get('Jenis_Layanan') && input.service_family !== (existing.serviceFamily ?? undefined)) update.service_family = input.service_family;
+    if (row.get('Region_Ongkir') && input.region_name !== (existing.regionName ?? undefined)) update.region_name = input.region_name;
+    if (lat !== undefined && lng !== undefined && (existing.latitude === null || !sameNumber(lat, Number(existing.latitude)) || !sameNumber(lng, Number(existing.longitude)))) { update.latitude = lat; update.longitude = lng; }
+    if (row.get('Maps_URL') && input.maps_url !== (existing.mapsUrl ?? undefined)) update.maps_url = input.maps_url;
+    if (wantedStatus !== undefined && wantedStatus !== existing.status) update.status = wantedStatus;
+    const changes = diff([['Nama', existing.name, update.name ?? existing.name], ['Alamat', existing.address, update.address ?? existing.address], ['Jenis', existing.serviceFamily, update.service_family ?? existing.serviceFamily], ['Region ongkir', existing.regionName, update.region_name ?? existing.regionName], ['Koordinat', existing.latitude === null ? null : Number(existing.latitude).toFixed(6) + ', ' + Number(existing.longitude).toFixed(6), update.latitude === undefined ? (existing.latitude === null ? null : Number(existing.latitude).toFixed(6) + ', ' + Number(existing.longitude).toFixed(6)) : (update.latitude as number).toFixed(6) + ', ' + (update.longitude as number).toFixed(6)], ['Maps', existing.mapsUrl, update.maps_url ?? existing.mapsUrl], ['Status', existing.status, update.status ?? existing.status]]);
+    if (!changes.length) return { status: 'SAME', label, key };
+    return { status: 'CHANGE', label, key, changes, write: () => env.catalog.updateOutlet(env.principal, existing.id, update, env.requestId) };
+  },
+};
+
+// ---- Loyalty_Config -> reward_rules (FREE_SHIPPING_LOYALTY) ------------------------------------
+
+const loyalty: SheetDef = {
+  key: 'loyalty', label: 'Loyalty Pelanggan (Loyalty_Config)', order: 9, permission: 'masterdata.manage', elevated: true, singleRow: true,
+  description: 'Program gratis ongkir untuk pelanggan setia. Hanya satu program; bila ada beberapa baris, baris aktif terakhir yang dipakai.',
+  columns: [{ name: 'Nama_Program' }, { name: 'Min_Transaksi', required: true }, { name: 'Rentang_Hari', required: true }, { name: 'Persen_Reward', required: true, note: 'Persen, 0–100' }, { name: 'Minimal_Kelipatan', note: 'Pembulatan reward (Rupiah)' }, { name: 'Status', note: 'Aktif / Nonaktif' }],
+  ignored: ['ID_Config', 'No_WA_Admin', 'Template_Pesan_Klaim'],
+  example: [['Gratis Ongkir Pelanggan Setia', '10', '90', '10', '1000', 'Aktif']],
+  async plan(row, env) {
+    const [rule] = await env.store.select().from(rewardRules).where(eq(rewardRules.code, 'FREE_SHIPPING_LOYALTY'));
+    if (!rule) throw new RowError('Program loyalty belum tersedia di aplikasi');
+    const input = parseWith(loyaltySchema, {
+      name: row.get('Nama_Program') || rule.name, min_orders: money(row, 'Min_Transaksi', true), window_days: money(row, 'Rentang_Hari', true), reward_percent: decimal(row, 'Persen_Reward', true),
+      round_to: money(row, 'Minimal_Kelipatan') ?? rule.roundTo, validity_days: rule.validityDays, status: status(row) ?? (rule.status as 'ACTIVE' | 'INACTIVE'),
+    }, { name: 'Nama_Program', min_orders: 'Min_Transaksi', window_days: 'Rentang_Hari', reward_percent: 'Persen_Reward', round_to: 'Minimal_Kelipatan', status: 'Status' });
+    const changes = diff([['Nama', rule.name, input.name], ['Min transaksi', rule.minOrders, input.min_orders], ['Rentang hari', rule.windowDays, input.window_days], ['Persen reward', Number(rule.rewardPercent), input.reward_percent], ['Kelipatan', rule.roundTo, input.round_to], ['Status', rule.status, input.status]]);
+    if (!changes.length) return { status: 'SAME', label: input.name };
+    return { status: 'CHANGE', label: input.name, changes, write: () => env.insights.setLoyalty(env.principal, input, env.requestId) };
+  },
+};
+
+// ---- Driver_Rewards -> driver_reward_levels ----------------------------------------------------
+
+const driverRewards: SheetDef = {
+  key: 'driver-rewards', label: 'Reward Driver (Driver_Rewards)', order: 10, permission: 'finance.rules.manage', elevated: true,
+  description: 'Level reward driver. Dicocokkan lewat nama level.',
+  columns: [{ name: 'Nama_Level', required: true }, { name: 'Min_Transaksi', note: 'Jumlah order minimum' }, { name: 'Min_Total_Ongkir', note: 'Total ongkir minimum (Rupiah)' }, { name: 'Persen_Reward', required: true, note: 'Persen, 0–100' }, { name: 'Status', note: 'Aktif / Nonaktif' }],
+  ignored: ['ID_Reward'],
+  example: [['Level 2', '6', '0', '5', 'Aktif'], ['Level 3', '0', '150000', '8', 'Aktif']],
+  async plan(row, env) {
+    const levels = await env.memo('levels', () => env.store.select().from(driverRewardLevels).where(isNull(driverRewardLevels.deletedAt)));
+    const name = row.get('Nama_Level');
+    const existing = levels.find((item) => normalizeName(item.name) === normalizeName(name));
+    const input = parseWith(rewardLevelSchema, { name, min_orders: money(row, 'Min_Transaksi') ?? 0, min_delivery_total: money(row, 'Min_Total_Ongkir') ?? 0, reward_percent: decimal(row, 'Persen_Reward', true), status: status(row) ?? (existing?.status as 'ACTIVE' | 'INACTIVE' | undefined) ?? 'ACTIVE' },
+      { name: 'Nama_Level', min_orders: 'Min_Transaksi', min_delivery_total: 'Min_Total_Ongkir', reward_percent: 'Persen_Reward', status: 'Status' });
+    const key = normalizeName(name);
+    if (!existing) return { status: 'NEW', label: name, key, changes: created([['Min transaksi', input.min_orders], ['Min total ongkir', idr(input.min_delivery_total)], ['Persen', input.reward_percent], ['Status', input.status]]), write: () => env.finance.saveRewardLevel(env.principal, null, input, env.requestId) };
+    const changes = diff([['Nama', existing.name, input.name], ['Min transaksi', existing.minOrders, input.min_orders], ['Min total ongkir', idr(existing.minDeliveryTotal), idr(input.min_delivery_total)], ['Persen', Number(existing.rewardPercent), input.reward_percent], ['Status', existing.status, input.status]]);
+    if (!changes.length) return { status: 'SAME', label: name, key };
+    return { status: 'CHANGE', label: name, key, changes, write: () => env.finance.saveRewardLevel(env.principal, existing.id, input, env.requestId) };
+  },
+};
+
+// ---- Fin_*_Config -> driver_fee_rules ----------------------------------------------------------
+
+type FeeInput = z.infer<typeof feeRuleSchema>;
+function feeSheet(config: {
+  key: string; label: string; order: number; description: string; code: 'DAILY_DUES' | 'DAILY_PENALTY' | 'BPJSTK_DAILY'; columns: Column[]; example: string[][];
+  read(row: Row): { amount: number; min_orders?: number; min_delivery_total?: number };
+}): SheetDef {
+  return {
+    key: config.key, label: config.label, order: config.order, description: config.description, permission: 'finance.rules.manage', elevated: true, singleRow: true,
+    columns: [...config.columns, { name: 'Status', note: 'Aktif / Nonaktif' }], ignored: ['ID_Config', 'Keterangan'], example: config.example,
+    async plan(row, env) {
+      const rules = await env.store.select().from(driverFeeRules);
+      const current = rules.find((item) => item.code === config.code);
+      if (!current) throw new RowError('Aturan ' + config.code + ' belum tersedia di aplikasi');
+      const values = config.read(row);
+      const wanted = status(row) ?? (current.status as 'ACTIVE' | 'INACTIVE');
+      if (values.amount < 0 || values.amount > 10_000_000) throw new RowError('Nominal di luar batas (0 – 10.000.000)');
+      const pairs: Change[] = [['Nominal', idr(current.amount), idr(values.amount)], ['Status', current.status, wanted]];
+      if (config.code === 'DAILY_PENALTY') { pairs.push(['Min order', current.minOrders, values.min_orders], ['Min ongkir', idr(current.minDeliveryTotal ?? 0), idr(values.min_delivery_total ?? 0)]); }
+      const changes = diff(pairs);
+      const label = config.label;
+      if (!changes.length) return { status: 'SAME', label };
+      return {
+        status: 'CHANGE', label, changes,
+        write: async () => {
+          // updateFees takes all three rules at once, so start from what is stored now.
+          const stored = new Map((await env.store.select().from(driverFeeRules)).map((item) => [item.code, item]));
+          const pick = (code: 'DAILY_DUES' | 'DAILY_PENALTY' | 'BPJSTK_DAILY') => stored.get(code)!;
+          const input: FeeInput = {
+            DAILY_DUES: { amount: pick('DAILY_DUES').amount, status: pick('DAILY_DUES').status as 'ACTIVE' | 'INACTIVE' },
+            DAILY_PENALTY: { amount: pick('DAILY_PENALTY').amount, status: pick('DAILY_PENALTY').status as 'ACTIVE' | 'INACTIVE', min_orders: pick('DAILY_PENALTY').minOrders ?? 0, min_delivery_total: pick('DAILY_PENALTY').minDeliveryTotal ?? 0 },
+            BPJSTK_DAILY: { amount: pick('BPJSTK_DAILY').amount, status: pick('BPJSTK_DAILY').status as 'ACTIVE' | 'INACTIVE' },
+          };
+          if (config.code === 'DAILY_PENALTY') input.DAILY_PENALTY = { amount: values.amount, status: wanted, min_orders: values.min_orders ?? input.DAILY_PENALTY.min_orders, min_delivery_total: values.min_delivery_total ?? input.DAILY_PENALTY.min_delivery_total };
+          else input[config.code] = { amount: values.amount, status: wanted };
+          feeRuleSchema.parse(input);
+          await env.finance.updateFees(env.principal, input, env.requestId);
+        },
+      };
+    },
+  };
+}
+
+const finIuran = feeSheet({
+  key: 'fin-iuran', label: 'Iuran Harian Driver (Fin_Iuran_Config)', order: 11, code: 'DAILY_DUES', description: 'Nominal iuran harian driver.',
+  columns: [{ name: 'Nominal_Iuran', required: true, note: 'Rupiah per hari' }], example: [['5000', 'Aktif']],
+  read: (row) => ({ amount: money(row, 'Nominal_Iuran', true)! }),
+});
+const finDenda = feeSheet({
+  key: 'fin-denda', label: 'Denda Harian Driver (Fin_Denda_Config)', order: 12, code: 'DAILY_PENALTY', description: 'Denda dikenakan bila order dan omset harian di bawah target.',
+  columns: [{ name: 'Min_Order', required: true, note: 'Target jumlah order' }, { name: 'Min_Ongkir', required: true, note: 'Target omset ongkir (Rupiah)' }, { name: 'Nominal_Denda', required: true }], example: [['6', '60000', '10000', 'Aktif']],
+  read: (row) => ({ amount: money(row, 'Nominal_Denda', true)!, min_orders: money(row, 'Min_Order', true)!, min_delivery_total: money(row, 'Min_Ongkir', true)! }),
+});
+const finBpjs = feeSheet({
+  key: 'fin-bpjstk', label: 'BPJS Ketenagakerjaan (Fin_BPJSTK_Config)', order: 13, code: 'BPJSTK_DAILY', description: 'Potongan BPJSTK harian untuk driver yang mengaktifkannya.',
+  columns: [{ name: 'Nominal_Harian', required: true, note: 'Rupiah per hari' }], example: [['1000', 'Aktif']],
+  read: (row) => ({ amount: money(row, 'Nominal_Harian', true)! }),
+});
+
+// ---- Rating_Config -> rating_configs -----------------------------------------------------------
+
+const rating: SheetDef = {
+  key: 'rating', label: 'Rating Driver (Rating_Config)', order: 14, permission: 'masterdata.manage', elevated: true, singleRow: true,
+  description: 'Periode dan bobot Rating 3 Poin. Total bobot harus 100.',
+  columns: [{ name: 'Periode_Hari', required: true, note: '7 – 365' }, { name: 'Bobot_Pelanggan', required: true }, { name: 'Bobot_Performa', required: true }, { name: 'Bobot_Profesionalitas', required: true }, { name: 'Target_Hari_ON_BID', required: true }, { name: 'Target_Order', required: true }, { name: 'Status', note: 'Aktif / Nonaktif' }],
+  ignored: ['ID_Config'],
+  example: [['30', '40', '35', '25', '20', '150', 'Aktif']],
+  async plan(row, env) {
+    const [current] = await env.store.select().from(ratingConfigs).limit(1);
+    const input = parseWith(ratingConfigSchema, {
+      period_days: money(row, 'Periode_Hari', true), weight_customer: money(row, 'Bobot_Pelanggan', true), weight_performance: money(row, 'Bobot_Performa', true), weight_professional: money(row, 'Bobot_Profesionalitas', true),
+      target_on_bid_days: money(row, 'Target_Hari_ON_BID', true), target_orders: money(row, 'Target_Order', true), status: status(row) ?? (current?.status as 'ACTIVE' | 'INACTIVE' | undefined) ?? 'ACTIVE',
+    }, { period_days: 'Periode_Hari', weight_customer: 'Bobot_Pelanggan', weight_performance: 'Bobot_Performa', weight_professional: 'Bobot_Profesionalitas', target_on_bid_days: 'Target_Hari_ON_BID', target_orders: 'Target_Order', status: 'Status' });
+    const total = input.weight_customer + input.weight_performance + input.weight_professional;
+    if (Math.abs(total - 100) > 1) throw new RowError('Total bobot harus 100 (sekarang ' + total + ')');
+    const label = 'Rating ' + input.period_days + ' hari';
+    if (!current) return { status: 'NEW', label, changes: created([['Bobot', input.weight_customer + '/' + input.weight_performance + '/' + input.weight_professional]]), write: () => env.insights.setConfig(env.principal, input, env.requestId) };
+    const changes = diff([['Periode (hari)', current.periodDays, input.period_days], ['Bobot pelanggan', current.weightCustomer, input.weight_customer], ['Bobot performa', current.weightPerformance, input.weight_performance], ['Bobot profesional', current.weightProfessional, input.weight_professional], ['Target hari ON BID', current.targetOnBidDays, input.target_on_bid_days], ['Target order', current.targetOrders, input.target_orders], ['Status', current.status, input.status]]);
+    if (!changes.length) return { status: 'SAME', label };
+    return { status: 'CHANGE', label, changes, write: () => env.insights.setConfig(env.principal, input, env.requestId) };
+  },
+};
+
+export const SHEETS: SheetDef[] = [layanan, biaya, rates, chargeRules, systemConfig, outlet, produk, loyalty, driverRewards, finIuran, finDenda, finBpjs, rating, charge].sort((a, b) => a.order - b.order);
+export const sheetByKey = (key: string): SheetDef | undefined => SHEETS.find((item) => item.key === key);
+export { headerKey };
