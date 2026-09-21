@@ -7,6 +7,7 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { CLAIM_STATUS, type Claim } from './driver-claims.js';
 import { DEPOSIT_STATUS, entryRow } from './driver-wallet.js';
 import { photoField } from './register.js';
+import { pageSize } from '../ui/paging.js';
 
 type DepositRow = {
   id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
@@ -65,7 +66,7 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=15' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('wallet', 'Tidak ada top-up', status === 'PENDING_REVIEW' ? 'Semua top-up sudah diverifikasi.' : 'Belum ada data pada status ini.'));
       for (const row of data) {
@@ -132,7 +133,7 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<ClaimRow[]>('admin/finance/claims?status=' + status + '&limit=15' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<ClaimRow[]>('admin/finance/claims?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('file', 'Tidak ada klaim', status === 'SUBMITTED' ? 'Semua klaim transfer sudah diproses.' : 'Belum ada data pada status ini.'));
       for (const row of data) {
@@ -192,7 +193,7 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
     if (!append) mount(list, skeleton(3));
     try {
       const q = search.value();
-      const { data, page } = await get<BalanceRow[]>('admin/finance/balances?limit=15' + (q ? '&q=' + encodeURIComponent(q) : '') + (negativeOnly ? '&negative_only=true' : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<BalanceRow[]>('admin/finance/balances?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (negativeOnly ? '&negative_only=true' : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('users', 'Driver tidak ditemukan', negativeOnly ? 'Tidak ada driver dengan saldo minus.' : 'Belum ada driver terverifikasi.'));
       for (const row of data) {

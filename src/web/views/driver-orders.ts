@@ -4,6 +4,7 @@ import { badge, button, emptyState, errorState, skeleton, withBusy } from '../ui
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { pageSize } from '../ui/paging.js';
 
 export type OrderRow = {
   id: string; order_code: string; status: string; next_progress: string | null; customer_name: string; destination: { address: string; region_name: string | null }; total_amount: number;
@@ -33,7 +34,7 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<OrderRow[]>('driver/orders?limit=15&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<OrderRow[]>('driver/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum ada order aktif' : 'Belum ada riwayat', scope === 'active' ? 'Ketuk tombol + untuk membuat order baru.' : 'Order yang selesai atau dibatalkan tampil di sini.', scope === 'active' ? button('Order baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') }) : undefined));
       for (const row of data) list.append(orderCard(row, (id) => navigate('/order/' + id)));

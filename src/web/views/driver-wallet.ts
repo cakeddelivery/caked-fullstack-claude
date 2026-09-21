@@ -6,6 +6,7 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
 import { photoField } from './register.js';
+import { pageSize } from '../ui/paging.js';
 
 type Wallet = {
   balance: number; blocked: boolean; business_date: string; bid_status: string;
@@ -64,7 +65,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
   async function loadList(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const query = '?limit=15' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const query = '?limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
       let page: PageInfo | null;
       if (tab === 'ledger') {
         const result = await get<Entry[]>('driver/wallet/ledger' + query);

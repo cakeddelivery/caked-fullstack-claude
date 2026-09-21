@@ -3,6 +3,7 @@ import { get, type PageInfo } from '../ui/api.js';
 import { badge, button, emptyState, errorState, field, progressBar, skeleton, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
 
 type Customer = {
   id: string; name: string; whatsapp_number: string; created_at: string; completed_orders: number; last_order_at: string | null;
@@ -23,7 +24,7 @@ export function renderAdminCustomers(host: HTMLElement, _app: AppContext): void 
     if (!append) mount(list, skeleton(3));
     try {
       const q = search.value();
-      const { data, page } = await get<Customer[]>('admin/customers?limit=15' + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<Customer[]>('admin/customers?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('users', 'Pelanggan tidak ditemukan', q ? 'Coba kata kunci lain.' : 'Pelanggan muncul otomatis saat driver membuat order.'));
       for (const row of data) {

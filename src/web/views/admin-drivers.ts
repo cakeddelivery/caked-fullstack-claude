@@ -4,6 +4,7 @@ import { badge, button, card, confirmDialog, emptyState, errorState, field, form
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
 
 type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string };
 type Area = { id: string; code: string; name: string; status: string };
@@ -108,7 +109,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=15' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('users', 'Tidak ada pendaftaran', status === 'PENDING' ? 'Belum ada pendaftar yang menunggu verifikasi.' : 'Belum ada data pada status ini.'));
       for (const row of data) {
@@ -183,7 +184,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     if (!append) mount(list, skeleton(3));
     try {
       const q = search.value();
-      const { data, page } = await get<DriverRow[]>('admin/drivers?limit=15' + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('users', 'Driver tidak ditemukan', q ? 'Coba kata kunci lain.' : 'Belum ada driver terdaftar. Setujui pendaftaran untuk menambahkan driver.'));
       for (const row of data) {

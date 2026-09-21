@@ -22,6 +22,9 @@ const envSchema = z.object({
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   AI_PARSER_MODEL: z.string().min(3).default('claude-haiku-4-5-20251001'),
+  MAP_TILE_URL: z.string().url().default('https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
+  MAP_TILE_ATTRIBUTION: z.string().min(3).max(300).default('&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'),
+  MAP_TILE_MAX_ZOOM: z.coerce.number().int().min(1).max(22).default(19),
 });
 
 export interface Config {
@@ -49,6 +52,8 @@ export interface Config {
   /** True behind a reverse proxy (Caddy) so rate limits and audit use the real client address. */
   trustProxy?: boolean;
   aiParserModel?: string;
+  /** Raster tile template for the Live Tracking map. Defaults to the public OpenStreetMap server; switch to a hosted tile service or your own tiles for heavy use. */
+  map?: { tileUrl: string; attribution: string; maxZoom: number };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -87,5 +92,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: value.TRUST_PROXY === 'true',
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
     aiParserModel: value.AI_PARSER_MODEL,
+    map: { tileUrl: value.MAP_TILE_URL, attribution: value.MAP_TILE_ATTRIBUTION, maxZoom: value.MAP_TILE_MAX_ZOOM },
   };
 }

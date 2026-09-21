@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { areas, driverLocations, drivers, driverStatusEvents, geofenceConfigs, orders, outlets, products, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
@@ -24,7 +25,7 @@ const liveQuery = z.object({ area_id: z.string().uuid().optional(), q: z.string(
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 const minutesSince = (from: Date, now: Date) => Math.max(0, Math.floor((now.getTime() - from.getTime()) / 60_000));
 
-export function createOperationsService(db: Database) {
+export function createOperationsService(db: Database, config?: Pick<Config, 'map'>) {
   const read = (principal: Principal) => authorize(db, principal.userId, principal.sessionId, 'operations.read');
 
   return {
@@ -97,6 +98,7 @@ export function createOperationsService(db: Database) {
       const [fence] = areaId ? await db.select().from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt))) : [];
       return {
         generated_at: now, refresh_seconds: 30, stale_after_seconds: STALE_AFTER_SECONDS, areas: areaList,
+        map: config?.map ? { tile_url: config.map.tileUrl, attribution: config.map.attribution, max_zoom: config.map.maxZoom } : null,
         center: fence ? { name: fence.name, latitude: Number(fence.latitude), longitude: Number(fence.longitude), radius_m: fence.radiusM } : null,
         counts: {
           on_bid: view.filter((row) => row.bid_status === 'ON_BID').length, stay: view.filter((row) => row.operational_state === 'STAY').length, on_progress: view.filter((row) => row.operational_state === 'ON_PROGRESS').length,
@@ -151,8 +153,8 @@ export function createOperationsService(db: Database) {
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
-export function registerOperationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
-  const service = createOperationsService(db);
+export function registerOperationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate, config?: Pick<Config, 'map'>) {
+  const service = createOperationsService(db, config);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   app.post('/api/v1/driver/location', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => envelope(request, await service.reportLocation(await authenticate(request), locationSchema.parse(request.body))));
   app.get('/api/v1/admin/operations/live', async (request) => envelope(request, await service.live(await authenticate(request), liveQuery.parse(request.query))));

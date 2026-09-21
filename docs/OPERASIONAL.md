@@ -20,10 +20,12 @@ Catatan cara kerja:
 - Driver melihat catatan di Beranda: lokasi dibagikan ke admin operasional selama ON BID atau BREAK.
 - Keterbatasan: tanpa aplikasi native, posisi tidak terkirim saat layar mati atau aplikasi ditutup. Untuk pelacakan terus-menerus perlu aplikasi Android (di luar cakupan saat ini).
 
-## Denah dan penyedia peta
-Denah saat ini digambar sendiri (SVG, tanpa layanan peta): jarak asli dari titik pusat area, batas geofence, dan pin per driver. Setiap driver punya tautan **Buka di peta** (Google Maps, tanpa API dan tanpa biaya).
+## Peta (MapLibre + OpenStreetMap)
+Live Tracking memakai **MapLibre GL JS** (BSD-3, disalin ke `public/vendor/maplibre` lewat `npm run vendor:maplibre`, tidak memakai CDN) dengan ubin raster dari `MAP_TILE_URL` (bawaan `https://tile.openstreetmap.org/{z}/{x}/{y}.png`). CSP hanya membuka origin ubin itu untuk gambar dan permintaan ubin; skrip pihak ketiga tetap dilarang. Bila pustaka atau WebGL tidak bisa dimuat, halaman jatuh ke denah SVG (jarak asli dari titik pusat).
 
-Peta jalan sungguhan menunggu keputusan penyedia peta:
+**Kebijakan ubin OSM:** server publik OSM untuk pemakaian ringan (beberapa admin), wajib atribusi (sudah tampil), tanpa jaminan layanan, dan bisa memblokir pemakaian berat. Sebelum ramai, ganti `MAP_TILE_URL` ke layanan ubin atau ubin sendiri tanpa mengubah kode.
+
+Perbandingan penyedia:
 
 | | Google Maps Platform | OpenStreetMap (MapLibre) |
 |---|---|---|

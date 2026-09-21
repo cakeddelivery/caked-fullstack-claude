@@ -50,7 +50,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const service = createAuthService(resources.db, config, messaging);
   const stepUp = createStepUpService(resources.db, config, messaging);
   const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
-  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:'], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  // Only the configured tile server is added, and only for images and tile requests: no script from any third party is ever allowed.
+  const tileOrigin = config.map ? new URL(config.map.tileUrl.replace(/\{[^}]+\}/g, '0')).origin : null;
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(tileOrigin ? [tileOrigin] : [])], connectSrc: ["'self'", ...(tileOrigin ? [tileOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cors, { origin: config.allowedOrigin });
   await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
   await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false });
@@ -150,7 +152,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMessagingRoutes(app, messaging, authenticate);
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
-  registerOperationRoutes(app, resources.db, authenticate);
+  registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : disabledParser);
   registerParserRoutes(app, resources.db, orderParser, authenticate);

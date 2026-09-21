@@ -109,6 +109,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
 
   const isOwner = app.identity.roles.some((grant) => grant.role === 'OWNER');
   const ownerAccessHost = h('section', { class: 'ce-stack', id: 'owner-access' });
+  // The governance panel is long; it stays closed until the Owner opens it.
+  const ownerAccessFold = h('details', { class: 'ce-fold ce-fold-card' }, h('summary', null, 'Akses Owner: persetujuan dan perubahan peran'), ownerAccessHost);
   const ownerAccess = createOwnerAccess(ownerAccessHost, () => credentials.token, () => { void app.logout(); });
 
   const router = createRouter(
@@ -131,7 +133,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/master/ongkir': guarded('/master/ongkir', 'masterdata.read', () => renderAdminMaster(body, app)),
       '/profil': guarded('/profil', undefined, () => {
         const accountHost = h('div', { class: 'ce-stack' });
-        mount(body, accountHost, isOwner ? ownerAccessHost : null);
+        mount(body, accountHost, isOwner ? ownerAccessFold : null);
         renderAccount(accountHost, app);
         if (isOwner) ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
       }),

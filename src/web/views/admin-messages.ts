@@ -3,6 +3,7 @@ import { get, post, type PageInfo } from '../ui/api.js';
 import { badge, button, emptyState, errorState, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
 
 type Message = { id: string; kind: string; recipient: string; status: 'PENDING' | 'SENT' | 'FAILED' | 'EXPIRED'; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null; can_retry: boolean };
 
@@ -24,7 +25,7 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<Message[]>('admin/notifications?status=' + status + '&limit=20' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<Message[]>('admin/notifications?status=' + status + '&limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('bell', 'Tidak ada pesan', status === 'FAILED' ? 'Tidak ada pesan gagal. Semua terkirim dengan baik.' : 'Belum ada pesan pada status ini.'));
       for (const row of data) {

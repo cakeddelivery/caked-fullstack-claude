@@ -4,6 +4,7 @@ import { badge, button, emptyState, errorState, field, skeleton, withBusy, type 
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { clock } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
 
 type Row = {
   id: string; type: 'CHECK_IN' | 'CHECK_OUT'; business_date: string; occurred_at: string; photo_file_id: string | null; geofence_status: string; distance_m: number | null;
@@ -26,7 +27,7 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<Row[]>('admin/attendance?limit=20&date=' + encodeURIComponent(date.value() || today) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<Row[]>('admin/attendance?limit=' + pageSize(20) + '&date=' + encodeURIComponent(date.value() || today) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('history', 'Belum ada absensi', 'Tidak ada catatan absensi pada tanggal ini.'));
       for (const row of data) {

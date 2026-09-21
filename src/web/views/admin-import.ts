@@ -90,16 +90,15 @@ function sheetCard(sheet: Sheet, index: number, onDone: () => void): HTMLElement
   upload.disabled = !sheet.allowed;
   const template = button('Unduh template', { icon: 'file', onClick: () => downloadTemplate(sheet) });
   const columns = sheet.columns.map((column) => column.name + (column.required ? '*' : '')).join(', ');
-  return h('article', { class: 'ce-list-item ce-import-card' },
-    h('div', null,
-      h('strong', null, index + 1 + '. ' + sheet.label),
-      h('small', null, sheet.description),
-      h('small', null, 'Kolom: ' + columns + (sheet.columns.some((column) => column.required) ? ' (* wajib)' : '')),
-      h('div', { class: 'ce-badges' },
-        !sheet.supported ? badge('Tidak diimpor', 'warning') : null,
-        !sheet.allowed ? badge('Tanpa izin', 'neutral') : null,
-        sheet.allowed && sheet.elevated && sheet.supported ? badge('Perlu verifikasi tambahan Owner', 'brand', 'shield') : null)),
-    h('div', { class: 'ce-import-actions' }, template, upload, input));
+  // One line per sheet on a phone; the details open on tap. On a wide screen everything starts open.
+  const phone = window.matchMedia('(max-width: 767px)').matches;
+  const flags = [!sheet.supported ? badge('Tidak diimpor', 'warning') : null, !sheet.allowed ? badge('Tanpa izin', 'neutral') : null, sheet.allowed && sheet.elevated && sheet.supported ? badge('Verifikasi Owner', 'brand', 'shield') : null];
+  return h('details', { class: 'ce-import-item', ...(phone ? {} : { open: true }) },
+    h('summary', null, h('strong', null, index + 1 + '. ' + sheet.label), h('span', { class: 'ce-badges' }, flags)),
+    h('div', { class: 'ce-import-body' },
+      h('p', { class: 'ce-muted' }, sheet.description),
+      h('p', { class: 'ce-muted' }, 'Kolom: ' + columns + (sheet.columns.some((column) => column.required) ? ' (* wajib)' : '')),
+      h('div', { class: 'ce-import-actions' }, template, upload, input)));
 }
 
 /** Bulk upload of legacy master data: download a template, upload the CSV, review the preview, then apply. */

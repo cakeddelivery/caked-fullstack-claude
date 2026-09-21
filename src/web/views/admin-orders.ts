@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { pageSize } from '../ui/paging.js';
 
 type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null }; total_amount: number; payment_method: string; payment_status: string;
@@ -108,7 +109,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const params = new URLSearchParams({ limit: '20' });
+      const params = new URLSearchParams({ limit: String(pageSize(20)) });
       if (status) params.set('status', status);
       if (search.value()) params.set('q', search.value());
       if (append && cursor) params.set('cursor', cursor);

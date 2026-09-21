@@ -4,6 +4,7 @@ import { badge, button, card, confirmDialog, emptyState, errorState, field, keyV
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
 
 type ChangeRow = {
   id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[]; submitted_at: string; reviewed_at: string | null; review_note: string | null;
@@ -69,7 +70,7 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=15' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('shield', 'Tidak ada permintaan', status === 'PENDING' ? 'Semua perubahan data sudah diverifikasi.' : 'Belum ada data pada status ini.'));
       for (const row of data) {
@@ -109,7 +110,7 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const tail = '&limit=15' + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const tail = '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
       let page: PageInfo | null;
       if (tab === 'scores') {
         const q = search.value();

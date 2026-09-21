@@ -3,6 +3,7 @@ import { get, patch, post, put, type PageInfo } from '../ui/api.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
 
 type Area = { id: string; code: string; name: string; status: string };
 type Tariff = { id: string; area_id: string; region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT'; amount: number; status: string };
@@ -83,7 +84,7 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const params = new URLSearchParams({ limit: '20', status });
+      const params = new URLSearchParams({ limit: String(pageSize(20)), status });
       if (search.value()) params.set('q', search.value());
       if (type.value()) params.set('tariff_type', type.value());
       if (append && cursor) params.set('cursor', cursor);

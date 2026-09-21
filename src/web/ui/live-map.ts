@@ -1,0 +1,116 @@
+/**
+ * Live Tracking map: MapLibre GL JS with raster tiles from the configured server (OpenStreetMap by default).
+ * The library is served from /vendor (never a CDN) and only loaded when the Live Tracking page opens.
+ */
+export type MapConfig = { tile_url: string; attribution: string; max_zoom: number };
+export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string };
+export type MapCenter = { name: string; latitude: number; longitude: number; radius_m: number } | null;
+export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recenter(): void; destroy(): void };
+
+// The slice of MapLibre this file uses. The library ships its own types, but it is loaded at run time from /vendor.
+type LngLat = [number, number];
+type Marker = { setLngLat(position: LngLat): Marker; addTo(map: MapLike): Marker; remove(): void; getElement(): HTMLElement; setPopup(popup: unknown): Marker };
+type MapLike = {
+  on(event: string, handler: () => void): void; addSource(id: string, source: unknown): void; addLayer(layer: unknown): void; getSource(id: string): { setData(data: unknown): void } | undefined;
+  fitBounds(bounds: [LngLat, LngLat], options: unknown): void; easeTo(options: unknown): void; resize(): void; remove(): void; addControl(control: unknown, position?: string): void;
+};
+type Library = {
+  Map: new (options: unknown) => MapLike; Marker: new (options: unknown) => Marker; Popup: new (options: unknown) => { setDOMContent(node: Node): unknown };
+  NavigationControl: new (options?: unknown) => unknown; ScaleControl: new (options?: unknown) => unknown;
+};
+
+const BASE = '/vendor/maplibre/';
+let loading: Promise<Library> | null = null;
+
+function loadLibrary(): Promise<Library> {
+  loading ??= (async () => {
+    if (!document.querySelector('link[data-maplibre]')) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet'; link.href = BASE + 'maplibre-gl.css'; link.setAttribute('data-maplibre', '');
+      document.head.appendChild(link);
+    }
+    const url = BASE + 'maplibre-gl.mjs';
+    const module = (await import(/* @vite-ignore */ url)) as { default?: Library } & Library;
+    return module.default ?? module;
+  })().catch((error: unknown) => { loading = null; throw error; });
+  return loading;
+}
+
+/** A circle of `radius` metres as a GeoJSON polygon, for the geofence outline. */
+function circle(centre: { latitude: number; longitude: number }, radius: number): unknown {
+  const points: LngLat[] = [];
+  const dLat = radius / 110_540; const dLng = radius / (111_320 * Math.cos((centre.latitude * Math.PI) / 180));
+  for (let step = 0; step <= 64; step += 1) { const angle = (step / 64) * 2 * Math.PI; points.push([centre.longitude + dLng * Math.cos(angle), centre.latitude + dLat * Math.sin(angle)]); }
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [points] } };
+}
+const EMPTY = { type: 'FeatureCollection', features: [] };
+
+/** Returns null when the library or WebGL is unavailable, so the caller can fall back to the plain plot. */
+export async function createLiveMap(host: HTMLElement, config: MapConfig): Promise<LiveMap | null> {
+  let lib: Library;
+  try { lib = await loadLibrary(); } catch { return null; }
+  let map: MapLike;
+  try {
+    map = new lib.Map({
+      container: host, center: [113.9, -0.8], zoom: 4, attributionControl: { compact: true }, cooperativeGestures: true,
+      style: { version: 8, sources: { tiles: { type: 'raster', tiles: [config.tile_url], tileSize: 256, maxzoom: config.max_zoom, attribution: config.attribution } }, layers: [{ id: 'tiles', type: 'raster', source: 'tiles' }] },
+    });
+  } catch { return null; }
+  map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+  map.addControl(new lib.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+  let ready = false; let framed = false; let latest: { pins: MapPin[]; center: MapCenter } = { pins: [], center: null };
+  const markers = new Map<string, Marker>();
+  map.on('load', () => {
+    ready = true;
+    map.addSource('fence', { type: 'geojson', data: EMPTY });
+    map.addLayer({ id: 'fence-fill', type: 'fill', source: 'fence', paint: { 'fill-color': '#6834a6', 'fill-opacity': 0.06 } });
+    map.addLayer({ id: 'fence-line', type: 'line', source: 'fence', paint: { 'line-color': '#6834a6', 'line-width': 2, 'line-dasharray': [3, 2] } });
+    apply();
+  });
+
+  function frame(): void {
+    const points: LngLat[] = latest.pins.map((pin) => [pin.longitude, pin.latitude]);
+    if (latest.center) points.push([latest.center.longitude, latest.center.latitude]);
+    if (!points.length) return;
+    if (points.length === 1) { map.easeTo({ center: points[0], zoom: 15, duration: 0 }); return; }
+    const lngs = points.map((point) => point[0]); const lats = points.map((point) => point[1]);
+    map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 56, maxZoom: 16, duration: 0 });
+  }
+
+  function apply(): void {
+    if (!ready) return;
+    map.getSource('fence')?.setData(latest.center && latest.center.radius_m > 0 ? circle(latest.center, latest.center.radius_m) : EMPTY);
+    const seen = new Set<string>();
+    for (const pin of latest.pins) {
+      seen.add(pin.id);
+      let marker = markers.get(pin.id);
+      if (!marker) {
+        const element = document.createElement('button');
+        element.type = 'button';
+        marker = new lib.Marker({ element }).setLngLat([pin.longitude, pin.latitude]).addTo(map);
+        markers.set(pin.id, marker);
+      }
+      const element = marker.getElement();
+      element.className = 'ce-map-pin ce-map-pin-' + pin.kind + (pin.stale ? ' is-stale' : '');
+      element.textContent = pin.text;
+      element.setAttribute('aria-label', pin.title + '. ' + pin.detail);
+      marker.setLngLat([pin.longitude, pin.latitude]);
+      const card = document.createElement('div'); card.className = 'ce-map-popup';
+      const name = document.createElement('strong'); name.textContent = pin.title;
+      const info = document.createElement('span'); info.textContent = pin.detail;
+      const link = document.createElement('a'); link.href = pin.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Buka di Google Maps';
+      card.append(name, info, link);
+      marker.setPopup(new lib.Popup({ offset: 20, closeButton: false }).setDOMContent(card));
+    }
+    for (const [id, marker] of markers) if (!seen.has(id)) { marker.remove(); markers.delete(id); }
+    // Frame once per data set; after that the admin's own pan and zoom are respected.
+    if (!framed && (latest.pins.length || latest.center)) { framed = true; frame(); }
+  }
+
+  return {
+    update(pins, center) { latest = { pins, center }; apply(); },
+    recenter() { frame(); },
+    destroy() { for (const marker of markers.values()) marker.remove(); markers.clear(); map.remove(); },
+  };
+}

@@ -3,6 +3,7 @@ import { get, patch, post, type PageInfo } from '../ui/api.js';
 import { badge, button, emptyState, errorState, field, formDialog, skeleton, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
 
 type Area = { id: string; name: string; status: string };
 type Outlet = { id: string; area_id: string; name: string; service_family: string | null; address: string; region_name: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; status: 'ACTIVE' | 'INACTIVE' };
@@ -58,7 +59,7 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
     if (!append) mount(list, skeleton(3));
     try {
       const q = search.value();
-      const { data, page } = await get<Outlet[]>('admin/outlets?status=' + status + '&limit=15' + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<Outlet[]>('admin/outlets?status=' + status + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('pin', 'Belum ada outlet', 'Outlet langganan mempercepat pengisian alamat jemput oleh driver.'));
       for (const row of data) {
@@ -118,7 +119,7 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
     if (!append) mount(list, skeleton(3));
     try {
       const q = search.value();
-      const { data, page } = await get<Product[]>('admin/products?status=' + status + '&limit=15' + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<Product[]>('admin/products?status=' + status + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('package', 'Belum ada produk', 'Produk katalog dipilih driver saat membuat order dan harganya dihitung server.'));
       for (const row of data) {
