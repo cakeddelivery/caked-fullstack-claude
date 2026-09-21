@@ -139,7 +139,7 @@ const rates: SheetDef = {
     const area = await areaOf(row, env);
     const region = row.get('Region'); const tariff = tariffOf(row.get('Tipe')); const amount = money(row, 'Ongkir', true)!;
     const key = regionKey(region);
-    const input = parseWith(setupChargeCreateSchema, { area_id: area.id, region_name: region, tariff_type: tariff, amount }, { region_name: 'Region', tariff_type: 'Tipe', amount: 'Ongkir' });
+    parseWith(setupChargeCreateSchema, { area_id: area.id, region_name: region, tariff_type: tariff, amount }, { region_name: 'Region', tariff_type: 'Tipe', amount: 'Ongkir' });
     if (!key) throw new RowError('Region tidak valid');
     const label = area.code + ' · ' + region + ' · ' + (tariff === 'LAMKOT' ? 'Lamkot' : 'No Lamkot');
     const current = await env.memo('setup', async () => new Map((await env.store.select().from(setupCharges).where(and(eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)))).map((item) => [item.areaId + '|' + item.regionKey + '|' + item.tariffType, item])));

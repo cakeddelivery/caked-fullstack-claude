@@ -27,13 +27,13 @@ export function parseCsv(input: string): CsvTable {
   const delimiter = detectDelimiter(firstLine);
 
   const records: CsvRow[] = [];
-  let cells: string[] = []; let cell = ''; let quoted = false; let touched = false; let line = 1; let recordLine = 1;
+  let cells: string[] = []; let cell = ''; let quoted = false; let line = 1; let recordLine = 1;
   const endCell = () => { cells.push(cell); cell = ''; };
   const endRecord = () => {
     endCell();
     // Excel and Sheets often export thousands of empty rows made only of separators (",,,"): they carry no data and must not count.
     if (cells.some((value) => value.trim() !== '')) records.push({ line: recordLine, cells });
-    cells = []; touched = false;
+    cells = [];
   };
 
   for (let index = 0; index < text.length; index += 1) {
@@ -44,14 +44,14 @@ export function parseCsv(input: string): CsvTable {
       } else { if (char === '\n') line += 1; cell += char; }
       continue;
     }
-    if (char === '"' && cell === '') { quoted = true; touched = true; continue; }
-    if (char === delimiter) { endCell(); touched = true; continue; }
+    if (char === '"' && cell === '') { quoted = true; continue; }
+    if (char === delimiter) { endCell(); continue; }
     if (char === '\r' || char === '\n') {
       if (char === '\r' && text[index + 1] === '\n') index += 1;
       endRecord(); line += 1; recordLine = line;
       continue;
     }
-    cell += char; touched = true;
+    cell += char;
   }
   if (quoted) throw new AppError(400, 'IMPORT_MALFORMED', 'Tanda kutip pada file tidak berpasangan. Periksa kembali file CSV.');
   if (cell !== '' || cells.length > 0) endRecord();

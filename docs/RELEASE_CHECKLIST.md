@@ -1,0 +1,75 @@
+# Daftar tugas sebelum rilis produksi
+
+Diperbarui 21 Sep 2026. Status: ✅ selesai dan teruji lokal · 🟡 sebagian · ⬜ belum. **Siapa**: A = Anda (akun, keputusan, pihak luar), S = saya (kode dan uji), B = bersama.
+
+Perkiraan kesiapan: **±62/100** (dari ±50). Siap pilot 5–10 driver setelah Tahap 1 dan 2 selesai. Siap massal setelah Tahap 3 dan 4.
+
+## Yang sudah selesai (jangan dikerjakan ulang)
+✅ Login OTP + sesi persisten aman (cookie httpOnly, rotasi, cabut perangkat) · ✅ PWA (manifest, ikon, banner offline) · ✅ Order, invoice, saldo prabayar, klaim TF, penutupan 23:59 · ✅ Katalog, loyalty, rating, reward · ✅ Admin: dashboard, verifikasi, keuangan, master data, impor massal CSV, pesan WhatsApp, Operasional (Live Tracking + peta) · ✅ Kode WhatsApp Fonnte (outbox, retry, token di Pengaturan) · ✅ Docker produksi, backup terenkripsi, uji restore lokal · ✅ RBAC, audit log, idempotensi, CSP ketat · ✅ 202 tes otomatis, lint dan typecheck bersih, `npm audit` 0 celah · ✅ Prototipe desain admin, driver, pelanggan di DesainPakeAI
+
+## Tahap 0. Akun dan keputusan (paralel, mulai sekarang; jalur terpanjang)
+| # | Tugas | Siapa | Status |
+|---|---|---|---|
+| 0.1 | Beli domain dan sewa VPS (2 vCPU / 2–4 GB, Indonesia atau Singapura) | A | ⬜ |
+| 0.2 | Akun Cloudflare R2: 2 bucket terpisah (media, backup) dan kunci akses | A | ⬜ |
+| 0.3 | Akun Fonnte + **nomor WhatsApp khusus** (bukan nomor pribadi), sambungkan perangkat, dapatkan token | A | ⬜ |
+| 0.4 | Repositori **GitHub privat** (saat ini repo hanya di PC, tanpa remote dan tanpa cadangan kode) | A | ⬜ |
+| 0.5 | Akun monitoring: uptime (UptimeRobot/Better Stack) dan pelacak galat (Sentry) | A | ⬜ |
+| 0.6 | Keputusan bisnis: masa berlaku reward pelanggan, persen reward Level 1 driver, nilai final iuran/denda/BPJSTK, kebijakan saldo minus, jam operasional dan tarif | A | ⬜ |
+| 0.7 | Pilih sumber ubin peta produksi (OSM publik hanya cukup untuk beberapa admin) | A | ⬜ |
+| 0.8 | Kunci Anthropic (hanya bila parser AI dipakai) | A | ⬜ |
+
+## Tahap 1. Wajib sebelum pilot
+| # | Tugas | Siapa | Status |
+|---|---|---|---|
+| 1.1 | Kirim CSV master data (Rates, Layanan, Biaya, dll.), uji impor, cocokkan pemetaan dengan file asli | B | 🟡 alat siap, data belum |
+| 1.2 | Putuskan nasib data lama: driver dan pelanggan diimpor atau daftar ulang; data transaksi lama tetap arsip | A | ⬜ |
+| 1.3 | Deploy pertama ke VPS mengikuti `docs/DEPLOY.md`, HTTPS, firewall, Owner pertama, hapus semua data uji | B | ⬜ |
+| 1.4 | Backup off-site nyata ke R2 + **uji restore di server** | B | 🟡 teruji lokal |
+| 1.5 | Uji OTP dan invoice WhatsApp dengan token Fonnte asli (kecepatan, gagal kirim, nomor diblokir) | B | ⬜ |
+| 1.6 | Monitoring dan alert: `/health/ready`, backup gagal, penutupan 23:59 gagal, antrean pesan gagal, disk penuh, galat 5xx | S+A | ⬜ |
+| 1.7 | Rate limit OTP per nomor dan per IP, penguncian bertahap, pesan jelas (saat ini hanya jeda 60 dtk per nomor) | S | 🟡 |
+| 1.8 | Uji di HP asli: kamera absen, GPS, jaringan lambat, Android murah, iPhone Safari, pasang PWA, **service worker (belum terverifikasi)**, pelacakan lokasi | B | ⬜ |
+| 1.9 | Persetujuan lokasi driver di alur pendaftaran + kebijakan privasi singkat | B | 🟡 catatan di Beranda |
+
+## Tahap 2. Kualitas dan keamanan (sebelum pilot dilepas tanpa pengawasan)
+| # | Tugas | Siapa | Status |
+|---|---|---|---|
+| 2.1 | CI/CD GitHub Actions: lint, typecheck, tes, build image; deploy staging otomatis, produksi manual dengan persetujuan | S | ⬜ |
+| 2.2 | Lingkungan staging (data hasil impor, tanpa pelanggan asli) | B | ⬜ |
+| 2.3 | Tes E2E Playwright untuk alur emas: daftar → verifikasi → absen → ON BID → order → progres → invoice → klaim TF → tutup hari → top-up | S | ⬜ |
+| 2.4 | Uji beban k6: ±100 driver aktif, 20 order/menit, penutupan 23:59 dengan ratusan driver, impor 5.000 baris | S | ⬜ |
+| 2.5 | Review keamanan OWASP: IDOR, brute force OTP, unggah berkas, rate limit, header, rotasi rahasia (`TOKEN_SECRET` dll.) | S | ⬜ |
+| 2.6 | Aksesibilitas dan UX pass pada semua layar (kontras, fokus, teks) di perangkat asli | B | 🟡 |
+| 2.7 | Rencana cadangan bila Fonnte dibatasi (SMS atau provider resmi WhatsApp) | B | ⬜ |
+| 2.8 | Rotasi dan penyimpanan rahasia produksi (password manager, bukan file di PC) | A | ⬜ |
+
+## Tahap 3. Legal, privasi, dan bisnis
+| # | Tugas | Siapa | Status |
+|---|---|---|---|
+| 3.1 | Kebijakan privasi dan Syarat & Ketentuan (UU PDP) ditinjau hukum: KTP, SIM, selfie, lokasi, rekening | A | ⬜ |
+| 3.2 | Masa simpan data (foto dokumen, chat, log), penghapusan akun, persetujuan | B | ⬜ |
+| 3.3 | Kontrak kemitraan driver dan aturan potongan/denda tertulis | A | ⬜ |
+| 3.4 | Perjanjian pemrosesan data dengan vendor (Fonnte, Cloudflare, Anthropic, penyedia peta) | A | ⬜ |
+| 3.5 | SOP dukungan: kanal bantuan, jam layanan, penanganan OTP/saldo/klaim, eskalasi | A | ⬜ |
+| 3.6 | Materi pelatihan singkat driver dan admin (video atau PDF) | B | ⬜ |
+| 3.7 | Runbook insiden: server mati, database rusak (restore), OTP gagal, kebocoran kredensial, penutupan harian gagal | S | ⬜ |
+| 3.8 | Rencana kapasitas dan biaya bulanan (VPS, R2, WhatsApp, AI, peta) | B | ⬜ |
+
+## Tahap 4. Rollout bertahap
+1. **UAT internal** (Owner, Ops, Finance, 2 driver) di staging: 3–5 hari, daftar bug diperbaiki.
+2. **Pilot 5–10 driver** di produksi, aplikasi lama tetap jalan paralel, pantau harian: order, galat, waktu OTP, backup, penutupan 23:59 (1–2 minggu).
+3. **Gelombang 2** (±30–50% driver), evaluasi 1 minggu.
+4. **Semua driver**; aplikasi lama read-only, dimatikan setelah masa aman.
+5. **Rilis publik**: buka pendaftaran driver dan link invoice pelanggan.
+
+Kriteria lolos tiap gelombang: tidak ada insiden data/saldo, galat < 1%, OTP terkirim < 30 dtk pada > 98%, backup harian OK, tidak ada keluhan blokir yang belum tertangani.
+
+## Fitur pelengkap (bertahap, tidak menghalangi pilot)
+⬜ Laporan dan ekspor Excel/PDF (omset, komisi, saldo, klaim) · ⬜ Penampil audit log untuk Owner · ⬜ Notifikasi tambahan (SIM/STNK kedaluwarsa, saldo rendah, ringkasan antrean admin) · ⬜ Invoice JPG mengikuti desain baru · ⬜ Aplikasi Android untuk pelacakan lokasi terus-menerus · ⬜ Ubin peta produksi · ⬜ Antrean aksi driver saat offline · ⬜ Dispatch/penugasan oleh admin (bila dibutuhkan) · ⬜ Sengketa dan refund · ⬜ QRIS/gateway · ⬜ Aplikasi Merchant dan Customer
+
+## Risiko yang perlu Anda sadari
+- **Fonnte tidak resmi**: nomor bisa dibatasi WhatsApp. OTP login bergantung padanya, jadi siapkan cadangan (2.7).
+- **Pelacakan lokasi lewat web** tidak jalan saat layar mati atau aplikasi ditutup.
+- **Satu server, satu database**: tanpa cadangan yang teruji dan alert, kerusakan disk berarti kehilangan data.
+- **Kode hanya di satu PC** sampai repositori GitHub dibuat (0.4).

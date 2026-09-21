@@ -42,8 +42,9 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
   let owner: { token: string };
   let plainOwner: { token: string };
   let ops: { token: string };
-  const { otpProviderUrl: _url, otpProviderToken: _token, ...withoutProvider } = testConfig(databaseUrl!, storageDir, 3022);
-  const config = withoutProvider as unknown as ReturnType<typeof testConfig>;
+  // No OTP provider in the environment: the only gateway is the one saved in Settings.
+  const config = { ...testConfig(databaseUrl!, storageDir, 3022) } as Record<string, unknown>;
+  delete config.otpProviderUrl; delete config.otpProviderToken;
   const TOKEN = 'FonnteToken-' + Date.now().toString(36);
 
   const call = (method: 'GET' | 'PUT' | 'POST' | 'DELETE', url: string, token: string, payload?: unknown) =>
@@ -55,8 +56,8 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
       calls.push({ url: String(url), auth: String((init.headers as Record<string, string>).authorization ?? ''), body: String(init.body ?? '') });
       return String(url).endsWith('/device') ? deviceReply() : sendReply();
     });
-    messaging = createMessagingSettings(db, config);
-    app = await buildApp(config, { messaging });
+    messaging = createMessagingSettings(db, config as never);
+    app = await buildApp(config as never, { messaging });
     owner = await createActor(db, 'OWNER', 'Owner Pesan', { type: 'GLOBAL' }, { elevated: true });
     plainOwner = await createActor(db, 'OWNER', 'Owner Biasa Pesan');
     ops = await createActor(db, 'OPS_ADMIN', 'Ops Pesan');
@@ -112,7 +113,7 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
   });
 
   it('sends login codes through the saved token without a restart', async () => {
-    const auth = createAuthService(db, config, messaging);
+    const auth = createAuthService(db, config as never, messaging);
     const phone = uniquePhone();
     calls.length = 0;
     const { challenge_id } = await auth.requestOtp(phone, randomUUID());
@@ -158,6 +159,6 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
     expect(removed.statusCode).toBe(200);
     expect(removed.json().data).toMatchObject({ token_saved: false, source: 'none' });
     expect((await messaging.sender()).enabled).toBe(false);
-    await expect(createAuthService(db, config, messaging).requestOtp(uniquePhone(), randomUUID())).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
+    await expect(createAuthService(db, config as never, messaging).requestOtp(uniquePhone(), randomUUID())).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
   });
 });

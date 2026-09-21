@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { ApiError, get, post } from '../ui/api.js';
+import { get, post, type ApiError } from '../ui/api.js';
 import { badge, button, confirmDialog, emptyState, errorState, friendlyError, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 
