@@ -42,6 +42,22 @@ const PATHS: Record<string, string[]> = {
 
 export type IconName = keyof typeof PATHS;
 
+type FilledSpec = { fill: number[]; detail?: number[] };
+/** Solid alternatives for icons whose outline is made of open strokes. */
+const FILLED_PATHS: Record<string, string[]> = {
+  users: ['M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2z', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', 'M23 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
+  wallet: ['M3 7a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2v2h-4a3 3 0 0 0 0 6h4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M16.5 12h.01'],
+  bell: ['M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9z', 'M13.73 21a2 2 0 0 1-3.46 0'],
+  gauge: ['M3.34 19a10 10 0 1 1 17.32 0z', 'M12 14l4-4'],
+  radar: ['M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z', 'M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z', 'M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z', 'M12 12l6-6'],
+};
+const FILLED: Record<string, FilledSpec> = {
+  home: { fill: [0], detail: [1] }, history: { fill: [0], detail: [1] }, user: { fill: [0, 1] }, users: { fill: [0, 1] }, wallet: { fill: [0], detail: [1] },
+  bell: { fill: [0] }, package: { fill: [0], detail: [1, 2] }, shield: { fill: [0] }, file: { fill: [0], detail: [1, 2, 3] }, grid: { fill: [0, 1, 2, 3] },
+  star: { fill: [0] }, alert: { fill: [0], detail: [1, 2] }, check: { fill: [0], detail: [1] }, cross: { fill: [0], detail: [1, 2] }, stay: { fill: [0] }, progress: { fill: [0] },
+  pin: { fill: [0], detail: [1] }, key: { fill: [1] }, gauge: { fill: [0], detail: [1] }, radar: { fill: [0], detail: [1, 2, 3] }, eye: { fill: [0], detail: [1] }, coffee: { fill: [1] },
+};
+
 export function icon(name: IconName, options: { filled?: boolean; size?: number; label?: string } = {}): SVGSVGElement {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
@@ -56,18 +72,17 @@ export function icon(name: IconName, options: { filled?: boolean; size?: number;
   svg.setAttribute('class', 'ce-icon');
   if (options.label) { svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', options.label); }
   else svg.setAttribute('aria-hidden', 'true');
-  // Filled = closed shapes are solid, open strokes (hands, door, lines) switch to the card colour so detail stays visible.
-  const shapes = PATHS[name] ?? [];
-  const closed = (d: string): boolean => /[zZ]\s*$/.test(d);
-  const solid = Boolean(options.filled) && shapes.some(closed);
-  for (const d of shapes) {
+  // Active state (DESIGN_SYSTEM.md): outline when inactive, filled when active. Each icon says which of its shapes become solid and
+  // which become "detail" strokes drawn in the card colour on top; everything else keeps its outline, so no icon can lose a part.
+  const spec = options.filled ? FILLED[name] : undefined;
+  const shapes = (spec && FILLED_PATHS[name]) || PATHS[name] || [];
+  if (options.filled) svg.setAttribute('stroke-width', spec ? '2' : '2.75');
+  shapes.forEach((d, index) => {
     const path = document.createElementNS(NS, 'path');
     path.setAttribute('d', d);
-    if (solid) {
-      if (closed(d)) path.setAttribute('fill', 'currentColor');
-      else path.setAttribute('stroke', 'var(--surface-card)');
-    }
+    if (spec?.fill.includes(index)) path.setAttribute('fill', 'currentColor');
+    else if (spec?.detail?.includes(index)) path.setAttribute('stroke', 'var(--surface-card)');
     svg.appendChild(path);
-  }
+  });
   return svg;
 }
