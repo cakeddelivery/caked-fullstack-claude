@@ -2,7 +2,7 @@
 
 Diperbarui 21 Sep 2026. Status: ✅ selesai dan teruji lokal · 🟡 sebagian · ⬜ belum. **Siapa**: A = Anda (akun, keputusan, pihak luar), S = saya (kode dan uji), B = bersama.
 
-Perkiraan kesiapan: **±62/100** (dari ±50). Siap pilot 5–10 driver setelah Tahap 1 dan 2 selesai. Siap massal setelah Tahap 3 dan 4.
+Perkiraan kesiapan: **±68/100** (dari ±62). Siap pilot 5–10 driver setelah Tahap 1 dan 2 selesai. Siap massal setelah Tahap 3 dan 4.
 
 ## Yang sudah selesai (jangan dikerjakan ulang)
 ✅ Login OTP + sesi persisten aman (cookie httpOnly, rotasi, cabut perangkat) · ✅ PWA (manifest, ikon, banner offline) · ✅ Order, invoice, saldo prabayar, klaim TF, penutupan 23:59 · ✅ Katalog, loyalty, rating, reward · ✅ Admin: dashboard, verifikasi, keuangan, master data, impor massal CSV, pesan WhatsApp, Operasional (Live Tracking + peta) · ✅ Kode WhatsApp Fonnte (outbox, retry, token di Pengaturan) · ✅ Docker produksi, backup terenkripsi, uji restore lokal · ✅ RBAC, audit log, idempotensi, CSP ketat · ✅ 202 tes otomatis, lint dan typecheck bersih, `npm audit` 0 celah · ✅ Prototipe desain admin, driver, pelanggan di DesainPakeAI
@@ -10,14 +10,14 @@ Perkiraan kesiapan: **±62/100** (dari ±50). Siap pilot 5–10 driver setelah T
 ## Tahap 0. Akun dan keputusan (paralel, mulai sekarang; jalur terpanjang)
 | # | Tugas | Siapa | Status |
 |---|---|---|---|
-| 0.1 | Beli domain dan sewa VPS (2 vCPU / 2–4 GB, Indonesia atau Singapura) | A | ⬜ |
-| 0.2 | Akun Cloudflare R2: 2 bucket terpisah (media, backup) dan kunci akses | A | ⬜ |
-| 0.3 | Akun Fonnte + **nomor WhatsApp khusus** (bukan nomor pribadi), sambungkan perangkat, dapatkan token | A | ⬜ |
+| 0.1 | Domain `caked.id` + VPS Sumopod `43.173.7.121` (Ubuntu 24.04), DNS `app.caked.id` di Cloudflare mengarah ke VPS | A | ✅ |
+| 0.2 | Cloudflare R2: bucket `caked-media` dan `caked-backup` (privat), token akses dibuat, Account ID dicatat | A | ✅ |
+| 0.3 | Akun Fonnte + **nomor WhatsApp khusus** (bukan nomor pribadi), sambungkan perangkat, dapatkan token — **ditunda oleh Owner**, nomor 08984220701 sudah disiapkan tapi belum disambungkan | A | 🟡 ditunda |
 | 0.4 | Repositori **GitHub privat** `cakeddelivery/caked-fullstack-claude` (privat, `main` sudah diunggah 21 Sep 2026) | A | ✅ |
 | 0.5 | Akun monitoring: uptime (UptimeRobot/Better Stack) dan pelacak galat (Sentry) | A | ✅ |
 | 0.6 | Keputusan bisnis (21 Sep 2026): reward pelanggan 30 hari · Level 1 driver 5% (≥10 order atau ≥Rp125.000) · iuran Rp4.000 · denda Rp3.000 bila order <6 DAN ongkir <Rp50.000 · BPJSTK Rp1.500/hari ON · saldo minus memblokir ON BID/order · jam dan tarif mengikuti data lama (CSV). Diterapkan saat 1.1/1.3 | A | ✅ |
 | 0.7 | Sumber ubin peta: **MapTiler plan gratis** (dipilih 22 Sep 2026; 50.000 request/bulan, awasi kuota di 60 driver — upgrade ke berbayar bila mepet/terblokir) | A | ✅ |
-| 0.8 | Kunci Anthropic (hanya bila parser AI dipakai) | A | ⬜ |
+| 0.8 | Kunci Anthropic (hanya bila parser AI dipakai) — **ditunda oleh Owner**, opsional, tidak menghalangi Tahap 1 | A | 🟡 ditunda |
 
 ## Tahap 1. Wajib sebelum pilot
 | # | Tugas | Siapa | Status |
