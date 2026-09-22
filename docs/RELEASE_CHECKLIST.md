@@ -12,7 +12,7 @@ Perkiraan kesiapan: **±68/100** (dari ±62). Siap pilot 5–10 driver setelah T
 |---|---|---|---|
 | 0.1 | Domain `caked.id` + VPS Sumopod `43.173.7.121` (Ubuntu 24.04), DNS `app.caked.id` di Cloudflare mengarah ke VPS | A | ✅ |
 | 0.2 | Cloudflare R2: bucket `caked-media` dan `caked-backup` (privat), token akses dibuat, Account ID dicatat | A | ✅ |
-| 0.3 | Akun Fonnte + **nomor WhatsApp khusus** (bukan nomor pribadi), sambungkan perangkat, dapatkan token — **ditunda oleh Owner**, nomor 08984220701 sudah disiapkan tapi belum disambungkan | A | 🟡 ditunda |
+| 0.3 | Akun Fonnte + nomor khusus 08984220701, token sudah didapat — tinggal scan QR/connect device (boleh menyusul sebelum 1.5) | A | 🟡 hampir selesai |
 | 0.4 | Repositori **GitHub privat** `cakeddelivery/caked-fullstack-claude` (privat, `main` sudah diunggah 21 Sep 2026) | A | ✅ |
 | 0.5 | Akun monitoring: uptime (UptimeRobot/Better Stack) dan pelacak galat (Sentry) | A | ✅ |
 | 0.6 | Keputusan bisnis (21 Sep 2026): reward pelanggan 30 hari · Level 1 driver 5% (≥10 order atau ≥Rp125.000) · iuran Rp4.000 · denda Rp3.000 bila order <6 DAN ongkir <Rp50.000 · BPJSTK Rp1.500/hari ON · saldo minus memblokir ON BID/order · jam dan tarif mengikuti data lama (CSV). Diterapkan saat 1.1/1.3 | A | ✅ |
