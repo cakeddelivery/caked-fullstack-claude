@@ -16,7 +16,7 @@ Perkiraan kesiapan: **±62/100** (dari ±50). Siap pilot 5–10 driver setelah T
 | 0.4 | Repositori **GitHub privat** `cakeddelivery/caked-fullstack-claude` (privat, `main` sudah diunggah 21 Sep 2026) | A | ✅ |
 | 0.5 | Akun monitoring: uptime (UptimeRobot/Better Stack) dan pelacak galat (Sentry) | A | ✅ |
 | 0.6 | Keputusan bisnis (21 Sep 2026): reward pelanggan 30 hari · Level 1 driver 5% (≥10 order atau ≥Rp125.000) · iuran Rp4.000 · denda Rp3.000 bila order <6 DAN ongkir <Rp50.000 · BPJSTK Rp1.500/hari ON · saldo minus memblokir ON BID/order · jam dan tarif mengikuti data lama (CSV). Diterapkan saat 1.1/1.3 | A | ✅ |
-| 0.7 | Pilih sumber ubin peta produksi (OSM publik hanya cukup untuk beberapa admin) | A | ⬜ |
+| 0.7 | Sumber ubin peta: **MapTiler plan gratis** (dipilih 22 Sep 2026; 50.000 request/bulan, awasi kuota di 60 driver — upgrade ke berbayar bila mepet/terblokir) | A | ✅ |
 | 0.8 | Kunci Anthropic (hanya bila parser AI dipakai) | A | ⬜ |
 
 ## Tahap 1. Wajib sebelum pilot
