@@ -26,6 +26,11 @@ export const stepUpChallenges = pgTable('step_up_challenges', {
   whatsappNumber: text('whatsapp_number').notNull(), codeHash: text('code_hash').notNull(), attempts: integer('attempts').notNull().default(0), maxAttempts: integer('max_attempts').notNull().default(5), deliveryStatus: text('delivery_status').notNull().default('PENDING'),
   issuedAt: time('issued_at').notNull().defaultNow(), expiresAt: time('expires_at').notNull(), consumedAt: time('consumed_at'),
 }, t => [index('step_up_account_issued_index').on(t.userId, t.issuedAt), index('step_up_phone_issued_index').on(t.whatsappNumber, t.issuedAt), check('step_up_attempt_bounds', sql`${t.attempts} >= 0 and ${t.attempts} <= ${t.maxAttempts} and ${t.maxAttempts} = 5`)]);
+// Login Google (M15): one active Google identity per account, linked from Profil after WhatsApp OTP + self step-up. Phone stays the primary identity — this is an alternate sign-in path only.
+export const accountGoogleIdentities = pgTable('account_google_identities', {
+  id: uuid('id').primaryKey().defaultRandom(), userId: uuid('user_id').notNull().references(() => users.id), googleSub: text('google_sub').notNull(), email: text('email').notNull(),
+  linkedAt: time('linked_at').notNull().defaultNow(), revokedAt: time('revoked_at'),
+}, t => [uniqueIndex('account_google_user_active_unique').on(t.userId).where(sql`${t.revokedAt} is null`), uniqueIndex('account_google_sub_active_unique').on(t.googleSub).where(sql`${t.revokedAt} is null`)]);
 export const aiActionRequests = pgTable('ai_action_requests', {
   id: uuid('id').primaryKey().defaultRandom(), actorType: text('actor_type').notNull().default('HUMAN'), requesterId: uuid('requester_id').notNull().references(() => users.id), requesterSessionId: uuid('requester_session_id').notNull().references(() => sessions.id), requesterVersion: uuid('requester_version').notNull(), actionKey: text('action_key').notNull(), targetType: text('target_type').notNull(), targetId: uuid('target_id').notNull(), command: jsonb('command').notNull(), targetSnapshot: jsonb('target_snapshot').notNull(), evidenceId: uuid('evidence_id').notNull(), policyVersion: text('policy_version').notNull(), status: text('status').notNull().default('PENDING_APPROVAL'), expiresAt: time('expires_at').notNull(), createdAt: time('created_at').notNull().defaultNow(), executedAt: time('executed_at'),
 });

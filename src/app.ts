@@ -10,7 +10,8 @@ import type { Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
 import { createAuthService } from './modules/auth/service.js';
-import { createStepUpService } from './modules/auth/step-up.js';
+import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
+import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
@@ -42,13 +43,15 @@ const otpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.strin
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; messaging?: MessagingSettings };
+export type AppOptions = { orderParser?: OrderParser; messaging?: MessagingSettings; googleFetcher?: typeof fetch };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl);
   const messaging = options.messaging ?? createMessagingSettings(resources.db, config);
   const service = createAuthService(resources.db, config, messaging);
   const stepUp = createStepUpService(resources.db, config, messaging);
+  const selfStepUp = createSelfStepUpService(resources.db, config, messaging);
+  const googleAuth = createGoogleAuthService(resources.db, config, service, options.googleFetcher ? { fetcher: options.googleFetcher } : {});
   const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
   // Only the configured tile server is added, and only for images and tile requests: no script from any third party is ever allowed.
   const tileOrigin = config.map ? new URL(config.map.tileUrl.replace(/\{[^}]+\}/g, '0')).origin : null;
@@ -138,6 +141,18 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     const input = z.object({ challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }).strict().parse(request.body);
     return result(request, await stepUp.verify(principal, input.challenge_id, input.code, request.id));
   });
+  // Same OTP verification flow as above, but for any authenticated account (not just Owner) — used before linking/unlinking Google.
+  app.post('/api/v1/auth/self-step-up/request', authLimit, async (request, reply) => {
+    const principal = await authenticate(request);
+    z.object({}).strict().parse(request.body);
+    return reply.code(202).send(result(request, await selfStepUp.request(principal, request.id)));
+  });
+  app.post('/api/v1/auth/self-step-up/verify', authLimit, async request => {
+    const principal = await authenticate(request);
+    const input = z.object({ challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }).strict().parse(request.body);
+    return result(request, await selfStepUp.verify(principal, input.challenge_id, input.code, request.id));
+  });
+  registerGoogleAuthRoutes(app, googleAuth, config, authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   const storage = config.objectStorage
     ? createObjectStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })

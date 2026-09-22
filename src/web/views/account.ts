@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { get, post, type PageInfo } from '../ui/api.js';
+import { get, post, request, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
@@ -100,6 +100,91 @@ function stepUpPanel(app: AppContext): HTMLElement | null {
   ]);
 }
 
+type GoogleStatus = { linked: boolean; email: string | null };
+
+/**
+ * Google as a backup sign-in path (Owner/Ops/Finance/Driver — customers never see this view). Phone number stays
+ * primary: this only links/unlinks Google to the already-authenticated account, mirroring `stepUpPanel` but with
+ * self-step-up (any account, not just Owner) since linking is a capability of owning the account.
+ */
+function googleAccountPanel(app: AppContext): HTMLElement {
+  const body = h('div', { class: 'ce-stack' }, skeleton(1));
+  const panel = card('Akun Google', body);
+
+  function elevated(): boolean {
+    return app.identity.verification_level === 'ELEVATED' && Date.parse(app.identity.elevated_until ?? '') > Date.now();
+  }
+
+  function stepUpForm(onVerified: () => void): HTMLElement {
+    let challengeId = '';
+    const code = field({ name: 'code', label: 'Kode OTP verifikasi tambahan', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, minlength: 6 });
+    const form = h('form', { class: 'ce-form', hidden: true, novalidate: true }, code.root);
+    const verify = button('Aktifkan akses sensitif', { variant: 'primary', type: 'submit' });
+    form.append(verify);
+    const request = button('Kirim OTP verifikasi tambahan', {
+      icon: 'phone',
+      onClick: (_event, target) => {
+        void withBusy(target, async () => {
+          const { data } = await post<{ challenge_id: string }>('auth/self-step-up/request', {});
+          challengeId = data.challenge_id;
+          form.hidden = false;
+          code.input.focus();
+          toast('OTP verifikasi tambahan dikirim.', 'success');
+        });
+      },
+    });
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      code.setError(null);
+      if (!/^\d{6}$/.test(code.value())) { code.setError('Kode OTP terdiri dari 6 digit angka.'); return; }
+      void withBusy(verify, async () => {
+        await post('auth/self-step-up/verify', { challenge_id: challengeId, code: code.value() });
+        code.input.value = '';
+        toast('Verifikasi tambahan berhasil.', 'success');
+        await app.reloadIdentity();
+        onVerified();
+      }, (error) => code.setError(error.message));
+    });
+    return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Diperlukan sekali lagi untuk menghubungkan atau memutuskan tautan akun Google. Berlaku maksimal lima menit.'), request, form);
+  }
+
+  async function render(): Promise<void> {
+    mount(body, skeleton(1));
+    let status: GoogleStatus; let googleEnabled: boolean;
+    try {
+      const [caps, current] = await Promise.all([get<{ google_login: boolean }>('auth/capabilities'), get<GoogleStatus>('auth/google/status')]);
+      googleEnabled = caps.data.google_login;
+      status = current.data;
+    } catch (error) {
+      mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void render(); }));
+      return;
+    }
+    const parts: (HTMLElement | null)[] = [h('p', { class: 'ce-muted' }, status.linked ? 'Terhubung sebagai ' + status.email + '.' : 'Belum terhubung.')];
+    if (!elevated()) {
+      parts.push(stepUpForm(() => { void render(); }));
+    } else if (status.linked) {
+      parts.push(button('Putuskan tautan akun Google', {
+        variant: 'danger', icon: 'cross',
+        onClick: (_event, target) => {
+          void (async () => {
+            const ok = await confirmDialog('Putuskan tautan Google', 'Anda tidak lagi bisa masuk pakai akun Google ini. Anda tetap bisa masuk lewat WhatsApp seperti biasa.', 'Putuskan', true);
+            if (!ok) return;
+            await withBusy(target, async () => { await request('DELETE', 'auth/google'); toast('Tautan Google diputuskan.', 'success'); await render(); });
+          })();
+        },
+      }));
+    } else if (googleEnabled) {
+      parts.push(h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/api/v1/auth/google/link/start' }, 'Hubungkan akun Google'));
+    } else {
+      parts.push(h('p', { class: 'ce-muted' }, 'Login Google belum diaktifkan di server ini.'));
+    }
+    mount(body, ...parts);
+  }
+
+  void render();
+  return panel;
+}
+
 export function renderAccount(host: HTMLElement, app: AppContext): void {
   const { identity } = app;
   const sessions = h('div');
@@ -114,6 +199,7 @@ export function renderAccount(host: HTMLElement, app: AppContext): void {
         ['Status akun', identity.status ?? '—'],
       ]), { action: button('Keluar', { icon: 'logout', onClick: (_event, target) => { void withBusy(target, () => app.logout()); } }) }),
       stepUpPanel(app),
+      googleAccountPanel(app),
       card('Sesi aktif dan riwayat', sessions),
       card('Perangkat', devices, { footer: h('small', null, 'Mencabut perangkat mengakhiri semua sesi pada perangkat tersebut.') }),
     ),

@@ -18,6 +18,22 @@ function reset(): void {
   teardown = null;
 }
 
+const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
+  google_denied: 'Masuk dengan Google dibatalkan.',
+  GOOGLE_NOT_LINKED: 'Akun Google ini belum ditautkan ke Cak Ed. Masuk dengan WhatsApp, lalu hubungkan akun Google di halaman Profil.',
+  GOOGLE_DISABLED: 'Masuk dengan Google belum diaktifkan di server ini.',
+  GOOGLE_ALREADY_LINKED: 'Akun Google ini sudah tertaut ke akun Cak Ed lain.',
+  INVALID_STATE: 'Tautan masuk Google tidak valid. Coba lagi.',
+  STATE_EXPIRED: 'Tautan masuk Google sudah kedaluwarsa. Coba lagi.',
+  PROVIDER_ERROR: 'Google tidak dapat dihubungi. Coba lagi.',
+};
+
+/** Reads the one-shot `?error=` Google's callback may redirect back with, before the URL is cleared. */
+function googleErrorNotice(): string | undefined {
+  const code = new URLSearchParams(window.location.search).get('error');
+  return code ? (GOOGLE_ERROR_MESSAGES[code] ?? 'Masuk dengan Google gagal. Coba lagi.') : undefined;
+}
+
 function showLogin(notice?: string): void {
   locationReporter.stop();
   reset();
@@ -70,11 +86,12 @@ function showUnreachable(): void {
 /** Reopening the app, or reloading it, restores the session from the refresh cookie instead of asking for a new OTP. */
 async function boot(): Promise<void> {
   if (window.location.hash.startsWith('#/daftar')) { renderRegister(root!, { onBack: () => showLogin() }); return; }
+  const googleNotice = googleErrorNotice();
   showLoading();
   const state = await restoreSession();
   if (state === 'unreachable') { showUnreachable(); return; }
-  if (state === 'denied') { showLogin(); return; }
-  try { await enter(); } catch { if (credentials.token) showUnreachable(); else showLogin(); }
+  if (state === 'denied') { showLogin(googleNotice); return; }
+  try { await enter(); } catch { if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
 }
 
 // A thin banner tells people why nothing loads when the phone loses signal.

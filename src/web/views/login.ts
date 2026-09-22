@@ -1,4 +1,4 @@
-import { credentials, post, type ApiError } from '../ui/api.js';
+import { credentials, get, post, type ApiError } from '../ui/api.js';
 import { button, field, showIssues, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
@@ -37,6 +37,12 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
 
   const requestForm = h('form', { novalidate: true, class: 'ce-form' }, phone.root, requestButton);
   const verifyForm = h('form', { novalidate: true, class: 'ce-form', hidden: true }, otp.root, verifyButton, h('div', { class: 'ce-row' }, resendButton, changeButton));
+
+  // Only usable for an account already linked from Profil — this never creates one, so it stays hidden until the
+  // server confirms Google login is configured at all (production without GOOGLE_* env stays exactly as before).
+  const googleButton = h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full ce-btn-lg', href: '/api/v1/auth/google/login/start' }, 'Masuk dengan Google');
+  const googleBlock = h('div', { class: 'ce-stack', hidden: true }, h('p', { class: 'ce-muted' }, 'atau'), googleButton);
+  void get<{ google_login: boolean }>('auth/capabilities', { anonymous: true }).then(({ data }) => { googleBlock.hidden = !data.google_login; }).catch(() => undefined);
 
   function showNotice(message: string): void { notice.hidden = false; notice.textContent = message; }
 
@@ -95,7 +101,7 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
         brandHeader('PORTAL MITRA CAK ED', 'Masuk dengan nomor WhatsApp Anda. Tanpa kata sandi.'),
         h(
           'div', { class: 'ce-auth-body' },
-          notice, requestForm, verifyForm,
+          notice, requestForm, verifyForm, googleBlock,
           h('div', { class: 'ce-auth-foot' }, h('p', null, 'Belum terdaftar sebagai mitra kurir?'), button('Daftar Mitra Driver', { icon: 'users', onClick: () => options.onRegister() })),
         ),
       ),

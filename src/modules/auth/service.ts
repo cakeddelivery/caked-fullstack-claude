@@ -109,6 +109,23 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (result.error) throw result.error;
       return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
+    /**
+     * Issues a session for an account that already authenticated some other way (Google login) and was resolved to
+     * this `userId` by the caller. Never creates an account — the caller is responsible for confirming the identity
+     * is already linked. Customers/guests are out of scope: only `users` rows (Owner/Ops/Finance/Driver) sign in here.
+     */
+    async loginAsUser(userId: string, device: { name: string; platform: string }, requestId: string) {
+      const result = await db.transaction(async tx => {
+        const [user] = await tx.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt))).for('update');
+        if (!user || user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', userId, userId); return { error: unauthorized() }; }
+        await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
+        const staff = (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role));
+        const { session, refresh } = await createSession(tx, { userId: user.id, customerId: null }, device, requestId, staff ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
+        return { data: { user_id: user.id, customer_id: null, guest: false as const, session }, refresh };
+      });
+      if (result.error) throw result.error;
+      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+    },
     async guest(phone: string, name: string, requestId: string) {
       return db.transaction(async tx => {
         await lockPhone(tx, phone);

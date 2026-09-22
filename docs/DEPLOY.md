@@ -103,6 +103,24 @@ Owner dapat mengatur token Fonnte di **Pengaturan → WhatsApp (Fonnte)** tanpa 
 
 **Pengaturan → Sistem** hanya menampilkan status (baca-saja): database (terhubung, versi, ukuran, migrasi) dan penyimpanan media (jenis, jumlah berkas, terhubung atau tidak). `DATABASE_URL` dan kunci `R2_*` sengaja tetap di file konfigurasi server, karena dibutuhkan sebelum aplikasi bisa berjalan.
 
+## 5f. Login Google (opsional, cadangan bila WhatsApp/Fonnte bermasalah)
+
+Nomor HP tetap identitas utama akun. Login Google **tidak pernah membuat akun baru** — ia hanya jadi jalur masuk tambahan untuk akun (Owner/Ops/Finance/Driver) yang sudah menghubungkannya sendiri dari halaman **Profil**. Tanpa `GOOGLE_*` di `.env.production`, fitur ini otomatis tidak aktif dan tombolnya tidak muncul di layar login — aman untuk dilewati.
+
+1. Buka `console.cloud.google.com`, buat project baru (atau pakai yang sudah ada).
+2. **APIs & Services → OAuth consent screen**: pilih tipe **External**, isi nama aplikasi ("Cak Ed"), email dukungan, dan email developer. Status boleh tetap **Testing** untuk penggunaan internal (Owner/Ops/Finance/Driver saja) — tambahkan email mereka di **Test users** bila masih Testing.
+3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**, tipe **Web application**.
+4. Isi **Authorized redirect URIs** dengan persis: `https://app.domainanda.id/api/v1/auth/google/callback` (ganti domain sesuai punya Anda).
+5. Setelah dibuat, salin **Client ID** dan **Client secret**, isi tiga variabel di `.env.production`:
+   ```
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   GOOGLE_REDIRECT_URI=https://app.domainanda.id/api/v1/auth/google/callback
+   ```
+6. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d` untuk memuat ulang konfigurasi.
+7. Setiap pengguna (Owner/Ops/Finance/Driver) yang mau memakainya: masuk seperti biasa dengan OTP WhatsApp → buka **Profil** → kirim dan verifikasi **OTP verifikasi tambahan** (berlaku 5 menit, sama seperti verifikasi Owner tapi tersedia untuk semua peran) → **Hubungkan akun Google**. Setelah tertaut, tombol **Masuk dengan Google** muncul di layar login untuk akun itu.
+8. Akun Google yang belum pernah dihubungkan akan ditolak dengan pesan jelas saat mencoba masuk, tidak membuat akun baru diam-diam. **Putuskan tautan** di Profil kapan saja (butuh verifikasi tambahan yang sama) untuk mencabut akses Google tanpa memengaruhi login WhatsApp.
+
 ## 6. Backup (otomatis) dan uji restore
 
 - Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.

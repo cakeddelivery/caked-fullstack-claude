@@ -6,7 +6,7 @@ import { devices, sessions, stepUpChallenges } from '../../db/schema.js';
 import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, otpCode, verifySecret } from '../../shared/security.js';
-import { authorize } from '../rbac/policy.js';
+import { accessContext, authorize } from '../rbac/policy.js';
 import { audit, type Principal } from './service.js';
 
 const TTL_MS = 300_000;
@@ -29,7 +29,24 @@ async function currentOwner(tx: Transaction, p: Principal) {
   return context;
 }
 
-export function createStepUpService(db: Database, config: Config, live?: LiveOtpConfig) {
+/**
+ * Same session/device ownership checks as `currentOwner`, but without the Owner-only `owner.access.approve`
+ * permission — any authenticated non-guest account (Owner, Ops, Finance, Driver) may step up its own session.
+ * Used for account-level actions like linking a Google identity, never for approving someone else's request.
+ */
+async function currentSelf(tx: Transaction, p: Principal) {
+  if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
+  const context = await accessContext(tx, p.userId, p.sessionId);
+  const [device] = await tx.select().from(devices).where(eq(devices.id, p.deviceId));
+  if (context.session.kind !== 'ACCOUNT' || context.session.deviceId !== p.deviceId || device?.userId !== p.userId || device.revokedAt) {
+    throw new AppError(403, 'FORBIDDEN', 'Sesi akun terverifikasi diperlukan.');
+  }
+  return context;
+}
+
+type IdentityContext = Awaited<ReturnType<typeof currentOwner>>;
+
+function buildStepUpService(db: Database, config: Config, live: LiveOtpConfig | undefined, currentIdentity: (tx: Transaction, p: Principal) => Promise<IdentityContext>) {
   const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
   async function transaction<T>(p: Principal, requestId: string, action: string, work: (tx: Transaction) => Promise<T>): Promise<T> {
     const result = await db.transaction(async tx => {
@@ -48,7 +65,7 @@ export function createStepUpService(db: Database, config: Config, live?: LiveOtp
     async request(p: Principal, requestId: string) {
       const otp = await currentOtpConfig();
       const pending = await transaction(p, requestId, 'request', async tx => {
-        const context = await currentOwner(tx, p);
+        const context = await currentIdentity(tx, p);
         if (!otpProviderReady(otp)) throw new ProviderError();
         const now = new Date();
         const phone = context.user.whatsappNumber;
@@ -73,7 +90,7 @@ export function createStepUpService(db: Database, config: Config, live?: LiveOtp
         const [challenge] = await tx.select().from(stepUpChallenges).where(eq(stepUpChallenges.id, pending.id));
         // A revoked/expired identity or a superseded challenge cannot become usable.
         try {
-          await currentOwner(tx, p);
+          await currentIdentity(tx, p);
           if (!challenge || challenge.consumedAt || challenge.expiresAt <= new Date()) throw invalidOtp();
         } catch (error) {
           await tx.update(stepUpChallenges).set({ deliveryStatus: 'FAILED', consumedAt: new Date() }).where(eq(stepUpChallenges.id, pending.id));
@@ -86,7 +103,7 @@ export function createStepUpService(db: Database, config: Config, live?: LiveOtp
     },
     async verify(p: Principal, challengeId: string, code: string, requestId: string) {
       return transaction(p, requestId, 'verify', async tx => {
-        const context = await currentOwner(tx, p);
+        const context = await currentIdentity(tx, p);
         const [challenge] = await tx.select().from(stepUpChallenges).where(eq(stepUpChallenges.id, challengeId)).for('update');
         if (!challenge || challenge.userId !== p.userId || challenge.sessionId !== p.sessionId || challenge.deviceId !== p.deviceId || challenge.whatsappNumber !== context.user.whatsappNumber || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) throw invalidOtp();
         const attempts = challenge.attempts + 1;
@@ -95,7 +112,7 @@ export function createStepUpService(db: Database, config: Config, live?: LiveOtp
         await tx.update(stepUpChallenges).set({ attempts, ...(valid || attempts >= challenge.maxAttempts ? { consumedAt: now } : {}) }).where(eq(stepUpChallenges.id, challengeId));
         if (!valid || challenge.expiresAt <= now || context.session.expiresAt <= now) throw invalidOtp();
         // Validity windows may elapse during the deliberately expensive hash check.
-        await currentOwner(tx, p);
+        await currentIdentity(tx, p);
         const elevatedUntil = new Date(Math.min(now.getTime() + TTL_MS, context.session.expiresAt.getTime()));
         await tx.update(sessions).set({ verificationLevel: 'ELEVATED', elevatedUntil }).where(eq(sessions.id, p.sessionId));
         await audit(tx, requestId, 'auth.step_up.verified', 'session', p.sessionId, p.userId, { verification_level: 'ELEVATED', elevated_until: elevatedUntil }, { verification_level: context.verificationLevel, elevated_until: context.session.elevatedUntil });
@@ -103,4 +120,14 @@ export function createStepUpService(db: Database, config: Config, live?: LiveOtp
       });
     },
   };
+}
+
+/** Owner-only elevation, e.g. approving access changes or saving connection secrets in Pengaturan. Unchanged behaviour. */
+export function createStepUpService(db: Database, config: Config, live?: LiveOtpConfig) {
+  return buildStepUpService(db, config, live, currentOwner);
+}
+
+/** Elevation for any authenticated non-guest account over its own session — used to link/unlink a Google identity. */
+export function createSelfStepUpService(db: Database, config: Config, live?: LiveOtpConfig) {
+  return buildStepUpService(db, config, live, currentSelf);
 }

@@ -25,6 +25,7 @@
     "test:auth": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/auth.test.ts",
     "test:rbac": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/rbac.test.ts tests/rbac-approval.test.ts",
     "test:step-up": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/step-up.test.ts",
+    "test:google-auth": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/google-auth.test.ts",
     "test:local": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run",
     "backup:local": "node scripts/backup-local.mjs",
     "icons": "node scripts/make-icons.mjs",
