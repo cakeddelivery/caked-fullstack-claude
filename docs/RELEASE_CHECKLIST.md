@@ -2,7 +2,7 @@
 
 Diperbarui 21 Sep 2026. Status: ✅ selesai dan teruji lokal · 🟡 sebagian · ⬜ belum. **Siapa**: A = Anda (akun, keputusan, pihak luar), S = saya (kode dan uji), B = bersama.
 
-Perkiraan kesiapan: **±68/100** (dari ±62). Siap pilot 5–10 driver setelah Tahap 1 dan 2 selesai. Siap massal setelah Tahap 3 dan 4.
+Perkiraan kesiapan: **±78/100** (dari ±68). Siap pilot 5–10 driver setelah Tahap 1 dan 2 selesai. Siap massal setelah Tahap 3 dan 4.
 
 ## Yang sudah selesai (jangan dikerjakan ulang)
 ✅ Login OTP + sesi persisten aman (cookie httpOnly, rotasi, cabut perangkat) · ✅ PWA (manifest, ikon, banner offline) · ✅ Order, invoice, saldo prabayar, klaim TF, penutupan 23:59 · ✅ Katalog, loyalty, rating, reward · ✅ Admin: dashboard, verifikasi, keuangan, master data, impor massal CSV, pesan WhatsApp, Operasional (Live Tracking + peta) · ✅ Kode WhatsApp Fonnte (outbox, retry, token di Pengaturan) · ✅ Docker produksi, backup terenkripsi, uji restore lokal · ✅ RBAC, audit log, idempotensi, CSP ketat · ✅ 202 tes otomatis, lint dan typecheck bersih, `npm audit` 0 celah · ✅ Prototipe desain admin, driver, pelanggan di DesainPakeAI
@@ -23,9 +23,9 @@ Perkiraan kesiapan: **±68/100** (dari ±62). Siap pilot 5–10 driver setelah T
 | # | Tugas | Siapa | Status |
 |---|---|---|---|
 | 1.1 | Kirim CSV master data (Rates, Layanan, Biaya, dll.), uji impor, cocokkan pemetaan dengan file asli | B | 🟡 alat siap, data belum |
-| 1.2 | Putuskan nasib data lama: driver dan pelanggan diimpor atau daftar ulang; data transaksi lama tetap arsip | A | ⬜ |
-| 1.3 | Deploy pertama ke VPS mengikuti `docs/DEPLOY.md`, HTTPS, firewall, Owner pertama, hapus semua data uji | B | ⬜ |
-| 1.4 | Backup off-site nyata ke R2 + **uji restore di server** | B | 🟡 teruji lokal |
+| 1.2 | Keputusan (22 Sep 2026): driver dan pelanggan **daftar ulang semua**, data transaksi lama diarsip terpisah | A | ✅ |
+| 1.3 | Deploy pertama ke VPS `caked.id`: HTTPS otomatis (Caddy), firewall, SSH key-only, Owner pertama `+628974500707` | B | ✅ |
+| 1.4 | Backup off-site nyata ke R2 (`caked-backup`) + **uji restore di server** (users:1, cocok dengan data live) | B | ✅ |
 | 1.5 | Uji OTP dan invoice WhatsApp dengan token Fonnte asli (kecepatan, gagal kirim, nomor diblokir) | B | ⬜ |
 | 1.6 | Monitoring dan alert: `/health/ready`, backup gagal, penutupan 23:59 gagal, antrean pesan gagal, disk penuh, galat 5xx | S+A | ⬜ |
 | 1.7 | Rate limit OTP per nomor dan per IP, penguncian bertahap, pesan jelas (saat ini hanya jeda 60 dtk per nomor) | S | 🟡 |
