@@ -31,7 +31,7 @@ Perkiraan kesiapan: **±82/100** (dari ±80). Siap pilot 5–10 driver setelah T
 | 1.5 | Uji OTP dan invoice WhatsApp dengan token Fonnte asli (kecepatan, gagal kirim, nomor diblokir) | B | ⬜ |
 | 1.6 | Monitoring dan alert: `/health/ready`, backup gagal, penutupan 23:59 gagal, antrean pesan gagal, disk penuh, galat 5xx | S+A | ✅ aktif di produksi 23 Sep 2026: Sentry (`SENTRY_DSN`), backup ping sukses/gagal ke healthchecks.io teruji hijau, UptimeRobot mengarah ke `/health/ready` |
 | 1.7 | Rate limit OTP per nomor dan per IP, penguncian bertahap, pesan jelas | S | ✅ |
-| 1.8 | Uji di HP asli: kamera absen, GPS, jaringan lambat, Android murah, iPhone Safari, pasang PWA, **service worker (belum terverifikasi)**, pelacakan lokasi | B | ⬜ |
+| 1.8 | Uji di HP asli: kamera absen, GPS, jaringan lambat, Android murah, iPhone Safari, pasang PWA, **service worker (belum terverifikasi)**, pelacakan lokasi | B | 🟡 panduan uji siap (`docs/UJI_HP_ASLI.md`), menunggu Owner menjalankan dan melaporkan hasil di HP asli |
 | 1.9 | Persetujuan lokasi driver di alur pendaftaran + kebijakan privasi singkat | B | ✅ checkbox persetujuan wajib di form pendaftaran (data pribadi + lokasi GPS saat ON BID/BREAK), tervalidasi server, waktu persetujuan tersimpan (`consent_accepted_at`). Kebijakan privasi hukum lengkap tetap di 3.1 |
 
 ## Tahap 2. Kualitas dan keamanan (sebelum pilot dilepas tanpa pengawasan)
