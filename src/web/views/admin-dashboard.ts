@@ -66,7 +66,7 @@ export function renderAdminDashboard(host: HTMLElement, _app: AppContext, naviga
 
       if (data.last_close !== undefined) {
         parts.push(card('Penutupan harian 23:59', data.last_close
-          ? h('div', { class: 'ce-row-between' }, h('span', null, data.last_close.business_date + ' · ' + (data.last_close.trigger === 'SCHEDULE' ? 'otomatis' : 'manual') + ' · ' + dateTime(data.last_close.finished_at)), data.last_close.status === 'COMPLETED' ? badge('Selesai', 'success') : badge(data.last_close.status, 'danger'))
+          ? h('div', { class: 'ce-row-between' }, h('span', { class: 'ce-truncate' }, data.last_close.business_date + ' · ' + (data.last_close.trigger === 'SCHEDULE' ? 'otomatis' : 'manual') + ' · ' + dateTime(data.last_close.finished_at)), data.last_close.status === 'COMPLETED' ? badge('Selesai', 'success') : badge(data.last_close.status, 'danger'))
           : h('p', { class: 'ce-muted' }, 'Belum ada penutupan harian.')));
       }
 

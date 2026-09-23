@@ -1,6 +1,8 @@
 /* Shared component layer. Values come from tokens.css only (DESIGN_SYSTEM.md §16). */
 .ce-icon { flex: none; }
 .ce-muted { color: var(--text-secondary); }
+/** Truncates one line of text with an ellipsis; put on the flexible/long sibling in a tight row (e.g. next to a fixed badge) so it shrinks instead of wrapping or pushing the row wider than its container. */
+.ce-truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-stack { display: grid; gap: var(--space-4); min-width: 0; }
 .ce-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-row > * { flex: 1 1 140px; }
