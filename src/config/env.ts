@@ -31,6 +31,7 @@ const envSchema = z.object({
   EMAIL_PROVIDER: z.enum(['resend']).optional(),
   RESEND_API_KEY: z.string().min(8).optional(),
   EMAIL_FROM: z.string().min(3).optional(),
+  SENTRY_DSN: z.string().url().optional(),
 });
 
 export interface Config {
@@ -64,6 +65,8 @@ export interface Config {
   google?: { clientId: string; clientSecret: string; redirectUri: string };
   /** Set all three to enable Email OTP login (mandatory path for Admin/Driver) and to send step-up codes by email instead of WhatsApp. */
   email?: { provider: 'resend'; resendApiKey: string; from: string };
+  /** Set to report 5xx errors and uncaught exceptions to Sentry. Absent in development/test — the app runs identically without it. */
+  sentry?: { dsn: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -109,5 +112,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     map: { tileUrl: value.MAP_TILE_URL, attribution: value.MAP_TILE_ATTRIBUTION, maxZoom: value.MAP_TILE_MAX_ZOOM },
     ...(value.GOOGLE_CLIENT_ID && value.GOOGLE_CLIENT_SECRET && value.GOOGLE_REDIRECT_URI ? { google: { clientId: value.GOOGLE_CLIENT_ID, clientSecret: value.GOOGLE_CLIENT_SECRET, redirectUri: value.GOOGLE_REDIRECT_URI } } : {}),
     ...(value.EMAIL_PROVIDER && value.RESEND_API_KEY && value.EMAIL_FROM ? { email: { provider: value.EMAIL_PROVIDER, resendApiKey: value.RESEND_API_KEY, from: value.EMAIL_FROM } } : {}),
+    ...(value.SENTRY_DSN ? { sentry: { dsn: value.SENTRY_DSN } } : {}),
   };
 }

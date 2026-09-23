@@ -3,6 +3,11 @@
 # Off-site target is any rclone remote configured through RCLONE_CONFIG_OFFSITE_* variables (Cloudflare R2, S3, Backblaze B2, ...).
 set -eu
 : "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is required (encrypts backups before they leave the server)}"
+# Dead-man's-switch style: BACKUP_PING_URL is called on success (below), and its /fail variant here on any non-zero
+# exit (set -e triggers this for every failing command, not just the explicit "exit 1" checks). Works with
+# healthchecks.io's convention out of the box; any similar service that accepts a /fail suffix will do.
+notify_failure() { status=$?; if [ "$status" -ne 0 ] && [ -n "${BACKUP_PING_URL:-}" ]; then curl -fsS -m 10 "${BACKUP_PING_URL}/fail" > /dev/null 2>&1 || true; fi; }
+trap notify_failure EXIT
 STAMP=$(date +%Y-%m-%d_%H-%M)
 DIR=/backups/$STAMP
 KEEP_LOCAL_DAYS="${BACKUP_KEEP_LOCAL_DAYS:-7}"

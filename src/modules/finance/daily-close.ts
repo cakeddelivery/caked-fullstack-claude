@@ -3,7 +3,7 @@ import type { Database } from '../../db/client.js';
 import { dailyCloseRuns, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { businessDate } from '../../shared/time.js';
+import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { postEntry } from './ledger.js';
 
@@ -96,7 +96,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
   }
 }
 
-const previousDay = (date: string) => businessDate(new Date(dayRange(date).start.getTime() - 60 * 1000));
+const previousDay = previousBusinessDate;
 
 /** Polls once a minute; the close is idempotent, so a restart around 23:59 or a missed tick only delays it. */
 export function startDailyCloseScheduler(db: Database, log: { info: (message: string) => void; error: (message: string) => void }): () => void {
@@ -107,8 +107,8 @@ export function startDailyCloseScheduler(db: Database, log: { info: (message: st
     try {
       const now = new Date();
       const today = businessDate(now);
-      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(now).split(':').map(Number);
-      const due = (parts[0] ?? 0) === 23 && (parts[1] ?? 0) >= 59;
+      const [hour, minute] = jakartaHourMinute(now);
+      const due = hour === 23 && minute >= 59;
       const yesterday = previousDay(today);
       const [missed] = await db.select({ status: dailyCloseRuns.status }).from(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, yesterday));
       if (!missed) await runDailyClose(db, { date: yesterday, trigger: 'SCHEDULE', runBy: null, requestId: 'daily-close-catch-up' });

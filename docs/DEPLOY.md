@@ -152,11 +152,28 @@ Ini murni kanal **notifikasi** (invoice pelanggan, hasil top-up, klaim TF, perub
 4. Kirim pesan tes ke nomor yang sudah terdaftar sebagai test recipient, pastikan masuk.
 5. **Batasan penting sebelum dipakai produksi penuh**: Meta mewajibkan **template pesan pra-disetujui** untuk memulai percakapan di luar jendela 24 jam sejak pesan terakhir dari penerima — pesan bebas (yang dipakai sekarang) hanya jalan dalam sesi 24 jam aktif. Untuk notifikasi one-way seperti invoice/top-up ini berarti perlu diajukan template resmi (Message Templates di dashboard Meta) sebelum benar-benar menggantikan Fonnte untuk semua pelanggan/driver, bukan hanya nomor test.
 
+## 5i. Monitoring dan alert
+
+`GET /health/ready` (dan `/api/v1/health/ready`) memberi status 503 dengan rincian bila salah satu ini bermasalah — **arahkan UptimeRobot (atau layanan sejenis) ke endpoint ini**, karena satu titik ini sudah mewakili semuanya:
+
+- **Database**: konektivitas ke tabel inti.
+- **Antrean pesan (`checks.outbox`)**: `fail` bila ada >5 pesan berstatus `FAILED` secara permanen, atau >20 pesan `PENDING` yang sudah macet >10 menit (bukan sekadar sedang antre).
+- **Disk (`checks.disk`)**: `fail` bila ruang kosong di server <10%. Dilewati (tidak dianggap gagal) di platform yang tidak mendukung pengecekan ini.
+- **Penutupan 23:59 (`checks.daily_close`)**: setelah jam 01:00 WIB, `fail` bila penutupan hari sebelumnya tercatat `FAILED` atau macet di `RUNNING` >15 menit. Belum pernah jalan sama sekali (`MISSING`) tidak dianggap gagal — pekerja penutupan otomatis mengejar ketertinggalan dalam 1 menit setelah server hidup.
+
+**Galat 5xx dan exception tak tertangani** dikirim ke **Sentry** bila `SENTRY_DSN` diisi (akun Sentry sudah dibuat di Tahap 0.5):
+
+1. Di dashboard Sentry, buat **Project** baru bertipe **Node.js** (atau **Node.js Express**, keduanya cocok untuk Fastify).
+2. Salin **DSN** dari **Settings → Client Keys (DSN)** project itu.
+3. Isi `SENTRY_DSN=...` di `.env.production` (lewat SSH/Termius seperti kredensial lain, bukan lewat chat), lalu `docker compose -f docker-compose.prod.yml --env-file .env.production up -d`.
+4. Tanpa `SENTRY_DSN`, aplikasi berjalan identik — hanya tanpa laporan otomatis ke Sentry.
+5. Atur **Alert Rules** di Sentry (mis. email/Slack setiap issue baru) sesuai preferensi Anda — ini diatur di sisi Sentry, bukan di kode.
+
 ## 6. Backup (otomatis) dan uji restore
 
 - Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.
 - Cek status: `docker compose -f docker-compose.prod.yml exec backup cat /backups/last_status.txt` dan `logs backup`.
-- Isi `BACKUP_PING_URL` dengan layanan seperti healthchecks.io agar Anda **diberi tahu jika backup berhenti**.
+- Isi `BACKUP_PING_URL` dengan layanan seperti **healthchecks.io** (gratis untuk penggunaan ini) agar Anda **diberi tahu jika backup berhenti atau gagal**: buat satu *check* baru di sana, atur jadwalnya "setiap hari sekitar 02:30 WIB" dengan toleransi keterlambatan (mis. 2 jam), salin URL ping-nya ke `BACKUP_PING_URL`. Backup yang sukses meng-ping URL itu; backup yang gagal meng-ping `<URL>/fail` secara eksplisit — atur alert email/WhatsApp untuk kedua kondisi (gagal eksplisit maupun tidak ada ping sama sekali) di pengaturan check tersebut.
 - **Uji restore tiap bulan** ke database sementara (aman, tidak menyentuh data live):
 
 ```bash
@@ -184,7 +201,9 @@ Migrasi jalan otomatis. Sebelum update besar, jalankan backup manual: `docker co
 - [ ] WhatsApp (Fonnte) memakai **nomor khusus aplikasi**, perangkat terhubung, dan ada rencana cadangan bila nomor terblokir (nomor pengganti atau WhatsApp Business Platform).
 - [ ] Uji restore berhasil minimal sekali.
 - [ ] Owner sudah login dan mengaktifkan verifikasi tambahan.
-- [ ] Monitoring uptime (mis. UptimeRobot) pada `https://domain/health/ready`.
+- [ ] Monitoring uptime (mis. UptimeRobot) pada `https://domain/health/ready` (sudah mencakup DB, antrean pesan, disk, penutupan 23:59 — lihat bagian 5i).
+- [ ] `BACKUP_PING_URL` (healthchecks.io) terisi dan sudah diuji (biarkan satu backup gagal sengaja untuk memastikan alert masuk).
+- [ ] `SENTRY_DSN` terisi (opsional tapi disarankan) agar galat 5xx dan exception tak tertangani terlapor otomatis.
 
 ## 9. Perintah harian
 

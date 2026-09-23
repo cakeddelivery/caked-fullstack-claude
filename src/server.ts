@@ -4,9 +4,13 @@ import { createDatabase } from './db/client.js';
 import { createMessagingSettings } from './modules/settings/messaging.js';
 import { startDailyCloseScheduler } from './modules/finance/daily-close.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
+import { captureError, initSentry } from './shared/sentry.js';
 
 async function main() {
   const config = loadConfig();
+  initSentry(config);
+  process.on('uncaughtException', (error) => { captureError(error); console.error('Uncaught exception:', error instanceof Error ? error.message : error); });
+  process.on('unhandledRejection', (reason) => { captureError(reason); console.error('Unhandled rejection:', reason instanceof Error ? reason.message : reason); });
   const database = createDatabase(config.databaseUrl);
   const messaging = createMessagingSettings(database.db, config);
   const app = await buildApp(config, { messaging });
