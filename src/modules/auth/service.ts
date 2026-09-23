@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { auditLogs, customers, devices, emailOtpChallenges, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
@@ -23,6 +23,10 @@ export type Principal = { sessionId: string; deviceId: string; userId: string | 
 export const audit = (tx: Transaction, requestId: string, action: string, entityType: string, entityId: string | null, actorId: string | null, afterData: unknown = null, beforeData: unknown = null) => tx.insert(auditLogs).values({ actorType: actorId ? 'USER' : 'ANONYMOUS', actorId, source: 'human', action, entityType, entityId, correlationId: requestId, afterData, beforeData });
 const unauthorized = () => new AppError(401, 'UNAUTHENTICATED', 'Sesi tidak valid atau telah berakhir.');
 const invalidOtp = () => new AppError(422, 'OTP_INVALID', 'Kode verifikasi tidak valid atau telah berakhir.');
+/** Escalating lockout: repeated OTP requests for the same phone/email within an hour wait longer each tier, so a slow multi-IP brute force still gets throttled per identity (per-IP limit alone cannot catch that). */
+const OTP_COOLDOWN_TIERS: [minCount: number, ms: number][] = [[6, 30 * 60_000], [3, 5 * 60_000], [0, 60_000]];
+const otpCooldownMs = (recentCount: number) => OTP_COOLDOWN_TIERS.find(([minCount]) => recentCount >= minCount)![1];
+const rateLimited = (waitMs: number) => new AppError(429, 'RATE_LIMITED', waitMs > 60_000 ? `Terlalu banyak percobaan. Coba lagi setelah ${Math.ceil(waitMs / 60_000)} menit.` : 'Tunggu sebelum meminta kode baru.');
 
 export function createAuthService(db: Database, config: Config, live?: LiveOtpConfig, options: { fetcher?: typeof fetch } = {}) {
   const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
@@ -55,8 +59,10 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
       await db.transaction(async tx => {
         await lockPhone(tx, phone);
-        const recent = await tx.select({ id: otpChallenges.id }).from(otpChallenges).where(and(eq(otpChallenges.whatsappNumber, phone), gt(otpChallenges.issuedAt, new Date(Date.now() - 60_000)))).limit(1);
-        if (recent.length) throw new AppError(429, 'RATE_LIMITED', 'Tunggu sebelum meminta kode baru.');
+        const recent = await tx.select({ issuedAt: otpChallenges.issuedAt }).from(otpChallenges).where(and(eq(otpChallenges.whatsappNumber, phone), gt(otpChallenges.issuedAt, new Date(Date.now() - 60 * 60_000)))).orderBy(desc(otpChallenges.issuedAt));
+        const cooldownMs = otpCooldownMs(recent.length);
+        const elapsedMs = recent[0] ? Date.now() - recent[0].issuedAt.getTime() : Infinity;
+        if (elapsedMs < cooldownMs) throw rateLimited(cooldownMs - elapsedMs);
         await tx.update(otpChallenges).set({ consumedAt: new Date() }).where(and(eq(otpChallenges.whatsappNumber, phone), isNull(otpChallenges.consumedAt)));
         await tx.insert(otpChallenges).values({ id, whatsappNumber: phone, purpose: 'LOGIN', codeHash, expiresAt });
         await audit(tx, requestId, 'otp.requested', 'otp_challenge', id, null, { status: 'PENDING' });
@@ -83,8 +89,10 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (!user || !eligible) { await hashSecret('decoy:' + normalized); return { challenge_id: randomUUID(), expires_at: expiresAt }; }
       const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
       await db.transaction(async tx => {
-        const recent = await tx.select({ id: emailOtpChallenges.id }).from(emailOtpChallenges).where(and(eq(emailOtpChallenges.email, normalized), gt(emailOtpChallenges.issuedAt, new Date(Date.now() - 60_000)))).limit(1);
-        if (recent.length) throw new AppError(429, 'RATE_LIMITED', 'Tunggu sebelum meminta kode baru.');
+        const recent = await tx.select({ issuedAt: emailOtpChallenges.issuedAt }).from(emailOtpChallenges).where(and(eq(emailOtpChallenges.email, normalized), gt(emailOtpChallenges.issuedAt, new Date(Date.now() - 60 * 60_000)))).orderBy(desc(emailOtpChallenges.issuedAt));
+        const cooldownMs = otpCooldownMs(recent.length);
+        const elapsedMs = recent[0] ? Date.now() - recent[0].issuedAt.getTime() : Infinity;
+        if (elapsedMs < cooldownMs) throw rateLimited(cooldownMs - elapsedMs);
         await tx.update(emailOtpChallenges).set({ consumedAt: new Date() }).where(and(eq(emailOtpChallenges.email, normalized), isNull(emailOtpChallenges.consumedAt)));
         await tx.insert(emailOtpChallenges).values({ id, email: normalized, purpose: 'LOGIN', codeHash, expiresAt });
         await audit(tx, requestId, 'email_otp.requested', 'email_otp_challenge', id, user.id, { status: 'PENDING' });

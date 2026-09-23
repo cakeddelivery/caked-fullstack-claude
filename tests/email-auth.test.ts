@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm';
 import type { InjectOptions } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { users } from '../src/db/schema.js';
+import { emailOtpChallenges, users } from '../src/db/schema.js';
 import { createActor, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -98,6 +98,19 @@ describe.skipIf(!databaseUrl)('Email OTP login (mandatory for Admin/Driver, Post
     // exists and behaves as before (PROVIDER_ERROR), not EMAIL_REQUIRED or 404, proving email login was additive.
     expect(request.statusCode).toBe(502);
     expect(request.json().error.code).toBe('PROVIDER_ERROR');
+  });
+
+  it('escalates the cooldown after repeated requests for the same email', async () => {
+    const email = 'repeat-' + randomUUID() + '@example.com';
+    const actor = await actorWithEmail('OWNER', email);
+    void actor;
+    const now = new Date();
+    for (let i = 0; i < 3; i++) {
+      await resources.db.insert(emailOtpChallenges).values({ id: randomUUID(), email, purpose: 'LOGIN', codeHash: 'x', deliveryStatus: 'SENT', issuedAt: now, expiresAt: new Date(now.getTime() + 300_000), consumedAt: now });
+    }
+    const blocked = await inject({ method: 'POST', url: '/api/v1/auth/email-otp/request', payload: { email } });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json().error.message).toContain('menit');
   });
 
   it('reports email_login: true in capabilities once EMAIL_* is configured', async () => {

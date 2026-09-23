@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
-import { randomInt } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
@@ -124,6 +124,17 @@ describe.skipIf(!databaseUrl)('PostgreSQL Auth integration', () => {
     const logs = await resources.db.select().from(auditLogs).where(eq(auditLogs.entityId, old.customer_id));
     expect(logs.some(log => log.action === 'guest.converted')).toBe(true);
     expect(JSON.stringify(logs)).not.toContain(input.otp);
+  });
+  it('escalates the OTP request cooldown after repeated requests for the same number', async () => {
+    const number = phone();
+    const now = new Date();
+    // Simulate 3 prior requests within the last hour without waiting for real cooldowns.
+    for (let i = 0; i < 3; i++) {
+      await resources.db.insert(otpChallenges).values({ id: randomUUID(), whatsappNumber: number, purpose: 'LOGIN', codeHash: 'x', deliveryStatus: 'SENT', issuedAt: now, expiresAt: new Date(now.getTime() + 300_000), consumedAt: now });
+    }
+    const blocked = await post('otp/request', { whatsapp_number: number, purpose: 'LOGIN' });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json().error.message).toContain('menit');
   });
   it('returns a safe provider error without configured OTP provider', async () => {
     const blocked = await buildApp(config);
