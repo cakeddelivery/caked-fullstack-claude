@@ -109,7 +109,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
     const walletCard = h('button', { type: 'button', class: 'ce-wallet-strip' + (driver.balance <= 0 ? ' is-low' : ''), onClick: () => navigate('/saldo') },
       icon('wallet', { size: 22 }),
-      h('span', null, h('small', null, 'Saldo saya'), h('strong', null, rupiah(driver.balance))),
+      h('span', { class: 'ce-wallet-info' }, h('small', null, 'Saldo saya'), h('strong', null, rupiah(driver.balance))),
       driver.balance < 0 ? badge('Minus — top-up', 'danger', 'alert') : driver.balance === 0 ? badge('Top-up dulu', 'warning', 'alert') : icon('chevron', { size: 18 }));
 
     const firstOrder = activeOrders[0];
