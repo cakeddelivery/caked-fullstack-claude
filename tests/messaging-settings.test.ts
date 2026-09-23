@@ -77,8 +77,8 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
     expect(status.statusCode).toBe(200);
     expect(status.json().data).toMatchObject({ source: 'none', ready: false, token_saved: false });
     expect((await call('GET', '/admin/settings/messaging', ops.token)).statusCode).toBe(403);
-    expect((await call('PUT', '/admin/settings/messaging', ops.token, { token: TOKEN })).statusCode).toBe(403);
-    const refused = await call('PUT', '/admin/settings/messaging', plainOwner.token, { token: TOKEN });
+    expect((await call('PUT', '/admin/settings/messaging', ops.token, { provider: 'FONNTE', token: TOKEN })).statusCode).toBe(403);
+    const refused = await call('PUT', '/admin/settings/messaging', plainOwner.token, { provider: 'FONNTE', token: TOKEN });
     expect(refused.statusCode).toBe(403);
     expect(refused.json().error.code).toBe('ELEVATION_REQUIRED');
     expect(calls).toHaveLength(0);
@@ -86,16 +86,16 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
 
   it('refuses a token Fonnte rejects and does not store it', async () => {
     deviceReply = () => json({ status: false, reason: 'invalid token' });
-    const response = await call('PUT', '/admin/settings/messaging', owner.token, { token: TOKEN });
+    const response = await call('PUT', '/admin/settings/messaging', owner.token, { provider: 'FONNTE', token: TOKEN });
     expect(response.statusCode).toBe(422);
     expect(response.json().error.code).toBe('TOKEN_REJECTED');
     expect(await db.select().from(appSettings).where(eq(appSettings.key, 'messaging'))).toHaveLength(0);
-    expect((await call('PUT', '/admin/settings/messaging', owner.token, { token: 'has space in it' })).statusCode).toBe(400);
+    expect((await call('PUT', '/admin/settings/messaging', owner.token, { provider: 'FONNTE', token: 'has space in it' })).statusCode).toBe(400);
     deviceReply = () => json({ status: true, device: '6281200000009', name: 'Cak Ed', device_status: 'connect' });
   });
 
   it('saves the token encrypted, never returns it, and uses it for messages', async () => {
-    const saved = await call('PUT', '/admin/settings/messaging', owner.token, { token: TOKEN });
+    const saved = await call('PUT', '/admin/settings/messaging', owner.token, { provider: 'FONNTE', token: TOKEN });
     expect(saved.statusCode).toBe(200);
     expect(saved.json().data).toMatchObject({ source: 'database', provider: 'Fonnte', ready: true, token_saved: true, device: { connected: true, name: 'Cak Ed' } });
     expect(saved.body).not.toContain(TOKEN);

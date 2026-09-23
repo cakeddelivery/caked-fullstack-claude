@@ -43,7 +43,7 @@ Perkiraan kesiapan: **±82/100** (dari ±80). Siap pilot 5–10 driver setelah T
 | 2.4 | Uji beban k6: ±100 driver aktif, 20 order/menit, penutupan 23:59 dengan ratusan driver, impor 5.000 baris | S | ⬜ |
 | 2.5 | Review keamanan OWASP: IDOR, brute force OTP, unggah berkas, rate limit, header, rotasi rahasia (`TOKEN_SECRET` dll.) | S | ⬜ |
 | 2.6 | Aksesibilitas dan UX pass pada semua layar (kontras, fokus, teks) di perangkat asli | B | 🟡 |
-| 2.7 | Rencana cadangan bila Fonnte dibatasi | B | 🟡 login Admin/Driver sudah lepas WhatsApp (Email/Google); notifikasi (invoice, top-up, TF, perubahan profil) masih lewat Fonnte, belum ada cadangan |
+| 2.7 | Rencana cadangan bila Fonnte dibatasi | B | 🟡 login Admin/Driver sudah lepas WhatsApp (Email/Google). **WhatsApp API resmi (Meta) sudah bisa dipilih di Pengaturan → WhatsApp** sebagai provider notifikasi kedua (uji coba, nomor test) — belum jadi default produksi, dan belum ajukan template pesan resmi ke Meta (wajib sebelum lepas dari jendela 24 jam) |
 | 2.8 | Rotasi dan penyimpanan rahasia produksi (password manager, bukan file di PC) | A | ⬜ |
 
 ## Tahap 3. Legal, privasi, dan bisnis

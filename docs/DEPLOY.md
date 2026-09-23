@@ -78,7 +78,7 @@ Fonnte adalah gateway **tidak resmi** (memakai sesi WhatsApp Web di perangkat ya
 3. Biarkan nomor "hangat": pakai bertahap, jangan langsung ratusan pesan pada hari pertama. Aplikasi sudah mengatur jeda 2–6 detik antar pesan non-OTP dan mengirim ulang otomatis dengan jeda bila gagal.
 4. Kirim hanya kepada yang berkepentingan: pelanggan yang memesan (invoice) dan driver Anda sendiri. Jangan dipakai untuk promosi massal.
 5. Pantau menu **Pesan WhatsApp** (Ops/Finance): pesan gagal dan tombol *Kirim ulang*. Bila banyak yang gagal, cek apakah perangkat masih terhubung di dashboard Fonnte.
-6. **Siapkan cadangan**: bila nomor terblokir, login OTP mati. Siapkan nomor pengganti yang sudah dites, atau pindah ke WhatsApp Business Platform resmi (adapter pengirim terpisah, cukup mengganti satu berkas `src/adapters/messaging.ts`).
+6. **Siapkan cadangan**: bila nomor terblokir, notifikasi (invoice, top-up, klaim) berhenti terkirim — login Admin/Driver tidak terpengaruh (sudah lewat Email/Google, lihat 5f/5g). Siapkan nomor Fonnte pengganti, atau pindah ke **WhatsApp Business Platform resmi** yang sudah bisa dipilih langsung di Pengaturan → WhatsApp (lihat 5h), tanpa ganti kode.
 
 Pesan yang dikirim otomatis: OTP login/verifikasi; invoice pelanggan saat order **selesai** (link yang sama dengan yang dibagikan driver); hasil top-up, klaim TF, dan perubahan data untuk driver. Isi pesan dihapus dari database setelah terkirim.
 
@@ -141,6 +141,16 @@ Nomor HP tetap identitas utama akun. Login Google **tidak pernah membuat akun ba
 6. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d` untuk memuat ulang konfigurasi.
 7. Setiap pengguna (Owner/Ops/Finance/Driver) yang mau memakainya: masuk seperti biasa dengan kode email (atau WhatsApp bila email belum aktif) → buka **Profil** → kirim dan verifikasi **OTP verifikasi tambahan** → **Hubungkan akun Google**. Setelah tertaut, tombol **Masuk dengan Google** muncul di layar login untuk akun itu.
 8. Akun Google yang belum pernah dihubungkan akan ditolak dengan pesan jelas saat mencoba masuk, tidak membuat akun baru diam-diam. **Putuskan tautan** di Profil kapan saja (butuh verifikasi tambahan yang sama) untuk mencabut akses Google tanpa memengaruhi login email.
+
+## 5h. WhatsApp API resmi (Meta Cloud API) sebagai provider notifikasi kedua
+
+Ini murni kanal **notifikasi** (invoice pelanggan, hasil top-up, klaim TF, perubahan profil driver) — bukan untuk login (itu sudah lewat Email/Google). Dipilih langsung di **Pengaturan → WhatsApp**, tidak perlu ganti kode maupun `.env`; Fonnte tetap jalan sampai Anda sendiri memilih provider lain di layar itu.
+
+1. Di Meta Business Suite → **Business Settings → Users → System Users**, buat System User baru (atau pakai yang ada), lalu **Generate New Token** dengan permission `whatsapp_business_messaging`. Ini token **permanen**, beda dari token sementara 24 jam yang tampil default di dashboard App — pakai yang ini supaya tidak perlu diperbarui tiap hari.
+2. Buka **WhatsApp → API Setup** di App Meta Anda, salin **Phone Number ID** nomor yang mau dipakai (nomor test cukup untuk uji coba, terbatas ke 5 penerima yang didaftarkan sebagai *test recipient* di halaman yang sama).
+3. Masuk ke Cak Ed → **Pengaturan → WhatsApp**, pilih provider **"WhatsApp Resmi (Meta)"**, tempel Access Token dan Phone Number ID, simpan (diverifikasi ke Meta dulu sebelum tersimpan).
+4. Kirim pesan tes ke nomor yang sudah terdaftar sebagai test recipient, pastikan masuk.
+5. **Batasan penting sebelum dipakai produksi penuh**: Meta mewajibkan **template pesan pra-disetujui** untuk memulai percakapan di luar jendela 24 jam sejak pesan terakhir dari penerima — pesan bebas (yang dipakai sekarang) hanya jalan dalam sesi 24 jam aktif. Untuk notifikasi one-way seperti invoice/top-up ini berarti perlu diajukan template resmi (Message Templates di dashboard Meta) sebelum benar-benar menggantikan Fonnte untuk semua pelanggan/driver, bukan hanya nomor test.
 
 ## 6. Backup (otomatis) dan uji restore
 

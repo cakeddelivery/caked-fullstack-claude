@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { checkFonnteDevice, createFonnteSender, disabledSender, MessageError, type DeviceCheck, type MessageSender } from '../../adapters/messaging.js';
+import { checkWhatsAppCloudNumber, createWhatsAppCloudSender, type CloudNumberCheck } from '../../adapters/whatsapp-cloud.js';
 import { otpProviderReady } from '../../adapters/otp-provider.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
@@ -14,11 +15,20 @@ import { authorize } from '../rbac/policy.js';
 
 const KEY = 'messaging';
 const PURPOSE = 'fonnte-token';
+const PURPOSE_CLOUD = 'whatsapp-cloud-token';
 const CACHE_MS = 10_000;
 
-type Stored = { provider: 'FONNTE'; token_sealed: string; checked: { at: string; connected: boolean; name: string | null; number: string | null } | null; last_test: { at: string; ok: boolean; message: string } | null };
+type Checked = { at: string; connected: boolean; name: string | null; number: string | null } | null;
+type LastTest = { at: string; ok: boolean; message: string } | null;
+type Stored =
+  | { provider: 'FONNTE'; token_sealed: string; checked: Checked; last_test: LastTest }
+  | { provider: 'WHATSAPP_CLOUD'; access_token_sealed: string; phone_number_id: string; checked: Checked; last_test: LastTest };
 
-const tokenSchema = z.object({ token: z.string().trim().min(8).max(200).regex(/^\S+$/, 'Token tidak boleh mengandung spasi') }).strict();
+// Second notification provider (Meta Cloud API) alongside Fonnte — for invoice/top-up/claim/profile-change messages
+// only. Never touches OTP delivery to customers, which stays Fonnte/environment-only (see `otpConfig()` below).
+const fonnteInputSchema = z.object({ provider: z.literal('FONNTE'), token: z.string().trim().min(8).max(200).regex(/^\S+$/, 'Token tidak boleh mengandung spasi') }).strict();
+const cloudInputSchema = z.object({ provider: z.literal('WHATSAPP_CLOUD'), access_token: z.string().trim().min(8).max(500).regex(/^\S+$/, 'Access Token tidak boleh mengandung spasi'), phone_number_id: z.string().trim().regex(/^\d{5,20}$/, 'Phone Number ID hanya berisi angka') }).strict();
+const tokenSchema = z.discriminatedUnion('provider', [fonnteInputSchema, cloudInputSchema]);
 const testSchema = z.object({ to: z.string().trim().regex(/^(\+62|62|0)8\d{7,12}$/, 'Nomor WhatsApp Indonesia tidak valid') }).strict();
 
 const toE164 = (value: string): string => '+62' + value.replace(/^(\+62|62|0)/, '');
@@ -37,45 +47,70 @@ export function createMessagingSettings(db: Database, config: Config, options: {
     return cache.stored;
   }
   const forget = () => { cache = null; };
-  const tokenOf = (stored: Stored | null): string | null => (stored ? openValue(stored.token_sealed, config.tokenSecret, PURPOSE) : null);
 
-  async function effective(): Promise<{ source: 'database' | 'environment' | 'none'; provider: 'fonnte' | 'generic' | undefined; token: string | undefined }> {
-    const token = tokenOf(await load());
-    if (token) return { source: 'database', provider: 'fonnte', token };
-    if (config.otpProvider === 'fonnte' && config.fonnteToken) return { source: 'environment', provider: 'fonnte', token: config.fonnteToken };
-    return { source: otpProviderReady(config) ? 'environment' : 'none', provider: config.otpProvider, token: undefined };
+  /** OTP delivery to customers stays Fonnte/environment-only — a stored WHATSAPP_CLOUD row (notifications only) never affects this. */
+  async function effectiveOtp(): Promise<{ source: 'database' | 'environment' | 'none'; token: string | undefined }> {
+    const stored = await load();
+    const token = stored?.provider === 'FONNTE' ? openValue(stored.token_sealed, config.tokenSecret, PURPOSE) : null;
+    if (token) return { source: 'database', token };
+    if (config.otpProvider === 'fonnte' && config.fonnteToken) return { source: 'environment', token: config.fonnteToken };
+    return { source: otpProviderReady(config) ? 'environment' : 'none', token: undefined };
   }
 
-  const senderFor = (token: string): MessageSender => createFonnteSender({ token, ...(options.fetcher ? { fetcher: options.fetcher } : {}) });
+  type SenderInfo =
+    | { source: 'database' | 'environment'; provider: 'FONNTE'; token: string }
+    | { source: 'database'; provider: 'WHATSAPP_CLOUD'; accessToken: string; phoneNumberId: string }
+    | { source: 'none'; provider: null };
+  /** Which provider actually sends notifications (invoice/top-up/claim/profile-change) — separate from OTP above. */
+  async function effectiveSender(): Promise<SenderInfo> {
+    const stored = await load();
+    if (stored?.provider === 'FONNTE') {
+      const token = openValue(stored.token_sealed, config.tokenSecret, PURPOSE);
+      if (token) return { source: 'database', provider: 'FONNTE', token };
+    }
+    if (stored?.provider === 'WHATSAPP_CLOUD') {
+      const accessToken = openValue(stored.access_token_sealed, config.tokenSecret, PURPOSE_CLOUD);
+      if (accessToken) return { source: 'database', provider: 'WHATSAPP_CLOUD', accessToken, phoneNumberId: stored.phone_number_id };
+    }
+    if (config.otpProvider === 'fonnte' && config.fonnteToken) return { source: 'environment', provider: 'FONNTE', token: config.fonnteToken };
+    return { source: 'none', provider: null };
+  }
+
+  const senderFrom = (info: SenderInfo): MessageSender => {
+    if (info.provider === 'FONNTE') return createFonnteSender({ token: info.token, ...(options.fetcher ? { fetcher: options.fetcher } : {}) });
+    if (info.provider === 'WHATSAPP_CLOUD') return createWhatsAppCloudSender({ accessToken: info.accessToken, phoneNumberId: info.phoneNumberId, ...(options.fetcher ? { fetcher: options.fetcher } : {}) });
+    return disabledSender;
+  };
   const admin = (principal: Principal, elevated: boolean) => authorize(db, principal.userId, principal.sessionId, 'masterdata.manage', elevated);
 
   async function view() {
     const stored = await load();
-    const current = await effective();
+    const current = await effectiveSender();
     return {
       source: current.source,
-      provider: current.provider === 'fonnte' ? 'Fonnte' : current.provider === 'generic' ? 'Penyedia OTP kustom' : null,
-      ready: current.source !== 'none',
+      provider: current.provider === 'FONNTE' ? 'Fonnte' : current.provider === 'WHATSAPP_CLOUD' ? 'WhatsApp Resmi (Meta)' : null,
+      ready: current.provider !== null,
       token_saved: Boolean(stored),
       environment_token: config.otpProvider === 'fonnte' && Boolean(config.fonnteToken),
       device: stored?.checked ?? null,
       last_test: stored?.last_test ?? null,
+      phone_number_id: stored?.provider === 'WHATSAPP_CLOUD' ? stored.phone_number_id : null,
     };
   }
   async function keep(stored: Stored, actorId: string) {
     await db.insert(appSettings).values({ key: KEY, value: stored, updatedBy: actorId }).onConflictDoUpdate({ target: appSettings.key, set: { value: stored, updatedBy: actorId, updatedAt: new Date() } });
     forget();
   }
+  const fetcherOption = options.fetcher ? { fetcher: options.fetcher } : {};
 
   return {
-    /** Read by the OTP flows at send time: environment config with the database token laid over it. */
+    /** Read by the OTP flows at send time: environment config with the database token laid over it. Never sees WHATSAPP_CLOUD. */
     async otpConfig(): Promise<Config> {
-      const current = await effective();
+      const current = await effectiveOtp();
       return current.source === 'database' && current.token ? { ...config, otpProvider: 'fonnte', fonnteToken: current.token } : config;
     },
     async sender(): Promise<MessageSender> {
-      const current = await effective();
-      return current.provider === 'fonnte' && current.token ? senderFor(current.token) : disabledSender;
+      return senderFrom(await effectiveSender());
     },
 
     async status(principal: Principal) {
@@ -83,45 +118,70 @@ export function createMessagingSettings(db: Database, config: Config, options: {
       return view();
     },
 
-    /** Saves a new token after Fonnte accepts it. The token is stored encrypted and never returned. */
+    /** Saves a new provider config after it's verified live. The secret is stored encrypted and never returned. */
     async save(principal: Principal, input: z.infer<typeof tokenSchema>, requestId: string) {
       const actor = await admin(principal, true);
-      let device: DeviceCheck;
-      try { device = await checkFonnteDevice(input.token, options.fetcher ? { fetcher: options.fetcher } : {}); }
-      catch (error) { throw new AppError(502, 'PROVIDER_ERROR', error instanceof Error ? error.message : 'Fonnte tidak dapat dihubungi.'); }
-      if (!device.valid) throw new AppError(422, 'TOKEN_REJECTED', device.message);
       const before = await load();
-      await keep({ provider: 'FONNTE', token_sealed: sealValue(input.token, config.tokenSecret, PURPOSE), checked: { at: new Date().toISOString(), connected: device.connected, name: device.name, number: device.number }, last_test: null }, actor.user.id);
-      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.messaging.updated', entityType: 'app_setting', entityId: null, before: { token_saved: Boolean(before) }, after: { token_saved: true, connected: device.connected } });
-      return { ...(await view()), message: device.message };
+      if (input.provider === 'FONNTE') {
+        let device: DeviceCheck;
+        try { device = await checkFonnteDevice(input.token, fetcherOption); }
+        catch (error) { throw new AppError(502, 'PROVIDER_ERROR', error instanceof Error ? error.message : 'Fonnte tidak dapat dihubungi.'); }
+        if (!device.valid) throw new AppError(422, 'TOKEN_REJECTED', device.message);
+        await keep({ provider: 'FONNTE', token_sealed: sealValue(input.token, config.tokenSecret, PURPOSE), checked: { at: new Date().toISOString(), connected: device.connected, name: device.name, number: device.number }, last_test: null }, actor.user.id);
+        await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.messaging.updated', entityType: 'app_setting', entityId: null, before: { token_saved: Boolean(before) }, after: { provider: 'FONNTE', token_saved: true, connected: device.connected } });
+        return { ...(await view()), message: device.message };
+      }
+      let check: CloudNumberCheck;
+      try { check = await checkWhatsAppCloudNumber(input.access_token, input.phone_number_id, fetcherOption); }
+      catch (error) { throw new AppError(502, 'PROVIDER_ERROR', error instanceof Error ? error.message : 'WhatsApp resmi tidak dapat dihubungi.'); }
+      if (!check.valid) throw new AppError(422, 'TOKEN_REJECTED', check.message);
+      await keep({ provider: 'WHATSAPP_CLOUD', access_token_sealed: sealValue(input.access_token, config.tokenSecret, PURPOSE_CLOUD), phone_number_id: input.phone_number_id, checked: { at: new Date().toISOString(), connected: true, name: check.displayName, number: check.displayNumber }, last_test: null }, actor.user.id);
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.messaging.updated', entityType: 'app_setting', entityId: null, before: { token_saved: Boolean(before) }, after: { provider: 'WHATSAPP_CLOUD', token_saved: true } });
+      return { ...(await view()), message: check.message };
     },
 
-    /** Removes the saved token; the server falls back to the environment settings. */
+    /** Removes the saved provider config; the server falls back to the environment settings (Fonnte-only). */
     async remove(principal: Principal, requestId: string) {
       const actor = await admin(principal, true);
+      const before = await load();
       await db.delete(appSettings).where(eq(appSettings.key, KEY));
       forget();
-      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.messaging.removed', entityType: 'app_setting', entityId: null });
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.messaging.removed', entityType: 'app_setting', entityId: null, before: { provider: before?.provider ?? null } });
       return view();
     },
 
-    /** Re-checks the device and optionally sends one message to prove the whole path works. */
+    /** Re-checks the saved provider and optionally sends one message to prove the whole path works. */
     async test(principal: Principal, input: z.infer<typeof testSchema> | null, requestId: string) {
       const actor = await admin(principal, true);
-      const current = await effective();
-      if (current.provider !== 'fonnte' || !current.token) throw new AppError(422, 'NOT_CONFIGURED', 'Fonnte belum dikonfigurasi. Simpan token terlebih dahulu.');
-      let device: DeviceCheck;
-      try { device = await checkFonnteDevice(current.token, options.fetcher ? { fetcher: options.fetcher } : {}); }
-      catch (error) { throw new AppError(502, 'PROVIDER_ERROR', error instanceof Error ? error.message : 'Fonnte tidak dapat dihubungi.'); }
+      const stored = await load();
+      if (!stored) throw new AppError(422, 'NOT_CONFIGURED', 'Belum ada provider WhatsApp yang dikonfigurasi. Simpan pengaturan terlebih dahulu.');
+      let result: { valid: boolean; connected: boolean; name: string | null; number: string | null; message: string };
+      let sendTo: ((to: string) => Promise<void>) | null = null;
+      if (stored.provider === 'FONNTE') {
+        const token = openValue(stored.token_sealed, config.tokenSecret, PURPOSE);
+        if (!token) throw new AppError(422, 'NOT_CONFIGURED', 'Token Fonnte tidak terbaca. Simpan ulang.');
+        let device: DeviceCheck;
+        try { device = await checkFonnteDevice(token, fetcherOption); }
+        catch (error) { throw new AppError(502, 'PROVIDER_ERROR', error instanceof Error ? error.message : 'Fonnte tidak dapat dihubungi.'); }
+        result = { valid: device.valid, connected: device.connected, name: device.name, number: device.number, message: device.message };
+        if (device.valid) sendTo = (to) => createFonnteSender({ token, ...fetcherOption }).sendText(to, 'Tes koneksi Cak Ed: pesan ini menandakan WhatsApp gateway sudah tersambung.');
+      } else {
+        const accessToken = openValue(stored.access_token_sealed, config.tokenSecret, PURPOSE_CLOUD);
+        if (!accessToken) throw new AppError(422, 'NOT_CONFIGURED', 'Access Token WhatsApp resmi tidak terbaca. Simpan ulang.');
+        let check: CloudNumberCheck;
+        try { check = await checkWhatsAppCloudNumber(accessToken, stored.phone_number_id, fetcherOption); }
+        catch (error) { throw new AppError(502, 'PROVIDER_ERROR', error instanceof Error ? error.message : 'WhatsApp resmi tidak dapat dihubungi.'); }
+        result = { valid: check.valid, connected: check.valid, name: check.displayName, number: check.displayNumber, message: check.message };
+        if (check.valid) sendTo = (to) => createWhatsAppCloudSender({ accessToken, phoneNumberId: stored.phone_number_id, ...fetcherOption }).sendText(to, 'Tes koneksi Cak Ed: pesan ini menandakan WhatsApp gateway sudah tersambung.');
+      }
       let sent: { ok: boolean; message: string } | null = null;
-      if (device.valid && input) {
-        try { await senderFor(current.token).sendText(toE164(input.to), 'Tes koneksi Cak Ed: pesan ini menandakan WhatsApp gateway sudah tersambung.'); sent = { ok: true, message: 'Pesan tes terkirim.' }; }
+      if (result.valid && input && sendTo) {
+        try { await sendTo(toE164(input.to)); sent = { ok: true, message: 'Pesan tes terkirim.' }; }
         catch (error) { sent = { ok: false, message: error instanceof MessageError ? error.message : 'Pesan tes gagal dikirim.' }; }
       }
-      const stored = await load();
-      if (stored) await keep({ ...stored, checked: { at: new Date().toISOString(), connected: device.connected, name: device.name, number: device.number }, last_test: sent ? { at: new Date().toISOString(), ok: sent.ok, message: sent.message } : stored.last_test }, actor.user.id);
-      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.messaging.tested', entityType: 'app_setting', entityId: null, after: { valid: device.valid, connected: device.connected, message_sent: sent?.ok ?? null } });
-      return { valid: device.valid, connected: device.connected, device_name: device.name, device_number: device.number, message: device.message, sent, source: current.source };
+      await keep({ ...stored, checked: { at: new Date().toISOString(), connected: result.connected, name: result.name, number: result.number }, last_test: sent ? { at: new Date().toISOString(), ok: sent.ok, message: sent.message } : stored.last_test } as Stored, actor.user.id);
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.messaging.tested', entityType: 'app_setting', entityId: null, after: { provider: stored.provider, valid: result.valid, connected: result.connected, message_sent: sent?.ok ?? null } });
+      return { valid: result.valid, connected: result.connected, device_name: result.name, device_number: result.number, message: result.message, sent, source: 'database' as const, provider: stored.provider };
     },
   };
 }

@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 type Messaging = {
   source: 'database' | 'environment' | 'none'; provider: string | null; ready: boolean; token_saved: boolean; environment_token: boolean;
   device: { at: string; connected: boolean; name: string | null; number: string | null } | null; last_test: { at: string; ok: boolean; message: string } | null;
+  phone_number_id: string | null;
 };
 type TestResult = { valid: boolean; connected: boolean; device_name: string | null; message: string; sent: { ok: boolean; message: string } | null };
 type SystemStatus = {
@@ -18,22 +19,45 @@ const SOURCE_LABEL: Record<Messaging['source'], string> = { database: 'Disimpan 
 const size = (bytes: number | null): string => (bytes === null ? '-' : bytes >= 1_073_741_824 ? (bytes / 1_073_741_824).toFixed(2) + ' GB' : bytes >= 1_048_576 ? (bytes / 1_048_576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB');
 const when = (iso: string): string => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
-// ---- WhatsApp (Fonnte) --------------------------------------------------------------------------
+// ---- WhatsApp (Fonnte / WhatsApp Resmi Meta) — dipakai untuk NOTIFIKASI (invoice, top-up, klaim, perubahan profil). OTP login pelanggan tetap Fonnte/lingkungan, tidak terpengaruh pilihan di sini. ----
+
+const PROVIDER_OPTIONS = [{ value: 'FONNTE', label: 'Fonnte' }, { value: 'WHATSAPP_CLOUD', label: 'WhatsApp Resmi (Meta)' }] as const;
 
 export async function whatsappTab(host: HTMLElement): Promise<void> {
   const draw = (state: Messaging) => {
-    const token = field({ name: 'token', label: 'Token perangkat Fonnte', type: 'password', autocomplete: 'off', maxlength: 200, placeholder: state.token_saved ? 'Token tersimpan. Tempel token baru untuk menggantinya.' : 'Tempel token dari dasbor Fonnte', hint: 'Diperiksa ke Fonnte lebih dulu, disimpan terenkripsi, dan tidak pernah ditampilkan lagi.' });
+    let selected: 'FONNTE' | 'WHATSAPP_CLOUD' = state.provider === 'WhatsApp Resmi (Meta)' ? 'WHATSAPP_CLOUD' : 'FONNTE';
+    const providerField = field({ name: 'provider', label: 'Provider notifikasi WhatsApp', options: PROVIDER_OPTIONS, value: selected });
+    const token = field({ name: 'token', label: 'Token perangkat Fonnte', type: 'password', autocomplete: 'off', maxlength: 200, placeholder: state.token_saved && selected === 'FONNTE' ? 'Token tersimpan. Tempel token baru untuk menggantinya.' : 'Tempel token dari dasbor Fonnte', hint: 'Diperiksa ke Fonnte lebih dulu, disimpan terenkripsi, dan tidak pernah ditampilkan lagi.' });
+    const accessToken = field({ name: 'access_token', label: 'Access Token', type: 'password', autocomplete: 'off', maxlength: 500, placeholder: state.token_saved && selected === 'WHATSAPP_CLOUD' ? 'Access Token tersimpan. Tempel yang baru untuk menggantinya.' : 'System User Access Token dari Meta', hint: 'Diperiksa ke Meta lebih dulu, disimpan terenkripsi, dan tidak pernah ditampilkan lagi.' });
+    const phoneNumberId = field({ name: 'phone_number_id', label: 'Phone Number ID', maxlength: 20, value: state.phone_number_id ?? '', placeholder: 'Angka dari WhatsApp > API Setup' });
     const target = field({ name: 'to', label: 'Nomor WhatsApp tujuan tes', type: 'tel', inputmode: 'tel', maxlength: 16, placeholder: '0812xxxxxxxx', hint: 'Isi untuk mengirim satu pesan tes. Kosongkan untuk hanya memeriksa koneksi.' });
     const notice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
     const say = (message: string, danger = false) => { notice.hidden = false; notice.className = 'ce-inline-notice' + (danger ? ' ce-inline-notice-danger' : ''); notice.textContent = message; };
     const reload = async () => { const { data } = await get<Messaging>('admin/settings/messaging'); draw(data); };
 
-    const save = button('Simpan token', { variant: 'primary', icon: 'check', onClick: (_event, self) => {
-      if (!token.value()) { token.setError('Token wajib diisi.'); return; }
-      token.setError(null);
+    const fonnteFields = h('div', { class: 'ce-stack' }, token.root);
+    const cloudFields = h('div', { class: 'ce-stack' }, accessToken.root, phoneNumberId.root);
+    fonnteFields.hidden = selected !== 'FONNTE';
+    cloudFields.hidden = selected !== 'WHATSAPP_CLOUD';
+    providerField.input.addEventListener('change', () => {
+      selected = providerField.value() as 'FONNTE' | 'WHATSAPP_CLOUD';
+      fonnteFields.hidden = selected !== 'FONNTE';
+      cloudFields.hidden = selected !== 'WHATSAPP_CLOUD';
+    });
+
+    const save = button('Simpan', { variant: 'primary', icon: 'check', onClick: (_event, self) => {
+      if (selected === 'FONNTE') {
+        if (!token.value()) { token.setError('Token wajib diisi.'); return; }
+        token.setError(null);
+      } else {
+        if (!accessToken.value()) { accessToken.setError('Access Token wajib diisi.'); return; }
+        if (!phoneNumberId.value()) { phoneNumberId.setError('Phone Number ID wajib diisi.'); return; }
+        accessToken.setError(null); phoneNumberId.setError(null);
+      }
       void withBusy(self, async () => {
-        const { data } = await put<Messaging & { message: string }>('admin/settings/messaging', { token: token.value() });
-        toast('Token tersimpan. ' + data.message, 'success');
+        const body = selected === 'FONNTE' ? { provider: 'FONNTE', token: token.value() } : { provider: 'WHATSAPP_CLOUD', access_token: accessToken.value(), phone_number_id: phoneNumberId.value() };
+        const { data } = await put<Messaging & { message: string }>('admin/settings/messaging', body);
+        toast('Pengaturan tersimpan. ' + data.message, 'success');
         draw(data);
       }, (error) => say(friendlyError(error), true));
     } });
@@ -44,30 +68,35 @@ export async function whatsappTab(host: HTMLElement): Promise<void> {
         await reload();
       }, (error) => say(friendlyError(error), true));
     } });
-    const remove = button('Hapus token tersimpan', { variant: 'danger', icon: 'cross', onClick: (_event, self) => {
+    const remove = button('Hapus pengaturan tersimpan', { variant: 'danger', icon: 'cross', onClick: (_event, self) => {
       void (async () => {
-        if (!(await confirmDialog('Hapus token?', 'Pengiriman WhatsApp beralih ke token di file konfigurasi server. Bila tidak ada, OTP dan invoice tidak akan terkirim.', 'Hapus', true))) return;
-        await withBusy(self, async () => { await request<Messaging>('DELETE', 'admin/settings/messaging'); toast('Token dihapus.', 'success'); await reload(); }, (error) => say(friendlyError(error), true));
+        if (!(await confirmDialog('Hapus pengaturan?', 'Notifikasi WhatsApp (invoice, top-up, klaim) beralih ke token di file konfigurasi server bila ada, atau berhenti terkirim bila tidak ada.', 'Hapus', true))) return;
+        await withBusy(self, async () => { await request<Messaging>('DELETE', 'admin/settings/messaging'); toast('Pengaturan dihapus.', 'success'); await reload(); }, (error) => say(friendlyError(error), true));
       })();
     } });
 
     const device = state.device;
     mount(host, h('div', { class: 'ce-stack' },
-      card('Koneksi WhatsApp (Fonnte)', h('div', { class: 'ce-stack' },
+      card('Koneksi WhatsApp (notifikasi)', h('div', { class: 'ce-stack' },
         keyValues([
           ['Status', state.ready ? badge('Siap mengirim', 'success') : badge('Belum dikonfigurasi', 'warning')],
           ['Penyedia aktif', state.provider ?? '-'],
           ['Sumber pengaturan', SOURCE_LABEL[state.source]],
-          ['Perangkat WhatsApp', device ? h('span', null, device.connected ? badge('Terhubung', 'success') : badge('Terputus', 'danger'), ' ', [device.name, device.number].filter(Boolean).join(' · ')) : 'Belum diperiksa'],
+          ['Perangkat/nomor WhatsApp', device ? h('span', null, device.connected ? badge('Terhubung', 'success') : badge('Terputus', 'danger'), ' ', [device.name, device.number].filter(Boolean).join(' · ')) : 'Belum diperiksa'],
           ['Pemeriksaan terakhir', device ? when(device.at) : '-'],
           ['Pesan tes terakhir', state.last_test ? (state.last_test.ok ? 'Berhasil' : 'Gagal: ' + state.last_test.message) + ' (' + when(state.last_test.at) + ')' : '-'],
         ]),
-        state.source === 'environment' ? h('p', { class: 'ce-muted' }, state.provider === 'Fonnte' ? 'Saat ini memakai token Fonnte dari file konfigurasi server. Menyimpan token di sini akan menggantikannya tanpa perlu restart.' : 'Saat ini memakai penyedia OTP dari file konfigurasi server (bukan Fonnte, mis. penerima OTP lokal untuk uji coba). Menyimpan token Fonnte di sini akan menggantikannya: kode OTP dan invoice langsung dikirim lewat WhatsApp sungguhan.') : null,
-        token.root, target.root, notice,
+        h('p', { class: 'ce-muted' }, 'Ini hanya mengatur kanal NOTIFIKASI (invoice pelanggan, hasil top-up, klaim TF, perubahan profil driver). Kode OTP login pelanggan tetap lewat Fonnte/file konfigurasi server, tidak terpengaruh pilihan di sini.'),
+        state.source === 'environment' ? h('p', { class: 'ce-muted' }, 'Saat ini memakai token Fonnte dari file konfigurasi server. Menyimpan pengaturan di sini akan menggantikannya tanpa perlu restart.') : null,
+        providerField.root, fonnteFields, cloudFields, target.root, notice,
         h('div', { class: 'ce-import-actions' }, save, check, state.token_saved ? remove : null))),
       card('Panduan singkat', h('div', { class: 'ce-stack' },
+        h('h3', null, 'Fonnte'),
         h('p', { class: 'ce-muted' }, '1. Masuk ke dasbor Fonnte, tambahkan perangkat, lalu pindai kode QR dengan WhatsApp nomor Cak Ed. 2. Salin token perangkat dan tempel di atas. 3. Kirim pesan tes ke nomor Anda sendiri.'),
-        h('p', { class: 'ce-muted' }, 'Fonnte memakai WhatsApp tidak resmi. Gunakan nomor khusus (bukan nomor pribadi Owner), jangan kirim massal, dan siapkan cadangan bila nomor dibatasi. OTP login dan invoice memakai token yang sama.')))));
+        h('p', { class: 'ce-muted' }, 'Fonnte memakai WhatsApp tidak resmi. Gunakan nomor khusus (bukan nomor pribadi Owner), jangan kirim massal, dan siapkan cadangan bila nomor dibatasi.'),
+        h('h3', null, 'WhatsApp Resmi (Meta)'),
+        h('p', { class: 'ce-muted' }, '1. Di Meta Business Settings → System Users, buat Access Token permanen (bukan token sementara 24 jam dari dashboard App). 2. Salin Phone Number ID dari WhatsApp > API Setup. 3. Tempel keduanya di atas, lalu kirim pesan tes.'),
+        h('p', { class: 'ce-muted' }, 'Pesan bebas hanya terkirim dalam jendela 24 jam sejak pesan terakhir dari penerima; di luar itu Meta mewajibkan template pesan pra-disetujui. Cocok untuk uji coba dengan nomor test dulu sebelum dipakai produksi penuh.')))));
   };
   mount(host, skeleton(4));
   const { data } = await get<Messaging>('admin/settings/messaging');
