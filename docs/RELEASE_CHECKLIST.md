@@ -29,7 +29,7 @@ Perkiraan kesiapan: **±82/100** (dari ±80). Siap pilot 5–10 driver setelah T
 | 1.3 | Deploy pertama ke VPS `caked.id`: HTTPS otomatis (Caddy), firewall, SSH key-only, Owner pertama `+628974500707` | B | ✅ |
 | 1.4 | Backup off-site nyata ke R2 (`caked-backup`) + **uji restore di server** (users:1, cocok dengan data live) | B | ✅ |
 | 1.5 | Uji OTP dan invoice WhatsApp dengan token Fonnte asli (kecepatan, gagal kirim, nomor diblokir) | B | ⬜ |
-| 1.6 | Monitoring dan alert: `/health/ready`, backup gagal, penutupan 23:59 gagal, antrean pesan gagal, disk penuh, galat 5xx | S+A | 🟡 kode selesai (health check + Sentry + ping gagal backup); Owner tinggal isi `SENTRY_DSN` dan `BACKUP_PING_URL` di server, lalu arahkan UptimeRobot ke `/health/ready` |
+| 1.6 | Monitoring dan alert: `/health/ready`, backup gagal, penutupan 23:59 gagal, antrean pesan gagal, disk penuh, galat 5xx | S+A | ✅ aktif di produksi 23 Sep 2026: Sentry (`SENTRY_DSN`), backup ping sukses/gagal ke healthchecks.io teruji hijau, UptimeRobot mengarah ke `/health/ready` |
 | 1.7 | Rate limit OTP per nomor dan per IP, penguncian bertahap, pesan jelas | S | ✅ |
 | 1.8 | Uji di HP asli: kamera absen, GPS, jaringan lambat, Android murah, iPhone Safari, pasang PWA, **service worker (belum terverifikasi)**, pelacakan lokasi | B | ⬜ |
 | 1.9 | Persetujuan lokasi driver di alur pendaftaran + kebijakan privasi singkat | B | 🟡 catatan di Beranda |
