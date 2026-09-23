@@ -6,7 +6,8 @@ import { clock, dateOnly, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { describeDistance, openAttendanceDialog, readPosition, type Geofence, type Position } from './attendance-dialog.js';
-import { orderCard, type OrderRow } from './driver-orders.js';
+import type { OrderRow } from './driver-orders.js';
+import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 
 type Home = {
   driver: {
@@ -81,9 +82,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       },
     }, h('span', { class: 'ce-switch-knob' }));
 
-    const locationLine = h('p', { class: 'ce-hero-note' }, icon('pin', { size: 14 }), h('span', null, describeDistance(geofence, position).text));
+    const locationLine = h('p', { class: 'ce-hero-note' }, icon('pin', { size: 14 }), h('span', null, 'Lokasi dibagikan · ' + describeDistance(geofence, position).text));
     if (geofence && !position) {
-      void readPosition().then((result) => { position = result; locationLine.lastElementChild!.textContent = describeDistance(geofence, position).text; }, (error: unknown) => { locationLine.lastElementChild!.textContent = error instanceof Error ? error.message : 'Lokasi tidak tersedia.'; });
+      void readPosition().then(
+        (result) => { position = result; locationLine.lastElementChild!.textContent = 'Lokasi dibagikan · ' + describeDistance(geofence, position).text; },
+        (error: unknown) => { locationLine.lastElementChild!.textContent = 'Lokasi dibagikan · ' + (error instanceof Error ? error.message : 'Lokasi tidak tersedia.'); },
+      );
     }
 
     const hero = h('section', { class: 'ce-hero' },
@@ -94,39 +98,42 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       h('div', { class: 'ce-hero-stats' },
         h('span', null, icon('check', { size: 14 }), driver.completed_order_count + ' order selesai'),
         h('span', null, icon('star', { size: 14 }), score === null ? 'Belum ada rating' : score.toFixed(1) + '/5 rating')),
+      // Merged status card (DESIGN_SYSTEM feedback, 23 Sep 2026): toggle + location note + badge in one compact block, replacing four separate rows.
       h('div', { class: 'ce-hero-panel' },
-        h('span', { class: 'ce-hero-label' }, 'STATUS ON/OFF BID'),
-        h('div', { class: 'ce-hero-switch' }, toggle, h('strong', null, state.label)),
-        online ? h('small', { class: 'ce-hero-note' }, icon('pin', { size: 14 }), h('span', null, 'Lokasi Anda dibagikan ke admin operasional selama ON BID atau BREAK, dan dihapus saat OFF BID.')) : null,
-        h('small', null, online ? (driver.bid_status === 'BREAK' ? 'Sedang istirahat. Ketuk saklar untuk kembali ON BID.' : 'Siap menerima order pengiriman.') : 'Aktifkan saklar untuk mulai menerima order.'),
-        h('div', null, badge(state.label, state.tone, state.icon), driver.active_order_count > 0 ? h('small', { class: 'ce-hero-orders' }, driver.active_order_count + ' order aktif') : null),
-        locationLine),
+        h('div', { class: 'ce-hero-switch' },
+          h('div', { class: 'ce-hero-status' }, h('span', { class: 'ce-hero-label' }, 'STATUS ON/OFF BID'), h('strong', null, state.label)),
+          toggle),
+        online ? locationLine : null,
+        h('div', null, badge(state.label, state.tone, state.icon), driver.active_order_count > 0 ? h('small', { class: 'ce-hero-orders' }, driver.active_order_count + ' order aktif') : null)),
     );
-
-    const attendanceCard = card('Absensi hari ini', [
-      h('div', { class: 'ce-row-between' }, h('small', null, dateOnly(data.business_date)), attendance.checked_in ? badge(attendance.checked_out ? 'Sudah pulang' : 'Sudah masuk', 'success') : badge('Belum absen', 'neutral', 'alert')),
-      h('div', { class: 'ce-times' }, h('div', null, h('small', null, 'JAM MASUK'), h('strong', null, clock(attendance.check_in_at))), h('div', null, h('small', null, 'JAM PULANG'), h('strong', null, clock(attendance.check_out_at)))),
-      !attendance.checked_in
-        ? button('Absen masuk', { variant: 'primary', icon: 'camera', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void load(); } }) })
-        : !attendance.checked_out ? button('Absen pulang', { icon: 'logout', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_OUT', geofence, onDone: () => { void load(); } }) }) : null,
-      h('small', { class: 'ce-hint' }, 'Absen masuk wajib sebelum ON BID. Absen pulang mengakhiri sesi kerja.'),
-    ]);
 
     const walletCard = h('button', { type: 'button', class: 'ce-wallet-strip' + (driver.balance <= 0 ? ' is-low' : ''), onClick: () => navigate('/saldo') },
       icon('wallet', { size: 22 }),
       h('span', null, h('small', null, 'Saldo saya'), h('strong', null, rupiah(driver.balance))),
       driver.balance < 0 ? badge('Minus — top-up', 'danger', 'alert') : driver.balance === 0 ? badge('Top-up dulu', 'warning', 'alert') : icon('chevron', { size: 18 }));
 
-    const orders = card('Order aktif', activeOrders.length
-      ? h('div', { class: 'ce-list' }, activeOrders.map((row) => orderCard(row, (id) => navigate('/order/' + id))))
-      : h('p', { class: 'ce-muted' }, driver.bid_status === 'ON_BID' ? 'Belum ada order aktif. Ketuk tombol + untuk membuat order.' : 'Aktifkan ON BID untuk mulai menambah order.'),
-      { action: button('Semua', { variant: 'ghost', onClick: () => navigate('/riwayat') }) });
+    const firstOrder = activeOrders[0];
+    const summary = card('Ringkasan hari ini', [
+      h('div', { class: 'ce-row-between' }, h('small', null, 'ORDER AKTIF'), driver.active_order_count > 0 ? button('Lihat semua', { variant: 'ghost', onClick: () => navigate('/riwayat') }) : null),
+      firstOrder
+        ? h('button', { type: 'button', class: 'ce-summary-order', onClick: () => navigate('/order/' + firstOrder.id) },
+            h('span', null, firstOrder.order_code + ' · ' + firstOrder.destination.address),
+            badge(STATUS_LABEL[firstOrder.status] ?? firstOrder.status, statusTone(firstOrder.status), STATUS_ICON[firstOrder.status] ?? 'package'))
+        : h('p', { class: 'ce-muted' }, driver.bid_status === 'ON_BID' ? 'Belum ada order aktif.' : 'Aktifkan ON BID untuk mulai menambah order.'),
+      h('div', { class: 'ce-summary-divider' }),
+      h('div', { class: 'ce-row-between' },
+        h('span', null, 'Absen: ' + (attendance.checked_in ? 'sudah masuk ' + clock(attendance.check_in_at) : 'belum absen ' + dateOnly(data.business_date))),
+        attendance.checked_in ? badge(attendance.checked_out ? 'Sudah pulang' : 'Sudah masuk', 'success') : badge('Belum absen', 'neutral', 'alert')),
+      !attendance.checked_in
+        ? button('Absen masuk', { variant: 'primary', icon: 'camera', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void load(); } }) })
+        : !attendance.checked_out ? button('Absen pulang', { icon: 'logout', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_OUT', geofence, onDone: () => { void load(); } }) }) : null,
+    ]);
 
-    const quick = card('Aksi cepat', h('div', { class: 'ce-quick' },
+    const quick = h('div', { class: 'ce-quick' },
       ...([['Order baru', 'plus', '/order-baru'], ['Riwayat', 'history', '/riwayat'], ['Saldo', 'wallet', '/saldo']] as const).map(([label, iconName, path]) =>
-        h('button', { type: 'button', class: 'ce-quick-item', onClick: () => navigate(path) }, icon(iconName, { size: 22 }), h('span', null, label)))));
+        h('button', { type: 'button', class: 'ce-quick-item', onClick: () => navigate(path) }, icon(iconName, { size: 18 }), h('span', null, label))));
 
-    mount(host, h('div', { class: 'ce-stack' }, hero, walletCard, orders, attendanceCard, quick));
+    mount(host, h('div', { class: 'ce-stack' }, hero, walletCard, summary, quick));
   }
 
   void load();
