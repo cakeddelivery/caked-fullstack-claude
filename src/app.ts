@@ -21,6 +21,7 @@ import { createRuleParser } from './adapters/rule-order-parser.js';
 import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerReportRoutes } from './modules/reports/service.js';
+import { registerExpenseRoutes } from './modules/reports/expenses.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
 import { createMessagingSettings, registerMessagingRoutes, type MessagingSettings } from './modules/settings/messaging.js';
@@ -221,6 +222,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
   registerReportRoutes(app, resources.db, authenticate);
+  registerExpenseRoutes(app, resources.db, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.

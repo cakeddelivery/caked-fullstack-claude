@@ -7,9 +7,15 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
-import { accessContext } from '../rbac/policy.js';
+import { accessContext, authorize } from '../rbac/policy.js';
+import { INCEPTION_DATE, loadCompanyProfile, netIncomeOf, operatingExpenseOf, revenueOf, saveCompanyProfile } from './accounting.js';
+import { toCsv } from '../import/csv.js';
 
-const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa']), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
+const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas', 'neraca']), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
+const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
+const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
+const monthRange = (year: number, month: number) => ({ since: year + '-' + String(month).padStart(2, '0') + '-01', until: new Date(year, month, 0).toISOString().slice(0, 10) });
+const PPH_FINAL_UMKM_RATE = 0.005;
 
 /** Same "how far back" window every report shares: [since, end) in Jakarta business days, `days` inclusive of today. */
 function windowOf(days: number) {
@@ -122,6 +128,90 @@ export function createReportService(db: Database) {
         })).sort((a, b) => b.omset - a.omset),
       };
     },
+
+    async labaRugi(principal: Principal, days: number) {
+      await requireAccess(principal);
+      const { sinceDate, today } = windowOf(days);
+      const income = await netIncomeOf(db, sinceDate, today);
+      const opex = await operatingExpenseOf(db, sinceDate, today);
+      return { days, ...income, operating_expense_by_category: opex.by_category };
+    },
+
+    async arusKas(principal: Principal, days: number) {
+      await requireAccess(principal);
+      const { since, end, sinceDate, today } = windowOf(days);
+      const [depositIn] = await db.select({ total: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits)
+        .where(and(eq(driverDeposits.status, 'APPROVED'), gte(driverDeposits.reviewedAt, since), lt(driverDeposits.reviewedAt, end)));
+      const [claimOut] = await db.select({ total: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::int` }).from(transferClaims)
+        .where(and(eq(transferClaims.status, 'PAID_OUT'), gte(transferClaims.reviewedAt, since), lt(transferClaims.reviewedAt, end)));
+      const opex = await operatingExpenseOf(db, sinceDate, today);
+      const cashIn = depositIn?.total ?? 0;
+      const cashOut = (claimOut?.total ?? 0) + opex.total;
+      return {
+        days,
+        operating: { cash_in: { driver_topup: cashIn }, cash_out: { driver_claim_payout: claimOut?.total ?? 0, operating_expense: opex.total }, net: cashIn - cashOut },
+        investing: { note: 'Tidak ada data aktivitas investasi (pembelian aset, dll.) di sistem ini.' },
+        financing: { note: 'Tidak ada data aktivitas pendanaan (modal, pinjaman, dll.) di sistem ini.' },
+        net_cash_flow: cashIn - cashOut,
+      };
+    },
+
+    async neraca(principal: Principal) {
+      await requireAccess(principal);
+      const today = businessDate();
+      const [depositIn] = await db.select({ total: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'APPROVED'));
+      const [claimOut] = await db.select({ total: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::int` }).from(transferClaims).where(eq(transferClaims.status, 'PAID_OUT'));
+      const opex = await operatingExpenseOf(db, INCEPTION_DATE, today);
+      const cash = (depositIn?.total ?? 0) - (claimOut?.total ?? 0) - opex.total;
+
+      const [receivable] = await db.select({ total: sql<number>`coalesce(sum(-${drivers.balanceAmount}), 0)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
+      const [payableDriver] = await db.select({ total: sql<number>`coalesce(sum(${drivers.balanceAmount}), 0)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} > 0`));
+      const [payableClaim] = await db.select({ total: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::int` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
+
+      const income = await netIncomeOf(db, INCEPTION_DATE, today);
+      const assets = cash + (receivable?.total ?? 0);
+      const liabilities = (payableDriver?.total ?? 0) + (payableClaim?.total ?? 0);
+      const equity = income.net;
+      return {
+        as_of: today,
+        assets: { cash, receivable_from_drivers: receivable?.total ?? 0, total: assets },
+        liabilities: { payable_to_drivers: payableDriver?.total ?? 0, payable_transfer_claims: payableClaim?.total ?? 0, total: liabilities },
+        equity: { retained_earnings: equity, total: equity },
+        unreconciled_difference: assets - (liabilities + equity),
+        note: 'Kas dihitung dari transaksi tercatat di sistem (top-up driver dan klaim TF yang dibayar). Uang tunai COD di tangan driver dan pembayaran transfer/QRIS langsung dari pelanggan belum tercatat sebagai kas di sini -- akan muncul sebagai selisih di atas.',
+      };
+    },
+
+    async pajak(principal: Principal, month: number, year: number) {
+      await requireAccess(principal);
+      const { since, until } = monthRange(year, month);
+      const grossTurnover = await revenueOf(db, since, until);
+      const profile = await loadCompanyProfile(db);
+      const taxDue = Math.round(grossTurnover * PPH_FINAL_UMKM_RATE);
+      return { month, year, company: profile, gross_turnover: grossTurnover, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue };
+    },
+
+    async pajakCsv(principal: Principal, month: number, year: number) {
+      const result = await this.pajak(principal, month, year);
+      const rows = [
+        ['CATATAN', 'Estimasi berdasarkan struktur umum SPT Masa PPh Final PP 23. WAJIB diverifikasi konsultan pajak/aplikasi Coretax resmi sebelum digunakan. Bukan nasihat pajak resmi.'],
+        ['NPWP', result.company.npwp ?? ''],
+        ['Nama WP', result.company.name],
+        ['Masa Pajak', String(result.month)],
+        ['Tahun Pajak', String(result.year)],
+        ['Peredaran Bruto', String(result.gross_turnover)],
+        ['Tarif', String(result.rate)],
+        ['PPh Terutang', String(result.tax_due)],
+      ];
+      return toCsv(['Field', 'Value'], rows);
+    },
+
+    async companyProfile() { return loadCompanyProfile(db); },
+    async setCompanyProfile(principal: Principal, input: z.infer<typeof profileSchema>) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
+      await saveCompanyProfile(db, input, actor.user.id);
+      return loadCompanyProfile(db);
+    },
   };
 }
 
@@ -135,7 +225,32 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
     const data = query.type === 'omset' ? await service.omset(principal, query.days)
       : query.type === 'setoran' ? await service.setoran(principal, query.days)
       : query.type === 'topup-klaim' ? await service.topupKlaim(principal, query.days)
-      : await service.performa(principal, query.days);
+      : query.type === 'performa' ? await service.performa(principal, query.days)
+      : query.type === 'laba-rugi' ? await service.labaRugi(principal, query.days)
+      : query.type === 'arus-kas' ? await service.arusKas(principal, query.days)
+      : await service.neraca(principal);
     return { data, meta: { request_id: request.id } };
+  });
+
+  app.get('/api/v1/admin/reports/pajak', async (request) => {
+    const principal = await authenticate(request);
+    const query = pajakQuery.parse(request.query);
+    return { data: await service.pajak(principal, query.month, query.year), meta: { request_id: request.id } };
+  });
+  app.get('/api/v1/admin/reports/pajak/export', async (request, reply) => {
+    const principal = await authenticate(request);
+    const query = pajakQuery.parse(request.query);
+    const csv = await service.pajakCsv(principal, query.month, query.year);
+    return reply.header('content-type', 'text/csv; charset=utf-8')
+      .header('content-disposition', `attachment; filename="pajak-pph-final-umkm-${query.year}-${String(query.month).padStart(2, '0')}.csv"`)
+      .send(csv);
+  });
+  app.get('/api/v1/admin/reports/company-profile', async (request) => {
+    await authenticate(request);
+    return { data: await service.companyProfile(), meta: { request_id: request.id } };
+  });
+  app.put('/api/v1/admin/reports/company-profile', async (request) => {
+    const principal = await authenticate(request);
+    return { data: await service.setCompanyProfile(principal, profileSchema.parse(request.body)), meta: { request_id: request.id } };
   });
 }

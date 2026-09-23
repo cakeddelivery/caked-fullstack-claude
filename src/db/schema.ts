@@ -593,6 +593,20 @@ export const driverDeposits = pgTable('driver_deposits', {
   check('driver_deposits_amount_valid', sql`${t.amount} > 0`),
 ]);
 
+/** Company overhead (gaji, sewa, dll.) with no other source in the system — Finance records these manually for Laba Rugi/Neraca/Arus Kas. Assumed paid in cash on `expenseDate`. */
+export const operatingExpenses = pgTable('operating_expenses', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  category: text('category').notNull(),
+  amount: integer('amount').notNull(),
+  expenseDate: text('expense_date').notNull(),
+  description: text('description'),
+  createdBy: uuid('created_by').references(() => users.id),
+  ...timestamps(),
+}, (t) => [
+  index('operating_expenses_date_index').on(t.expenseDate),
+  check('operating_expenses_amount_valid', sql`${t.amount} > 0`),
+]);
+
 export const driverFeeRules = pgTable('driver_fee_rules', {
   id: uuid('id').primaryKey().defaultRandom(),
   code: text('code').notNull().unique(),

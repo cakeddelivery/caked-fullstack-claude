@@ -21,6 +21,7 @@ import { renderAdminImport } from '../views/admin-import.js';
 import { renderAdminSettings } from '../views/admin-settings.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
 import { renderAdminReports } from '../views/admin-reports.js';
+import { renderAdminExpenses } from '../views/admin-expenses.js';
 
 type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[] };
 type NavGroup = { label: string; items: NavItem[] };
@@ -34,7 +35,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Operasional', items: [{ path: '/operasional', label: 'Dashboard Operasional', icon: 'gauge', permission: 'operations.read' }, { path: '/live', label: 'Live Tracking', icon: 'radar', permission: 'operations.read' }] },
     { label: 'Order', items: [{ path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' }, { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' }] },
     { label: 'Driver', items: [{ path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' }, { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', icon: 'shield', permission: 'drivers.applications.review' }, { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' }, { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' }, { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' }] },
-    { label: 'Keuangan', items: [{ path: '/keuangan', label: 'Saldo dan Top-up', icon: 'wallet', permission: 'settlements.read.all' }, { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' }] },
+    { label: 'Keuangan', items: [{ path: '/keuangan', label: 'Saldo dan Top-up', icon: 'wallet', permission: 'settlements.read.all' }, { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' }, { path: '/keuangan/biaya', label: 'Biaya Operasional', icon: 'file', permission: 'settlements.adjust' }] },
     { label: 'Master Data', items: [{ path: '/master/ongkir', label: 'Ongkir dan Layanan', icon: 'sliders', permission: 'masterdata.read' }, { path: '/master/katalog', label: 'Outlet dan Produk', icon: 'pin', permission: 'masterdata.read' }, { path: '/master/impor', label: 'Impor Massal', icon: 'upload', permission: IMPORT_PERMISSIONS }, { path: '/pengaturan', label: 'Pengaturan', icon: 'key', permission: 'masterdata.read' }] },
     { label: 'Pesan', items: [{ path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' }] },
     { label: 'Akun', items: [{ path: '/profil', label: 'Profil Saya', icon: 'user' }] },
@@ -132,6 +133,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', () => renderAdminAttendance(body, app)),
       '/keuangan': guarded('/keuangan', 'settlements.read.all', () => renderAdminFinance(body, app)),
       '/laporan': guarded('/laporan', 'settlements.read.all', () => renderAdminReports(body, app)),
+      '/keuangan/biaya': guarded('/keuangan/biaya', 'settlements.adjust', () => renderAdminExpenses(body, app)),
       '/master/ongkir': guarded('/master/ongkir', 'masterdata.read', () => renderAdminMaster(body, app)),
       '/profil': guarded('/profil', undefined, () => {
         const accountHost = h('div', { class: 'ce-stack' });

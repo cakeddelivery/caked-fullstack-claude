@@ -23,7 +23,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
   let finance: { token: string };
   let owner: { token: string };
 
-  const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const report = (type: string, token: string, days = 7) => call('GET', '/admin/reports?type=' + type + '&days=' + days, token);
 
@@ -108,5 +108,68 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(row.completed).toBeGreaterThanOrEqual(2);
     expect(row.rating_count).toBe(0);
     expect(row.rating_average).toBe(0);
+  });
+
+  it('rejects and accepts operating-expense CRUD by permission', async () => {
+    expect((await call('POST', '/admin/expenses', ops.token, { category: 'Sewa', amount: 500000, expense_date: businessDate() }, idem())).statusCode).toBe(403);
+    const created = await call('POST', '/admin/expenses', finance.token, { category: 'Sewa', amount: 500000, expense_date: businessDate(), description: 'Sewa kantor' }, idem());
+    expect(created.statusCode).toBe(201);
+    const expense = created.json().data;
+    expect(expense).toMatchObject({ category: 'Sewa', amount: 500000, expense_date: businessDate() });
+    const list = await call('GET', '/admin/expenses?limit=50', owner.token);
+    expect(list.json().data.some((row: { id: string }) => row.id === expense.id)).toBe(true);
+    const removed = await call('DELETE', '/admin/expenses/' + expense.id, finance.token);
+    expect(removed.statusCode).toBe(200);
+    const afterDelete = await call('GET', '/admin/expenses?limit=50', owner.token);
+    expect(afterDelete.json().data.some((row: { id: string }) => row.id === expense.id)).toBe(false);
+  });
+
+  it('computes laba rugi from revenue (commission+dues+penalty), reward expense, and operating expenses', async () => {
+    await call('POST', '/admin/expenses', finance.token, { category: 'Listrik & Air', amount: 30000, expense_date: businessDate() }, idem());
+    const response = await report('laba-rugi', owner.token);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    expect(data.revenue).toBeGreaterThan(0);
+    expect(data.reward_expense).toBeGreaterThanOrEqual(6000);
+    expect(data.operating_expense).toBeGreaterThanOrEqual(30000);
+    expect(data.net).toBe(data.revenue - data.reward_expense - data.operating_expense);
+    expect(data.operating_expense_by_category.some((row: { category: string }) => row.category === 'Listrik & Air')).toBe(true);
+  });
+
+  it('computes arus kas from approved deposits, paid claims and operating expenses', async () => {
+    const response = await report('arus-kas', owner.token);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    expect(data.operating.cash_in.driver_topup).toBeGreaterThanOrEqual(75000);
+    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.driver_claim_payout - data.operating.cash_out.operating_expense);
+  });
+
+  it('computes neraca as-of-today with an explicit unreconciled difference line', async () => {
+    const response = await call('GET', '/admin/reports?type=neraca', owner.token);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    expect(data.assets.total).toBe(data.assets.cash + data.assets.receivable_from_drivers);
+    expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims);
+    expect(data.unreconciled_difference).toBe(data.assets.total - (data.liabilities.total + data.equity.total));
+    expect(typeof data.note).toBe('string');
+  });
+
+  it('computes PPh Final UMKM from commission+dues+penalty revenue (not total delivery fee), at 0.5%', async () => {
+    const [y, m] = businessDate().split('-');
+    const response = await call('GET', '/admin/reports/pajak?month=' + Number(m) + '&year=' + y, owner.token);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    const omset = (await report('omset', owner.token)).json().data;
+    expect(data.gross_turnover).not.toBe(omset.total.omset);
+    expect(data.gross_turnover).toBeGreaterThan(0);
+    expect(data.rate).toBe(0.005);
+    expect(data.tax_due).toBe(Math.round(data.gross_turnover * 0.005));
+  });
+
+  it('saves and returns company profile for the tax report', async () => {
+    expect((await call('PUT', '/admin/reports/company-profile', ops.token, { name: 'Cak Ed', npwp: null })).statusCode).toBe(403);
+    const saved = await call('PUT', '/admin/reports/company-profile', finance.token, { name: 'Cak Ed Indonesia', npwp: '01.234.567.8-901.000' });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().data).toMatchObject({ name: 'Cak Ed Indonesia', npwp: '01.234.567.8-901.000' });
   });
 });
