@@ -93,6 +93,15 @@ export function createImportService(db: Database, storage: FileStorage) {
       }));
     },
 
+    /** The current data for a sheet whose rows are matched by code/key, formatted as a downloadable, editable template — so an edit-and-reupload round trip works instead of always starting from the same blank example. */
+    async currentData(principal: Principal, sheetKey: string, requestId: string): Promise<string[][]> {
+      const def = definitionOf(sheetKey);
+      const context = await accessContext(db, principal.userId!, principal.sessionId);
+      if (!context.permissionKeys.includes(def.permission)) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
+      if (!def.currentRows) return [];
+      return def.currentRows(envFor(db, principal, requestId));
+    },
+
     async preview(principal: Principal, sheetKey: string, csv: string, requestId: string): Promise<ImportReport> {
       const def = definitionOf(sheetKey);
       await authorize(db, principal.userId, principal.sessionId, def.permission);

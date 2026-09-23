@@ -208,6 +208,49 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     expect(summaryOf(await preview('rates', csv))).toMatchObject({ same: count });
   });
 
+  it('updates hundreds of existing tariffs in one batched apply, not one query per row', async () => {
+    const count = 300;
+    const rows = Array.from({ length: count }, (_, index) => [areaCode, 'Desa Batch ' + tag + ' ' + index, 'LAMKOT', '9000']);
+    const csv = toCsv(['Area', 'Region', 'Tipe', 'Ongkir'], rows);
+    expect(summaryOf(await apply('rates', csv))).toMatchObject({ new: count });
+    const before = await db.select().from(auditLogs).where(eq(auditLogs.action, 'master.setup_charge.updated'));
+
+    const changed = toCsv(['Area', 'Region', 'Tipe', 'Ongkir'], rows.map((row) => [row[0]!, row[1]!, row[2]!, '9500']));
+    const report = await apply('rates', changed);
+    expect(report.statusCode).toBe(200);
+    expect(summaryOf(report)).toMatchObject({ change: count });
+    const stored = await db.select({ amount: setupCharges.amount }).from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.regionName, 'Desa Batch ' + tag + ' 0')));
+    expect(stored.every((row) => row.amount === 9500)).toBe(true);
+    const after = await db.select().from(auditLogs).where(eq(auditLogs.action, 'master.setup_charge.updated'));
+    expect(after.length - before.length).toBe(count);
+    expect(summaryOf(await preview('rates', changed))).toMatchObject({ same: count });
+  });
+
+  it('downloads the current data as an editable template for rates and layanan, not a blank example', async () => {
+    const csv = toCsv(['Area', 'Region', 'Tipe', 'Ongkir'], [[areaCode, 'Kecamatan Template ' + tag, 'LAMKOT', '12000']]);
+    await apply('rates', csv);
+    const ratesCurrent = await app.inject({ method: 'GET', url: '/api/v1/admin/import/rates/current', headers: authHeader(owner.token) });
+    expect(ratesCurrent.statusCode).toBe(200);
+    const ratesRows = ratesCurrent.json().data.rows as string[][];
+    expect(ratesRows.some((row) => row[1] === 'Kecamatan Template ' + tag && row[3] === '12000')).toBe(true);
+    // Re-uploading exactly what was downloaded must report every row as unchanged (scoped to this test's own
+    // rows -- the sheet also carries thousands of rows from other tests in this file, past the 5000-row import cap).
+    const ownRows = ratesRows.filter((row) => row[1]!.includes(tag));
+    const reuploaded = toCsv(['Area', 'Region', 'Tipe', 'Ongkir'], ownRows);
+    expect(summaryOf(await preview('rates', reuploaded))).toMatchObject({ error: 0 });
+
+    const layananCurrent = await app.inject({ method: 'GET', url: '/api/v1/admin/import/layanan/current', headers: authHeader(owner.token) });
+    expect(layananCurrent.statusCode).toBe(200);
+    const layananRows = layananCurrent.json().data.rows as string[][];
+    expect(layananRows.length).toBeGreaterThan(0);
+    const reuploadedLayanan = toCsv(['ID_Layanan', 'Nama_Layanan', 'Ratio', 'Minimal', 'Komisi', 'Status'], layananRows);
+    expect(summaryOf(await preview('layanan', reuploadedLayanan))).toMatchObject({ error: 0, change: 0 });
+
+    // A sheet without currentRows still falls back to an empty list, so the frontend keeps using its static example.
+    const outletCurrent = await app.inject({ method: 'GET', url: '/api/v1/admin/import/outlet/current', headers: authHeader(owner.token) });
+    expect(outletCurrent.json().data.rows).toEqual([]);
+  });
+
   it('replays the same idempotency key and requires one', async () => {
     const csv = toCsv(['Area', 'Region', 'Tipe', 'Ongkir'], [[areaCode, 'Kecamatan B ' + tag, 'LAMKOT', '9000']]);
     const key = { 'idempotency-key': 'import-' + tag + '-replay' };

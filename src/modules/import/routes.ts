@@ -19,6 +19,12 @@ export function registerImportRoutes(app: FastifyInstance, db: Database, storage
 
   app.get('/api/v1/admin/import/sheets', async (request) => envelope(request, await service.sheets(await authenticate(request))));
 
+  app.get('/api/v1/admin/import/:sheet/current', async (request) => {
+    const principal = await authenticate(request);
+    const { sheet } = paramsSchema.parse(request.params);
+    return envelope(request, { rows: await service.currentData(principal, sheet, request.id) });
+  });
+
   app.post('/api/v1/admin/import/:sheet/preview', { bodyLimit: IMPORT_BODY_LIMIT }, async (request) => {
     const principal = await authenticate(request);
     const { sheet } = paramsSchema.parse(request.params);

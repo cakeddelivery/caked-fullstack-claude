@@ -19,8 +19,14 @@ const quote = (value: string) => (/[",;\r\n]/.test(value) ? '"' + value.replace(
 /** UTF-8 with a BOM so Excel opens accented text correctly. */
 const csvText = (headers: readonly string[], rows: readonly (readonly string[])[]) => '﻿' + [headers, ...rows].map((row) => row.map(quote).join(',')).join('\r\n') + '\r\n';
 
-function downloadTemplate(sheet: Sheet): void {
-  const text = csvText(sheet.columns.map((column) => column.name), sheet.example);
+/** Sheets whose rows are matched by code (not just created) return the current data here, so editing and re-uploading the template does a bulk edit instead of starting from one generic example row every time. */
+async function downloadTemplate(sheet: Sheet): Promise<void> {
+  let rows = sheet.example;
+  try {
+    const { data } = await get<{ rows: string[][] }>('admin/import/' + sheet.key + '/current');
+    if (data.rows.length) rows = data.rows;
+  } catch { /* falls back to the static example below — a slow/failed lookup should never block downloading a template */ }
+  const text = csvText(sheet.columns.map((column) => column.name), rows);
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const link = h('a', { href: url, download: 'template-' + sheet.key + '.csv' });
   document.body.appendChild(link);
@@ -88,7 +94,7 @@ function sheetCard(sheet: Sheet, index: number, onDone: () => void): HTMLElement
   });
   const upload = button('Unggah CSV', { variant: 'primary', icon: 'upload', onClick: () => input.click() });
   upload.disabled = !sheet.allowed;
-  const template = button('Unduh template', { icon: 'file', onClick: () => downloadTemplate(sheet) });
+  const template = button('Unduh template', { icon: 'file', onClick: (_event, target) => { void withBusy(target, () => downloadTemplate(sheet)); } });
   const columns = sheet.columns.map((column) => column.name + (column.required ? '*' : '')).join(', ');
   // One line per sheet on a phone; the details open on tap. On a wide screen everything starts open.
   const phone = window.matchMedia('(max-width: 767px)').matches;

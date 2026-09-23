@@ -1,6 +1,6 @@
 /** The 14 legacy sheets: their template columns and how each row maps onto the current master data.
  *  A handler only PLANS a row (new / change / same / error) and returns a `write` closure; the closures run later, inside one transaction. */
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { additionalCharges, areas, commissionRules, driverFeeRules, driverRewardLevels, geofenceConfigs, operatingHours, outlets, products, ratingConfigs, rewardRules, serviceTypes, setupCharges } from '../../db/schema.js';
@@ -38,6 +38,8 @@ export type SheetDef = {
   singleRow?: boolean;
   unsupported?: string;
   plan(row: Row, env: Env): Promise<Outcome>;
+  /** For sheets whose rows are matched and updated (not just created): the current data as a downloadable, editable template. Omitted sheets keep the static `example`. */
+  currentRows?(env: Env): Promise<string[][]>;
 };
 
 /** A problem with one row; the framework turns it into an ERROR outcome. */
@@ -51,6 +53,16 @@ async function insertMany<V extends object>(env: Env, access: { permission: Perm
     const chunk = values.slice(start, start + CHUNK);
     const rows = await insert(chunk);
     await writeAuditBatch(env.store, rows.map((row, index) => ({ correlationId: env.requestId, actorId: actor.user.id, action: audit.action, entityType: audit.entityType, entityId: row.id, after: audit.describe(chunk[index]!) })));
+  }
+}
+
+/** Updates rows already matched to an existing record in chunks, one UPDATE statement per chunk instead of one round trip per row (the cause of slow re-imports of a large, mostly-unchanged sheet). */
+async function updateMany<V extends { id: string }>(env: Env, access: { permission: PermissionKey; elevated: boolean }, values: V[], apply: (chunk: V[]) => Promise<void>, audit: { action: string; entityType: string; before: (value: V) => unknown; after: (value: V) => unknown }): Promise<void> {
+  const actor = await authorize(env.store, env.principal.userId, env.principal.sessionId, access.permission, access.elevated);
+  for (let start = 0; start < values.length; start += CHUNK) {
+    const chunk = values.slice(start, start + CHUNK);
+    await apply(chunk);
+    await writeAuditBatch(env.store, chunk.map((value) => ({ correlationId: env.requestId, actorId: actor.user.id, action: audit.action, entityType: audit.entityType, entityId: value.id, before: audit.before(value), after: audit.after(value) })));
   }
 }
 
@@ -157,7 +169,24 @@ const rates: SheetDef = {
       };
     }
     if (existing.amount === amount) return { status: 'SAME', label, key: id };
-    return { status: 'CHANGE', label, key: id, changes: diff([['Ongkir', idr(existing.amount), idr(amount)]]), write: () => env.master.updateSetupCharge(env.principal, existing.id, { amount }, env.requestId) };
+    return {
+      status: 'CHANGE', label, key: id, changes: diff([['Ongkir', idr(existing.amount), idr(amount)]]),
+      // A CHANGE row only touches the amount — area/region/tariff (the unique key) stay put, so it can never collide
+      // with another active row. Safe to skip the duplicate-key re-check that a manual single-row edit still needs,
+      // and to batch every changed row into one UPDATE statement per chunk instead of ~4 sequential queries each.
+      batch: {
+        key: 'rates-update', item: { id: existing.id, amount, before: existing.amount },
+        run: (items, batchEnv) => updateMany(batchEnv, { permission: 'masterdata.manage', elevated: true }, items as { id: string; amount: number; before: number }[],
+          (chunk) => batchEnv.store.execute(sql`update ${setupCharges} as sc set amount = v.amount, updated_at = now() from (values ${sql.join(chunk.map((item) => sql`(${item.id}::uuid, ${item.amount}::integer)`), sql`, `)}) as v(id, amount) where sc.id = v.id`).then(() => undefined),
+          { action: 'master.setup_charge.updated', entityType: 'setup_charge', before: (item) => ({ amount: item.before }), after: (item) => ({ amount: item.amount }) }),
+      },
+    };
+  },
+  async currentRows(env) {
+    const areaList = await env.memo('areas', () => env.store.select().from(areas).where(and(isNull(areas.deletedAt), eq(areas.status, 'ACTIVE'))).orderBy(areas.code));
+    const areaCode = new Map(areaList.map((item) => [item.id, item.code]));
+    const rows = await env.store.select().from(setupCharges).where(and(eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(setupCharges.regionName, setupCharges.tariffType);
+    return rows.map((row) => [areaCode.get(row.areaId) ?? '', row.regionName, row.tariffType === 'LAMKOT' ? 'LAMKOT' : 'NO LAMKOT', String(row.amount)]);
   },
 };
 
@@ -198,6 +227,15 @@ const layanan: SheetDef = {
         if (commissionChanged) await env.master.setCommission(env.principal, existing.id, next.commission!, env.requestId);
       },
     };
+  },
+  async currentRows(env) {
+    const services = await env.memo('services', async () => {
+      const list = await env.store.select().from(serviceTypes).where(isNull(serviceTypes.deletedAt));
+      const rules = await env.store.select().from(commissionRules).where(eq(commissionRules.status, 'ACTIVE'));
+      const percent = new Map(rules.map((rule) => [rule.serviceTypeId, Number(rule.percent)]));
+      return list.map((item) => ({ ...item, commission: percent.get(item.id) ?? null }));
+    });
+    return services.map((item) => [item.code, item.name, String(item.fareRatio), String(item.minimumFare), item.commission === null ? '' : String(item.commission), item.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif']);
   },
 };
 
