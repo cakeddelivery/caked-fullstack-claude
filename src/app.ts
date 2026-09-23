@@ -16,9 +16,11 @@ import { createLocalStorage, createObjectStorage, createR2Client } from './adapt
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
-import { createClaudeParser, disabledParser, type OrderParser } from './adapters/order-parser.js';
+import { createClaudeParser, type OrderParser } from './adapters/order-parser.js';
+import { createRuleParser } from './adapters/rule-order-parser.js';
 import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
+import { registerReportRoutes } from './modules/reports/service.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
 import { createMessagingSettings, registerMessagingRoutes, type MessagingSettings } from './modules/settings/messaging.js';
@@ -218,9 +220,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMessagingRoutes(app, messaging, authenticate);
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
+  registerReportRoutes(app, resources.db, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
-  const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : disabledParser);
+  // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
+  const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : createRuleParser());
   registerParserRoutes(app, resources.db, orderParser, authenticate);
   registerFinanceRoutes(app, resources.db, storage, authenticate);
   registerClaimRoutes(app, resources.db, storage, authenticate);

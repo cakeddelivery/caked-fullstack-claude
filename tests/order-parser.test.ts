@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { desc } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
-import { createClaudeParser, OrderParserError, type OrderParser, type ParserContext, type RawParse } from '../src/adapters/order-parser.js';
+import { createClaudeParser, disabledParser, OrderParserError, type OrderParser, type ParserContext, type RawParse } from '../src/adapters/order-parser.js';
+import { createRuleParser } from '../src/adapters/rule-order-parser.js';
 import { createDatabase } from '../src/db/client.js';
 import { aiParserLogs, outlets, products, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
@@ -41,10 +42,44 @@ describe('Claude parser adapter', () => {
   });
 });
 
+describe('Rule-based parser adapter (no AI, no network)', () => {
+  const context: ParserContext = {
+    services: [{ code: 'ED_SEND', name: 'Ed Send' }, { code: 'CAK_KILAT', name: 'Cak Kilat' }],
+    regions: ['Lamongan Kota', 'Lamongan'],
+    outlets: [],
+    products: [{ id: 'p-bakso', name: 'Bakso', price: 12000 }, { id: 'p-es-teh', name: 'Es Teh', price: 5000 }],
+  };
+
+  it('reads service, region, phone, quantity and payment method from plain Indonesian chat text', async () => {
+    const parser = createRuleParser();
+    expect(parser.enabled).toBe(true);
+    const result = await parser.parse('Kak tolong Ed Send, ambil bakso 2 di depot lalu antar ke Lamongan Kota, bayar cod ya. WA 081234567890', context);
+    expect(result).toMatchObject({ service_code: 'ED_SEND', destination_region: 'Lamongan Kota', payment_method: 'CASH_COD', customer_whatsapp: '+6281234567890', items: [{ product_id: 'p-bakso', quantity: 2 }] });
+  });
+
+  it('picks the longer, more specific region over a shorter one it contains', async () => {
+    const result = await createRuleParser().parse('antar ke Lamongan Kota ya', context);
+    expect(result.destination_region).toBe('Lamongan Kota');
+  });
+
+  it('leaves fields null instead of guessing when nothing matches', async () => {
+    const result = await createRuleParser().parse('tolong antar paket ke suatu tempat yang tidak dikenal', context);
+    expect(result).toMatchObject({ service_code: null, destination_region: null, customer_whatsapp: null, payment_method: null });
+    expect(result.items ?? []).toHaveLength(0);
+    expect(result.confidence).toBe(0);
+  });
+
+  it('never throws, whatever the input', async () => {
+    await expect(createRuleParser().parse('', context)).resolves.toBeTruthy();
+    await expect(createRuleParser().parse('a'.repeat(4000), context)).resolves.toBeTruthy();
+  });
+});
+
 describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
   const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
   const resources = createDatabase(databaseUrl!);
   let disabledApp: Awaited<ReturnType<typeof buildApp>>;
+  let ruleApp: Awaited<ReturnType<typeof buildApp>>;
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId = '';
   let driver: { userId: string; driverId: string; token: string };
@@ -66,23 +101,32 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     outletId = outlet!.id;
     productId = product!.id;
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3014), { orderParser: fake });
-    disabledApp = await buildApp(testConfig(databaseUrl!, storageDir, 3015));
+    disabledApp = await buildApp(testConfig(databaseUrl!, storageDir, 3015), { orderParser: disabledParser });
+    ruleApp = await buildApp(testConfig(databaseUrl!, storageDir, 3016));
     driver = await createDriver(resources.db, areaId);
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Parser');
   });
   afterAll(async () => {
     await app?.close();
     await disabledApp?.close();
+    await ruleApp?.close();
     await resources.client.end();
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('reports itself inactive without an API key and refuses to parse', async () => {
+  it('refuses to parse when explicitly disabled', async () => {
     expect((await call(disabledApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: false });
     const refused = await call(disabledApp, 'POST', '/driver/orders/parse', driver.token, { text: 'antar kue ke Deltasari ya kak' });
     expect(refused.statusCode).toBe(503);
     expect(refused.json().error.code).toBe('AI_PARSER_DISABLED');
     expect((await call(app, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true });
+  });
+
+  it('falls back to the rule-based parser (still enabled) when no Anthropic key is configured', async () => {
+    expect((await call(ruleApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true });
+    const response = await call(ruleApp, 'POST', '/driver/orders/parse', driver.token, { text: 'antar ke Lamongan Kota ya kak, bayar cod' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toMatchObject({ destination: { region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD' });
   });
 
   it('validates every model field against real master data before suggesting it', async () => {

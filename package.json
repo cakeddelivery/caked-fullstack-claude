@@ -43,6 +43,7 @@
     "test:admin": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/admin-ops.test.ts",
     "test:parser": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/order-parser.test.ts",
     "test:import": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/bulk-import.test.ts",
+    "test:reports": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/reports.test.ts",
     "test:messaging": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/messaging-settings.test.ts",
     "test:messaging-cloud": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/messaging-settings-cloud.test.ts",
     "test:ops": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/operations.test.ts",

@@ -8,7 +8,7 @@ import { claimRow, claimsSection, type Claim } from './driver-claims.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
 
-type Wallet = {
+export type Wallet = {
   balance: number; blocked: boolean; business_date: string; bid_status: string;
   today: { completed_orders: number; omset: number; commission: number };
   close_preview: { dues: number; bpjstk: number; penalty: number; reward: number; net: number };

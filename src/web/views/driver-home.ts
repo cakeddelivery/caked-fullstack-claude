@@ -8,6 +8,7 @@ import { locationReporter } from '../ui/location-reporter.js';
 import { describeDistance, openAttendanceDialog, readPosition, type Geofence, type Position } from './attendance-dialog.js';
 import type { OrderRow } from './driver-orders.js';
 import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { signed, type Wallet } from './driver-wallet.js';
 
 type Home = {
   driver: {
@@ -33,8 +34,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   async function load(): Promise<void> {
     try {
-      const [{ data }, orders, rating] = await Promise.all([get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number }>('driver/rating').catch(() => null)]);
-      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null);
+      const [{ data }, orders, rating, wallet] = await Promise.all([
+        get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number }>('driver/rating').catch(() => null),
+        get<Wallet>('driver/wallet').catch(() => null),
+      ]);
+      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null, wallet?.data ?? null);
     } catch (error) {
       mount(host, errorState(error instanceof Error ? error.message : 'Beranda tidak dapat dimuat.', () => renderDriverHome(host, app, navigate)));
     }
@@ -63,7 +67,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     });
   }
 
-  function draw(data: Home, activeOrders: OrderRow[], score: number | null): void {
+  function draw(data: Home, activeOrders: OrderRow[], score: number | null, wallet: Wallet | null): void {
     const { driver, attendance, geofence } = data;
     locationReporter.sync(driver.bid_status);
     const state = statusBadge(driver);
@@ -127,6 +131,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       !attendance.checked_in
         ? button('Absen masuk', { variant: 'primary', icon: 'camera', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void load(); } }) })
         : !attendance.checked_out ? button('Absen pulang', { icon: 'logout', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_OUT', geofence, onDone: () => { void load(); } }) }) : null,
+      wallet
+        ? h('button', { type: 'button', class: 'ce-summary-order', onClick: () => navigate('/saldo') },
+            h('span', null, 'Setoran hari ini (estimasi)'),
+            h('strong', { class: wallet.close_preview.net >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(wallet.close_preview.net)))
+        : null,
     ]);
 
     const quick = h('div', { class: 'ce-quick' },
