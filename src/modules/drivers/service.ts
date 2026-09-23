@@ -66,6 +66,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
           vehicleBrandModel: input.vehicle_brand_model, plateNumber: input.plate_number, vehicleYear: input.vehicle_year ?? null,
           simExpiresOn: input.sim_expires_on, stnkExpiresOn: input.stnk_expires_on, bankName: input.bank_name ?? null, bankAccountNumber: input.bank_account_number ?? null,
           selfieAssetId: selfie, simAssetId: sim, stnkAssetId: stnk, vehiclePhotoAssetId: vehicle, ktpAssetId: ktp,
+          consentAcceptedAt: new Date(),
         }).returning({ id: driverApplications.id, status: driverApplications.status, submittedAt: driverApplications.submittedAt });
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'driver_application.submitted', entityType: 'driver_application', entityId: applicationId, after: { status: 'PENDING', region: input.region_name } });
         return { id: created!.id, status: created!.status, submitted_at: created!.submittedAt };

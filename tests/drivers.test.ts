@@ -24,7 +24,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     whatsapp_number: uniquePhone(), full_name: 'Budi Santoso', email: 'budi@example.com', nik: uniqueNik(), gender: 'L', birth_date: '1995-04-12', education: 'SMA',
     address_text: 'Jl. Merdeka No. 10, Lamongan', region_name: 'Lamongan Kota', vehicle_brand_model: 'Honda Vario 125', plate_number: 'S 1234 AB', vehicle_year: 2021,
     sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', bank_name: 'BCA', bank_account_number: '1234567890',
-    selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ...overrides,
+    selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), consent: true, ...overrides,
   });
   const submit = (body: unknown, headers: Record<string, string> = idem()) =>
     app.inject({ method: 'POST', url: '/api/v1/public/driver-applications', remoteAddress: '10.20.30.' + (++ipCounter), headers: { 'content-type': 'application/json', ...headers }, payload: JSON.stringify(body) });
@@ -66,6 +66,21 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(conflict.statusCode).toBe(409);
     expect(conflict.json().error.code).toBe('IDEMPOTENCY_CONFLICT');
     expect((await submit(application(), {})).json().error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
+  });
+
+  it('requires explicit consent before a public application is accepted', async () => {
+    const withoutConsent = await submit(application({ consent: undefined }));
+    expect(withoutConsent.statusCode).toBe(400);
+    expect(withoutConsent.json().error.details.map((item: { field: string }) => item.field)).toContain('consent');
+    const notChecked = await submit(application({ consent: false }));
+    expect(notChecked.statusCode).toBe(400);
+    const before = (await resources.db.select().from(driverApplications)).length;
+    await submit(application({ consent: undefined }));
+    expect((await resources.db.select().from(driverApplications)).length).toBe(before);
+    const accepted = await submit(application());
+    expect(accepted.statusCode).toBe(201);
+    const [row] = await resources.db.select({ consentAcceptedAt: driverApplications.consentAcceptedAt }).from(driverApplications).where(eq(driverApplications.id, accepted.json().data.id));
+    expect(row!.consentAcceptedAt).toBeInstanceOf(Date);
   });
 
   it('validates fields and image content before anything is stored', async () => {

@@ -167,6 +167,8 @@ export const driverApplications = pgTable('driver_applications', {
   stnkAssetId: uuid('stnk_asset_id').notNull().references(() => fileAssets.id),
   vehiclePhotoAssetId: uuid('vehicle_photo_asset_id').notNull().references(() => fileAssets.id),
   ktpAssetId: uuid('ktp_asset_id').references(() => fileAssets.id),
+  /** Set explicitly at submission (never relying on the default) once the applicant has checked the consent box. */
+  consentAcceptedAt: time('consent_accepted_at').notNull().defaultNow(),
   submittedAt: time('submitted_at').notNull().defaultNow(),
   reviewedBy: uuid('reviewed_by').references(() => users.id),
   reviewedAt: time('reviewed_at'),

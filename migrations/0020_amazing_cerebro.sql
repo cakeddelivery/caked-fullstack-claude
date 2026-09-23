@@ -1,0 +1,1 @@
+ALTER TABLE "driver_applications" ADD COLUMN "consent_accepted_at" timestamp with time zone DEFAULT now() NOT NULL;

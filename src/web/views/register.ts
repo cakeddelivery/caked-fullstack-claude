@@ -32,6 +32,17 @@ export function photoField(name: string, label: string, options: { required?: bo
 const GENDER = [{ value: 'L', label: 'Laki-laki' }, { value: 'P', label: 'Perempuan' }] as const;
 const EDUCATION = ['SD', 'SMP', 'SMA/SMK', 'D3', 'S1', 'Lainnya'].map((value) => ({ value, label: value }));
 
+/** One-off consent checkbox — not a generic Field variant, since this is the only checkbox in the app. */
+function consentField(): Field & { input: HTMLInputElement } {
+  const id = 'f-consent';
+  const errorNode = h('small', { id: id + '-error', class: 'ce-field-error' });
+  const input = h('input', { id, name: 'consent', type: 'checkbox', required: true, 'aria-describedby': id + '-error' });
+  const root = h('div', { class: 'ce-field ce-field-consent' },
+    h('label', { for: id }, input, ' Saya sudah membaca dan menyetujui hal di atas.'),
+    errorNode);
+  return { root, input, name: 'consent', value: () => (input.checked ? 'true' : ''), setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
+}
+
 export function renderRegister(root: HTMLElement, options: { onBack: () => void }): void {
   const idempotencyKey = crypto.randomUUID();
 
@@ -60,7 +71,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
     vehicle_photo: photoField('vehicle_photo', 'Foto motor', { required: true, hint: 'Tampak samping, plat nomor terlihat.' }),
     ktp_photo: photoField('ktp_photo', 'Foto KTP', { hint: 'Opsional.' }),
   };
-  const all: Field[] = [...Object.values(text), ...Object.values(photos)];
+  const consent = consentField();
+  const all: Field[] = [...Object.values(text), ...Object.values(photos), consent];
 
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Kirim Pendaftaran', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'check' });
@@ -71,6 +83,11 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
     card('Kendaraan dan dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
     card('Rekening (opsional)', [text.bank_name.root, text.bank_account_number.root]),
     card('Foto dokumen', Object.values(photos).map((item) => item.root)),
+    card('Persetujuan', [
+      h('p', { class: 'ce-muted' },
+        'Data pribadi dan dokumen yang Anda kirim hanya dipakai untuk verifikasi mitra driver. Setelah disetujui dan Anda mulai bertugas, lokasi GPS dibagikan ke admin operasional selama status ON BID atau BREAK, dan berhenti dibagikan begitu Anda OFF BID.'),
+      consent.root,
+    ]),
     submit,
   );
 
@@ -80,6 +97,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
       const value = item.value();
       if (value !== '') body[key] = key === 'vehicle_year' ? Number(value) : value;
     }
+    body.consent = consent.input.checked;
     return body;
   }
 
@@ -89,7 +107,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
     for (const item of all) item.setError(null);
     const missing = all.filter((item) => item.input.required && item.value() === '');
     if (missing.length) {
-      for (const item of missing) item.setError('Wajib diisi.');
+      for (const item of missing) item.setError(item === consent ? 'Wajib dicentang.' : 'Wajib diisi.');
       summary.hidden = false;
       summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
       missing[0]!.input.focus();

@@ -48,6 +48,8 @@
 .ce-field [aria-invalid='true'] { border-color: var(--status-danger); }
 .ce-hint { color: var(--text-tertiary); }
 .ce-field-error { min-height: 0; color: var(--status-danger); font-weight: 600; }
+.ce-field-consent label { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: 500; }
+.ce-field-consent input { width: auto; min-height: 0; margin-top: 0.2em; flex: none; }
 
 /* Cards and data */
 .ce-card { min-width: 0; border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); box-shadow: var(--shadow-subtle); }
