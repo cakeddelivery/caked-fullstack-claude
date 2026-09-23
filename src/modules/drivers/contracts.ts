@@ -13,7 +13,7 @@ export const applicationSchema = z
   .object({
     whatsapp_number: phone,
     full_name: text(120, 2),
-    email: z.string().trim().email().max(160).optional(),
+    email: z.string().trim().toLowerCase().email().max(160),
     nik: z.string().regex(/^\d{16}$/, 'NIK terdiri dari 16 digit'),
     gender: z.enum(['L', 'P']),
     birth_date: isoDate,

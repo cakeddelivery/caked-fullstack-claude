@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { get, post, request, type PageInfo } from '../ui/api.js';
+import { get, post, put, request, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
@@ -72,14 +72,14 @@ function stepUpPanel(app: AppContext): HTMLElement | null {
   const verify = button('Aktifkan akses sensitif', { variant: 'primary', type: 'submit' });
   form.append(verify);
   const request = button('Kirim OTP verifikasi tambahan', {
-    icon: 'phone',
+    icon: 'key',
     onClick: (_event, target) => {
       void withBusy(target, async () => {
         const { data } = await post<{ challenge_id: string }>('auth/step-up/request', {});
         challengeId = data.challenge_id;
         form.hidden = false;
         code.input.focus();
-        toast('OTP verifikasi tambahan dikirim.', 'success');
+        toast('OTP verifikasi tambahan dikirim ke email Anda.', 'success');
       });
     },
   });
@@ -95,9 +95,78 @@ function stepUpPanel(app: AppContext): HTMLElement | null {
     }, (error) => code.setError(error.message));
   });
   return card('Verifikasi tambahan Owner', [
-    h('p', { class: 'ce-muted' }, elevated ? 'Akses sensitif aktif sampai ' + dateTime(app.identity.elevated_until) + '.' : 'Untuk mengajukan atau menyetujui perubahan akses, verifikasi ulang dengan OTP WhatsApp. Berlaku maksimal lima menit.'),
+    h('p', { class: 'ce-muted' }, elevated ? 'Akses sensitif aktif sampai ' + dateTime(app.identity.elevated_until) + '.' : 'Untuk mengajukan atau menyetujui perubahan akses, verifikasi ulang dengan OTP email. Berlaku maksimal lima menit.'),
     request, form,
   ]);
+}
+
+function isElevated(app: AppContext): boolean {
+  return app.identity.verification_level === 'ELEVATED' && Date.parse(app.identity.elevated_until ?? '') > Date.now();
+}
+
+/** Self step-up (any non-guest account, not just Owner) — shared by the Google-account and email-login panels, both of which change something sensitive about how the account signs in. */
+function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): HTMLElement {
+  let challengeId = '';
+  const code = field({ name: 'code', label: 'Kode OTP verifikasi tambahan', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, minlength: 6 });
+  const form = h('form', { class: 'ce-form', hidden: true, novalidate: true }, code.root);
+  const verify = button('Aktifkan akses sensitif', { variant: 'primary', type: 'submit' });
+  form.append(verify);
+  const request = button('Kirim OTP verifikasi tambahan', {
+    icon: 'key',
+    onClick: (_event, target) => {
+      void withBusy(target, async () => {
+        const { data } = await post<{ challenge_id: string }>('auth/self-step-up/request', {});
+        challengeId = data.challenge_id;
+        form.hidden = false;
+        code.input.focus();
+        toast('OTP verifikasi tambahan dikirim ke email Anda.', 'success');
+      });
+    },
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    code.setError(null);
+    if (!/^\d{6}$/.test(code.value())) { code.setError('Kode OTP terdiri dari 6 digit angka.'); return; }
+    void withBusy(verify, async () => {
+      await post('auth/self-step-up/verify', { challenge_id: challengeId, code: code.value() });
+      code.input.value = '';
+      toast('Verifikasi tambahan berhasil.', 'success');
+      await app.reloadIdentity();
+      onVerified();
+    }, (error) => code.setError(error.message));
+  });
+  return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, hint), request, form);
+}
+
+/** Email login (mandatory for Admin/Driver): add or change the account's login email, requires self-step-up first. */
+function emailLoginPanel(app: AppContext): HTMLElement {
+  const body = h('div', { class: 'ce-stack' }, skeleton(1));
+  const panel = card('Email login', body);
+
+  function render(): void {
+    mount(body);
+    const current = app.identity.email;
+    body.append(h('p', { class: 'ce-muted' }, current ? 'Email login saat ini: ' + current + '.' : 'Belum ada email login. Wajib diisi supaya bisa masuk lewat kode email.'));
+    if (!isElevated(app)) { body.append(selfStepUpForm(app, 'Diperlukan sekali lagi untuk mengubah email login. Berlaku maksimal lima menit.', render)); return; }
+    const emailField = field({ name: 'email', label: 'Email login', type: 'email', required: true, autocomplete: 'email', maxlength: 200, value: current ?? '' });
+    const form = h('form', { class: 'ce-form', novalidate: true }, emailField.root, button(current ? 'Simpan perubahan' : 'Simpan email', { variant: 'primary', type: 'submit' }));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      emailField.setError(null);
+      const value = emailField.value().trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) { emailField.setError('Isi alamat email yang valid.'); return; }
+      void withBusy(form.querySelector('button')!, async () => {
+        await put('auth/email', { email: value });
+        toast('Email login tersimpan.', 'success');
+        await app.reloadIdentity();
+        render();
+      }, (error) => emailField.setError(error.message));
+    });
+    body.append(form);
+  }
+
+  render();
+  return panel;
 }
 
 type GoogleStatus = { linked: boolean; email: string | null };
@@ -111,43 +180,6 @@ function googleAccountPanel(app: AppContext): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(1));
   const panel = card('Akun Google', body);
 
-  function elevated(): boolean {
-    return app.identity.verification_level === 'ELEVATED' && Date.parse(app.identity.elevated_until ?? '') > Date.now();
-  }
-
-  function stepUpForm(onVerified: () => void): HTMLElement {
-    let challengeId = '';
-    const code = field({ name: 'code', label: 'Kode OTP verifikasi tambahan', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, minlength: 6 });
-    const form = h('form', { class: 'ce-form', hidden: true, novalidate: true }, code.root);
-    const verify = button('Aktifkan akses sensitif', { variant: 'primary', type: 'submit' });
-    form.append(verify);
-    const request = button('Kirim OTP verifikasi tambahan', {
-      icon: 'phone',
-      onClick: (_event, target) => {
-        void withBusy(target, async () => {
-          const { data } = await post<{ challenge_id: string }>('auth/self-step-up/request', {});
-          challengeId = data.challenge_id;
-          form.hidden = false;
-          code.input.focus();
-          toast('OTP verifikasi tambahan dikirim.', 'success');
-        });
-      },
-    });
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      code.setError(null);
-      if (!/^\d{6}$/.test(code.value())) { code.setError('Kode OTP terdiri dari 6 digit angka.'); return; }
-      void withBusy(verify, async () => {
-        await post('auth/self-step-up/verify', { challenge_id: challengeId, code: code.value() });
-        code.input.value = '';
-        toast('Verifikasi tambahan berhasil.', 'success');
-        await app.reloadIdentity();
-        onVerified();
-      }, (error) => code.setError(error.message));
-    });
-    return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Diperlukan sekali lagi untuk menghubungkan atau memutuskan tautan akun Google. Berlaku maksimal lima menit.'), request, form);
-  }
-
   async function render(): Promise<void> {
     mount(body, skeleton(1));
     let status: GoogleStatus; let googleEnabled: boolean;
@@ -160,14 +192,14 @@ function googleAccountPanel(app: AppContext): HTMLElement {
       return;
     }
     const parts: (HTMLElement | null)[] = [h('p', { class: 'ce-muted' }, status.linked ? 'Terhubung sebagai ' + status.email + '.' : 'Belum terhubung.')];
-    if (!elevated()) {
-      parts.push(stepUpForm(() => { void render(); }));
+    if (!isElevated(app)) {
+      parts.push(selfStepUpForm(app, 'Diperlukan sekali lagi untuk menghubungkan atau memutuskan tautan akun Google. Berlaku maksimal lima menit.', () => { void render(); }));
     } else if (status.linked) {
       parts.push(button('Putuskan tautan akun Google', {
         variant: 'danger', icon: 'cross',
         onClick: (_event, target) => {
           void (async () => {
-            const ok = await confirmDialog('Putuskan tautan Google', 'Anda tidak lagi bisa masuk pakai akun Google ini. Anda tetap bisa masuk lewat WhatsApp seperti biasa.', 'Putuskan', true);
+            const ok = await confirmDialog('Putuskan tautan Google', 'Anda tidak lagi bisa masuk pakai akun Google ini. Anda tetap bisa masuk lewat email seperti biasa.', 'Putuskan', true);
             if (!ok) return;
             await withBusy(target, async () => { await request('DELETE', 'auth/google'); toast('Tautan Google diputuskan.', 'success'); await render(); });
           })();
@@ -207,6 +239,7 @@ export function renderAccount(host: HTMLElement, app: AppContext): void {
         ['Status akun', identity.status ?? '—'],
       ]), { action: button('Keluar', { icon: 'logout', onClick: (_event, target) => { void withBusy(target, () => app.logout()); } }) }),
       stepUpPanel(app),
+      emailLoginPanel(app),
       googleAccountPanel(app),
       card('Sesi aktif dan riwayat', sessions),
       card('Perangkat', devices, { footer: h('small', null, 'Mencabut perangkat mengakhiri semua sesi pada perangkat tersebut.') }),

@@ -1,11 +1,13 @@
 # Daftar tugas sebelum rilis produksi
 
-Diperbarui 21 Sep 2026. Status: ✅ selesai dan teruji lokal · 🟡 sebagian · ⬜ belum. **Siapa**: A = Anda (akun, keputusan, pihak luar), S = saya (kode dan uji), B = bersama.
+Diperbarui 23 Sep 2026. Status: ✅ selesai dan teruji lokal · 🟡 sebagian · ⬜ belum. **Siapa**: A = Anda (akun, keputusan, pihak luar), S = saya (kode dan uji), B = bersama.
 
-Perkiraan kesiapan: **±78/100** (dari ±68). Siap pilot 5–10 driver setelah Tahap 1 dan 2 selesai. Siap massal setelah Tahap 3 dan 4.
+Perkiraan kesiapan: **±80/100** (dari ±78). Siap pilot 5–10 driver setelah Tahap 1 dan 2 selesai. Siap massal setelah Tahap 3 dan 4.
+
+**Perubahan besar 23 Sep 2026**: nomor WhatsApp Fonnte kehilangan SIM card, mengunci Owner dari sistem sendiri (dipulihkan lewat sesi darurat manual). Owner memutuskan: **login Owner/Ops/Finance/Driver sekarang wajib lewat kode email** (Resend), bukan lagi OTP WhatsApp — lihat `docs/DEPLOY.md` bagian "Login Email". **Login Google** (opsional, tambahan) juga dibangun sesi ini. Pelanggan tidak berubah (link invoice otomatis ke WhatsApp, tanpa login). Fitur sudah lengkap di kode; tinggal Owner: (1) daftar Resend + verifikasi domain, isi `EMAIL_*` di server, (2) kumpulkan email semua driver/staf lama yang belum punya, sebelum WhatsApp login untuk Admin/Driver benar-benar dimatikan di API (saat ini API WhatsApp login masih menyala sebagai jaring pengaman sampai cakupan email lengkap).
 
 ## Yang sudah selesai (jangan dikerjakan ulang)
-✅ Login OTP + sesi persisten aman (cookie httpOnly, rotasi, cabut perangkat) · ✅ PWA (manifest, ikon, banner offline) · ✅ Order, invoice, saldo prabayar, klaim TF, penutupan 23:59 · ✅ Katalog, loyalty, rating, reward · ✅ Admin: dashboard, verifikasi, keuangan, master data, impor massal CSV, pesan WhatsApp, Operasional (Live Tracking + peta) · ✅ Kode WhatsApp Fonnte (outbox, retry, token di Pengaturan) · ✅ Docker produksi, backup terenkripsi, uji restore lokal · ✅ RBAC, audit log, idempotensi, CSP ketat · ✅ 202 tes otomatis, lint dan typecheck bersih, `npm audit` 0 celah · ✅ Prototipe desain admin, driver, pelanggan di DesainPakeAI
+✅ Login OTP WhatsApp + sesi persisten aman (cookie httpOnly, rotasi, cabut perangkat) · ✅ **Login Email OTP wajib untuk Admin/Driver** (Resend, jatuh otomatis ke WhatsApp bila `EMAIL_*` belum diisi) · ✅ **Login Google** opsional (tautkan dari Profil, tidak pernah membuat akun baru) · ✅ PWA (manifest, ikon, banner offline) · ✅ Order, invoice, saldo prabayar, klaim TF, penutupan 23:59 · ✅ Katalog, loyalty, rating, reward · ✅ Admin: dashboard, verifikasi, keuangan, master data, impor massal CSV, pesan WhatsApp, Operasional (Live Tracking + peta) · ✅ Kode WhatsApp Fonnte (outbox, retry, token di Pengaturan) · ✅ Docker produksi, backup terenkripsi, uji restore lokal · ✅ RBAC, audit log, idempotensi, CSP ketat · ✅ 221 tes otomatis, lint dan typecheck bersih · ✅ Prototipe desain admin, driver, pelanggan di DesainPakeAI
 
 ## Tahap 0. Akun dan keputusan (paralel, mulai sekarang; jalur terpanjang)
 | # | Tugas | Siapa | Status |
@@ -41,7 +43,7 @@ Perkiraan kesiapan: **±78/100** (dari ±68). Siap pilot 5–10 driver setelah T
 | 2.4 | Uji beban k6: ±100 driver aktif, 20 order/menit, penutupan 23:59 dengan ratusan driver, impor 5.000 baris | S | ⬜ |
 | 2.5 | Review keamanan OWASP: IDOR, brute force OTP, unggah berkas, rate limit, header, rotasi rahasia (`TOKEN_SECRET` dll.) | S | ⬜ |
 | 2.6 | Aksesibilitas dan UX pass pada semua layar (kontras, fokus, teks) di perangkat asli | B | 🟡 |
-| 2.7 | Rencana cadangan bila Fonnte dibatasi (SMS atau provider resmi WhatsApp) | B | ⬜ |
+| 2.7 | Rencana cadangan bila Fonnte dibatasi | B | 🟡 login Admin/Driver sudah lepas WhatsApp (Email/Google); notifikasi (invoice, top-up, TF, perubahan profil) masih lewat Fonnte, belum ada cadangan |
 | 2.8 | Rotasi dan penyimpanan rahasia produksi (password manager, bukan file di PC) | A | ⬜ |
 
 ## Tahap 3. Legal, privasi, dan bisnis
@@ -69,6 +71,6 @@ Kriteria lolos tiap gelombang: tidak ada insiden data/saldo, galat < 1%, OTP ter
 ⬜ Laporan dan ekspor Excel/PDF (omset, komisi, saldo, klaim) · ⬜ Penampil audit log untuk Owner · ⬜ Notifikasi tambahan (SIM/STNK kedaluwarsa, saldo rendah, ringkasan antrean admin) · ⬜ Invoice JPG mengikuti desain baru · ⬜ Aplikasi Android untuk pelacakan lokasi terus-menerus · ⬜ Ubin peta produksi · ⬜ Antrean aksi driver saat offline · ⬜ Dispatch/penugasan oleh admin (bila dibutuhkan) · ⬜ Sengketa dan refund · ⬜ QRIS/gateway · ⬜ Aplikasi Merchant dan Customer
 
 ## Risiko yang perlu Anda sadari
-- **Fonnte tidak resmi**: nomor bisa dibatasi WhatsApp. OTP login bergantung padanya, jadi siapkan cadangan (2.7).
+- **Fonnte tidak resmi**: nomor bisa dibatasi WhatsApp (sudah terjadi sekali, 23 Sep 2026). Login Admin/Driver sudah tidak lagi bergantung Fonnte (Email/Google), tapi notifikasi (invoice pelanggan, top-up, klaim TF, perubahan profil) masih lewat Fonnte — siapkan cadangan (2.7).
 - **Pelacakan lokasi lewat web** tidak jalan saat layar mati atau aplikasi ditutup.
 - **Satu server, satu database**: tanpa cadangan yang teruji dan alert, kerusakan disk berarti kehilangan data.

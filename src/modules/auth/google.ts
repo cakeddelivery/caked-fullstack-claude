@@ -113,7 +113,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   const secureCookie = config.nodeEnv === 'production';
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
 
-  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled }));
+  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email) }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (_request, reply) => reply.redirect(service.loginStart().url));
 

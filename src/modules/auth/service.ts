@@ -2,10 +2,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { auditLogs, customers, devices, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
+import { auditLogs, customers, devices, emailOtpChallenges, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
 import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
+import { createResendSender, disabledEmailSender, otpEmailText } from '../../adapters/email.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, hashToken, otpCode, verifySecret } from '../../shared/security.js';
 
@@ -23,7 +24,7 @@ export const audit = (tx: Transaction, requestId: string, action: string, entity
 const unauthorized = () => new AppError(401, 'UNAUTHENTICATED', 'Sesi tidak valid atau telah berakhir.');
 const invalidOtp = () => new AppError(422, 'OTP_INVALID', 'Kode verifikasi tidak valid atau telah berakhir.');
 
-export function createAuthService(db: Database, config: Config, live?: LiveOtpConfig) {
+export function createAuthService(db: Database, config: Config, live?: LiveOtpConfig, options: { fetcher?: typeof fetch } = {}) {
   const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
   const lockPhone = (tx: Transaction, phone: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${phone}))`);
   async function createSession(tx: Transaction, identity: { userId: string | null; customerId: string | null }, device: { name: string; platform: string }, requestId: string, persistence?: RefreshPolicy) {
@@ -67,6 +68,54 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       }
       await db.transaction(async tx => { await tx.update(otpChallenges).set({ deliveryStatus: 'SENT' }).where(eq(otpChallenges.id, id)); await audit(tx, requestId, 'otp.sent', 'otp_challenge', id, null, { status: 'SENT' }); });
       return { challenge_id: id, expires_at: expiresAt };
+    },
+    /**
+     * Mandatory login path for Admin/Driver (Owner/Ops/Finance/Driver), independent of WhatsApp — built after the
+     * Fonnte number became unreachable and locked Owner out. Never auto-creates a user (unlike phone OTP for
+     * customers): only an email already on an existing Admin/Driver account can receive a code. The response shape
+     * is identical whether the email is unknown or ineligible, so this endpoint cannot be used to enumerate accounts.
+     */
+    async requestEmailOtp(email: string, requestId: string) {
+      const normalized = email.trim().toLowerCase();
+      const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
+      const [user] = await db.select().from(users).where(and(eq(users.email, normalized), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+      const eligible = user ? (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role) || grant.role === 'DRIVER') : false;
+      if (!user || !eligible) { await hashSecret('decoy:' + normalized); return { challenge_id: randomUUID(), expires_at: expiresAt }; }
+      const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
+      await db.transaction(async tx => {
+        const recent = await tx.select({ id: emailOtpChallenges.id }).from(emailOtpChallenges).where(and(eq(emailOtpChallenges.email, normalized), gt(emailOtpChallenges.issuedAt, new Date(Date.now() - 60_000)))).limit(1);
+        if (recent.length) throw new AppError(429, 'RATE_LIMITED', 'Tunggu sebelum meminta kode baru.');
+        await tx.update(emailOtpChallenges).set({ consumedAt: new Date() }).where(and(eq(emailOtpChallenges.email, normalized), isNull(emailOtpChallenges.consumedAt)));
+        await tx.insert(emailOtpChallenges).values({ id, email: normalized, purpose: 'LOGIN', codeHash, expiresAt });
+        await audit(tx, requestId, 'email_otp.requested', 'email_otp_challenge', id, user.id, { status: 'PENDING' });
+      });
+      const sender = config.email ? createResendSender({ apiKey: config.email.resendApiKey, from: config.email.from, ...(options.fetcher ? { fetcher: options.fetcher } : {}) }) : disabledEmailSender;
+      try { await sender.sendEmail(normalized, 'Kode OTP Cak Ed', otpEmailText(code)); }
+      catch {
+        await db.transaction(async tx => { await tx.update(emailOtpChallenges).set({ deliveryStatus: 'FAILED', consumedAt: new Date() }).where(eq(emailOtpChallenges.id, id)); await audit(tx, requestId, 'email_otp.delivery_failed', 'email_otp_challenge', id, user.id, { status: 'FAILED' }); });
+        throw new ProviderError();
+      }
+      await db.transaction(async tx => { await tx.update(emailOtpChallenges).set({ deliveryStatus: 'SENT' }).where(eq(emailOtpChallenges.id, id)); await audit(tx, requestId, 'email_otp.sent', 'email_otp_challenge', id, user.id, { status: 'SENT' }); });
+      return { challenge_id: id, expires_at: expiresAt };
+    },
+    async verifyEmailOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string) {
+      const result = await db.transaction(async tx => {
+        const [challenge] = await tx.select().from(emailOtpChallenges).where(eq(emailOtpChallenges.id, id)).for('update');
+        if (!challenge || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
+        const attempts = challenge.attempts + 1;
+        const valid = await verifySecret(`${id}:${code}:${config.tokenSecret}`, challenge.codeHash);
+        await tx.update(emailOtpChallenges).set({ attempts, ...(valid || attempts >= challenge.maxAttempts ? { consumedAt: new Date() } : {}) }).where(eq(emailOtpChallenges.id, id));
+        if (!valid) { await audit(tx, requestId, 'email_otp.rejected', 'email_otp_challenge', id, null, { attempts }); return { error: invalidOtp() }; }
+        const [user] = await tx.select().from(users).where(and(eq(users.email, challenge.email), isNull(users.deletedAt))).for('update');
+        if (!user || user.status !== 'ACTIVE') { if (user) await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
+        await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
+        const staff = (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role));
+        const { session, refresh } = await createSession(tx, { userId: user.id, customerId: null }, device, requestId, staff ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
+        await audit(tx, requestId, 'email_otp.verified', 'email_otp_challenge', id, user.id);
+        return { data: { user_id: user.id, customer_id: null, guest: false as const, session }, refresh };
+      });
+      if (result.error) throw result.error;
+      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
     async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string) {
       const result = await db.transaction(async tx => {
@@ -191,7 +240,20 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     async me(p: Principal) {
       if (p.guest) return { customer_id: p.customerId, guest: true, roles: [], permissions: [], permissions_version: null, verification_level: 'BASIC', capabilities: ['auth.me', 'auth.logout'] };
       const context = await accessContext(db, p.userId!, p.sessionId);
-      return { id: context.user.id, display_name: context.user.displayName, user_type: context.user.userType, status: context.user.status, customer_id: p.customerId, guest: false, roles: context.assignments.map(({ role, assignment }) => ({ role: role.code, scope: assignment.scopeType, scope_id: assignment.scopeId })), permissions: context.permissionKeys, permissions_version: context.user.permissionsVersion, verification_level: context.verificationLevel, elevated_until: context.verificationLevel === 'ELEVATED' ? context.session.elevatedUntil : null };
+      return { id: context.user.id, display_name: context.user.displayName, user_type: context.user.userType, status: context.user.status, email: context.user.email, customer_id: p.customerId, guest: false, roles: context.assignments.map(({ role, assignment }) => ({ role: role.code, scope: assignment.scopeType, scope_id: assignment.scopeId })), permissions: context.permissionKeys, permissions_version: context.user.permissionsVersion, verification_level: context.verificationLevel, elevated_until: context.verificationLevel === 'ELEVATED' ? context.session.elevatedUntil : null };
+    },
+    /** Sets the account's login email (Admin/Driver mandatory channel). Requires an elevated session — same gate as linking Google. */
+    async updateEmail(p: Principal, email: string, requestId: string) {
+      if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
+      const context = await accessContext(db, p.userId, p.sessionId);
+      if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+      const normalized = email.trim().toLowerCase();
+      const [existing] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, normalized), isNull(users.deletedAt)));
+      if (existing && existing.id !== p.userId) throw new AppError(409, 'EMAIL_TAKEN', 'Email ini sudah dipakai akun lain.');
+      const before = context.user.email;
+      await db.update(users).set({ email: normalized, updatedAt: new Date() }).where(eq(users.id, p.userId));
+      await db.transaction((tx) => audit(tx, requestId, 'user.email_updated', 'user', p.userId!, p.userId, { email: normalized }, { email: before }));
+      return { email: normalized };
     },
     async requireOwner(p: Principal, permission: string) {
       if (!PERMISSION_KEYS.includes(permission as PermissionKey)) throw new AppError(403, 'FORBIDDEN', 'Permission tidak didukung.');

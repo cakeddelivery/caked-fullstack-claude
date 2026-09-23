@@ -22,27 +22,31 @@ export function brandHeader(title: string, subtitle: string): HTMLElement {
   );
 }
 
-export function renderLogin(root: HTMLElement, options: { notice?: string; onLoggedIn: () => Promise<void>; onRegister: () => void }): void {
+/**
+ * One OTP request/verify flow, parameterized by channel. Admin/Driver login is mandatory by email (built after the
+ * WhatsApp/Fonnte number became unreachable and locked Owner out); the WhatsApp form is kept only as a fallback
+ * shown until the server confirms email is actually configured (`auth/capabilities`), so a production server
+ * without RESEND_* set never loses its only working login path.
+ */
+function otpFlow(kind: 'email' | 'whatsapp', notice: HTMLElement, onLoggedIn: () => Promise<void>) {
   let challengeId = '';
   let resendTimer = 0;
+  const isEmail = kind === 'email';
+  const requestPath = isEmail ? 'auth/email-otp/request' : 'auth/otp/request';
+  const verifyPath = isEmail ? 'auth/email-otp/verify' : 'auth/otp/verify';
 
-  const phone = field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', minlength: 8, maxlength: 30, placeholder: 'Contoh: 081234567890', hint: 'Kode OTP dikirim ke nomor WhatsApp aktif Anda.' });
-  const otp = field({ name: 'otp', label: 'Kode OTP', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 6, minlength: 6, pattern: '[0-9]{6}', hint: 'Masukkan 6 digit kode dari WhatsApp.' });
-  const notice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: !options.notice }, options.notice ?? '');
+  const identifier = isEmail
+    ? field({ name: 'email', label: 'Email', type: 'email', required: true, autocomplete: 'email', maxlength: 200, placeholder: 'nama@contoh.com', hint: 'Kode OTP dikirim ke email terdaftar Anda.' })
+    : field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', minlength: 8, maxlength: 30, placeholder: 'Contoh: 081234567890', hint: 'Kode OTP dikirim ke nomor WhatsApp aktif Anda.' });
+  const otp = field({ name: 'otp', label: 'Kode OTP', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 6, minlength: 6, pattern: '[0-9]{6}', hint: 'Masukkan 6 digit kode dari ' + (isEmail ? 'email' : 'WhatsApp') + '.' });
 
-  const requestButton = button('Kirim Kode OTP', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'phone' });
+  const requestButton = button('Kirim Kode OTP', { variant: 'primary', type: 'submit', full: true, large: true, icon: isEmail ? 'key' : 'phone' });
   const verifyButton = button('MASUK KE APLIKASI', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'logout' });
   const resendButton = button('Kirim ulang kode', { variant: 'ghost', full: true });
-  const changeButton = button('Ubah nomor', { variant: 'ghost', full: true });
+  const changeButton = button(isEmail ? 'Ubah email' : 'Ubah nomor', { variant: 'ghost', full: true });
 
-  const requestForm = h('form', { novalidate: true, class: 'ce-form' }, phone.root, requestButton);
+  const requestForm = h('form', { novalidate: true, class: 'ce-form' }, identifier.root, requestButton);
   const verifyForm = h('form', { novalidate: true, class: 'ce-form', hidden: true }, otp.root, verifyButton, h('div', { class: 'ce-row' }, resendButton, changeButton));
-
-  // Only usable for an account already linked from Profil — this never creates one, so it stays hidden until the
-  // server confirms Google login is configured at all (production without GOOGLE_* env stays exactly as before).
-  const googleButton = h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full ce-btn-lg', href: '/api/v1/auth/google/login/start' }, 'Masuk dengan Google');
-  const googleBlock = h('div', { class: 'ce-stack', hidden: true }, h('p', { class: 'ce-muted' }, 'atau'), googleButton);
-  void get<{ google_login: boolean }>('auth/capabilities', { anonymous: true }).then(({ data }) => { googleBlock.hidden = !data.google_login; }).catch(() => undefined);
 
   function showNotice(message: string): void { notice.hidden = false; notice.textContent = message; }
 
@@ -61,15 +65,16 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   }
 
   async function requestOtp(): Promise<void> {
-    const fields: Field[] = [phone];
-    phone.setError(null);
-    if (phone.value().length < 8) { phone.setError('Isi nomor WhatsApp yang valid.'); phone.input.focus(); return; }
+    const fields: Field[] = [identifier];
+    identifier.setError(null);
+    if (isEmail ? !identifier.value().includes('@') : identifier.value().length < 8) { identifier.setError(isEmail ? 'Isi alamat email yang valid.' : 'Isi nomor WhatsApp yang valid.'); identifier.input.focus(); return; }
     await withBusy(requestButton, async () => {
-      const { data } = await post<OtpChallenge>('auth/otp/request', { whatsapp_number: phone.value(), purpose: 'LOGIN' }, { anonymous: true });
+      const body = isEmail ? { email: identifier.value() } : { whatsapp_number: identifier.value(), purpose: 'LOGIN' };
+      const { data } = await post<OtpChallenge>(requestPath, body, { anonymous: true });
       challengeId = data.challenge_id;
       requestForm.hidden = true;
       verifyForm.hidden = false;
-      showNotice('Kode dikirim melalui WhatsApp. Berlaku beberapa menit.');
+      showNotice('Kode dikirim melalui ' + (isEmail ? 'email' : 'WhatsApp') + '. Berlaku beberapa menit.');
       startCooldown();
       otp.input.focus();
     }, (error) => { if (!showIssues(fields, error)) showNotice(error.message); });
@@ -77,20 +82,47 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
 
   requestForm.addEventListener('submit', (event) => { event.preventDefault(); void requestOtp(); });
   resendButton.addEventListener('click', () => { requestForm.hidden = false; verifyForm.hidden = true; void requestOtp(); });
-  changeButton.addEventListener('click', () => { window.clearInterval(resendTimer); challengeId = ''; otp.input.value = ''; verifyForm.hidden = true; requestForm.hidden = false; notice.hidden = true; phone.input.focus(); });
+  changeButton.addEventListener('click', () => { window.clearInterval(resendTimer); challengeId = ''; otp.input.value = ''; verifyForm.hidden = true; requestForm.hidden = false; notice.hidden = true; identifier.input.focus(); });
 
   verifyForm.addEventListener('submit', (event) => {
     event.preventDefault();
     otp.setError(null);
     if (!/^\d{6}$/.test(otp.value())) { otp.setError('Kode OTP terdiri dari 6 digit angka.'); otp.input.focus(); return; }
     void withBusy(verifyButton, async () => {
-      const { data } = await post<AuthResult>('auth/otp/verify', { challenge_id: challengeId, otp: otp.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
+      const { data } = await post<AuthResult>(verifyPath, { challenge_id: challengeId, otp: otp.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
       window.clearInterval(resendTimer);
       credentials.set(data.session.access_token, data.session.expires_at);
       otp.input.value = '';
-      await options.onLoggedIn();
+      await onLoggedIn();
     }, (error: ApiError) => { otp.input.value = ''; otp.setError(error.message); otp.input.focus(); });
   });
+
+  return { requestForm, verifyForm, focus: () => identifier.input.focus(), stop: () => window.clearInterval(resendTimer) };
+}
+
+export function renderLogin(root: HTMLElement, options: { notice?: string; onLoggedIn: () => Promise<void>; onRegister: () => void }): void {
+  const notice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: !options.notice }, options.notice ?? '');
+
+  const emailFlow = otpFlow('email', notice, options.onLoggedIn);
+  const whatsappFlow = otpFlow('whatsapp', notice, options.onLoggedIn);
+  // Email is the mandatory Admin/Driver login path; WhatsApp only shows if the server has no EMAIL_* configured yet,
+  // so a production deploy never loses its only working login before RESEND_API_KEY is set.
+  emailFlow.requestForm.hidden = true; emailFlow.verifyForm.hidden = true;
+  whatsappFlow.requestForm.hidden = false;
+
+  // Only usable for an account already linked from Profil — this never creates one, so it stays hidden until the
+  // server confirms Google login is configured at all (production without GOOGLE_* env stays exactly as before).
+  const googleButton = h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full ce-btn-lg', href: '/api/v1/auth/google/login/start' }, 'Masuk dengan Google');
+  const googleBlock = h('div', { class: 'ce-stack', hidden: true }, h('p', { class: 'ce-muted' }, 'atau'), googleButton);
+
+  void get<{ google_login: boolean; email_login: boolean }>('auth/capabilities', { anonymous: true }).then(({ data }) => {
+    googleBlock.hidden = !data.google_login;
+    if (data.email_login) {
+      whatsappFlow.stop(); whatsappFlow.requestForm.hidden = true; whatsappFlow.verifyForm.hidden = true;
+      emailFlow.requestForm.hidden = false;
+      emailFlow.focus();
+    }
+  }).catch(() => undefined);
 
   mount(
     root,
@@ -98,15 +130,15 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
       'main', { class: 'ce-auth', id: 'main' },
       h(
         'section', { class: 'ce-auth-card' },
-        brandHeader('PORTAL MITRA CAK ED', 'Masuk dengan nomor WhatsApp Anda. Tanpa kata sandi.'),
+        brandHeader('PORTAL MITRA CAK ED', 'Masuk dengan email terdaftar Anda. Tanpa kata sandi.'),
         h(
           'div', { class: 'ce-auth-body' },
-          notice, requestForm, verifyForm, googleBlock,
+          notice, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm, googleBlock,
           h('div', { class: 'ce-auth-foot' }, h('p', null, 'Belum terdaftar sebagai mitra kurir?'), button('Daftar Mitra Driver', { icon: 'users', onClick: () => options.onRegister() })),
         ),
       ),
       h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Kode OTP hanya untuk Anda. Jangan bagikan kepada siapa pun, termasuk tim Cak Ed.'),
     ),
   );
-  phone.input.focus();
+  whatsappFlow.focus();
 }

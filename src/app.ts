@@ -40,17 +40,19 @@ const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.stri
 const guestSchema = z.object({ whatsapp_number: phone, name: z.string().trim().min(1).max(120) }).strict();
 const otpRequestSchema = z.object({ whatsapp_number: phone, purpose: z.literal('LOGIN') }).strict();
 const otpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
+const emailOtpRequestSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200) }).strict();
+const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; messaging?: MessagingSettings; googleFetcher?: typeof fetch };
+export type AppOptions = { orderParser?: OrderParser; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl);
   const messaging = options.messaging ?? createMessagingSettings(resources.db, config);
-  const service = createAuthService(resources.db, config, messaging);
-  const stepUp = createStepUpService(resources.db, config, messaging);
-  const selfStepUp = createSelfStepUpService(resources.db, config, messaging);
+  const service = createAuthService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
+  const stepUp = createStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
+  const selfStepUp = createSelfStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const googleAuth = createGoogleAuthService(resources.db, config, service, options.googleFetcher ? { fetcher: options.googleFetcher } : {});
   const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
   // Only the configured tile server is added, and only for images and tile requests: no script from any third party is ever allowed.
@@ -102,6 +104,14 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
     return result(request, data);
   });
+  // Mandatory login path for Admin/Driver, independent of WhatsApp. Never creates an account — only an email already on an existing Admin/Driver account works.
+  app.post('/api/v1/auth/email-otp/request', authLimit, async (request, reply) => { const input = emailOtpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestEmailOtp(input.email, request.id))); });
+  app.post('/api/v1/auth/email-otp/verify', authLimit, async (request, reply) => {
+    const input = emailOtpVerifySchema.parse(request.body);
+    const { refresh, ...data } = await service.verifyEmailOtp(input.challenge_id, input.otp, input.device, request.id);
+    if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
+    return result(request, data);
+  });
   // Page loads and returning tabs call this: the httpOnly cookie is exchanged for a fresh in-memory access token.
   // A custom header keeps cross-site form posts out (SameSite=Strict already blocks the cookie), and CORS blocks reading the answer.
   app.post('/api/v1/auth/refresh', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
@@ -126,6 +136,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return result(request, data);
   });
   app.get('/api/v1/auth/me', async request => result(request, await service.me(await authenticate(request))));
+  app.put('/api/v1/auth/email', authLimit, async request => {
+    const principal = await authenticate(request);
+    const input = z.object({ email: z.string().trim().toLowerCase().email().max(200) }).strict().parse(request.body);
+    return result(request, await service.updateEmail(principal, input.email, request.id));
+  });
   app.get('/api/v1/auth/sessions', async request => { const principal = await authenticate(request); const list = await service.list(principal, 'session', pagingSchema.parse(request.query)); return { data: list.data, meta: { request_id: request.id, page: list.page } }; });
   app.get('/api/v1/auth/devices', async request => { const principal = await authenticate(request); const list = await service.list(principal, 'device', pagingSchema.parse(request.query)); return { data: list.data, meta: { request_id: request.id, page: list.page } }; });
   app.post('/api/v1/auth/sessions/:session_id/revoke', async request => { const principal = await authenticate(request); const params = z.object({ session_id: z.string().uuid() }).parse(request.params); return result(request, await service.revoke(principal, 'session', params.session_id, request.id)); });

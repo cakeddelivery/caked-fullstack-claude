@@ -6,6 +6,7 @@ export type Identity = {
   display_name?: string;
   user_type?: string;
   status?: string;
+  email?: string | null;
   customer_id?: string | null;
   guest: boolean;
   roles: RoleGrant[];

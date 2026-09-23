@@ -103,7 +103,28 @@ Owner dapat mengatur token Fonnte di **Pengaturan → WhatsApp (Fonnte)** tanpa 
 
 **Pengaturan → Sistem** hanya menampilkan status (baca-saja): database (terhubung, versi, ukuran, migrasi) dan penyimpanan media (jenis, jumlah berkas, terhubung atau tidak). `DATABASE_URL` dan kunci `R2_*` sengaja tetap di file konfigurasi server, karena dibutuhkan sebelum aplikasi bisa berjalan.
 
-## 5f. Login Google (opsional, cadangan bila WhatsApp/Fonnte bermasalah)
+## 5f. Login Email (WAJIB untuk Admin/Driver — jalur utama, lepas dari WhatsApp)
+
+Dibangun setelah nomor WhatsApp/Fonnte kehilangan SIM card dan mengunci Owner dari sistemnya sendiri. Nomor HP tetap dipakai untuk data driver dan pengiriman invoice pelanggan, tapi **login Owner/Ops/Finance/Driver sekarang lewat kode email**, bukan lagi OTP WhatsApp. Tanpa `EMAIL_*` di `.env.production`, layar login otomatis jatuh kembali ke OTP WhatsApp lama — jadi aman dipasang bertahap, server tidak pernah kehilangan satu-satunya jalur login.
+
+1. Daftar di `resend.com` (paket gratis: 3.000 email/bulan, jauh lebih dari cukup untuk volume OTP).
+2. **Domains**: tambahkan domain Anda (mis. `caked.id`) dan ikuti verifikasi DNS (rekam TXT/CNAME yang diminta) — perlu beberapa menit sampai terverifikasi. Tanpa domain terverifikasi, Resend hanya bisa kirim ke alamat email pemilik akun (cukup untuk uji, tidak cukup untuk produksi).
+3. **API Keys → Create API Key**, salin key-nya (tampil sekali).
+4. Isi tiga variabel di `.env.production`:
+   ```
+   EMAIL_PROVIDER=resend
+   RESEND_API_KEY=...
+   EMAIL_FROM=Cak Ed <noreply@caked.id>
+   ```
+   (`EMAIL_FROM` harus pakai domain yang sudah diverifikasi di langkah 2.)
+5. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d` untuk memuat ulang konfigurasi. Layar login otomatis berganti ke form email begitu server mendeteksi `EMAIL_*` aktif.
+6. **Setiap akun butuh email tercatat** sebelum bisa memakai jalur ini:
+   - Driver baru: email jadi wajib diisi saat mendaftar (form aplikasi driver), otomatis tersimpan saat Owner/Ops menyetujui.
+   - Driver/staf lama tanpa email: minta mereka login dulu dengan cara apa pun yang masih berfungsi (WhatsApp bila nomor mereka sendiri masih hidup, atau Google bila sudah tertaut), buka **Profil → Email login**, isi emailnya (butuh verifikasi tambahan sekali).
+   - Kalau seseorang benar-benar terkunci total (tidak ada jalur masuk sama sekali), hubungi saya untuk akses pemulihan manual — persis yang dilakukan untuk pemulihan Owner.
+7. Verifikasi tambahan (Owner maupun peran lain) sekarang juga terkirim lewat email, bukan WhatsApp — pastikan akun yang butuh menyetujui perubahan akses (Owner) sudah punya email tercatat.
+
+## 5g. Login Google (opsional, tambahan di atas login email)
 
 Nomor HP tetap identitas utama akun. Login Google **tidak pernah membuat akun baru** — ia hanya jadi jalur masuk tambahan untuk akun (Owner/Ops/Finance/Driver) yang sudah menghubungkannya sendiri dari halaman **Profil**. Tanpa `GOOGLE_*` di `.env.production`, fitur ini otomatis tidak aktif dan tombolnya tidak muncul di layar login — aman untuk dilewati.
 
@@ -118,8 +139,8 @@ Nomor HP tetap identitas utama akun. Login Google **tidak pernah membuat akun ba
    GOOGLE_REDIRECT_URI=https://app.domainanda.id/api/v1/auth/google/callback
    ```
 6. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d` untuk memuat ulang konfigurasi.
-7. Setiap pengguna (Owner/Ops/Finance/Driver) yang mau memakainya: masuk seperti biasa dengan OTP WhatsApp → buka **Profil** → kirim dan verifikasi **OTP verifikasi tambahan** (berlaku 5 menit, sama seperti verifikasi Owner tapi tersedia untuk semua peran) → **Hubungkan akun Google**. Setelah tertaut, tombol **Masuk dengan Google** muncul di layar login untuk akun itu.
-8. Akun Google yang belum pernah dihubungkan akan ditolak dengan pesan jelas saat mencoba masuk, tidak membuat akun baru diam-diam. **Putuskan tautan** di Profil kapan saja (butuh verifikasi tambahan yang sama) untuk mencabut akses Google tanpa memengaruhi login WhatsApp.
+7. Setiap pengguna (Owner/Ops/Finance/Driver) yang mau memakainya: masuk seperti biasa dengan kode email (atau WhatsApp bila email belum aktif) → buka **Profil** → kirim dan verifikasi **OTP verifikasi tambahan** → **Hubungkan akun Google**. Setelah tertaut, tombol **Masuk dengan Google** muncul di layar login untuk akun itu.
+8. Akun Google yang belum pernah dihubungkan akan ditolak dengan pesan jelas saat mencoba masuk, tidak membuat akun baru diam-diam. **Putuskan tautan** di Profil kapan saja (butuh verifikasi tambahan yang sama) untuk mencabut akses Google tanpa memengaruhi login email.
 
 ## 6. Backup (otomatis) dan uji restore
 

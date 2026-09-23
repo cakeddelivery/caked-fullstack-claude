@@ -1,7 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createServer } from 'node:http';
-import { once } from 'node:events';
-import type { AddressInfo } from 'node:net';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
@@ -16,13 +13,17 @@ if (databaseUrl && !new URL(databaseUrl).pathname.endsWith('_auth_test')) throw 
 
 describe.skipIf(!databaseUrl)('RBAC approval integration with real step-up API', () => {
   const resources = createDatabase(databaseUrl!);
-  const config = { databaseUrl: databaseUrl!, nodeEnv: 'test' as const, host: '127.0.0.1', port: 3001, allowedOrigin: 'http://localhost:3001', tokenSecret: 'test-only-secret-longer-than-thirty-two-characters', otpTtlSeconds: 300, sessionTtlSeconds: 3600 };
+  const config = { databaseUrl: databaseUrl!, nodeEnv: 'test' as const, host: '127.0.0.1', port: 3001, allowedOrigin: 'http://localhost:3001', tokenSecret: 'test-only-secret-longer-than-thirty-two-characters', otpTtlSeconds: 300, sessionTtlSeconds: 3600, email: { provider: 'resend' as const, resendApiKey: 'test-key', from: 'test@example.com' } };
+  // Owner step-up sends its code by email — stands in for Resend, no real network call is ever made.
   const codes = new Map<string, string>();
-  const provider = createServer(async (request, response) => {
-    let body = ''; for await (const chunk of request) body += String(chunk);
-    const input = JSON.parse(body) as { to: string; code: string };
-    codes.set(input.to, input.code); response.writeHead(200).end('{}');
-  });
+  const emailFetcher: typeof fetch = async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.startsWith('https://api.resend.com/emails')) throw new Error('unexpected fetch in test: ' + url);
+    const body = JSON.parse(String(init?.body)) as { to: string[]; text: string };
+    const match = /Kode OTP Cak Ed Anda: (\d{6})/.exec(body.text);
+    if (match) codes.set(body.to[0]!, match[1]!);
+    return new Response('{}', { status: 200 });
+  };
   let app: Awaited<ReturnType<typeof buildApp>>;
   let ownerRoleId: string;
   let client = 0;
@@ -31,15 +32,15 @@ describe.skipIf(!databaseUrl)('RBAC approval integration with real step-up API',
   const request = (actor: Actor, method: 'POST' | 'PATCH', url: string, payload: unknown, key = randomUUID()) => app.inject({ method, url: `/api/v1${url}`, remoteAddress: `127.2.${Math.floor(++client / 250)}.${client % 250 + 1}`, headers: { ...auth(actor, key), 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
   async function actor(): Promise<Actor> {
     const id = randomUUID(), sessionId = randomUUID(), deviceId = randomUUID(), assignmentId = randomUUID();
-    const token = randomBytes(32).toString('base64url'), number = `+628${randomInt(100000000, 999999999)}`;
-    await resources.db.insert(users).values({ id, userType: 'STAFF', displayName: 'Approval test owner', whatsappNumber: number });
+    const token = randomBytes(32).toString('base64url'), number = `+628${randomInt(100000000, 999999999)}`, email = `approval-${id}@example.com`;
+    await resources.db.insert(users).values({ id, userType: 'STAFF', displayName: 'Approval test owner', whatsappNumber: number, email });
     await resources.db.insert(userRoles).values({ id: assignmentId, userId: id, roleId: ownerRoleId, scopeType: 'GLOBAL' });
     await resources.db.insert(devices).values({ id: deviceId, userId: id, name: 'Approval test', platform: 'test' });
     await resources.db.insert(sessions).values({ id: sessionId, userId: id, deviceId, tokenHash: hashToken(token, config.tokenSecret), kind: 'ACCOUNT', verificationLevel: 'VERIFIED', expiresAt: new Date(Date.now() + 3_600_000) });
     const result = { id, sessionId, token, assignmentId, number };
     const challenge = await request(result, 'POST', '/auth/step-up/request', {});
     expect(challenge.statusCode, challenge.body).toBe(202);
-    const verified = await request(result, 'POST', '/auth/step-up/verify', { challenge_id: challenge.json().data.challenge_id, code: codes.get(number) });
+    const verified = await request(result, 'POST', '/auth/step-up/verify', { challenge_id: challenge.json().data.challenge_id, code: codes.get(email) });
     expect(verified.statusCode, verified.body).toBe(200);
     return result;
   }
@@ -71,10 +72,9 @@ describe.skipIf(!databaseUrl)('RBAC approval integration with real step-up API',
       const permission = (await resources.db.select().from(permissions).where(eq(permissions.code, key)))[0]!;
       await resources.db.insert(rolePermissions).values({ roleId: ownerRoleId, permissionId: permission.id }).onConflictDoNothing();
     }
-    provider.listen(0, '127.0.0.1'); await once(provider, 'listening');
-    app = await buildApp({ ...config, otpProviderUrl: `http://127.0.0.1:${(provider.address() as AddressInfo).port}`, otpProviderToken: 'test-only' });
+    app = await buildApp(config, { emailFetcher });
   });
-  afterAll(async () => { await app?.close(); await resources.client.end(); provider.close(); });
+  afterAll(async () => { await app?.close(); await resources.client.end(); });
 
   it('Owner B approves Owner A proposal after JSONB serialization with one audited execution', async () => {
     const f = await fixture();

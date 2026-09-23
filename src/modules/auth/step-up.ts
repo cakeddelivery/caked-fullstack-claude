@@ -3,7 +3,8 @@ import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { devices, sessions, stepUpChallenges } from '../../db/schema.js';
-import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
+import { ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
+import { createResendSender, disabledEmailSender, otpEmailText } from '../../adapters/email.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, otpCode, verifySecret } from '../../shared/security.js';
 import { accessContext, authorize } from '../rbac/policy.js';
@@ -46,8 +47,7 @@ async function currentSelf(tx: Transaction, p: Principal) {
 
 type IdentityContext = Awaited<ReturnType<typeof currentOwner>>;
 
-function buildStepUpService(db: Database, config: Config, live: LiveOtpConfig | undefined, currentIdentity: (tx: Transaction, p: Principal) => Promise<IdentityContext>) {
-  const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
+function buildStepUpService(db: Database, config: Config, _live: LiveOtpConfig | undefined, currentIdentity: (tx: Transaction, p: Principal) => Promise<IdentityContext>, options: { fetcher?: typeof fetch } = {}) {
   async function transaction<T>(p: Principal, requestId: string, action: string, work: (tx: Transaction) => Promise<T>): Promise<T> {
     const result = await db.transaction(async tx => {
       await lockIdentity(tx);
@@ -61,14 +61,16 @@ function buildStepUpService(db: Database, config: Config, live: LiveOtpConfig | 
     if (result.error) throw result.error;
     return result.data!;
   }
+  const emailSenderFor = (cfg: Config) => (cfg.email ? createResendSender({ apiKey: cfg.email.resendApiKey, from: cfg.email.from, ...(options.fetcher ? { fetcher: options.fetcher } : {}) }) : disabledEmailSender);
   return {
     async request(p: Principal, requestId: string) {
-      const otp = await currentOtpConfig();
       const pending = await transaction(p, requestId, 'request', async tx => {
         const context = await currentIdentity(tx, p);
-        if (!otpProviderReady(otp)) throw new ProviderError();
+        if (!context.user.email) throw new AppError(422, 'EMAIL_REQUIRED', 'Isi email di Profil dulu sebelum verifikasi tambahan.');
+        if (!config.email) throw new ProviderError();
         const now = new Date();
         const phone = context.user.whatsappNumber;
+        const email = context.user.email;
         const [recent] = await tx.select({ id: stepUpChallenges.id }).from(stepUpChallenges).where(and(or(eq(stepUpChallenges.userId, context.user.id), eq(stepUpChallenges.whatsappNumber, phone)), gt(stepUpChallenges.issuedAt, new Date(now.getTime() - COOLDOWN_MS)))).limit(1);
         if (recent) throw new AppError(429, 'RATE_LIMITED', 'Tunggu sebelum meminta kode baru.');
         const id = randomUUID(); const code = otpCode();
@@ -77,9 +79,9 @@ function buildStepUpService(db: Database, config: Config, live: LiveOtpConfig | 
         await tx.update(stepUpChallenges).set({ consumedAt: now }).where(and(or(eq(stepUpChallenges.userId, context.user.id), eq(stepUpChallenges.whatsappNumber, phone)), isNull(stepUpChallenges.consumedAt)));
         await tx.insert(stepUpChallenges).values({ id, userId: context.user.id, sessionId: p.sessionId, deviceId: p.deviceId, whatsappNumber: phone, codeHash, issuedAt: now, expiresAt });
         await audit(tx, requestId, 'auth.step_up.requested', 'step_up_challenge', id, p.userId, { status: 'PENDING' });
-        return { id, code, phone, expiresAt };
+        return { id, code, email, expiresAt };
       });
-      try { await createOtpProvider(otp).sendCode(pending.phone, pending.code, requestId); }
+      try { await emailSenderFor(config).sendEmail(pending.email, 'Kode verifikasi tambahan Cak Ed', otpEmailText(pending.code)); }
       catch {
         await transaction(p, requestId, 'delivery', async tx => {
           await tx.update(stepUpChallenges).set({ deliveryStatus: 'FAILED', consumedAt: new Date() }).where(eq(stepUpChallenges.id, pending.id));
@@ -123,11 +125,11 @@ function buildStepUpService(db: Database, config: Config, live: LiveOtpConfig | 
 }
 
 /** Owner-only elevation, e.g. approving access changes or saving connection secrets in Pengaturan. Unchanged behaviour. */
-export function createStepUpService(db: Database, config: Config, live?: LiveOtpConfig) {
-  return buildStepUpService(db, config, live, currentOwner);
+export function createStepUpService(db: Database, config: Config, live?: LiveOtpConfig, options?: { fetcher?: typeof fetch }) {
+  return buildStepUpService(db, config, live, currentOwner, options);
 }
 
-/** Elevation for any authenticated non-guest account over its own session — used to link/unlink a Google identity. */
-export function createSelfStepUpService(db: Database, config: Config, live?: LiveOtpConfig) {
-  return buildStepUpService(db, config, live, currentSelf);
+/** Elevation for any authenticated non-guest account over its own session — used to link/unlink a Google identity or change the login email. */
+export function createSelfStepUpService(db: Database, config: Config, live?: LiveOtpConfig, options?: { fetcher?: typeof fetch }) {
+  return buildStepUpService(db, config, live, currentSelf, options);
 }

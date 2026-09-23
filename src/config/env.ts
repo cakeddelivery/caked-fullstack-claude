@@ -28,6 +28,9 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(8).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(8).optional(),
   GOOGLE_REDIRECT_URI: z.string().url().optional(),
+  EMAIL_PROVIDER: z.enum(['resend']).optional(),
+  RESEND_API_KEY: z.string().min(8).optional(),
+  EMAIL_FROM: z.string().min(3).optional(),
 });
 
 export interface Config {
@@ -59,6 +62,8 @@ export interface Config {
   map?: { tileUrl: string; attribution: string; maxZoom: number };
   /** Set all three to enable "Sign in with Google" as a backup login path. Google can only sign in to an account already linked from Profil — it never creates one. */
   google?: { clientId: string; clientSecret: string; redirectUri: string };
+  /** Set all three to enable Email OTP login (mandatory path for Admin/Driver) and to send step-up codes by email instead of WhatsApp. */
+  email?: { provider: 'resend'; resendApiKey: string; from: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -79,6 +84,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (r2.some(Boolean) && !r2.every(Boolean)) throw new Error('R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must be set together');
   const google = [value.GOOGLE_CLIENT_ID, value.GOOGLE_CLIENT_SECRET, value.GOOGLE_REDIRECT_URI];
   if (google.some(Boolean) && !google.every(Boolean)) throw new Error('GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI must be set together');
+  const email = [value.EMAIL_PROVIDER, value.RESEND_API_KEY, value.EMAIL_FROM];
+  if (email.some(Boolean) && !email.every(Boolean)) throw new Error('EMAIL_PROVIDER, RESEND_API_KEY and EMAIL_FROM must be set together');
   if (value.NODE_ENV === 'production' && value.STORAGE_DIR === undefined && !r2.every(Boolean)) console.warn('Media uses the local folder. Configure R2_* for production so files survive a server rebuild.');
   return {
     databaseUrl: value.DATABASE_URL,
@@ -101,5 +108,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     aiParserModel: value.AI_PARSER_MODEL,
     map: { tileUrl: value.MAP_TILE_URL, attribution: value.MAP_TILE_ATTRIBUTION, maxZoom: value.MAP_TILE_MAX_ZOOM },
     ...(value.GOOGLE_CLIENT_ID && value.GOOGLE_CLIENT_SECRET && value.GOOGLE_REDIRECT_URI ? { google: { clientId: value.GOOGLE_CLIENT_ID, clientSecret: value.GOOGLE_CLIENT_SECRET, redirectUri: value.GOOGLE_REDIRECT_URI } } : {}),
+    ...(value.EMAIL_PROVIDER && value.RESEND_API_KEY && value.EMAIL_FROM ? { email: { provider: value.EMAIL_PROVIDER, resendApiKey: value.RESEND_API_KEY, from: value.EMAIL_FROM } } : {}),
   };
 }

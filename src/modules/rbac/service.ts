@@ -21,7 +21,7 @@ const canonicalJson = (value: unknown): string => {
   return encode(json(value));
 };
 const fingerprint = (value: unknown) => createHash('sha256').update(canonicalJson(value)).digest('hex');
-const redact = (command: Command) => { const copy = { ...command } as Record<string, unknown>; if ('whatsapp_number' in copy) copy.whatsapp_number = '[REDACTED]'; return copy; };
+const redact = (command: Command) => { const copy = { ...command } as Record<string, unknown>; if ('whatsapp_number' in copy) copy.whatsapp_number = '[REDACTED]'; if ('email' in copy) copy.email = '[REDACTED]'; return copy; };
 const isAccessChange = (command: Command) => command.kind === 'ASSIGN_ROLE' || command.kind === 'REVOKE_SESSION' || (command.kind === 'UPDATE_USER' && command.status !== undefined);
 const targetType = (command: Command) => command.kind === 'CREATE_ROLE' || command.kind === 'UPDATE_ROLE' ? 'role' : 'user';
 const preview = (row: RequestRow) => ({ action_request_id: row.id, status: row.status, action_key: row.actionKey, risk_level: 'CRITICAL', requester: { actor_type: 'HUMAN', actor_id: row.requesterId, role: 'OWNER' }, target: { type: row.targetType, id: row.targetId }, scope: { type: 'GLOBAL', id: null }, proposed_changes: redact(commandSchema.parse(row.command)), current_state_snapshot: row.targetSnapshot, reason: commandSchema.parse(row.command).reason, evidence_refs: [row.evidenceId], required_approver_role: 'OWNER', permissions_version: row.requesterVersion, policy_version: row.policyVersion, expires_at: row.expiresAt, created_at: row.createdAt, executed_at: row.executedAt });
@@ -39,6 +39,8 @@ async function snapshot(tx: Transaction, command: Command, targetId: string) {
   if (command.kind === 'CREATE_USER') {
     const [existing] = await tx.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, command.whatsapp_number), isNull(users.deletedAt)));
     if (existing) fail('IDENTITY_CONFLICT', 'Identitas sudah terdaftar.');
+    const [emailTaken] = await tx.select({ id: users.id }).from(users).where(and(eq(users.email, command.email), isNull(users.deletedAt)));
+    if (emailTaken) fail('EMAIL_CONFLICT', 'Email ini sudah dipakai akun lain.');
     return { id: targetId, state: 'ABSENT' };
   }
   if (command.kind === 'CREATE_ROLE') {
@@ -99,7 +101,7 @@ async function replay(tx: Transaction, actorId: string, path: string, key: strin
 async function execute(tx: Transaction, row: RequestRow, command: Command, actorId: string) {
   const now = new Date();
   if (command.kind === 'CREATE_USER') {
-    await tx.insert(users).values({ id: row.targetId, userType: command.user_type, displayName: command.display_name, whatsappNumber: command.whatsapp_number });
+    await tx.insert(users).values({ id: row.targetId, userType: command.user_type, displayName: command.display_name, whatsappNumber: command.whatsapp_number, email: command.email });
   } else if (command.kind === 'CREATE_ROLE') {
     await tx.insert(roles).values({ id: row.targetId, code: command.code, name: command.name });
     const registry = REGISTRY.find(entry => entry.code === command.code);

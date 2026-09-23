@@ -107,19 +107,22 @@ export function createDriverService(db: Database, storage: FileStorage) {
         const [application] = await tx.select().from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
         if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        // Email is the mandatory Admin/Driver login channel; a draft submitted before this requirement cannot be approved until the applicant resubmits with an email.
+        if (!application.email) throw new AppError(422, 'EMAIL_REQUIRED', 'Pendaftaran ini belum memiliki email. Minta driver mengisi ulang formulir dengan email.');
         const [area] = await tx.select({ id: areas.id }).from(areas).where(and(eq(areas.id, input.area_id), eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt)));
         if (!area) throw new AppError(422, 'AREA_INVALID', 'Area operasional tidak ditemukan atau tidak aktif.');
 
+        const now = new Date();
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${application.whatsappNumber}))`);
         let [user] = await tx.select().from(users).where(and(eq(users.whatsappNumber, application.whatsappNumber), isNull(users.deletedAt))).for('update');
         if (user) {
           const [existing] = await tx.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.userId, user.id), isNull(drivers.deletedAt)));
           if (existing) throw new AppError(409, 'DRIVER_ALREADY_EXISTS', 'Nomor ini sudah terdaftar sebagai driver.');
+          if (!user.email) [user] = await tx.update(users).set({ email: application.email, updatedAt: now }).where(eq(users.id, user.id)).returning();
         } else {
-          [user] = await tx.insert(users).values({ userType: 'DRIVER', displayName: application.fullName, whatsappNumber: application.whatsappNumber, ...(application.email ? { email: application.email } : {}) }).returning();
+          [user] = await tx.insert(users).values({ userType: 'DRIVER', displayName: application.fullName, whatsappNumber: application.whatsappNumber, email: application.email }).returning();
         }
 
-        const now = new Date();
         const driverCode = await nextDriverCode(tx, now);
 
         const [driver] = await tx.insert(drivers).values({

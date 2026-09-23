@@ -53,7 +53,7 @@ export const REGISTRY = ROLE_CODES.map((code) => ({
 }));
 const reason = z.string().trim().min(3).max(500);
 const uuid = z.string().uuid();
-const createUser = z.object({ kind: z.literal('CREATE_USER'), display_name: z.string().trim().min(1).max(120), whatsapp_number: z.string().regex(/^\+[1-9]\d{7,14}$/), user_type: z.enum(ROLE_CODES), reason }).strict();
+const createUser = z.object({ kind: z.literal('CREATE_USER'), display_name: z.string().trim().min(1).max(120), whatsapp_number: z.string().regex(/^\+[1-9]\d{7,14}$/), email: z.string().trim().toLowerCase().email().max(200), user_type: z.enum(ROLE_CODES), reason }).strict();
 const updateUser = z.object({ kind: z.literal('UPDATE_USER'), display_name: z.string().trim().min(1).max(120).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), reason }).strict();
 const createRole = z.object({ kind: z.literal('CREATE_ROLE'), code: z.enum(ROLE_CODES), name: z.string().trim().min(1).max(100), reason }).strict();
 const updateRole = z.object({ kind: z.literal('UPDATE_ROLE'), name: z.string().trim().min(1).max(100), reason }).strict();

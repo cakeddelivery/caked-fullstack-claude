@@ -134,6 +134,13 @@
       "when": 1790063122272,
       "tag": "0018_google_identities",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1790137204423,
+      "tag": "0019_email_otp_challenges",
+      "breakpoints": true
     }
   ]
 }
