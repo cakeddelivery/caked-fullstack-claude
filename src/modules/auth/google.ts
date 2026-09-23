@@ -117,10 +117,9 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
 
   app.get('/api/v1/auth/google/login/start', limit, async (_request, reply) => reply.redirect(service.loginStart().url));
 
-  app.get('/api/v1/auth/google/link/start', limit, async (request, reply) => {
-    const principal = await authenticate(request);
-    return reply.redirect((await service.linkStart(principal)).url);
-  });
+  // A plain link click cannot carry the Bearer access token, so linking (unlike the public login/start) is a normal
+  // authenticated JSON call: the page fetches the URL first, then navigates itself to Google with window.location.
+  app.get('/api/v1/auth/google/link/start', limit, async (request) => envelope(request, await service.linkStart(await authenticate(request))));
 
   app.get('/api/v1/auth/google/callback', limit, async (request, reply) => {
     const q = callbackQuery.parse(request.query);

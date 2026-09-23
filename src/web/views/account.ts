@@ -174,7 +174,15 @@ function googleAccountPanel(app: AppContext): HTMLElement {
         },
       }));
     } else if (googleEnabled) {
-      parts.push(h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/api/v1/auth/google/link/start' }, 'Hubungkan akun Google'));
+      parts.push(button('Hubungkan akun Google', {
+        variant: 'primary', full: true,
+        onClick: (_event, target) => {
+          void withBusy(target, async () => {
+            const { data } = await get<{ url: string }>('auth/google/link/start');
+            window.location.href = data.url;
+          });
+        },
+      }));
     } else {
       parts.push(h('p', { class: 'ce-muted' }, 'Login Google belum diaktifkan di server ini.'));
     }

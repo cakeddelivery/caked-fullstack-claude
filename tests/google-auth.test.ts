@@ -35,6 +35,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
   // Each call gets its own source IP so the per-route rate limiter (shared with production traffic) never trips between tests.
   const inject = (options: InjectOptions) => app.inject({ ...options, remoteAddress: `127.0.2.${++clientNumber % 250}` });
   const stateFrom = (location: string | undefined) => new URL(location!, 'http://localhost').searchParams.get('state')!;
+  const stateFromLinkStart = (response: { json: () => { data: { url: string } } }) => stateFrom(response.json().data.url);
   const callback = (query: { code?: string; state: string }) => inject({ method: 'GET', url: '/api/v1/auth/google/callback?' + new URLSearchParams(query as Record<string, string>).toString() });
 
   it('reports capabilities and starts a login redirect to Google', async () => {
@@ -62,9 +63,9 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     it(`links a Google identity for an elevated ${role} account, then signs it in via Google`, async () => {
       const actor = await createActor(resources.db, role, role + ' uji', { type: 'GLOBAL' }, { elevated: true });
       const linkStart = await inject({ url: '/api/v1/auth/google/link/start', headers: authHeader(actor.token) });
-      expect(linkStart.statusCode).toBe(302);
+      expect(linkStart.statusCode).toBe(200);
       googleUserinfo = { sub: 'sub-' + role + '-' + randomUUID(), email: role.toLowerCase() + '@example.com', email_verified: true };
-      const linked = await callback({ code: 'code', state: stateFrom(linkStart.headers.location as string) });
+      const linked = await callback({ code: 'code', state: stateFromLinkStart(linkStart) });
       expect(linked.statusCode).toBe(302);
       expect(linked.headers.location).toBe('/');
 
@@ -85,11 +86,11 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     const a = await createActor(resources.db, 'OPS_ADMIN', 'A uji', { type: 'GLOBAL' }, { elevated: true });
     googleUserinfo = { sub: shared, email: 'shared@example.com', email_verified: true };
     const linkA = await inject({ url: '/api/v1/auth/google/link/start', headers: authHeader(a.token) });
-    expect((await callback({ code: 'code', state: stateFrom(linkA.headers.location as string) })).statusCode).toBe(302);
+    expect((await callback({ code: 'code', state: stateFromLinkStart(linkA) })).statusCode).toBe(302);
 
     const b = await createActor(resources.db, 'FINANCE_ADMIN', 'B uji', { type: 'GLOBAL' }, { elevated: true });
     const linkB = await inject({ url: '/api/v1/auth/google/link/start', headers: authHeader(b.token) });
-    const rejected = await callback({ code: 'code', state: stateFrom(linkB.headers.location as string) });
+    const rejected = await callback({ code: 'code', state: stateFromLinkStart(linkB) });
     expect(rejected.headers.location).toBe('/login?error=GOOGLE_ALREADY_LINKED');
   });
 
@@ -97,7 +98,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     const actor = await createActor(resources.db, 'DRIVER', 'Driver unlink', { type: 'GLOBAL' }, { elevated: true });
     googleUserinfo = { sub: 'sub-unlink-' + randomUUID(), email: 'unlink@example.com', email_verified: true };
     const linkStart = await inject({ url: '/api/v1/auth/google/link/start', headers: authHeader(actor.token) });
-    await callback({ code: 'code', state: stateFrom(linkStart.headers.location as string) });
+    await callback({ code: 'code', state: stateFromLinkStart(linkStart) });
 
     const freshToken = await issueSession(resources.db, actor.userId); // VERIFIED, not ELEVATED
     expect((await inject({ method: 'DELETE', url: '/api/v1/auth/google', headers: authHeader(freshToken) })).statusCode).toBe(403);
