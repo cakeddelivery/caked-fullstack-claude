@@ -5,7 +5,9 @@ import type { Database } from '../../db/client.js';
 import { operatingExpenses, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
+import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
+import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { authorize } from '../rbac/policy.js';
 
 const createSchema = z.object({
@@ -35,19 +37,27 @@ export function createExpenseService(db: Database) {
     },
 
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
-      const [created] = await db.insert(operatingExpenses).values({ category: input.category, amount: input.amount, expenseDate: input.expense_date, description: input.description ?? null, createdBy: actor.user.id }).returning();
-      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.created', entityType: 'operating_expense', entityId: created!.id, after: { category: input.category, amount: input.amount, expense_date: input.expense_date } });
-      return view({ id: created!.id, category: created!.category, amount: created!.amount, expenseDate: created!.expenseDate, description: created!.description, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null });
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const [created] = await tx.insert(operatingExpenses).values({ category: input.category, amount: input.amount, expenseDate: input.expense_date, description: input.description ?? null, createdBy: actor.user.id }).returning();
+        const saldoAccount = await findActiveSaldoAccount(tx);
+        if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: created!.id, businessDate: input.expense_date, description: input.category });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.created', entityType: 'operating_expense', entityId: created!.id, after: { category: input.category, amount: input.amount, expense_date: input.expense_date } });
+        return view({ id: created!.id, category: created!.category, amount: created!.amount, expenseDate: created!.expenseDate, description: created!.description, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null });
+      });
     },
 
     async remove(principal: Principal, id: string, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
-      const [row] = await db.select().from(operatingExpenses).where(and(eq(operatingExpenses.id, id), isNull(operatingExpenses.deletedAt)));
-      if (!row) throw new AppError(404, 'NOT_FOUND', 'Biaya tidak ditemukan.');
-      await db.update(operatingExpenses).set({ deletedAt: new Date() }).where(eq(operatingExpenses.id, id));
-      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.deleted', entityType: 'operating_expense', entityId: id, before: { category: row.category, amount: row.amount } });
-      return { id };
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const [row] = await tx.select().from(operatingExpenses).where(and(eq(operatingExpenses.id, id), isNull(operatingExpenses.deletedAt)));
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Biaya tidak ditemukan.');
+        await tx.update(operatingExpenses).set({ deletedAt: new Date() }).where(eq(operatingExpenses.id, id));
+        const saldoAccount = await findActiveSaldoAccount(tx);
+        if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: row.amount, source: 'OPERATING_EXPENSE_REVERSAL', referenceId: id, businessDate: businessDate(), description: 'Pembatalan biaya: ' + row.category });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.deleted', entityType: 'operating_expense', entityId: id, before: { category: row.category, amount: row.amount } });
+        return { id };
+      });
     },
   };
 }

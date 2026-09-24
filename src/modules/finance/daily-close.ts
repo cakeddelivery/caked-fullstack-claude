@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { dailyCloseRuns, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
+import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
@@ -53,6 +53,16 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       const dayStats = new Map(stats.map((row) => [row.driverId, row]));
       const rows = await tx.select().from(drivers).where(inArray(drivers.id, driverIds));
 
+      const bpjs = rule('BPJSTK_DAILY');
+      const monthStart = date.slice(0, 7) + '-01';
+      const bpjsPaidRows = bpjs?.monthlyCap
+        ? await tx.select({ driverId: driverBalanceEntries.driverId, paid: sql<number>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::int` })
+            .from(driverBalanceEntries)
+            .where(and(inArray(driverBalanceEntries.driverId, driverIds), eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'), gte(driverBalanceEntries.businessDate, monthStart), lt(driverBalanceEntries.businessDate, date)))
+            .groupBy(driverBalanceEntries.driverId)
+        : [];
+      const bpjsPaidMap = new Map(bpjsPaidRows.map((row) => [row.driverId, row.paid]));
+
       for (const driver of rows) {
         if (driver.status !== 'ACTIVE') continue;
         const day = dayStats.get(driver.id) ?? { total: 0, omset: 0 };
@@ -67,8 +77,11 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
         if (penalty && penalty.amount > 0 && day.total < (penalty.minOrders ?? 0) && day.omset < (penalty.minDeliveryTotal ?? 0)
           && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -penalty.amount, description: 'Denda target harian ' + date })) summary.penalties += penalty.amount;
 
-        const bpjs = rule('BPJSTK_DAILY');
-        if (bpjs && bpjs.amount > 0 && driver.bpjstkActive && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -bpjs.amount, description: 'BPJS Ketenagakerjaan ' + date })) summary.bpjstk += bpjs.amount;
+        if (bpjs && bpjs.amount > 0 && driver.bpjstkActive) {
+          const paidSoFar = bpjsPaidMap.get(driver.id) ?? 0;
+          const charge = bpjs.monthlyCap ? Math.max(0, Math.min(bpjs.amount, bpjs.monthlyCap - paidSoFar)) : bpjs.amount;
+          if (charge > 0 && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -charge, description: 'BPJS Ketenagakerjaan ' + date })) summary.bpjstk += charge;
+        }
 
         let reward = 0;
         let levelName = '';

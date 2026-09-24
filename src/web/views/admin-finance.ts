@@ -15,7 +15,7 @@ type DepositRow = {
 };
 type BalanceRow = { id: string; driver_code: string; full_name: string; balance: number; bid_status: string };
 type LedgerPage = { driver: { id: string; driver_code: string; full_name: string; balance: number }; entries: Parameters<typeof entryRow>[0][] };
-type Fee = { code: string; name: string; amount: number; min_orders: number | null; min_delivery_total: number | null; status: 'ACTIVE' | 'INACTIVE' };
+type Fee = { code: string; name: string; amount: number; min_orders: number | null; min_delivery_total: number | null; monthly_cap: number | null; status: 'ACTIVE' | 'INACTIVE' };
 type Level = { id: string; name: string; min_orders: number; min_delivery_total: number; reward_percent: number; status: 'ACTIVE' | 'INACTIVE' };
 type Run = { business_date: string; status: string; trigger: string; summary: { drivers_processed?: number; dues?: number; penalties?: number; bpjstk?: number; rewards?: number; drivers_off_bid?: number; skipped_active_orders?: number }; finished_at: string | null };
 
@@ -93,15 +93,20 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
   const status = CLAIM_STATUS[row.status]!;
   const proof = photoField('proof', 'Bukti pembayaran ke driver', { required: true, hint: 'Foto atau tangkapan layar bukti transfer ke rekening driver.' });
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.' });
+  const account = field({ name: 'account_id', label: 'Rekening penerima transfer pelanggan', required: true, options: [], placeholder: 'Memuat rekening…', hint: 'Pilih rekening mana yang benar-benar menerima transfer pelanggan ini, sesuai mutasi bank.' });
+  void get<{ id: string; name: string; type: string; status: string }[]>('admin/accounts').then(({ data }) => {
+    for (const item of data.filter((a) => a.type === 'PASS_THROUGH' && a.status === 'ACTIVE')) account.input.append(h('option', { value: item.id }, item.name));
+  });
   const decide = (decision: 'PAY' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
-    proof.setError(null); note.setError(null);
+    proof.setError(null); note.setError(null); account.setError(null);
     if (decision === 'PAY' && !proof.value()) { proof.setError('Unggah bukti pembayaran.'); return; }
+    if (decision === 'PAY' && !account.value()) { account.setError('Pilih rekening penerima.'); return; }
     if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis alasan penolakan (minimal 3 karakter).'); note.input.focus(); return; }
     void (async () => {
       const ok = await confirmDialog(decision === 'PAY' ? 'Tandai sudah dibayar' : 'Tolak klaim', decision === 'PAY' ? rupiah(row.total_amount) + ' dibayarkan ke ' + row.full_name + '. Pastikan transfer sudah dilakukan.' : 'Order dikembalikan ke driver dan dapat diklaim ulang.', decision === 'PAY' ? 'Sudah dibayar' : 'Tolak', decision === 'REJECT');
       if (!ok) return;
       await withBusy(target, async () => {
-        await post('admin/finance/claims/' + row.id + '/review', { decision, ...(decision === 'PAY' ? { proof: proof.value() } : {}), ...(note.value() ? { note: note.value() } : {}) }, { timeoutMs: 45_000 });
+        await post('admin/finance/claims/' + row.id + '/review', { decision, ...(decision === 'PAY' ? { proof: proof.value(), account_id: account.value() } : {}), ...(note.value() ? { note: note.value() } : {}) }, { timeoutMs: 45_000 });
         toast(decision === 'PAY' ? 'Klaim ditandai sudah dibayar.' : 'Klaim ditolak.', 'success');
         dialog.close();
         onDecided();
@@ -117,7 +122,7 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
       card('Order (' + row.items.length + ')', h('div', { class: 'ce-list' }, row.items.map((item) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, item.order_code)), h('strong', { class: 'ce-money' }, rupiah(item.amount)))))),
       row.pay_proof_file_id ? card('Bukti pembayaran', authImage(row.pay_proof_file_id, 'Bukti pembayaran ' + row.claim_number)) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
-      row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, proof.root, note.root, button('Tandai sudah dibayar', { variant: 'primary', icon: 'check', full: true, onClick: decide('PAY') }), button('Tolak klaim', { variant: 'danger', icon: 'cross', full: true, onClick: decide('REJECT') }))) : null),
+      row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, account.root, proof.root, note.root, button('Tandai sudah dibayar', { variant: 'primary', icon: 'check', full: true, onClick: decide('PAY') }), button('Tolak klaim', { variant: 'danger', icon: 'cross', full: true, onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -242,7 +247,8 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
       const penaltyAmount = numberField('penalty_amount', 'Nominal denda (Rp)', penalty.amount); const penaltyOrders = numberField('penalty_orders', 'Target minimal order', penalty.min_orders ?? 0);
       const penaltyTotal = numberField('penalty_total', 'Target minimal omset (Rp)', penalty.min_delivery_total ?? 0, 'Denda hanya jika order DAN omset sama-sama di bawah target.'); const penaltyStatus = statusField('penalty_status', penalty.status);
       const bpjsAmount = numberField('bpjs_amount', 'Iuran BPJS Ketenagakerjaan per hari (Rp)', bpjs.amount, 'Hanya untuk driver yang terdaftar BPJSTK.'); const bpjsStatus = statusField('bpjs_status', bpjs.status);
-      const all = [duesAmount, duesStatus, penaltyAmount, penaltyOrders, penaltyTotal, penaltyStatus, bpjsAmount, bpjsStatus];
+      const bpjsCap = numberField('bpjs_cap', 'Target BPJSTK per bulan (Rp)', bpjs.monthly_cap ?? 28400, 'Setelah total potongan bulan ini mencapai target, potongan harian berhenti otomatis sampai bulan berikutnya.');
+      const all = [duesAmount, duesStatus, penaltyAmount, penaltyOrders, penaltyTotal, penaltyStatus, bpjsAmount, bpjsCap, bpjsStatus];
       const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
       const save = button('Simpan aturan potongan', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => {
         void withBusy(target, async () => {
@@ -250,7 +256,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
           await put('admin/finance/rules/fees', {
             DAILY_DUES: { amount: asNumber(duesAmount), status: duesStatus.value() },
             DAILY_PENALTY: { amount: asNumber(penaltyAmount), status: penaltyStatus.value(), min_orders: asNumber(penaltyOrders), min_delivery_total: asNumber(penaltyTotal) },
-            BPJSTK_DAILY: { amount: asNumber(bpjsAmount), status: bpjsStatus.value() },
+            BPJSTK_DAILY: { amount: asNumber(bpjsAmount), status: bpjsStatus.value(), monthly_cap: asNumber(bpjsCap) },
           });
           toast('Aturan potongan disimpan.', 'success');
         }, (error) => { notice.hidden = false; notice.textContent = friendlyError(error); });
@@ -261,7 +267,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
           h('p', { class: 'ce-muted' }, 'Dipotong dari saldo hanya untuk driver yang ON BID hari itu. Komisi order dipotong saat order selesai sesuai persentase tiap layanan.'),
           h('div', { class: 'ce-section-title' }, 'Iuran operasional'), duesAmount.root, duesStatus.root,
           h('div', { class: 'ce-section-title' }, 'Denda target harian'), penaltyAmount.root, penaltyOrders.root, penaltyTotal.root, penaltyStatus.root,
-          h('div', { class: 'ce-section-title' }, 'BPJS Ketenagakerjaan'), bpjsAmount.root, bpjsStatus.root, notice, canManage ? save : null)),
+          h('div', { class: 'ce-section-title' }, 'BPJS Ketenagakerjaan'), bpjsAmount.root, bpjsCap.root, bpjsStatus.root, notice, canManage ? save : null)),
         card('Level reward harian', data.reward_levels.length
           ? h('div', { class: 'ce-list' }, data.reward_levels.map((level) => h('article', { class: 'ce-list-item' },
             h('div', null, h('strong', null, level.name), h('small', null, [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '% dari omset'), level.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')),

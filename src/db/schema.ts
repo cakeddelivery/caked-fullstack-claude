@@ -614,6 +614,8 @@ export const driverFeeRules = pgTable('driver_fee_rules', {
   amount: integer('amount').notNull().default(0),
   minOrders: integer('min_orders'),
   minDeliveryTotal: integer('min_delivery_total'),
+  /** BPJSTK_DAILY only: once this driver's month-to-date DAILY_BPJSTK total reaches this, daily charging stops for the rest of the month. Null/0 = uncapped. */
+  monthlyCap: integer('monthly_cap'),
   status: text('status').notNull().default('ACTIVE'),
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: time('updated_at').notNull().defaultNow(),
@@ -677,11 +679,52 @@ export const transferClaims = pgTable('transfer_claims', {
   reviewedAt: time('reviewed_at'),
   reviewNote: text('review_note'),
   payProofAssetId: uuid('pay_proof_asset_id').references(() => fileAssets.id),
+  /** Which company bank actually received the customer's transfer, per Finance's own bank-statement check — set only when paying out. */
+  accountId: uuid('account_id').references(() => companyAccounts.id),
 }, (t) => [
   index('transfer_claims_driver_index').on(t.driverId, t.submittedAt),
   index('transfer_claims_status_index').on(t.status, t.submittedAt),
   check('transfer_claims_status_valid', sql`${t.status} in ('SUBMITTED', 'PAID_OUT', 'REJECTED')`),
   check('transfer_claims_amount_valid', sql`${t.totalAmount} > 0`),
+]);
+
+// ---- Module M11: company bank accounts (real cash ledger, separate from driver wallets) -----------------
+
+/**
+ * SALDO: the one account driver top-ups land in and operating expenses are paid from — the company's real cash.
+ * PASS_THROUGH: accounts customers transfer into for BANK_TRANSFER orders; money only sits there until a driver's
+ * Klaim TF is paid out from the same account, so it never becomes company revenue or expense.
+ */
+export const companyAccounts = pgTable('company_accounts', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  type: text('type').notNull(),
+  bankName: text('bank_name'),
+  accountNumber: text('account_number'),
+  openingBalance: integer('opening_balance').notNull().default(0),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  check('company_accounts_type_valid', sql`${t.type} in ('SALDO', 'PASS_THROUGH')`),
+  check('company_accounts_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+export const accountTransactions = pgTable('account_transactions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id').notNull().references(() => companyAccounts.id),
+  direction: text('direction').notNull(),
+  amount: integer('amount').notNull(),
+  source: text('source').notNull(),
+  referenceId: uuid('reference_id'),
+  businessDate: text('business_date').notNull(),
+  description: text('description'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('account_transactions_account_index').on(t.accountId, t.businessDate),
+  check('account_transactions_direction_valid', sql`${t.direction} in ('IN', 'OUT')`),
+  check('account_transactions_amount_valid', sql`${t.amount} > 0`),
+  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'MANUAL')`),
 ]);
 
 // ---- Module M9: catalog (outlets, products), rating configuration, application settings ---------------

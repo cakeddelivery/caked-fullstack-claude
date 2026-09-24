@@ -18,7 +18,7 @@ const feeBase = { amount: z.number().int().min(0).max(10_000_000), status: z.enu
 export const feeRuleSchema = z.object({
   DAILY_DUES: z.object({ ...feeBase }).strict(),
   DAILY_PENALTY: z.object({ ...feeBase, min_orders: z.number().int().min(0).max(1000), min_delivery_total: z.number().int().min(0).max(100_000_000) }).strict(),
-  BPJSTK_DAILY: z.object({ ...feeBase }).strict(),
+  BPJSTK_DAILY: z.object({ ...feeBase, monthly_cap: z.number().int().min(0).max(10_000_000) }).strict(),
 }).strict();
 
 export const rewardLevelSchema = z.object({

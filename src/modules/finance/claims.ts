@@ -14,13 +14,15 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { messages, queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
+import { postAccountEntry } from './accounts.js';
 
 type ClaimItem = { order_id: string; order_code: string; amount: number };
 
 const claimSchema = z.object({ order_ids: z.array(z.string().uuid()).min(1).max(50) }).strict().refine((value) => new Set(value.order_ids).size === value.order_ids.length, { message: 'Order duplikat.', path: ['order_ids'] });
-const reviewSchema = z.object({ decision: z.enum(['PAY', 'REJECT']), proof: z.string().min(64).max(1_400_000).optional(), note: z.string().trim().max(300).optional() }).strict()
+const reviewSchema = z.object({ decision: z.enum(['PAY', 'REJECT']), proof: z.string().min(64).max(1_400_000).optional(), note: z.string().trim().max(300).optional(), account_id: z.string().uuid().optional() }).strict()
   .superRefine((value, context) => {
     if (value.decision === 'PAY' && !value.proof) context.addIssue({ code: 'custom', path: ['proof'], message: 'Bukti pembayaran ke driver wajib diunggah.' });
+    if (value.decision === 'PAY' && !value.account_id) context.addIssue({ code: 'custom', path: ['account_id'], message: 'Pilih rekening yang menerima transfer pelanggan ini.' });
     if (value.decision === 'REJECT' && (value.note?.length ?? 0) < 3) context.addIssue({ code: 'custom', path: ['note'], message: 'Alasan penolakan wajib diisi.' });
   });
 const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'PAID_OUT', 'REJECTED']).optional() });
@@ -31,7 +33,7 @@ const payout = (row: { delivery: number; additional: number; products: number })
 export function createClaimService(db: Database, storage: FileStorage) {
   const view = (row: typeof transferClaims.$inferSelect) => ({
     id: row.id, claim_number: row.claimNumber, status: row.status, total_amount: row.totalAmount, items: row.items as ClaimItem[], submitted_at: row.submittedAt,
-    reviewed_at: row.reviewedAt, review_note: row.reviewNote, pay_proof_file_id: row.payProofAssetId,
+    reviewed_at: row.reviewedAt, review_note: row.reviewNote, pay_proof_file_id: row.payProofAssetId, account_id: row.accountId,
   });
 
   async function nextNumber(tx: Transaction): Promise<string> {
@@ -91,7 +93,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
       return pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
     },
 
-    async review(principal: Principal, claimId: string, input: { decision: 'PAY' | 'REJECT'; proof?: string | undefined; note?: string | undefined }, requestId: string) {
+    async review(principal: Principal, claimId: string, input: { decision: 'PAY' | 'REJECT'; proof?: string | undefined; note?: string | undefined; account_id?: string | undefined }, requestId: string) {
       const image = input.proof ? decodeImageDataUrl(input.proof, 'proof') : null;
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify');
@@ -105,7 +107,11 @@ export function createClaimService(db: Database, storage: FileStorage) {
           const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'TRANSFER_CLAIM', ownerId: claim.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
           proofId = asset!.id;
         }
-        const [updated] = await tx.update(transferClaims).set({ status: input.decision === 'PAY' ? 'PAID_OUT' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, payProofAssetId: proofId }).where(eq(transferClaims.id, claim.id)).returning();
+        const [updated] = await tx.update(transferClaims).set({ status: input.decision === 'PAY' ? 'PAID_OUT' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, payProofAssetId: proofId, accountId: input.decision === 'PAY' ? input.account_id : null }).where(eq(transferClaims.id, claim.id)).returning();
+        if (input.decision === 'PAY' && input.account_id) {
+          await postAccountEntry(tx, { accountId: input.account_id, direction: 'IN', amount: claim.totalAmount, source: 'CLAIM_RECEIVED', referenceId: claim.id, businessDate: businessDate(), description: 'Transfer pelanggan untuk klaim ' + claim.claimNumber });
+          await postAccountEntry(tx, { accountId: input.account_id, direction: 'OUT', amount: claim.totalAmount, source: 'CLAIM_PAYOUT', referenceId: claim.id, businessDate: businessDate(), description: 'Bayar klaim TF ke driver ' + claim.claimNumber });
+        }
         const claimed = await tx.select({ orderId: payments.orderId }).from(payments).where(eq(payments.claimId, claim.id));
         await tx.update(payments).set(input.decision === 'PAY' ? { claimStatus: 'PAID_OUT', status: 'VERIFIED', updatedAt: now } : { claimStatus: 'NOT_CLAIMED', claimId: null, updatedAt: now }).where(eq(payments.claimId, claim.id));
         // Paying the driver means Finance has confirmed the customer's transfer, so the order counts as paid.

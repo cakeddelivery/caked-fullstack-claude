@@ -2,10 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, drivers, setupCharges } from '../src/db/schema.js';
+import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, setupCharges } from '../src/db/schema.js';
+import { dayRange, runDailyClose } from '../src/modules/finance/daily-close.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
@@ -46,7 +47,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Uji');
     // Deterministic rules regardless of seeded defaults.
     const rules = await call('PUT', '/admin/finance/rules/fees', financeElevated.token, {
-      DAILY_DUES: { amount: 5000, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 10000, status: 'ACTIVE', min_orders: 6, min_delivery_total: 60000 }, BPJSTK_DAILY: { amount: 1000, status: 'ACTIVE' },
+      DAILY_DUES: { amount: 5000, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 10000, status: 'ACTIVE', min_orders: 6, min_delivery_total: 60000 }, BPJSTK_DAILY: { amount: 1000, status: 'ACTIVE', monthly_cap: 28400 },
     });
     expect(rules.statusCode).toBe(200);
     const level = await call('POST', '/admin/finance/rules/reward-levels', financeElevated.token, { name: 'Tes', min_orders: 2, min_delivery_total: 0, reward_percent: 10, status: 'ACTIVE' });
@@ -184,6 +185,27 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect((await call('POST', '/admin/finance/daily-close', financeElevated.token, { business_date: '2999-01-01' })).statusCode).toBe(422);
   });
 
+  it('caps BPJSTK at the monthly target: the last day charges only the remainder, then stops for the rest of the month', async () => {
+    const worker = await createDriver(resources.db, areaId, { bpjstkActive: true, balanceAmount: 1_000_000 });
+    const days = ['2021-03-01', '2021-03-02', '2021-03-03', '2021-03-04'];
+    for (const date of days) await resources.db.delete(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, date));
+    // Target 3500: day 1-2 charge the full 1500, day 3 has only 500 left (partial, not the full 1500), day 4 has nothing left.
+    await resources.db.update(driverFeeRules).set({ amount: 0, status: 'INACTIVE' }).where(sql`${driverFeeRules.code} in ('DAILY_DUES', 'DAILY_PENALTY')`);
+    await resources.db.update(driverFeeRules).set({ amount: 1500, status: 'ACTIVE', monthlyCap: 3500 }).where(eq(driverFeeRules.code, 'BPJSTK_DAILY'));
+    for (const date of days) {
+      await resources.db.insert(driverStatusEvents).values({ driverId: worker.driverId, fromState: 'OFF_BID', toState: 'ON_BID', source: 'SYSTEM', occurredAt: dayRange(date).start });
+      const closed = await runDailyClose(resources.db, { date, trigger: 'MANUAL', runBy: null, requestId: 'test-bpjstk-' + date });
+      expect(closed.already_done).toBe(false);
+    }
+    const bpjstkEntries = (await entriesOf(worker.driverId)).filter((row) => row.entryType === 'DAILY_BPJSTK').sort((a, b) => a.businessDate.localeCompare(b.businessDate));
+    expect(bpjstkEntries).toHaveLength(3);
+    expect(bpjstkEntries.map((row) => -row.amount)).toEqual([1500, 1500, 500]);
+    // Restore the suite-wide defaults so later tests are unaffected.
+    await resources.db.update(driverFeeRules).set({ amount: 5000, status: 'ACTIVE' }).where(eq(driverFeeRules.code, 'DAILY_DUES'));
+    await resources.db.update(driverFeeRules).set({ amount: 10000, status: 'ACTIVE', minOrders: 6, minDeliveryTotal: 60000 }).where(eq(driverFeeRules.code, 'DAILY_PENALTY'));
+    await resources.db.update(driverFeeRules).set({ amount: 1000, status: 'ACTIVE', monthlyCap: 28400 }).where(eq(driverFeeRules.code, 'BPJSTK_DAILY'));
+  });
+
   it('adjusts balances only with verification and a reason, and keeps rule changes verified', async () => {
     const driver = await createDriver(resources.db, areaId, { balanceAmount: 0 });
     expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', finance.token, { amount: 5000, reason: 'Koreksi salah hitung' }, idem())).statusCode).toBe(403);
@@ -195,7 +217,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(ledger.driver.balance).toBe(5000);
     expect(ledger.entries[0]).toMatchObject({ type: 'ADJUSTMENT', amount: 5000, balance_after: 5000 });
     const unverified = await call('PUT', '/admin/finance/rules/fees', finance.token, {
-      DAILY_DUES: { amount: 1, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 1, status: 'ACTIVE', min_orders: 1, min_delivery_total: 1 }, BPJSTK_DAILY: { amount: 1, status: 'ACTIVE' },
+      DAILY_DUES: { amount: 1, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 1, status: 'ACTIVE', min_orders: 1, min_delivery_total: 1 }, BPJSTK_DAILY: { amount: 1, status: 'ACTIVE', monthly_cap: 0 },
     });
     expect(unverified.statusCode).toBe(403);
     expect((await call('GET', '/admin/finance/rules', ops.token)).statusCode).toBe(403);

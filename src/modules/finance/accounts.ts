@@ -1,0 +1,138 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, desc, eq, isNull, lt, or, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database, Transaction } from '../../db/client.js';
+import { accountTransactions, companyAccounts, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { authorize } from '../rbac/policy.js';
+
+export type AccountSource = 'OPENING_BALANCE' | 'DRIVER_DEPOSIT' | 'OPERATING_EXPENSE' | 'OPERATING_EXPENSE_REVERSAL' | 'CLAIM_RECEIVED' | 'CLAIM_PAYOUT' | 'MANUAL';
+
+/**
+ * Single writer of account_transactions. Sources tied to a reference (a deposit, an expense, a claim) only ever
+ * post once per (account, source, reference, direction) — safe to call again from a retried request.
+ */
+export async function postAccountEntry(tx: Transaction, post: { accountId: string; direction: 'IN' | 'OUT'; amount: number; source: AccountSource; referenceId?: string | undefined; businessDate: string; description?: string | undefined; createdBy?: string | null | undefined }) {
+  if (!Number.isInteger(post.amount) || post.amount <= 0) return null;
+  if (post.referenceId) {
+    const [existing] = await tx.select({ id: accountTransactions.id }).from(accountTransactions)
+      .where(and(eq(accountTransactions.accountId, post.accountId), eq(accountTransactions.source, post.source), eq(accountTransactions.referenceId, post.referenceId), eq(accountTransactions.direction, post.direction)));
+    if (existing) return null;
+  }
+  const [entry] = await tx.insert(accountTransactions).values({
+    accountId: post.accountId, direction: post.direction, amount: post.amount, source: post.source, referenceId: post.referenceId ?? null,
+    businessDate: post.businessDate, description: post.description ?? null, createdBy: post.createdBy ?? null,
+  }).returning();
+  return entry!;
+}
+
+export async function findActiveSaldoAccount(tx: Transaction | Database): Promise<{ id: string } | null> {
+  const [row] = await tx.select({ id: companyAccounts.id }).from(companyAccounts).where(and(eq(companyAccounts.type, 'SALDO'), eq(companyAccounts.status, 'ACTIVE'), isNull(companyAccounts.deletedAt))).limit(1);
+  return row ?? null;
+}
+
+const createSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  type: z.enum(['SALDO', 'PASS_THROUGH']),
+  bank_name: z.string().trim().max(60).optional(),
+  account_number: z.string().trim().max(40).optional(),
+  opening_balance: z.number().int().min(0).max(10_000_000_000).default(0),
+}).strict();
+const updateSchema = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  bank_name: z.string().trim().max(60).nullable().optional(),
+  account_number: z.string().trim().max(40).nullable().optional(),
+  opening_balance: z.number().int().min(0).max(10_000_000_000).optional(),
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+}).strict();
+const manualEntrySchema = z.object({ direction: z.enum(['IN', 'OUT']), amount: z.number().int().min(1).max(1_000_000_000), reason: z.string().trim().min(5).max(300) }).strict();
+const txQuery = pageQuery;
+
+export function createAccountService(db: Database) {
+  const movementExpr = sql<number>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::int`;
+  const txView = (row: typeof accountTransactions.$inferSelect & { created_by_name: string | null }) => ({ id: row.id, direction: row.direction, amount: row.amount, source: row.source, reference_id: row.referenceId, business_date: row.businessDate, description: row.description, created_by: row.created_by_name, created_at: row.createdAt });
+
+  return {
+    async list(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const rows = await db.select({ id: companyAccounts.id, name: companyAccounts.name, type: companyAccounts.type, bank_name: companyAccounts.bankName, account_number: companyAccounts.accountNumber, opening_balance: companyAccounts.openingBalance, status: companyAccounts.status, movement: movementExpr })
+        .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(isNull(companyAccounts.deletedAt))
+        .groupBy(companyAccounts.id).orderBy(companyAccounts.type, companyAccounts.name);
+      return rows.map((row) => ({ id: row.id, name: row.name, type: row.type, bank_name: row.bank_name, account_number: row.account_number, opening_balance: row.opening_balance, status: row.status, balance: row.opening_balance + row.movement }));
+    },
+
+    async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        if (input.type === 'SALDO') {
+          const existing = await findActiveSaldoAccount(tx);
+          if (existing) throw new AppError(422, 'SALDO_ACCOUNT_EXISTS', 'Sudah ada rekening Saldo aktif. Nonaktifkan yang lama dulu sebelum menambah yang baru.');
+        }
+        const [created] = await tx.insert(companyAccounts).values({ name: input.name, type: input.type, bankName: input.bank_name ?? null, accountNumber: input.account_number ?? null, openingBalance: input.opening_balance }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.created', entityType: 'company_account', entityId: created!.id, after: input });
+        return { id: created!.id };
+      });
+    },
+
+    async update(principal: Principal, id: string, input: z.infer<typeof updateSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const [row] = await tx.select().from(companyAccounts).where(and(eq(companyAccounts.id, id), isNull(companyAccounts.deletedAt)));
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Rekening tidak ditemukan.');
+        await tx.update(companyAccounts).set({
+          name: input.name ?? row.name, bankName: input.bank_name === undefined ? row.bankName : input.bank_name, accountNumber: input.account_number === undefined ? row.accountNumber : input.account_number,
+          openingBalance: input.opening_balance ?? row.openingBalance, status: input.status ?? row.status, updatedAt: new Date(),
+        }).where(eq(companyAccounts.id, id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.updated', entityType: 'company_account', entityId: id, before: { name: row.name, opening_balance: row.openingBalance, status: row.status }, after: input });
+        return { id };
+      });
+    },
+
+    async transactions(principal: Principal, accountId: string, query: { limit: number; cursor?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ row: accountTransactions, created_by_name: users.displayName }).from(accountTransactions).leftJoin(users, eq(users.id, accountTransactions.createdBy))
+        .where(and(eq(accountTransactions.accountId, accountId), cursor ? or(lt(accountTransactions.createdAt, new Date(cursor.t)), and(eq(accountTransactions.createdAt, new Date(cursor.t)), lt(accountTransactions.id, cursor.id))) : undefined))
+        .orderBy(desc(accountTransactions.createdAt), desc(accountTransactions.id)).limit(query.limit + 1);
+      const shaped = rows.map((r) => txView({ ...r.row, created_by_name: r.created_by_name }));
+      return pageOf(shaped, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+    },
+
+    async manualEntry(principal: Principal, accountId: string, input: z.infer<typeof manualEntrySchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const [account] = await tx.select({ id: companyAccounts.id }).from(companyAccounts).where(and(eq(companyAccounts.id, accountId), isNull(companyAccounts.deletedAt)));
+        if (!account) throw new AppError(404, 'NOT_FOUND', 'Rekening tidak ditemukan.');
+        const entry = await postAccountEntry(tx, { accountId, direction: input.direction, amount: input.amount, source: 'MANUAL', businessDate: businessDate(), description: input.reason, createdBy: actor.user.id });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.manual_entry', entityType: 'company_account', entityId: accountId, after: input });
+        return entry;
+      });
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+export function registerAccountRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
+  const service = createAccountService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
+
+  app.get('/api/v1/admin/accounts', async (request) => envelope(request, await service.list(await authenticate(request))));
+  app.post('/api/v1/admin/accounts', async (request, reply) => reply.code(201).send(envelope(request, await service.create(await authenticate(request), createSchema.parse(request.body), request.id))));
+  app.put('/api/v1/admin/accounts/:id', async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    return envelope(request, await service.update(await authenticate(request), id, updateSchema.parse(request.body), request.id));
+  });
+  app.get('/api/v1/admin/accounts/:id/transactions', async (request) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    return paged(request, await service.transactions(await authenticate(request), id, txQuery.parse(request.query)));
+  });
+  app.post('/api/v1/admin/accounts/:id/manual-entry', async (request, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
+    reply.code(201).send(envelope(request, await service.manualEntry(await authenticate(request), id, manualEntrySchema.parse(request.body), request.id)));
+  });
+}

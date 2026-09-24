@@ -6,6 +6,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { setupCharges } from '../src/db/schema.js';
 import { postEntry } from '../src/modules/finance/ledger.js';
+import { cashBalanceAsOf } from '../src/modules/reports/accounting.js';
 import { businessDate } from '../src/shared/time.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
@@ -22,6 +23,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
   let ops: { token: string };
   let finance: { token: string };
   let owner: { token: string };
+  let cashBaseline = 0;
 
   const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
@@ -49,6 +51,8 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     ops = await createActor(db, 'OPS_ADMIN', 'Ops Laporan');
     finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Laporan', { type: 'GLOBAL' }, { elevated: true });
     owner = await createActor(db, 'OWNER', 'Owner Laporan');
+    // The Saldo account is a single shared row across every test file, so snapshot it before this file's own postings.
+    cashBaseline = await cashBalanceAsOf(db);
   });
   afterAll(async () => {
     await app?.close();
@@ -136,21 +140,25 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(data.operating_expense_by_category.some((row: { category: string }) => row.category === 'Listrik & Air')).toBe(true);
   });
 
-  it('computes arus kas from approved deposits, paid claims and operating expenses', async () => {
+  it('computes arus kas from the Saldo account only (top-up in, opex out) -- Klaim TF never appears here', async () => {
     const response = await report('arus-kas', owner.token);
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
     expect(data.operating.cash_in.driver_topup).toBeGreaterThanOrEqual(75000);
-    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.driver_claim_payout - data.operating.cash_out.operating_expense);
+    expect(data.operating.cash_out).not.toHaveProperty('driver_claim_payout');
+    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense);
   });
 
-  it('computes neraca as-of-today with an explicit unreconciled difference line', async () => {
+  it('computes neraca as-of-today from the real Saldo account balance, with pass-through accounts shown separately', async () => {
     const response = await call('GET', '/admin/reports?type=neraca', owner.token);
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
     expect(data.assets.total).toBe(data.assets.cash + data.assets.receivable_from_drivers);
     expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims);
     expect(data.unreconciled_difference).toBe(data.assets.total - (data.liabilities.total + data.equity.total));
+    // This file's own postings: top-up approved (75000) minus the 30000 expense that stayed (the 500000 one was deleted, so it nets to 0).
+    expect(data.assets.cash).toBe(cashBaseline + 75000 - 30000);
+    expect(Array.isArray(data.pass_through_accounts)).toBe(true);
     expect(typeof data.note).toBe('string');
   });
 
@@ -164,6 +172,17 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(data.gross_turnover).toBeGreaterThan(0);
     expect(data.rate).toBe(0.005);
     expect(data.tax_due).toBe(Math.round(data.gross_turnover * 0.005));
+  });
+
+  it('summarizes the current month vs the previous month with a status and a monthly series', async () => {
+    expect((await call('GET', '/admin/reports/bulanan?months=3', ops.token)).statusCode).toBe(403);
+    const response = await call('GET', '/admin/reports/bulanan?months=3', owner.token);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    expect(data.series).toHaveLength(3);
+    expect(data.series.at(-1)).toMatchObject(data.current);
+    expect(['LABA', 'RUGI', 'IMPAS']).toContain(data.status);
+    expect(data.status).toBe(data.current.net > 0 ? 'LABA' : data.current.net < 0 ? 'RUGI' : 'IMPAS');
   });
 
   it('saves and returns company profile for the tax report', async () => {

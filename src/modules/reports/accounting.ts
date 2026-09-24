@@ -1,6 +1,7 @@
-import { and, eq, gte, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { appSettings, driverBalanceEntries, operatingExpenses } from '../../db/schema.js';
+import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, operatingExpenses } from '../../db/schema.js';
+import { findActiveSaldoAccount } from '../finance/accounts.js';
 
 /** The company's actual earned revenue — what it keeps from a driver's balance, not the delivery fee the driver
  * mostly keeps. Confirmed from src/modules/orders/service.ts: ORDER_COMMISSION debits the driver, and
@@ -34,6 +35,51 @@ export async function netIncomeOf(db: Database, since: string, until: string): P
 
 /** No transaction predates this; a safe lower bound for "since the beginning" cumulative figures (Neraca). */
 export const INCEPTION_DATE = '2020-01-01';
+
+/**
+ * The company's real cash lives only in the one SALDO account (driver top-ups in, operating expenses out) —
+ * Klaim TF never touches it, it only passes through separate PASS_THROUGH accounts. See src/modules/finance/accounts.ts.
+ */
+export async function cashFlowOf(db: Database, since: string, until: string): Promise<{ cash_in: { driver_topup: number }; cash_out: { operating_expense: number } }> {
+  const saldo = await findActiveSaldoAccount(db);
+  if (!saldo) return { cash_in: { driver_topup: 0 }, cash_out: { operating_expense: 0 } };
+  const rows = await db.select({ direction: accountTransactions.direction, source: accountTransactions.source, total: sql<number>`coalesce(sum(${accountTransactions.amount}), 0)::int` })
+    .from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)))
+    .groupBy(accountTransactions.direction, accountTransactions.source);
+  const sum = (direction: 'IN' | 'OUT', source: string) => rows.filter((r) => r.direction === direction && r.source === source).reduce((s, r) => s + r.total, 0);
+  return { cash_in: { driver_topup: sum('IN', 'DRIVER_DEPOSIT') }, cash_out: { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL') } };
+}
+
+const movementExpr = sql<number>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::int`;
+
+export async function cashBalanceAsOf(db: Database): Promise<number> {
+  const saldo = await findActiveSaldoAccount(db);
+  if (!saldo) return 0;
+  const [row] = await db.select({ opening: companyAccounts.openingBalance, movement: movementExpr })
+    .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(eq(companyAccounts.id, saldo.id)).groupBy(companyAccounts.id);
+  return (row?.opening ?? 0) + (row?.movement ?? 0);
+}
+
+export async function passThroughBalances(db: Database): Promise<{ name: string; balance: number }[]> {
+  const rows = await db.select({ id: companyAccounts.id, name: companyAccounts.name, opening: companyAccounts.openingBalance, movement: movementExpr })
+    .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(and(eq(companyAccounts.type, 'PASS_THROUGH'), isNull(companyAccounts.deletedAt)))
+    .groupBy(companyAccounts.id);
+  return rows.map((row) => ({ name: row.name, balance: row.opening + row.movement }));
+}
+
+export async function monthlySeries(db: Database, months: number): Promise<(NetIncome & { year: number; month: number })[]> {
+  const now = new Date();
+  const series: (NetIncome & { year: number; month: number })[] = [];
+  for (let i = months - 1; i >= 0; i -= 1) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const year = d.getFullYear();
+    const month = d.getMonth() + 1;
+    const since = year + '-' + String(month).padStart(2, '0') + '-01';
+    const until = new Date(year, month, 0).toISOString().slice(0, 10);
+    series.push({ year, month, ...(await netIncomeOf(db, since, until)) });
+  }
+  return series;
+}
 
 export type CompanyProfile = { name: string; npwp: string | null };
 const PROFILE_KEY = 'company_tax_profile';

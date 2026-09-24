@@ -1,7 +1,8 @@
 import { and, desc, eq, gte, ilike, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, drivers, fileAssets, orders, users } from '../../db/schema.js';
+import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, drivers, fileAssets, orders, users } from '../../db/schema.js';
+import { findActiveSaldoAccount, postAccountEntry } from './accounts.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -20,7 +21,7 @@ type Page = { limit: number; cursor?: string | undefined };
 export const FEE_DEFAULTS = [
   { code: 'DAILY_DUES', name: 'Iuran operasional harian', amount: 5000, minOrders: null, minDeliveryTotal: null },
   { code: 'DAILY_PENALTY', name: 'Denda target harian', amount: 10000, minOrders: 6, minDeliveryTotal: 60000 },
-  { code: 'BPJSTK_DAILY', name: 'BPJS Ketenagakerjaan harian', amount: 1000, minOrders: null, minDeliveryTotal: null },
+  { code: 'BPJSTK_DAILY', name: 'BPJS Ketenagakerjaan harian', amount: 1000, minOrders: null, minDeliveryTotal: null, monthlyCap: 28400 },
 ] as const;
 
 /** Legacy defaults, applied once. Finance edits them later; nothing here overwrites an existing rule. */
@@ -31,10 +32,12 @@ export async function ensureFinanceDefaults(db: Store): Promise<void> {
     // Legacy Level 1 targets. The percentage was never in the legacy defaults, so it starts switched off until Finance sets it.
     await db.insert(driverRewardLevels).values({ name: 'Level 1', minOrders: 10, minDeliveryTotal: 125000, rewardPercent: '5', status: 'INACTIVE' });
   }
+  const [account] = await db.select({ id: companyAccounts.id }).from(companyAccounts).where(eq(companyAccounts.type, 'SALDO')).limit(1);
+  if (!account) await db.insert(companyAccounts).values({ name: 'Rekening Utama', type: 'SALDO', openingBalance: 0 });
 }
 
 export function createFinanceService(db: Database, storage: FileStorage) {
-  const ruleView = (row: typeof driverFeeRules.$inferSelect) => ({ code: row.code, name: row.name, amount: row.amount, min_orders: row.minOrders, min_delivery_total: row.minDeliveryTotal, status: row.status, updated_at: row.updatedAt });
+  const ruleView = (row: typeof driverFeeRules.$inferSelect) => ({ code: row.code, name: row.name, amount: row.amount, min_orders: row.minOrders, min_delivery_total: row.minDeliveryTotal, monthly_cap: row.monthlyCap, status: row.status, updated_at: row.updatedAt });
   const levelView = (row: typeof driverRewardLevels.$inferSelect) => ({ id: row.id, name: row.name, min_orders: row.minOrders, min_delivery_total: row.minDeliveryTotal, reward_percent: Number(row.rewardPercent), status: row.status });
   const entryView = (row: typeof driverBalanceEntries.$inferSelect) => ({ id: row.id, type: row.entryType, amount: row.amount, balance_after: row.balanceAfter, business_date: row.businessDate, description: row.description, order_id: row.orderId, created_at: row.createdAt });
   const depositView = (row: typeof driverDeposits.$inferSelect) => ({
@@ -147,6 +150,8 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         if (input.decision === 'APPROVE') {
           const entry = await postEntry(tx, { driverId: deposit.driverId, type: 'DEPOSIT', amount: deposit.amount, businessDate: businessDate(), depositId: deposit.id, description: 'Top-up saldo ' + deposit.depositNumber, createdBy: actor.user.id });
           ledgerEntryId = entry?.id ?? null;
+          const saldoAccount = await findActiveSaldoAccount(tx);
+          if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: deposit.amount, source: 'DRIVER_DEPOSIT', referenceId: deposit.id, businessDate: businessDate(), description: 'Top-up saldo ' + deposit.depositNumber, createdBy: actor.user.id });
         }
         const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId }).where(eq(driverDeposits.id, deposit.id)).returning();
         await queueDriverNotice(tx, { driverId: deposit.driverId, kind: 'DEPOSIT_REVIEWED', dedupeKey: 'deposit:' + deposit.id, entityType: 'driver_deposit', entityId: deposit.id,
@@ -197,14 +202,14 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       return { fees: rules.map(ruleView), reward_levels: levels.map(levelView) };
     },
 
-    async updateFees(principal: Principal, input: { DAILY_DUES: { amount: number; status: 'ACTIVE' | 'INACTIVE' }; DAILY_PENALTY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; min_orders: number; min_delivery_total: number }; BPJSTK_DAILY: { amount: number; status: 'ACTIVE' | 'INACTIVE' } }, requestId: string) {
+    async updateFees(principal: Principal, input: { DAILY_DUES: { amount: number; status: 'ACTIVE' | 'INACTIVE' }; DAILY_PENALTY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; min_orders: number; min_delivery_total: number }; BPJSTK_DAILY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; monthly_cap: number } }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'finance.rules.manage', true);
         const now = new Date();
         const set = (code: string, values: Partial<typeof driverFeeRules.$inferInsert>) => tx.update(driverFeeRules).set({ ...values, updatedBy: actor.user.id, updatedAt: now }).where(eq(driverFeeRules.code, code));
         await set('DAILY_DUES', { amount: input.DAILY_DUES.amount, status: input.DAILY_DUES.status });
         await set('DAILY_PENALTY', { amount: input.DAILY_PENALTY.amount, status: input.DAILY_PENALTY.status, minOrders: input.DAILY_PENALTY.min_orders, minDeliveryTotal: input.DAILY_PENALTY.min_delivery_total });
-        await set('BPJSTK_DAILY', { amount: input.BPJSTK_DAILY.amount, status: input.BPJSTK_DAILY.status });
+        await set('BPJSTK_DAILY', { amount: input.BPJSTK_DAILY.amount, status: input.BPJSTK_DAILY.status, monthlyCap: input.BPJSTK_DAILY.monthly_cap });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.fees.updated', entityType: 'driver_fee_rule', entityId: null, after: input });
         return (await tx.select().from(driverFeeRules).orderBy(driverFeeRules.code)).map(ruleView);
       });

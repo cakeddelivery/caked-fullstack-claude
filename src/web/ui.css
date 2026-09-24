@@ -315,6 +315,11 @@ a.ce-btn { text-decoration: none; }
 .ce-map-fence { fill: none; stroke: var(--brand-primary); stroke-width: 2; stroke-dasharray: 8 5; opacity: .7; }
 .ce-map-center { fill: var(--brand-primary); }
 .ce-map-label { fill: var(--text-secondary); font-size: 11px; font-weight: 700; }
+.ce-chart { display: block; width: 100%; height: auto; }
+.ce-chart-axis { stroke: var(--border-default); stroke-width: 1; }
+.ce-chart-bar { fill: var(--brand-primary); }
+.ce-chart-bar.is-negative { fill: var(--status-danger); }
+.ce-chart-label { fill: var(--text-secondary); font-size: 10px; }
 .ce-map-empty { fill: var(--text-secondary); font-size: 14px; font-weight: 700; text-anchor: middle; }
 .ce-pin circle { stroke: var(--surface-card); stroke-width: 3; }
 .ce-pin text { fill: var(--brand-on-primary); font-size: 12px; font-weight: 800; text-anchor: middle; pointer-events: none; }

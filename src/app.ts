@@ -17,11 +17,14 @@ import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
 import { createClaudeParser, type OrderParser } from './adapters/order-parser.js';
+import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-advisor.js';
+import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
 import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerReportRoutes } from './modules/reports/service.js';
 import { registerExpenseRoutes } from './modules/reports/expenses.js';
+import { registerAccountRoutes } from './modules/finance/accounts.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
 import { createMessagingSettings, registerMessagingRoutes, type MessagingSettings } from './modules/settings/messaging.js';
@@ -52,7 +55,7 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch };
+export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl);
@@ -66,7 +69,10 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const tileOrigin = config.map ? new URL(config.map.tileUrl.replace(/\{[^}]+\}/g, '0')).origin : null;
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(tileOrigin ? [tileOrigin] : [])], connectSrc: ["'self'", ...(tileOrigin ? [tileOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cors, { origin: config.allowedOrigin });
-  await app.register(rateLimit, { max: 100, timeWindow: '1 minute' });
+  // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
+  // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid
+  // spurious 429s that have nothing to do with the behavior under test.
+  await app.register(rateLimit, { max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute' });
   await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false });
   app.addHook('onRequest', async (request, reply) => { reply.header('x-request-id', request.id); if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store'); });
   app.setErrorHandler((error, request, reply) => {
@@ -223,10 +229,13 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerDashboardRoutes(app, resources.db, authenticate);
   registerReportRoutes(app, resources.db, authenticate);
   registerExpenseRoutes(app, resources.db, authenticate);
+  registerAccountRoutes(app, resources.db, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
   const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : createRuleParser());
+  const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
+  registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate);
   registerFinanceRoutes(app, resources.db, storage, authenticate);
   registerClaimRoutes(app, resources.db, storage, authenticate);

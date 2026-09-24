@@ -8,11 +8,12 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
 import { accessContext, authorize } from '../rbac/policy.js';
-import { INCEPTION_DATE, loadCompanyProfile, netIncomeOf, operatingExpenseOf, revenueOf, saveCompanyProfile } from './accounting.js';
+import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
 
 const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas', 'neraca']), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
+const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
 const monthRange = (year: number, month: number) => ({ since: year + '-' + String(month).padStart(2, '0') + '-01', until: new Date(year, month, 0).toISOString().slice(0, 10) });
 const PPH_FINAL_UMKM_RATE = 0.005;
@@ -139,30 +140,23 @@ export function createReportService(db: Database) {
 
     async arusKas(principal: Principal, days: number) {
       await requireAccess(principal);
-      const { since, end, sinceDate, today } = windowOf(days);
-      const [depositIn] = await db.select({ total: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits)
-        .where(and(eq(driverDeposits.status, 'APPROVED'), gte(driverDeposits.reviewedAt, since), lt(driverDeposits.reviewedAt, end)));
-      const [claimOut] = await db.select({ total: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::int` }).from(transferClaims)
-        .where(and(eq(transferClaims.status, 'PAID_OUT'), gte(transferClaims.reviewedAt, since), lt(transferClaims.reviewedAt, end)));
-      const opex = await operatingExpenseOf(db, sinceDate, today);
-      const cashIn = depositIn?.total ?? 0;
-      const cashOut = (claimOut?.total ?? 0) + opex.total;
+      const { sinceDate, today } = windowOf(days);
+      const flow = await cashFlowOf(db, sinceDate, today);
+      const net = flow.cash_in.driver_topup - flow.cash_out.operating_expense;
       return {
         days,
-        operating: { cash_in: { driver_topup: cashIn }, cash_out: { driver_claim_payout: claimOut?.total ?? 0, operating_expense: opex.total }, net: cashIn - cashOut },
+        operating: { cash_in: flow.cash_in, cash_out: flow.cash_out, net },
         investing: { note: 'Tidak ada data aktivitas investasi (pembelian aset, dll.) di sistem ini.' },
         financing: { note: 'Tidak ada data aktivitas pendanaan (modal, pinjaman, dll.) di sistem ini.' },
-        net_cash_flow: cashIn - cashOut,
+        net_cash_flow: net,
       };
     },
 
     async neraca(principal: Principal) {
       await requireAccess(principal);
       const today = businessDate();
-      const [depositIn] = await db.select({ total: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'APPROVED'));
-      const [claimOut] = await db.select({ total: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::int` }).from(transferClaims).where(eq(transferClaims.status, 'PAID_OUT'));
-      const opex = await operatingExpenseOf(db, INCEPTION_DATE, today);
-      const cash = (depositIn?.total ?? 0) - (claimOut?.total ?? 0) - opex.total;
+      const cash = await cashBalanceAsOf(db);
+      const passThrough = await passThroughBalances(db);
 
       const [receivable] = await db.select({ total: sql<number>`coalesce(sum(-${drivers.balanceAmount}), 0)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
       const [payableDriver] = await db.select({ total: sql<number>`coalesce(sum(${drivers.balanceAmount}), 0)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} > 0`));
@@ -178,7 +172,8 @@ export function createReportService(db: Database) {
         liabilities: { payable_to_drivers: payableDriver?.total ?? 0, payable_transfer_claims: payableClaim?.total ?? 0, total: liabilities },
         equity: { retained_earnings: equity, total: equity },
         unreconciled_difference: assets - (liabilities + equity),
-        note: 'Kas dihitung dari transaksi tercatat di sistem (top-up driver dan klaim TF yang dibayar). Uang tunai COD di tangan driver dan pembayaran transfer/QRIS langsung dari pelanggan belum tercatat sebagai kas di sini -- akan muncul sebagai selisih di atas.',
+        pass_through_accounts: passThrough,
+        note: 'Kas dihitung dari saldo rekening Saldo perusahaan (top-up driver masuk, biaya operasional keluar). Uang tunai COD di tangan driver dan transfer/QRIS langsung dari pelanggan belum tercatat sebagai kas di sini -- akan muncul sebagai selisih di atas. Rekening Klaim TF (pass-through) ditampilkan terpisah karena bukan uang perusahaan.',
       };
     },
 
@@ -204,6 +199,17 @@ export function createReportService(db: Database) {
         ['PPh Terutang', String(result.tax_due)],
       ];
       return toCsv(['Field', 'Value'], rows);
+    },
+
+    async ringkasanBulanan(principal: Principal, months: number) {
+      await requireAccess(principal);
+      const series = await monthlySeries(db, months);
+      const current = series.at(-1)!;
+      const previous = series.length > 1 ? series.at(-2)! : null;
+      const delta = previous ? current.net - previous.net : null;
+      const deltaPercent = previous && previous.net !== 0 ? Math.round((delta! / Math.abs(previous.net)) * 1000) / 10 : null;
+      const status = current.net > 0 ? 'LABA' : current.net < 0 ? 'RUGI' : 'IMPAS';
+      return { current, previous, delta, delta_percent: deltaPercent, status, series };
     },
 
     async companyProfile() { return loadCompanyProfile(db); },
@@ -244,6 +250,11 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
     return reply.header('content-type', 'text/csv; charset=utf-8')
       .header('content-disposition', `attachment; filename="pajak-pph-final-umkm-${query.year}-${String(query.month).padStart(2, '0')}.csv"`)
       .send(csv);
+  });
+  app.get('/api/v1/admin/reports/bulanan', async (request) => {
+    const principal = await authenticate(request);
+    const query = bulananQuery.parse(request.query);
+    return { data: await service.ringkasanBulanan(principal, query.months), meta: { request_id: request.id } };
   });
   app.get('/api/v1/admin/reports/company-profile', async (request) => {
     await authenticate(request);

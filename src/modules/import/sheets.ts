@@ -518,9 +518,10 @@ function feeSheet(config: {
           const input: FeeInput = {
             DAILY_DUES: { amount: pick('DAILY_DUES').amount, status: pick('DAILY_DUES').status as 'ACTIVE' | 'INACTIVE' },
             DAILY_PENALTY: { amount: pick('DAILY_PENALTY').amount, status: pick('DAILY_PENALTY').status as 'ACTIVE' | 'INACTIVE', min_orders: pick('DAILY_PENALTY').minOrders ?? 0, min_delivery_total: pick('DAILY_PENALTY').minDeliveryTotal ?? 0 },
-            BPJSTK_DAILY: { amount: pick('BPJSTK_DAILY').amount, status: pick('BPJSTK_DAILY').status as 'ACTIVE' | 'INACTIVE' },
+            BPJSTK_DAILY: { amount: pick('BPJSTK_DAILY').amount, status: pick('BPJSTK_DAILY').status as 'ACTIVE' | 'INACTIVE', monthly_cap: pick('BPJSTK_DAILY').monthlyCap ?? 0 },
           };
           if (config.code === 'DAILY_PENALTY') input.DAILY_PENALTY = { amount: values.amount, status: wanted, min_orders: values.min_orders ?? input.DAILY_PENALTY.min_orders, min_delivery_total: values.min_delivery_total ?? input.DAILY_PENALTY.min_delivery_total };
+          else if (config.code === 'BPJSTK_DAILY') input.BPJSTK_DAILY = { amount: values.amount, status: wanted, monthly_cap: input.BPJSTK_DAILY.monthly_cap };
           else input[config.code] = { amount: values.amount, status: wanted };
           feeRuleSchema.parse(input);
           await env.finance.updateFees(env.principal, input, env.requestId);

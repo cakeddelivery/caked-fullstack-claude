@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { payments, setupCharges } from '../src/db/schema.js';
+import { accountTransactions, companyAccounts, payments, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
@@ -18,6 +18,7 @@ describe.skipIf(!databaseUrl)('Transfer claims (Klaim TF)', () => {
   let areaId = '';
   let finance: { userId: string; token: string };
   let ops: { userId: string; token: string };
+  let accountId = '';
 
   const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
@@ -38,6 +39,8 @@ describe.skipIf(!databaseUrl)('Transfer claims (Klaim TF)', () => {
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3010));
     finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Claim');
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Claim');
+    const [account] = await resources.db.insert(companyAccounts).values({ name: 'BRI Klaim TF Uji', type: 'PASS_THROUGH' }).returning();
+    accountId = account!.id;
   });
   afterAll(async () => {
     await app?.close();
@@ -82,10 +85,15 @@ describe.skipIf(!databaseUrl)('Transfer claims (Klaim TF)', () => {
     expect(listed.find((item: { id: string }) => item.id === claim.id)).toMatchObject({ driver_code: expect.stringMatching(/^DRE-/), total_amount: 28000 });
 
     expect((await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY' })).statusCode).toBe(400);
-    expect((await call('POST', '/admin/finance/claims/' + claim.id + '/review', driver.token, { decision: 'PAY', proof: tinyJpeg(5) })).statusCode).toBe(403);
-    const paid = await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY', proof: tinyJpeg(5), note: 'Transfer BCA' });
+    expect((await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY', proof: tinyJpeg(5) })).statusCode).toBe(400);
+    expect((await call('POST', '/admin/finance/claims/' + claim.id + '/review', driver.token, { decision: 'PAY', proof: tinyJpeg(5), account_id: accountId })).statusCode).toBe(403);
+    const paid = await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY', proof: tinyJpeg(5), note: 'Transfer BCA', account_id: accountId });
     expect(paid.statusCode).toBe(200);
     expect(paid.json().data.status).toBe('PAID_OUT');
+    expect(paid.json().data.account_id).toBe(accountId);
+    const accountTx = await resources.db.select().from(accountTransactions).where(eq(accountTransactions.referenceId, claim.id));
+    expect(accountTx.map((row) => row.source).sort()).toEqual(['CLAIM_PAYOUT', 'CLAIM_RECEIVED']);
+    expect(accountTx.every((row) => row.amount === 28000)).toBe(true);
     expect(await claimOf(transferA.id)).toBe('PAID_OUT');
     const [paidPayment] = await resources.db.select().from(payments).where(eq(payments.orderId, transferA.id));
     expect(paidPayment!.status).toBe('VERIFIED');
