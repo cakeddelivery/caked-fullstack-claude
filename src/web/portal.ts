@@ -3,6 +3,7 @@ import { badge, button, capitalizeWords, card, confirmDialog, errorState, keyVal
 import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
+import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
 
 type Line = { kind: string; label: string; amount: number };
@@ -23,7 +24,10 @@ const token = window.location.pathname.split('/').filter(Boolean).at(-1) ?? '';
 const api = (path: string) => 'public/orders/' + encodeURIComponent(token) + path;
 const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'];
 
-type Branding = { business_name: string; tagline: string | null; footer_note: string | null; transfer_accounts: { bank: string; account_number: string; holder: string }[]; logo_url: string | null };
+type Branding = {
+  business_name: string; tagline: string | null; footer_note: string | null; company_address: string | null; company_phone: string | null;
+  transfer_accounts: { bank: string; account_number: string; holder: string }[]; logo_url: string | null;
+};
 let branding: Branding | null = null;
 
 /** Business name, logo, transfer accounts and footer are configured by the Owner; the page still works without them. */
@@ -39,44 +43,14 @@ async function loadBranding(): Promise<void> {
 }
 let timer = 0;
 
-/** Draws the invoice as a JPG the customer can save or share (DATABASE.md §12.2). */
+/** Draws the invoice as a JPG the customer can save or share (DATABASE.md §12.2), using the real business branding. */
 function downloadInvoice(view: View): void {
   if (!view.invoice) return;
-  const lines = view.invoice.lines;
-  const canvas = document.createElement('canvas');
-  const scale = 2; const width = 420; const height = 250 + lines.length * 28 + 90;
-  canvas.width = width * scale; canvas.height = height * scale;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) { toast('Peramban tidak mendukung pembuatan gambar.', 'error'); return; }
-  ctx.scale(scale, scale);
-  ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#6834a6'; ctx.fillRect(0, 0, width, 72);
-  ctx.fillStyle = '#ffffff'; ctx.font = '700 22px sans-serif'; ctx.fillText('CAK ED', 24, 44);
-  ctx.font = '12px sans-serif'; ctx.fillText('INVOICE PENGIRIMAN', 24, 62);
-  ctx.fillStyle = '#262237'; ctx.font = '700 16px sans-serif'; ctx.fillText(view.invoice.number, 24, 108);
-  ctx.font = '13px sans-serif'; ctx.fillStyle = '#625c72';
-  ctx.fillText('Order ' + view.order_code + ' · ' + STATUS_LABEL[view.status], 24, 130);
-  ctx.fillText('Atas nama ' + view.customer_name, 24, 150);
-  ctx.fillText(dateTime(view.invoice.issued_at), 24, 170);
-  let y = 210;
-  ctx.font = '14px sans-serif';
-  for (const line of lines) {
-    ctx.fillStyle = '#262237'; ctx.textAlign = 'left'; ctx.fillText(line.label, 24, y);
-    ctx.textAlign = 'right'; ctx.fillText((line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount), width - 24, y);
-    y += 28;
-  }
-  ctx.strokeStyle = '#e7e3ed'; ctx.beginPath(); ctx.moveTo(24, y - 12); ctx.lineTo(width - 24, y - 12); ctx.stroke();
-  ctx.font = '700 17px sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#262237'; ctx.fillText('Total', 24, y + 14);
-  ctx.textAlign = 'right'; ctx.fillStyle = '#6834a6'; ctx.fillText(rupiah(view.invoice.total_amount), width - 24, y + 14);
-  ctx.textAlign = 'left'; ctx.font = '12px sans-serif'; ctx.fillStyle = '#70697f';
-  ctx.fillText((PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status), 24, y + 42);
-  canvas.toBlob((blob) => {
-    if (!blob) return;
-    const url = URL.createObjectURL(blob);
-    const link = h('a', { href: url, download: view.invoice!.number + '.jpg' });
-    document.body.appendChild(link); link.click(); link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 5000);
-  }, 'image/jpeg', 0.92);
+  void downloadInvoiceImage({
+    invoice_number: view.invoice.number, order_code: view.order_code, status_label: STATUS_LABEL[view.status] ?? view.status, customer_name: view.customer_name,
+    issued_at: view.invoice.issued_at, lines: view.invoice.lines, total_amount: view.invoice.total_amount,
+    payment_label: PAYMENT_LABEL[view.payment.method] ?? view.payment.method, payment_status_label: PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status,
+  }, branding).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gambar tidak dapat dibuat.', 'error'));
 }
 
 function timeline(view: View): HTMLElement {
@@ -134,6 +108,55 @@ function transferCard(view: View): HTMLElement | null {
   return card('Pembayaran transfer', h('div', { class: 'ce-stack' }, accounts.map((account) => h('div', { class: 'ce-stack' }, h('strong', null, account.bank + ' · ' + account.account_number), h('small', null, 'a.n. ' + account.holder)))), { collapsible: true, open: true });
 }
 
+type Message = { id: string; sender_type: 'DRIVER' | 'CUSTOMER'; body: string; created_at: string };
+let chatTimer = 0;
+
+/** Polling, not websockets — this codebase has no real-time transport anywhere; every other near-real-time screen (this page's own status refresh, admin live map) already polls, so chat follows the same convention. */
+function chatCard(view: View): HTMLElement | null {
+  if (!view.driver) return null;
+  const list = h('div', { class: 'ce-list ce-chat-list' });
+  const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk driver…' });
+  input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
+  const send = button('Kirim', { variant: 'primary', icon: 'check' });
+
+  async function loadMessages(): Promise<void> {
+    try {
+      const { data } = await get<Message[]>(api('/messages'), { anonymous: true });
+      mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'CUSTOMER' ? 'is-mine' : 'is-theirs') }, h('p', null, item.body), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
+    } catch { /* keep the last successful render on a transient poll failure */ }
+  }
+  send.addEventListener('click', () => {
+    const body = input.value.trim();
+    if (!body) return;
+    void withBusy(send, async () => { await post(api('/messages'), { body }, { anonymous: true }); input.value = ''; await loadMessages(); }, (error: ApiError) => toast(error.message, 'error'));
+  });
+  void loadMessages();
+  window.clearInterval(chatTimer);
+  if (!TERMINAL.includes(view.status)) chatTimer = window.setInterval(() => { void loadMessages(); }, 6_000);
+  return card('Chat dengan Driver', [list, input, send], { collapsible: true });
+}
+
+/** Requested by the driver (AGENTS.md §5.4: GPS is operational context, never collected without the customer's own action). */
+function locationCard(view: View): HTMLElement | null {
+  if (TERMINAL.includes(view.status)) return null;
+  const status = h('p', { class: 'ce-muted' }, 'Bagikan lokasi Anda saat ini agar driver mudah menemukan Anda.');
+  const shareBtn = button('Bagikan Lokasi Saya', { variant: 'primary', icon: 'pin', full: true, onClick: () => {
+    void withBusy(shareBtn, () => new Promise<void>((resolve) => {
+      if (!navigator.geolocation) { toast('Peramban tidak mendukung berbagi lokasi.', 'error'); resolve(); return; }
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          post(api('/location'), { latitude: position.coords.latitude, longitude: position.coords.longitude }, { anonymous: true })
+            .then(() => { status.textContent = 'Lokasi terkirim ke driver.'; toast('Lokasi terkirim.', 'success'); }, (error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi gagal terkirim.', 'error'))
+            .finally(() => resolve());
+        },
+        () => { toast('Izin lokasi ditolak atau tidak tersedia.', 'error'); resolve(); },
+        { enableHighAccuracy: true, timeout: 10_000 },
+      );
+    }));
+  } });
+  return card('Bagikan Lokasi', [status, shareBtn], { collapsible: true, open: true });
+}
+
 function render(view: View): void {
   const invoice = view.invoice;
   const cancelled = view.status === 'CANCELLED';
@@ -149,6 +172,8 @@ function render(view: View): void {
       view.driver ? h('p', { class: 'ce-muted' }, icon('user', { size: 14 }), ' Driver: ' + view.driver.name + (view.driver.vehicle ? ' · ' + view.driver.vehicle : '')) : null,
     ], { action: button('Muat ulang', { variant: 'ghost', icon: 'refresh', onClick: () => { void load(); } }) }),
     card('Rincian pengiriman', keyValues([['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—']]), { collapsible: true }),
+    chatCard(view),
+    locationCard(view),
     invoice ? card('Rincian tagihan', [
       keyValues([...invoice.lines.map((line) => [line.label, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount)] as const), ['Total', rupiah(invoice.total_amount)]]),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),

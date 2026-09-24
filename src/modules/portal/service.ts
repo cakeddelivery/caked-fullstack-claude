@@ -5,6 +5,7 @@ import { drivers, driverVehicles, invoiceItems, invoices, orderEvents, orderPort
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashToken } from '../../shared/security.js';
+import { TERMINAL } from '../orders/service.js';
 import { claimReward, customerRewardSummary } from '../rewards/service.js';
 
 const invalidLink = () => new AppError(404, 'PORTAL_LINK_INVALID', 'Link invoice tidak ditemukan atau sudah kedaluwarsa.');
@@ -51,6 +52,14 @@ export function createPortalService(db: Database, config: Config) {
         const claimed = await claimReward(tx, order.customerId, requestId);
         return { ...claimed, summary: await customerRewardSummary(tx, order.customerId) };
       });
+    },
+
+    async shareLocation(token: string, input: { latitude: number; longitude: number }, requestId: string) {
+      const order = await resolve(token);
+      if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir.', { current_status: order.status });
+      await db.update(orders).set({ customerSharedLat: input.latitude.toFixed(6), customerSharedLng: input.longitude.toFixed(6), customerSharedAt: new Date(), updatedAt: new Date() }).where(eq(orders.id, order.id));
+      await writeAudit(db, { correlationId: requestId, actorId: null, action: 'order.customer_location_shared', entityType: 'order', entityId: order.id });
+      return { shared: true };
     },
 
     async rate(token: string, input: { score: number; review?: string | undefined }, requestId: string) {

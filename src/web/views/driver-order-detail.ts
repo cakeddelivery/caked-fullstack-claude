@@ -1,10 +1,11 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
-import { badge, button, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage, compressImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { readPosition, type Position } from './attendance-dialog.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
 import { shareLinkRow } from './order-share.js';
@@ -13,11 +14,13 @@ type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { address: string; region_name: string | null; notes: string | null }; destination: { address: string; region_name: string | null; notes: string | null };
   item_description: string | null; notes: string | null; payment_method: string; payment_status: string; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
-  commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null;
+  commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
+  customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
 };
 type Reason = { code: string; label: string; fee_percent: number };
+type Message = { id: string; sender_type: 'DRIVER' | 'CUSTOMER'; body: string; created_at: string };
 
 /** PICKED_UP and COMPLETED are the only steps that ever show a dialog (they collect an evidence photo); everything else auto-advances on tap. RIDE orders have nothing to photograph at pickup, so PICKED_UP auto-advances for them too. */
 function needsPhotoDialog(next: string, family: Family | null): boolean {
@@ -86,6 +89,41 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
+  let chatPollTimer = 0;
+  /** Polling, same as everywhere else in this app — there is no websocket/SSE transport anywhere in the codebase. */
+  function openChat(order: Detail): void {
+    const list = h('div', { class: 'ce-list ce-chat-list' });
+    const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk pelanggan…' });
+    input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
+    const send = button('Kirim', { variant: 'primary', icon: 'check', full: true });
+    async function loadMessages(): Promise<void> {
+      try {
+        const { data } = await get<Message[]>('driver/orders/' + order.id + '/messages');
+        mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'DRIVER' ? 'is-mine' : 'is-theirs') }, h('p', null, item.body), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan.'));
+      } catch { /* keep the last successful render on a transient poll failure */ }
+    }
+    send.addEventListener('click', () => {
+      const body = input.value.trim();
+      if (!body) return;
+      void withBusy(send, async () => { await post('driver/orders/' + order.id + '/messages', { body }); input.value = ''; await loadMessages(); });
+    });
+    const dialog = openDialog({ title: 'Chat dengan ' + order.customer_name, variant: 'sheet', body: [list, input], footer: send, onClose: () => window.clearInterval(chatPollTimer) });
+    void loadMessages();
+    window.clearInterval(chatPollTimer);
+    chatPollTimer = window.setInterval(() => { void loadMessages(); }, 5_000);
+    void dialog;
+  }
+
+  async function downloadInvoice(order: Detail): Promise<void> {
+    if (!order.invoice) return;
+    const branding = await get<{ business_name: string; tagline: string | null; company_address: string | null; company_phone: string | null; logo_url: string | null }>('public/branding', { anonymous: true }).then((result) => result.data, () => null);
+    await downloadInvoiceImage({
+      invoice_number: order.invoice.number, order_code: order.order_code, status_label: statusLabel(order.status, order.service_family), customer_name: order.customer_name,
+      issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
+      payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
+    }, branding);
+  }
+
   function openCancel(order: Detail): void {
     const choice = field({ name: 'reason_code', label: 'Alasan pembatalan', required: true, options: reasons.map((reason) => ({ value: reason.code, label: reason.label })) });
     const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib diisi bila memilih "Alasan lain".' });
@@ -147,8 +185,14 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       card('Progress', stepper(order)),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp]]),
-        h('div', { class: 'ce-actions' }, h('a', { class: 'ce-btn ce-btn-secondary', href: 'tel:' + order.customer_whatsapp }, icon('phone', { size: 18 }), 'Telepon'),
-          h('a', { class: 'ce-btn ce-btn-secondary', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 18 }), 'WhatsApp'))]),
+        h('div', { class: 'ce-actions' },
+          button('Chat Pelanggan', { icon: 'chat', onClick: () => openChat(order) }),
+          h('a', { class: 'ce-btn ce-btn-secondary', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 18 }), 'WhatsApp'),
+          !terminal ? button('Minta Share Location', { icon: 'pin', onClick: (_event, target) => {
+            void withBusy(target, async () => { await post('driver/orders/' + order.id + '/request-location', {}); toast('Permintaan lokasi terkirim ke pelanggan.', 'success'); });
+          } }) : null,
+          order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 18 }), 'Rute ke Pelanggan') : null),
+        order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       card('Alamat', keyValues([['Jemput', order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ['Catatan', order.notes ?? '—']])),
       card('Tagihan pelanggan', [
         keyValues([...order.lines.map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : []), ['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),
@@ -158,7 +202,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),
         order.payment?.proof_file_id ? authImage(order.payment.proof_file_id, 'Bukti transfer') : null,
       ]),
-      card('Link invoice pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan membuka invoice dan progress lewat link ini tanpa login.'), linkHost, rotate]),
+      card('Link invoice pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan membuka invoice dan progress lewat link ini tanpa login.'), linkHost,
+        h('div', { class: 'ce-actions' }, rotate, order.invoice ? button('Unduh Invoice', { icon: 'upload', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null)]),
       actionBar));
   }
 }

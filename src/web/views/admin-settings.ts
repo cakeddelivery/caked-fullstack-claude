@@ -72,18 +72,23 @@ async function ratingTab(host: HTMLElement, canWrite: boolean): Promise<void> {
 
 // ---- Branding -----------------------------------------------------------------------------------
 
-type Branding = { business_name: string; tagline: string | null; footer_note: string | null; transfer_accounts: { bank: string; account_number: string; holder: string }[]; logo_url: string | null };
+type Branding = {
+  business_name: string; tagline: string | null; footer_note: string | null; company_address: string | null; company_phone: string | null;
+  transfer_accounts: { bank: string; account_number: string; holder: string }[]; logo_url: string | null;
+};
 
 async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<Branding>('admin/settings/branding');
   const businessName = field({ name: 'business_name', label: 'Nama usaha di invoice', required: true, maxlength: 80, value: data.business_name, capitalize: true });
   const tagline = field({ name: 'tagline', label: 'Tagline', maxlength: 120, value: data.tagline ?? '', capitalize: true });
+  const companyAddress = field({ name: 'company_address', label: 'Alamat perusahaan', multiline: true, maxlength: 300, value: data.company_address ?? '', capitalize: true, hint: 'Tampil di kop invoice.' });
+  const companyPhone = field({ name: 'company_phone', label: 'Telepon/WhatsApp perusahaan', maxlength: 30, value: data.company_phone ?? '' });
   const footer = field({ name: 'footer_note', label: 'Catatan kaki invoice', multiline: true, maxlength: 400, value: data.footer_note ?? '', capitalize: true });
   const accounts = [0, 1, 2].map((index) => {
     const row = data.transfer_accounts[index];
     return { bank: field({ name: 'bank' + index, label: 'Bank ' + (index + 1), maxlength: 60, value: row?.bank ?? '', capitalize: true }), number: field({ name: 'number' + index, label: 'Nomor rekening ' + (index + 1), inputmode: 'numeric', maxlength: 30, value: row?.account_number ?? '' }), holder: field({ name: 'holder' + index, label: 'Atas nama ' + (index + 1), maxlength: 80, value: row?.holder ?? '', capitalize: true }) };
   });
-  const all = [businessName, tagline, footer, ...accounts.flatMap((item) => [item.bank, item.number, item.holder])];
+  const all = [businessName, tagline, companyAddress, companyPhone, footer, ...accounts.flatMap((item) => [item.bank, item.number, item.holder])];
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   if (!canWrite) for (const item of all) item.input.setAttribute('disabled', '');
   const logo = photoField('logo', 'Logo (JPG/PNG)', { hint: 'Tampil di halaman invoice pelanggan. Gunakan gambar persegi atau lebar, maks. beberapa ratus KB.' });
@@ -98,12 +103,12 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
       void withBusy(target, async () => { await post('admin/settings/logo', { image: logo.value() }, { timeoutMs: 45_000 }); toast('Logo diperbarui.', 'success'); void show(); }, (error) => { logoNotice.hidden = false; logoNotice.textContent = friendlyError(error); });
     } })] : null)),
     card('Invoice dan pembayaran transfer', h('div', { class: 'ce-form' },
-      businessName.root, tagline.root, footer.root,
+      businessName.root, tagline.root, companyAddress.root, companyPhone.root, footer.root,
       h('p', { class: 'ce-muted' }, 'Rekening tujuan transfer pelanggan ditampilkan di invoice untuk order dengan pembayaran transfer.'),
       accounts.flatMap((item) => [item.bank.root, item.number.root, item.holder.root]), notice,
       canWrite ? saveButton('Simpan pengaturan invoice', async () => {
         const transfer_accounts = accounts.filter((item) => item.bank.value() || item.number.value() || item.holder.value()).map((item) => ({ bank: item.bank.value(), account_number: item.number.value(), holder: item.holder.value() }));
-        await put('admin/settings/branding', { business_name: businessName.value(), tagline: tagline.value() || null, footer_note: footer.value() || null, transfer_accounts });
+        await put('admin/settings/branding', { business_name: businessName.value(), tagline: tagline.value() || null, footer_note: footer.value() || null, company_address: companyAddress.value() || null, company_phone: companyPhone.value() || null, transfer_accounts });
         toast('Pengaturan invoice disimpan.', 'success');
       }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan hanya oleh Owner.'))));
   async function show(): Promise<void> { await brandingTab(host, canWrite); }

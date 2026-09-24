@@ -1,0 +1,89 @@
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
+import type { Config } from '../../config/env.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { drivers, orderMessages, orderPortalLinks, orders, users } from '../../db/schema.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { enqueueMessage } from '../notifications/outbox.js';
+import { AppError } from '../../shared/errors.js';
+import { hashToken } from '../../shared/security.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { TERMINAL } from '../orders/service.js';
+
+type Store = Database | Transaction;
+type Order = typeof orders.$inferSelect;
+
+const shape = (row: typeof orderMessages.$inferSelect) => ({ id: row.id, sender_type: row.senderType, body: row.body, created_at: row.createdAt });
+
+/**
+ * In-app chat, one thread per order (AGENTS.md §7.1's "audited action" applies to the WhatsApp fallback below,
+ * not the message content itself — a chat message is not a high-impact AI/business action, just a driver<->customer note).
+ * There is no websocket/SSE anywhere in this codebase (confirmed by research); the client polls the same way
+ * the portal page and admin live map already do, so this module only needs to serve list/send, nothing else.
+ */
+export function createChatService(db: Database, config: Config) {
+  async function ownOrder(store: Store, orderId: string, driverId: string): Promise<Order> {
+    const [order] = await store.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.assignedDriverId, driverId), isNull(orders.deletedAt)));
+    if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan dalam penugasan Anda.');
+    return order;
+  }
+
+  async function resolvePortal(token: string): Promise<Order> {
+    const [row] = await db.select({ order: orders }).from(orderPortalLinks).innerJoin(orders, eq(orders.id, orderPortalLinks.orderId))
+      .where(and(eq(orderPortalLinks.tokenHash, hashToken(token, config.tokenSecret)), isNull(orderPortalLinks.revokedAt), gt(orderPortalLinks.expiresAt, new Date()), isNull(orders.deletedAt)));
+    if (!row) throw new AppError(404, 'PORTAL_LINK_INVALID', 'Link invoice tidak ditemukan atau sudah kedaluwarsa.');
+    return row.order;
+  }
+
+  /** Nudges the other side over WhatsApp, throttled to once per order per day per direction so a chat burst does not spam the gateway. */
+  async function notifyOther(order: Order, to: 'DRIVER' | 'CUSTOMER'): Promise<void> {
+    const dedupeKey = 'chat:' + to.toLowerCase() + ':' + order.id + ':' + businessDate();
+    if (to === 'CUSTOMER') {
+      await enqueueMessage(db, {
+        kind: 'CHAT_MESSAGE', recipient: order.customerWhatsappSnapshot,
+        body: 'Halo ' + order.customerNameSnapshot + ', ada pesan baru dari driver untuk pesanan ' + order.orderCode + '. Buka link invoice Anda untuk membalas.',
+        dedupeKey, entityType: 'order', entityId: order.id, ttlHours: 24,
+      });
+      return;
+    }
+    if (!order.assignedDriverId) return;
+    const [row] = await db.select({ phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+    if (!row) return;
+    await enqueueMessage(db, {
+      kind: 'CHAT_MESSAGE', recipient: row.phone, body: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '. Buka aplikasi Cak Ed untuk membalas.',
+      dedupeKey, entityType: 'order', entityId: order.id, ttlHours: 24,
+    });
+  }
+
+  return {
+    async driverList(principal: Principal, orderId: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      await ownOrder(db, orderId, driver.id);
+      const rows = await db.select().from(orderMessages).where(eq(orderMessages.orderId, orderId)).orderBy(asc(orderMessages.createdAt)).limit(200);
+      return rows.map(shape);
+    },
+
+    async driverSend(principal: Principal, orderId: string, body: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      const order = await ownOrder(db, orderId, driver.id);
+      const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'DRIVER', body }).returning();
+      await notifyOther(order, 'CUSTOMER');
+      return shape(row!);
+    },
+
+    async portalList(token: string) {
+      const order = await resolvePortal(token);
+      const rows = await db.select().from(orderMessages).where(eq(orderMessages.orderId, order.id)).orderBy(asc(orderMessages.createdAt)).limit(200);
+      return rows.map(shape);
+    },
+
+    async portalSend(token: string, body: string) {
+      const order = await resolvePortal(token);
+      if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
+      const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'CUSTOMER', body }).returning();
+      await notifyOther(order, 'DRIVER');
+      return shape(row!);
+    },
+  };
+}
+export type ChatService = ReturnType<typeof createChatService>;

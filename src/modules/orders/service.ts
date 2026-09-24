@@ -11,7 +11,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
-import { hashToken, sealValue } from '../../shared/security.js';
+import { hashToken, openValue, sealValue } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -19,6 +19,7 @@ import { syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { loadPricingContext } from '../pricing/context.js';
 import { postEntry } from '../finance/ledger.js';
+import { enqueueMessage } from '../notifications/outbox.js';
 import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeQuote, type QuoteInput } from '../pricing/quote.js';
@@ -259,6 +260,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       });
     },
 
+    /** Sends the customer a WhatsApp request to share their live location, reusing their existing invoice link so it never invalidates a link they already have open. */
+    async requestLocation(principal: Principal, orderId: string, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah berstatus akhir.', { current_status: order.status });
+        const [existing] = await tx.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
+        const recovered = existing && !existing.revokedAt && existing.expiresAt > new Date() && existing.tokenSealed ? openValue(existing.tokenSealed, config.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
+        const token = recovered ?? (await issuePortalLink(tx, order.id)).token;
+        const url = config.allowedOrigin.replace(/\/+$/, '') + '/portal/' + token;
+        const body = 'Halo ' + order.customerNameSnapshot + ', untuk memudahkan pengantaran pesanan ' + order.orderCode + ', mohon bagikan lokasi Anda saat ini lewat tombol "Bagikan Lokasi Saya" di halaman berikut:\n' + url;
+        await enqueueMessage(tx, { kind: 'LOCATION_REQUEST', recipient: order.customerWhatsappSnapshot, body, dedupeKey: 'location-request:' + order.id + ':' + Math.floor(Date.now() / 60_000), entityType: 'order', entityId: order.id, ttlHours: 6 });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.location_requested', entityType: 'order', entityId: order.id });
+        return { requested: true };
+      });
+    },
+
     // ---- Progress -----------------------------------------------------------------------------------
     async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
@@ -392,6 +410,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [service] = await store.select({ service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
     const base = summary(order, invoice ? { number: invoice.invoiceNumber, status: invoice.status } : null);
     const shaped = includeCommission ? base : adminShape(base, false);
-    return { ...shaped, service_family: service?.service_family ?? null, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    const customerLocation = order.customerSharedAt ? { latitude: Number(order.customerSharedLat), longitude: Number(order.customerSharedLng), shared_at: order.customerSharedAt } : null;
+    return { ...shaped, service_family: service?.service_family ?? null, customer_location: customerLocation, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

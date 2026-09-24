@@ -284,6 +284,12 @@ a.ce-btn { text-decoration: none; }
 .ce-star.is-on { color: var(--brand-accent); }
 .ce-star:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 .ce-review { width: 100%; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); font: inherit; resize: vertical; }
+.ce-chat-list { max-height: 320px; overflow-y: auto; }
+.ce-chat-bubble { display: grid; gap: 2px; max-width: 80%; min-width: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); }
+.ce-chat-bubble p { margin: 0; overflow-wrap: anywhere; }
+.ce-chat-bubble small { color: var(--text-tertiary); }
+.ce-chat-bubble.is-theirs { justify-self: start; background: var(--surface-section); }
+.ce-chat-bubble.is-mine { justify-self: end; background: var(--brand-primary-soft); }
 
 /* Driver balance and finance (M6) */
 .ce-balance { justify-items: start; }

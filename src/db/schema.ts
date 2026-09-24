@@ -410,6 +410,10 @@ export const orders = pgTable('orders', {
   cancellationFeeAmount: integer('cancellation_fee_amount').notNull().default(0),
   completedAt: time('completed_at'),
   cancelledAt: time('cancelled_at'),
+  /** Live location the customer shared from the portal page, on request from the driver. Null until they share it. */
+  customerSharedLat: numeric('customer_shared_lat', { precision: 9, scale: 6 }),
+  customerSharedLng: numeric('customer_shared_lng', { precision: 9, scale: 6 }),
+  customerSharedAt: time('customer_shared_at'),
   ...timestamps(),
 }, (t) => [
   index('orders_status_created_index').on(t.status, t.createdAt),
@@ -512,6 +516,19 @@ export const orderPortalLinks = pgTable('order_portal_links', {
   revokedAt: time('revoked_at'),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [index('order_portal_links_expiry_index').on(t.expiresAt)]);
+
+/** In-app chat between the assigned driver and the customer, scoped to one order. Not a general inbox — each order has its own thread. */
+export const orderMessages = pgTable('order_messages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  senderType: text('sender_type').notNull(),
+  body: text('body').notNull(),
+  readAt: time('read_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('order_messages_order_created_index').on(t.orderId, t.createdAt),
+  check('order_messages_sender_type_valid', sql`${t.senderType} in ('DRIVER', 'CUSTOMER')`),
+]);
 
 // ---- Module M5: rewards and ratings (DATABASE.md §12.3, §12.4) ----------------------------------
 

@@ -37,6 +37,7 @@ import { registerFinanceRoutes } from './modules/finance/routes.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
+import { registerChatRoutes } from './modules/chat/routes.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
 import { AppError } from './shared/errors.js';
 import { ProviderError } from './adapters/otp-provider.js';
@@ -241,6 +242,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerClaimRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
   registerPortalRoutes(app, resources.db, config);
+  registerChatRoutes(app, resources.db, config, authenticate);
   app.get('/portal/:token', async (request, reply) => {
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
     return reply.sendFile('portal.html');

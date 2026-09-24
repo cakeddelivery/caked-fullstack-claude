@@ -14,12 +14,13 @@ const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
 
 const brandingSchema = z.object({
   business_name: text(80, 2), tagline: text(120).nullable(), footer_note: text(400).nullable(),
+  company_address: text(300).nullable().optional(), company_phone: text(30).nullable().optional(),
   transfer_accounts: z.array(z.object({ bank: text(60, 2), account_number: z.string().trim().regex(/^\d{5,30}$/), holder: text(80, 2) }).strict()).max(5),
 }).strict();
 const logoSchema = z.object({ image: z.string().min(64).max(1_400_000) }).strict();
 
 export type Branding = z.infer<typeof brandingSchema> & { logo_file_id: string | null };
-const DEFAULT_BRANDING: Branding = { business_name: 'CAK ED INDONESIA', tagline: null, footer_note: null, transfer_accounts: [], logo_file_id: null };
+const DEFAULT_BRANDING: Branding = { business_name: 'CAK ED INDONESIA', tagline: null, footer_note: null, company_address: null, company_phone: null, transfer_accounts: [], logo_file_id: null };
 const KEY = 'branding';
 
 export function createSettingsService(db: Database, storage: FileStorage) {
@@ -30,7 +31,10 @@ export function createSettingsService(db: Database, storage: FileStorage) {
   async function save(value: Branding, actorId: string) {
     await db.insert(appSettings).values({ key: KEY, value, updatedBy: actorId }).onConflictDoUpdate({ target: appSettings.key, set: { value, updatedBy: actorId, updatedAt: new Date() } });
   }
-  const publicView = (value: Branding) => ({ business_name: value.business_name, tagline: value.tagline, footer_note: value.footer_note, transfer_accounts: value.transfer_accounts, logo_url: value.logo_file_id ? '/api/v1/public/branding/logo' : null });
+  const publicView = (value: Branding) => ({
+    business_name: value.business_name, tagline: value.tagline, footer_note: value.footer_note, company_address: value.company_address, company_phone: value.company_phone,
+    transfer_accounts: value.transfer_accounts, logo_url: value.logo_file_id ? '/api/v1/public/branding/logo' : null,
+  });
 
   return {
     async publicBranding() { return publicView(await load()); },
