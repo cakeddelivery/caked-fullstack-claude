@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { FinanceAdvisor } from '../src/adapters/finance-advisor.js';
+import { FinanceAdvisorError, type FinanceAdvisor } from '../src/adapters/finance-advisor.js';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
@@ -47,6 +47,17 @@ describe.skipIf(!databaseUrl)('Advisor AI: permission and availability', () => {
       expect(response.statusCode).toBe(200);
       expect(response.json().data.answer).toBe('Jawaban uji untuk: Kenapa biaya naik?');
       expect(receivedSnapshot).toMatchObject({ current_month: expect.any(Object), cash_balance: expect.any(Number), negative_balance_drivers: expect.any(Array), top_operating_expenses_this_month: expect.any(Array) });
+    } finally { await app.close(); }
+  });
+
+  it('turns a provider failure into a friendly error, not a bare 500', async () => {
+    const failing: FinanceAdvisor = { async ask() { throw new FinanceAdvisorError('PROVIDER_ERROR', 'Advisor AI menolak permintaan (401).'); } };
+    const app = await buildApp(testConfig(databaseUrl!, storageDir, 3026), { financeAdvisor: failing });
+    try {
+      const response = await call(app, owner.token, 'Bagaimana kesehatan bisnis bulan ini?');
+      expect(response.statusCode).toBe(502);
+      expect(response.json().error.code).toBe('ADVISOR_FAILED');
+      expect(response.json().error.message).not.toMatch(/internal/i);
     } finally { await app.close(); }
   });
 });

@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import type { FinanceAdvisor } from '../../adapters/finance-advisor.js';
+import { FinanceAdvisorError, type FinanceAdvisor } from '../../adapters/finance-advisor.js';
 import type { Database } from '../../db/client.js';
 import { drivers, operatingExpenses, users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
@@ -26,7 +26,13 @@ export function createAdvisorService(db: Database, advisor: FinanceAdvisor | nul
           .where(and(isNull(operatingExpenses.deletedAt), sql`${operatingExpenses.expenseDate} >= ${businessDate().slice(0, 7) + '-01'}`)).groupBy(operatingExpenses.category).orderBy(sql`2 desc`).limit(5),
       ]);
       const snapshot = { current_month: series.at(-1), previous_month: series.at(-2) ?? null, cash_balance: cash, negative_balance_drivers: negativeDrivers, top_operating_expenses_this_month: topExpenses };
-      const answer = await advisor.ask(question, snapshot);
+      let answer: string;
+      try {
+        answer = await advisor.ask(question, snapshot);
+      } catch (error) {
+        const code = error instanceof FinanceAdvisorError ? error.code : 'PROVIDER_ERROR';
+        throw new AppError(code === 'TIMEOUT' ? 504 : 502, 'ADVISOR_FAILED', 'Advisor AI tidak dapat menjawab saat ini. Coba lagi sebentar lagi.');
+      }
       return { answer };
     },
   };
