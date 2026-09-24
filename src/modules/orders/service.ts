@@ -5,7 +5,7 @@ import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
   cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, operatingHours, orderAssignments, orderEvents, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, setupCharges, users,
+  orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -130,7 +130,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // ---- Form data and quote ---------------------------------------------------------------------
     async formData(principal: Principal) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
-      const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
+      const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name, service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
+      const units = await db.select({ service_family: serviceUnits.serviceFamily, name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(serviceUnits.serviceFamily, serviceUnits.sortOrder, serviceUnits.name);
       const rates = await db.select({ name: setupCharges.regionName, key: setupCharges.regionKey, type: setupCharges.tariffType }).from(setupCharges)
         .where(and(eq(setupCharges.areaId, driver.areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(setupCharges.regionName);
       const regions = new Map<string, { name: string; tariff_types: string[] }>();
@@ -143,7 +144,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const [hours] = await db.select().from(operatingHours).where(eq(operatingHours.areaId, driver.areaId));
       const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
       return {
-        services, regions: [...regions.values()], cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'],
+        services, regions: [...regions.values()], cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
         night_window: hours ? { starts_at: hours.nightStartsAt, ends_at: hours.nightEndsAt } : null,
         charges: Object.values(context.rules.charges).filter((rule) => rule?.active).map((rule) => ({ code: rule!.code, name: rule!.name })),
         can_create: driver.bidStatus === 'ON_BID',

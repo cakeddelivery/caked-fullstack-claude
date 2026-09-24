@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, commissionRules, serviceTypes, setupCharges } from '../../db/schema.js';
+import { additionalCharges, commissionRules, serviceQuantityTiers, serviceTypes, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import type { ChargeCode, ChargeRule, PricingRules, Rate } from './quote.js';
 
@@ -13,6 +13,7 @@ export async function loadPricingContext(store: Store, areaId: string, serviceCo
   const rateRows = await store.select().from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
   const [commission] = await store.select().from(commissionRules).where(and(eq(commissionRules.serviceTypeId, service.id), eq(commissionRules.status, 'ACTIVE')));
   const chargeRows = await store.select().from(additionalCharges);
+  const tierRows = await store.select().from(serviceQuantityTiers).where(and(eq(serviceQuantityTiers.serviceCode, serviceCode), eq(serviceQuantityTiers.status, 'ACTIVE'), isNull(serviceQuantityTiers.deletedAt)));
   const charges: Partial<Record<ChargeCode, ChargeRule>> = {};
   for (const row of chargeRows) {
     charges[row.code as ChargeCode] = {
@@ -26,6 +27,7 @@ export async function loadPricingContext(store: Store, areaId: string, serviceCo
       service: { id: service.id, code: service.code, name: service.name, fareRatio: Number(service.fareRatio), minimumFare: service.minimumFare, sameDirectionSurcharge: service.sameDirectionSurcharge, active: service.status === 'ACTIVE' },
       commission: { ruleId: commission?.id ?? null, percent: commission ? Number(commission.percent) : 15 },
       charges,
+      quantityTiers: tierRows.map((row) => ({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: Number(row.ratioPercent) })),
     },
   };
 }

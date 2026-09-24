@@ -115,4 +115,44 @@ describe.skipIf(!databaseUrl)('Catalog: outlets, products and priced order items
     }, idem());
     expect(response.statusCode).toBe(400);
   });
+
+  describe('find-or-create for the driver order form (Owner decision: new names go active immediately)', () => {
+    it('creates a new outlet scoped to the driver\'s own area, then reuses it on a repeat name (case/space-insensitive)', async () => {
+      const name = 'Warung Baru ' + suffix;
+      const first = await call('POST', '/driver/outlets/resolve', driver.token, { name, address: 'Jl. Uji 1' });
+      expect(first.statusCode).toBe(200);
+      expect(first.json().data.status).toBe('ACTIVE');
+      const again = await call('POST', '/driver/outlets/resolve', driver.token, { name: '  warung   baru ' + suffix + '  ', address: 'alamat lain' });
+      expect(again.json().data.id).toBe(first.json().data.id);
+      // Listed immediately for other drivers in the same area, per orders.create.own scope.
+      const listed = (await call('GET', '/driver/outlets?q=' + encodeURIComponent(name), driver.token)).json().data;
+      expect(listed.some((row: { id: string }) => row.id === first.json().data.id)).toBe(true);
+    });
+
+    it('scopes outlet reuse to the area: a same-named outlet in another area is a different row', async () => {
+      const otherDriver = await createDriver(resources.db, otherAreaId, { bidStatus: 'ON_BID' });
+      const name = 'Toko Lintas Area ' + suffix;
+      const here = await call('POST', '/driver/outlets/resolve', driver.token, { name, address: 'Di sini' });
+      expect(here.statusCode).toBe(200);
+      const there = await call('POST', '/driver/outlets/resolve', otherDriver.token, { name, address: 'Di sana' });
+      expect(there.statusCode).toBe(200);
+      expect(there.json().data.id).not.toBe(here.json().data.id);
+    });
+
+    it('creates a new product with the given price and unit, then reuses it by normalized name', async () => {
+      const name = 'Es Kopi Baru ' + suffix;
+      const created = await call('POST', '/driver/products/resolve', driver.token, { name, price: 12000, unit: 'Porsi' });
+      expect(created.statusCode).toBe(200);
+      expect(created.json().data).toMatchObject({ name, price: 12000, unit: 'Porsi', status: 'ACTIVE' });
+      const reused = await call('POST', '/driver/products/resolve', driver.token, { name: name.toUpperCase(), price: 999, unit: 'Pcs' });
+      expect(reused.json().data.id).toBe(created.json().data.id);
+      // Reusing an existing product ignores the new price/unit sent — it is not silently repriced.
+      expect(reused.json().data.price).toBe(12000);
+    });
+
+    it('is only reachable by an authenticated driver, not a bare admin permission', async () => {
+      expect((await call('POST', '/driver/outlets/resolve', ops.token, { name: 'Toko X', address: 'Alamat X' })).statusCode).toBe(403);
+      expect((await call('POST', '/driver/products/resolve', finance.token, { name: 'Produk X', price: 1000, unit: 'Pcs' })).statusCode).toBe(403);
+    });
+  });
 });

@@ -49,3 +49,15 @@ export const operatingHoursSchema = z.object({ opens_at: clockTime, closes_at: c
 export const geofenceSchema = z
   .object({ name: text(80, 2), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), radius_m: z.number().int().min(50).max(100_000), enforced: z.boolean() })
   .strict();
+
+export const unitCreateSchema = z.object({ service_family: z.enum(['MARKETPLACE', 'DELIVERY', 'RIDE']), name: text(40, 1), sort_order: z.number().int().min(0).max(1000).default(0) }).strict();
+export const unitUpdateSchema = z
+  .object({ name: text(40, 1).optional(), sort_order: z.number().int().min(0).max(1000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
+
+export const quantityTierCreateSchema = z.object({ service_code: text(30, 2), min_qty: z.number().int().min(0).max(100_000), max_qty: z.number().int().min(0).max(100_000).nullable(), ratio_percent: z.number().min(0).max(1000) }).strict();
+export const quantityTierUpdateSchema = z
+  .object({ min_qty: z.number().int().min(0).max(100_000).optional(), max_qty: z.number().int().min(0).max(100_000).nullable().optional(), ratio_percent: z.number().min(0).max(1000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');

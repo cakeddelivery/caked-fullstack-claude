@@ -175,4 +175,34 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     const settings = (await call('GET', '/admin/areas/' + created.json().data.id + '/settings', ops.token)).json().data;
     expect(settings.operating_hours).toMatchObject({ opens_at: '07:00', closes_at: '22:00' });
   });
+
+  it('manages units per service family, rejecting a duplicate name within the same family', async () => {
+    expect((await call('GET', '/admin/master/units', ops.token)).statusCode).toBe(200);
+    const name = 'Loyang Unik ' + Date.now().toString(36);
+    const created = await call('POST', '/admin/master/units', owner.token, { service_family: 'MARKETPLACE', name }, idem());
+    expect(created.statusCode).toBe(201);
+    expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'MARKETPLACE', name: '  ' + name.toLowerCase() + '  ' }, idem())).json().error.code).toBe('UNIT_NAME_TAKEN');
+    expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'RIDE', name }, idem())).statusCode).toBe(201);
+    expect((await call('POST', '/admin/master/units', plainOwner.token, { service_family: 'RIDE', name: 'Butuh Elevasi ' + Date.now().toString(36) }, idem())).statusCode).toBe(403);
+    const updated = await call('PATCH', '/admin/master/units/' + created.json().data.id, owner.token, { status: 'INACTIVE' });
+    expect(updated.statusCode).toBe(200);
+    const list = (await call('GET', '/admin/master/units', ops.token)).json().data;
+    expect(list.find((row: { id: string }) => row.id === created.json().data.id)).toMatchObject({ status: 'INACTIVE' });
+  });
+
+  it('manages quantity tiers per service (not per family), computed later by the pricing engine', async () => {
+    const [food] = (await call('GET', '/admin/service-types', ops.token)).json().data.filter((row: { code: string }) => row.code === 'ED_FOOD');
+    expect(food).toBeTruthy();
+    const created = await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_FOOD', min_qty: 1, max_qty: 10, ratio_percent: 0 }, idem());
+    expect(created.statusCode).toBe(201);
+    expect((await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_FOOD', min_qty: 11, max_qty: 20, ratio_percent: 30 }, idem())).statusCode).toBe(201);
+    expect((await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_FOOD', min_qty: 5, max_qty: 1, ratio_percent: 0 }, idem())).statusCode).toBe(422);
+    expect((await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'UNKNOWN_CODE', min_qty: 0, max_qty: null, ratio_percent: 0 }, idem())).statusCode).toBe(404);
+    const updated = await call('PATCH', '/admin/master/quantity-tiers/' + created.json().data.id, owner.token, { ratio_percent: 5 });
+    expect(updated.json().data.ratio_percent).toBe(5);
+    const list = (await call('GET', '/admin/master/quantity-tiers', ops.token)).json().data;
+    expect(list.filter((row: { service_code: string }) => row.service_code === 'ED_FOOD').length).toBeGreaterThanOrEqual(2);
+    // ED_FOOD is a real, shared service other test files price orders against — deactivate what this test created so it stops affecting them.
+    for (const row of list.filter((item: { service_code: string }) => item.service_code === 'ED_FOOD')) await call('PATCH', '/admin/master/quantity-tiers/' + row.id, owner.token, { status: 'INACTIVE' });
+  });
 });

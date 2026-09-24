@@ -23,10 +23,12 @@ export type QuoteInput = {
 
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
 export type ChargeRule = { code: ChargeCode; name: string; calculation: 'RATIO' | 'FIXED'; ratioPercent: number | null; minimumAmount: number; fixedAmount: number | null; thresholdAmount: number | null; active: boolean };
+export type QuantityTier = { minQty: number; maxQty: number | null; ratioPercent: number };
 export type PricingRules = {
   service: { id: string; code: string; name: string; fareRatio: number; minimumFare: number; sameDirectionSurcharge: number; active: boolean };
   commission: { ruleId: string | null; percent: number };
   charges: Partial<Record<ChargeCode, ChargeRule>>;
+  quantityTiers: QuantityTier[];
 };
 
 export type QuoteLine = { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE'; code: string; label: string; amount: number };
@@ -119,7 +121,15 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     if (flag && rule) add(code, ratioCharge(rule, deliveryFee));
   }
 
-  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0);
+  // Biaya jumlah order (Owner rule): tingkatan per layanan berdasar order_count, rasio dikali ongkir dibulatkan ke atas kelipatan Rp1.000.
+  const tier = rules.quantityTiers.find((row) => input.order_count >= row.minQty && (row.maxQty === null || input.order_count <= row.maxQty));
+  let quantityChargeAmount = 0;
+  if (tier && tier.ratioPercent > 0) {
+    quantityChargeAmount = Math.round(ceilToThousand(deliveryFee) * (tier.ratioPercent / 100));
+    if (quantityChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order', amount: quantityChargeAmount });
+  }
+
+  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount;
   const commissionAmount = Math.round(deliveryFee * (rules.commission.percent / 100));
   return {
     deliveryFee, additionalCharge, lines, commissionPercent: rules.commission.percent, commissionAmount,

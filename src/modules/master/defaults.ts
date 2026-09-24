@@ -1,6 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, cancelReasons, commissionRules, operatingHours, rewardRules, serviceTypes } from '../../db/schema.js';
+import { additionalCharges, areas, cancelReasons, commissionRules, operatingHours, rewardRules, serviceTypes, serviceUnits } from '../../db/schema.js';
+import { normalizeName } from '../catalog/service.js';
 
 type Store = Database | Transaction;
 
@@ -32,6 +33,13 @@ export const DEFAULT_COMMISSION_PERCENT = '15';
 /** Loyalty program values from the legacy app (10 orders in 90 days earns 10% of ongkir). Validity is left open until the Owner sets it. */
 export const LOYALTY_DEFAULT = { code: 'FREE_SHIPPING_LOYALTY', name: 'Gratis ongkir pelanggan setia', minOrders: 10, windowDays: 90, rewardPercent: '10', roundTo: 1000 } as const;
 
+/** Units the driver order form offers, grouped by service family. Owner-managed afterwards via Master Data. */
+export const UNIT_DEFAULTS = [
+  { family: 'MARKETPLACE', name: 'Porsi', sortOrder: 1 }, { family: 'MARKETPLACE', name: 'Pcs', sortOrder: 2 }, { family: 'MARKETPLACE', name: 'Box', sortOrder: 3 },
+  { family: 'DELIVERY', name: 'Pcs', sortOrder: 1 }, { family: 'DELIVERY', name: 'Paket', sortOrder: 2 }, { family: 'DELIVERY', name: 'Karton', sortOrder: 3 }, { family: 'DELIVERY', name: 'Dokumen', sortOrder: 4 },
+  { family: 'RIDE', name: 'Penumpang', sortOrder: 1 },
+] as const;
+
 /** Structured cancellation reasons (AGENTS.md §5.5). Only "Lokasi tidak ditemukan" carries a fee: 100% of the ongkir. */
 export const CANCEL_REASON_DEFAULTS = [
   { code: 'LOCATION_NOT_FOUND', label: 'Lokasi tidak ditemukan', feePercent: 100, sortOrder: 1 },
@@ -48,6 +56,11 @@ export async function ensureMasterDefaults(store: Store): Promise<void> {
     await store.insert(serviceTypes).values({ code: item.code, name: item.name, serviceFamily: item.family, sameDirectionSurcharge: item.sameDirectionSurcharge, sortOrder: item.sortOrder }).onConflictDoNothing({ target: serviceTypes.code });
   }
   for (const item of CHARGE_DEFAULTS) await store.insert(additionalCharges).values(item).onConflictDoNothing({ target: additionalCharges.code });
+  for (const item of UNIT_DEFAULTS) {
+    const normalized = normalizeName(item.name);
+    const [existing] = await store.select({ id: serviceUnits.id }).from(serviceUnits).where(and(eq(serviceUnits.serviceFamily, item.family), eq(serviceUnits.nameNormalized, normalized), isNull(serviceUnits.deletedAt)));
+    if (!existing) await store.insert(serviceUnits).values({ serviceFamily: item.family, name: item.name, nameNormalized: normalized, sortOrder: item.sortOrder });
+  }
   await store.insert(rewardRules).values(LOYALTY_DEFAULT).onConflictDoNothing({ target: rewardRules.code });
   for (const item of CANCEL_REASON_DEFAULTS) await store.insert(cancelReasons).values(item).onConflictDoNothing({ target: cancelReasons.code });
   const services = await store.select({ id: serviceTypes.id }).from(serviceTypes);

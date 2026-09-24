@@ -27,6 +27,8 @@ export const productSchema = z.object({
 export const productUpdateSchema = productSchema.partial().strict();
 const outletQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), area_id: z.string().uuid().optional() });
 const productQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), type: z.enum(['FOOD', 'DRINK', 'GOODS', 'SERVICE']).optional() });
+export const outletResolveSchema = z.object({ name: text(120, 2), address: text(500, 5).optional(), region_name: text(120, 2).optional() }).strict();
+export const productResolveSchema = z.object({ name: text(160, 2), price: z.number().int().min(0).max(100_000_000), unit: text(20).default('Pcs') }).strict();
 
 export function createCatalogService(db: Database) {
   const outletView = (row: typeof outlets.$inferSelect) => ({
@@ -133,6 +135,36 @@ export function createCatalogService(db: Database) {
       const rows = await db.select().from(products).where(and(isNull(products.deletedAt), eq(products.status, 'ACTIVE'), q ? ilike(products.name, like(q)) : undefined)).orderBy(asc(products.sortOrder), asc(products.name)).limit(200);
       return rows.map(productView);
     },
+
+    /**
+     * Driver types an outlet name that may or may not already exist. Matches by name (scoped to the driver's own
+     * area) and reuses it; otherwise creates a new one immediately active, per Owner decision — Finance/Ops tidy
+     * up duplicates later from Master Data. Audited with a distinct action so admin-created and driver-created
+     * outlets stay distinguishable.
+     */
+    async findOrCreateOutlet(principal: Principal, input: { name: string; address?: string | undefined; region_name?: string | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const { actor, driver } = await requireOwnDriver(tx, principal, 'orders.create.own');
+        const normalized = normalizeName(input.name);
+        const [existing] = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.nameNormalized, normalized), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
+        if (existing) return outletView(existing);
+        const [created] = await tx.insert(outlets).values({ areaId: driver.areaId, name: input.name, nameNormalized: normalized, address: input.address ?? '-', regionName: input.region_name ?? null }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.created_by_driver', entityType: 'outlet', entityId: created!.id, after: { name: input.name, area_id: driver.areaId } });
+        return outletView(created!);
+      });
+    },
+    /** Same "find or create" behaviour as outlets, but products are not area-scoped (matches the existing driverProducts read scope). */
+    async findOrCreateProduct(principal: Principal, input: { name: string; price: number; unit: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const { actor } = await requireOwnDriver(tx, principal, 'orders.create.own');
+        const normalized = normalizeName(input.name);
+        const [existing] = await tx.select().from(products).where(and(eq(products.nameNormalized, normalized), eq(products.status, 'ACTIVE'), isNull(products.deletedAt)));
+        if (existing) return productView(existing);
+        const [created] = await tx.insert(products).values({ name: input.name, nameNormalized: normalized, unit: input.unit, price: input.price }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.product.created_by_driver', entityType: 'product', entityId: created!.id, after: { name: input.name, price: input.price } });
+        return productView(created!);
+      });
+    },
   };
 }
 
@@ -153,4 +185,6 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database, authen
   app.patch('/api/v1/admin/products/:product_id', async (request) => envelope(request, await service.updateProduct(await authenticate(request), id(request.params, 'product_id'), productUpdateSchema.parse(request.body), request.id)));
   app.get('/api/v1/driver/outlets', async (request) => envelope(request, await service.driverOutlets(await authenticate(request), search.parse(request.query).q)));
   app.get('/api/v1/driver/products', async (request) => envelope(request, await service.driverProducts(await authenticate(request), search.parse(request.query).q)));
+  app.post('/api/v1/driver/outlets/resolve', async (request) => envelope(request, await service.findOrCreateOutlet(await authenticate(request), outletResolveSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/products/resolve', async (request) => envelope(request, await service.findOrCreateProduct(await authenticate(request), productResolveSchema.parse(request.body), request.id)));
 }

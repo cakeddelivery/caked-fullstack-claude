@@ -4,7 +4,8 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import type { Principal } from '../auth/service.js';
 import {
-  areaCreateSchema, areaUpdateSchema, chargeUpdateSchema, commissionSetSchema, geofenceSchema, operatingHoursSchema, serviceUpdateSchema, setupChargeCreateSchema, setupChargeListQuery, setupChargeUpdateSchema,
+  areaCreateSchema, areaUpdateSchema, chargeUpdateSchema, commissionSetSchema, geofenceSchema, operatingHoursSchema, quantityTierCreateSchema, quantityTierUpdateSchema, serviceUpdateSchema, setupChargeCreateSchema,
+  setupChargeListQuery, setupChargeUpdateSchema, unitCreateSchema, unitUpdateSchema,
 } from './contracts.js';
 import { createMasterService } from './service.js';
 
@@ -72,6 +73,28 @@ export function registerMasterRoutes(app: FastifyInstance, db: Database, authent
     const principal = await authenticate(request);
     const { code } = z.object({ code: z.enum(['ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP']) }).parse(request.params);
     return envelope(request, await service.updateCharge(principal, code, chargeUpdateSchema.parse(request.body), request.id));
+  });
+
+  app.get('/api/v1/admin/master/units', async (request) => envelope(request, await service.listUnits(await authenticate(request))));
+  app.post('/api/v1/admin/master/units', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = unitCreateSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/admin/master/units', input, 201, () => service.createUnit(principal, input, request.id));
+  });
+  app.patch('/api/v1/admin/master/units/:unit_id', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.updateUnit(principal, id(request.params, 'unit_id'), unitUpdateSchema.parse(request.body), request.id));
+  });
+
+  app.get('/api/v1/admin/master/quantity-tiers', async (request) => envelope(request, await service.listQuantityTiers(await authenticate(request))));
+  app.post('/api/v1/admin/master/quantity-tiers', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = quantityTierCreateSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/admin/master/quantity-tiers', input, 201, () => service.createQuantityTier(principal, input, request.id));
+  });
+  app.patch('/api/v1/admin/master/quantity-tiers/:tier_id', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.updateQuantityTier(principal, id(request.params, 'tier_id'), quantityTierUpdateSchema.parse(request.body), request.id));
   });
 
   return service;

@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, commissionRules, geofenceConfigs, operatingHours, serviceTypes, setupCharges } from '../../db/schema.js';
+import { additionalCharges, areas, commissionRules, geofenceConfigs, operatingHours, serviceQuantityTiers, serviceTypes, serviceUnits, setupCharges } from '../../db/schema.js';
+import { normalizeName } from '../catalog/service.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
@@ -172,6 +173,70 @@ export function createMasterService(db: Database) {
         const [created] = await tx.insert(commissionRules).values({ serviceTypeId: serviceId, percent: String(percent), effectiveStart: now, createdBy: actor.user.id }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.commission.changed', entityType: 'commission_rule', entityId: created!.id, before: { percent: current ? Number(current.percent) : null }, after: { percent } });
         return { id: created!.id, percent, status: created!.status, unchanged: false };
+      });
+    },
+
+    // ---- Service units (Satuan per Layanan, driver order form) ----------------------------------
+    async listUnits(principal: Principal) {
+      await read(principal);
+      const rows = await db.select().from(serviceUnits).where(isNull(serviceUnits.deletedAt)).orderBy(asc(serviceUnits.serviceFamily), asc(serviceUnits.sortOrder), asc(serviceUnits.name));
+      return rows.map((row) => ({ id: row.id, service_family: row.serviceFamily, name: row.name, sort_order: row.sortOrder, status: row.status }));
+    },
+    async createUnit(principal: Principal, input: { service_family: 'MARKETPLACE' | 'DELIVERY' | 'RIDE'; name: string; sort_order: number }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await write(tx, principal);
+        const normalized = normalizeName(input.name);
+        const [duplicate] = await tx.select({ id: serviceUnits.id }).from(serviceUnits).where(and(eq(serviceUnits.serviceFamily, input.service_family), eq(serviceUnits.nameNormalized, normalized), isNull(serviceUnits.deletedAt)));
+        if (duplicate) throw new AppError(409, 'UNIT_NAME_TAKEN', 'Satuan ini sudah ada untuk keluarga layanan tersebut.');
+        const [created] = await tx.insert(serviceUnits).values({ serviceFamily: input.service_family, name: input.name, nameNormalized: normalized, sortOrder: input.sort_order }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.unit.created', entityType: 'service_unit', entityId: created!.id, after: input });
+        return { id: created!.id, service_family: created!.serviceFamily, name: created!.name, sort_order: created!.sortOrder, status: created!.status };
+      });
+    },
+    async updateUnit(principal: Principal, unitId: string, input: { name?: string | undefined; sort_order?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await write(tx, principal);
+        const [row] = await tx.select().from(serviceUnits).where(and(eq(serviceUnits.id, unitId), isNull(serviceUnits.deletedAt))).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Satuan tidak ditemukan.');
+        const next = { name: input.name ?? row.name, sortOrder: input.sort_order ?? row.sortOrder, status: input.status ?? row.status };
+        const normalized = normalizeName(next.name);
+        if (normalized !== row.nameNormalized) {
+          const [clash] = await tx.select({ id: serviceUnits.id }).from(serviceUnits).where(and(eq(serviceUnits.serviceFamily, row.serviceFamily), eq(serviceUnits.nameNormalized, normalized), isNull(serviceUnits.deletedAt)));
+          if (clash) throw new AppError(409, 'UNIT_NAME_TAKEN', 'Satuan ini sudah ada untuk keluarga layanan tersebut.');
+        }
+        const [updated] = await tx.update(serviceUnits).set({ ...next, nameNormalized: normalized, updatedAt: new Date() }).where(eq(serviceUnits.id, unitId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.unit.updated', entityType: 'service_unit', entityId: unitId, ...changed({ name: row.name, sortOrder: row.sortOrder, status: row.status }, next) });
+        return { id: updated!.id, service_family: updated!.serviceFamily, name: updated!.name, sort_order: updated!.sortOrder, status: updated!.status };
+      });
+    },
+
+    // ---- Quantity-based charge tiers (per service, "biaya jumlah order") ------------------------
+    async listQuantityTiers(principal: Principal) {
+      await read(principal);
+      const rows = await db.select().from(serviceQuantityTiers).where(isNull(serviceQuantityTiers.deletedAt)).orderBy(asc(serviceQuantityTiers.serviceCode), asc(serviceQuantityTiers.minQty));
+      return rows.map((row) => ({ id: row.id, service_code: row.serviceCode, min_qty: row.minQty, max_qty: row.maxQty, ratio_percent: Number(row.ratioPercent), status: row.status }));
+    },
+    async createQuantityTier(principal: Principal, input: { service_code: string; min_qty: number; max_qty: number | null; ratio_percent: number }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await write(tx, principal);
+        const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(and(eq(serviceTypes.code, input.service_code), isNull(serviceTypes.deletedAt)));
+        if (!service) throw new AppError(404, 'NOT_FOUND', 'Layanan tidak ditemukan.');
+        if (input.max_qty !== null && input.max_qty < input.min_qty) throw new AppError(422, 'VALIDATION_ERROR', 'Qty sampai harus lebih besar atau sama dengan qty dari.');
+        const [created] = await tx.insert(serviceQuantityTiers).values({ serviceCode: input.service_code, minQty: input.min_qty, maxQty: input.max_qty, ratioPercent: String(input.ratio_percent) }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.created', entityType: 'service_quantity_tier', entityId: created!.id, after: input });
+        return { id: created!.id, service_code: created!.serviceCode, min_qty: created!.minQty, max_qty: created!.maxQty, ratio_percent: Number(created!.ratioPercent), status: created!.status };
+      });
+    },
+    async updateQuantityTier(principal: Principal, tierId: string, input: { min_qty?: number | undefined; max_qty?: number | null | undefined; ratio_percent?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await write(tx, principal);
+        const [row] = await tx.select().from(serviceQuantityTiers).where(and(eq(serviceQuantityTiers.id, tierId), isNull(serviceQuantityTiers.deletedAt))).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Tingkatan tidak ditemukan.');
+        const next = { minQty: input.min_qty ?? row.minQty, maxQty: input.max_qty === undefined ? row.maxQty : input.max_qty, ratioPercent: input.ratio_percent === undefined ? row.ratioPercent : String(input.ratio_percent), status: input.status ?? row.status };
+        if (next.maxQty !== null && next.maxQty < next.minQty) throw new AppError(422, 'VALIDATION_ERROR', 'Qty sampai harus lebih besar atau sama dengan qty dari.');
+        const [updated] = await tx.update(serviceQuantityTiers).set({ ...next, updatedAt: new Date() }).where(eq(serviceQuantityTiers.id, tierId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.updated', entityType: 'service_quantity_tier', entityId: tierId, ...changed({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: row.ratioPercent, status: row.status }, next) });
+        return { id: updated!.id, service_code: updated!.serviceCode, min_qty: updated!.minQty, max_qty: updated!.maxQty, ratio_percent: Number(updated!.ratioPercent), status: updated!.status };
       });
     },
 

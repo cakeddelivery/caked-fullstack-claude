@@ -300,6 +300,41 @@ export const additionalCharges = pgTable('additional_charges', {
   check('additional_charges_amounts_valid', sql`${t.minimumAmount} >= 0 and (${t.ratioPercent} is null or ${t.ratioPercent} between 0 and 100)`),
 ]);
 
+/** Which units (Pcs/Porsi/Box/...) the driver order form offers for a given service family. Owner-managed master data. */
+export const serviceUnits = pgTable('service_units', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  serviceFamily: text('service_family').notNull(),
+  name: text('name').notNull(),
+  nameNormalized: text('name_normalized').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('service_units_family_name_unique').on(t.serviceFamily, t.nameNormalized).where(sql`${t.deletedAt} is null`),
+  check('service_units_family_valid', sql`${t.serviceFamily} in ('MARKETPLACE', 'DELIVERY', 'RIDE')`),
+  check('service_units_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+/**
+ * Extra charge based on how many items are in one order (`order_count`), per service (not per family — Food and
+ * Shop can have different tiers). Ratio applies to the delivery fee rounded UP to the nearest Rp1,000.
+ */
+export const serviceQuantityTiers = pgTable('service_quantity_tiers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  serviceCode: text('service_code').notNull().references(() => serviceTypes.code),
+  minQty: integer('min_qty').notNull(),
+  maxQty: integer('max_qty'),
+  ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  index('service_quantity_tiers_service_index').on(t.serviceCode, t.status),
+  check('service_quantity_tiers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('service_quantity_tiers_range_valid', sql`${t.minQty} >= 0 and (${t.maxQty} is null or ${t.maxQty} >= ${t.minQty})`),
+  check('service_quantity_tiers_ratio_valid', sql`${t.ratioPercent} >= 0 and ${t.ratioPercent} <= 1000`),
+]);
+
 export const commissionRules = pgTable('commission_rules', {
   id: uuid('id').primaryKey().defaultRandom(),
   serviceTypeId: uuid('service_type_id').notNull().references(() => serviceTypes.id),

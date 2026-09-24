@@ -9,13 +9,17 @@ type Area = { id: string; code: string; name: string; status: string };
 type Tariff = { id: string; area_id: string; region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT'; amount: number; status: string };
 type Service = { id: string; code: string; name: string; service_family: string; fare_ratio: number; minimum_fare: number; same_direction_surcharge: number; status: string; commission_percent: number | null };
 type Charge = { id: string; code: string; name: string; calculation: 'RATIO' | 'FIXED'; ratio_percent: number | null; minimum_amount: number; fixed_amount: number | null; threshold_amount: number | null; status: string };
+type Unit = { id: string; service_family: string; name: string; sort_order: number; status: string };
+type QuantityTier = { id: string; service_code: string; min_qty: number; max_qty: number | null; ratio_percent: number; status: string };
+const FAMILY_LABEL: Record<string, string> = { MARKETPLACE: 'Food & Shop', DELIVERY: 'Send', RIDE: 'Bike & Car' };
 type Settings = {
   operating_hours: { opens_at: string; closes_at: string; night_starts_at: string; night_ends_at: string } | null;
   geofence: { name: string; latitude: number; longitude: number; radius_m: number; enforced: boolean } | null;
 };
 
 const TABS = [
-  { id: 'ongkir', label: 'Ongkir' }, { id: 'layanan', label: 'Layanan dan komisi' }, { id: 'biaya', label: 'Biaya tambahan' }, { id: 'operasional', label: 'Jam dan geofence' }, { id: 'area', label: 'Area' },
+  { id: 'ongkir', label: 'Ongkir' }, { id: 'layanan', label: 'Layanan dan komisi' }, { id: 'biaya', label: 'Biaya tambahan' }, { id: 'satuan', label: 'Satuan & Qty Layanan' },
+  { id: 'operasional', label: 'Jam dan geofence' }, { id: 'area', label: 'Area' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -36,6 +40,7 @@ export function renderAdminMaster(host: HTMLElement, app: AppContext): void {
       if (tab === 'ongkir') await renderTariffs(body, canWrite);
       else if (tab === 'layanan') await renderServices(body, canWrite);
       else if (tab === 'biaya') await renderCharges(body, canWrite);
+      else if (tab === 'satuan') await renderUnitsAndTiers(body, canWrite);
       else if (tab === 'operasional') await renderAreaSettings(body, canWrite);
       else await renderAreas(body, canWrite, () => { void show(); });
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void show(); })); }
@@ -163,6 +168,71 @@ async function renderCharges(host: HTMLElement, canWrite: boolean): Promise<void
   mount(host, h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, row.name), h('small', null, describe(row)), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'))),
     canWrite ? button('Ubah', { onClick: () => edit(row) }) : null))));
+}
+
+// ---- Satuan per layanan dan tarif berdasar jumlah order --------------------------------------
+
+async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const [{ data: units }, { data: tiers }, { data: services }] = await Promise.all([
+    get<Unit[]>('admin/master/units'), get<QuantityTier[]>('admin/master/quantity-tiers'), get<Service[]>('admin/service-types'),
+  ]);
+  const reload = () => { void renderUnitsAndTiers(host, canWrite); };
+  const serviceName = (code: string) => services.find((item) => item.code === code)?.name ?? code;
+
+  function addUnit(): void {
+    const family = field({ name: 'service_family', label: 'Keluarga layanan', required: true, options: Object.entries(FAMILY_LABEL).map(([value, label]) => ({ value, label })) });
+    const name = field({ name: 'name', label: 'Nama satuan', required: true, maxlength: 40, hint: 'Contoh: Porsi, Pcs, Box, Karton.' });
+    const sortOrder = field({ name: 'sort_order', label: 'Urutan tampil', type: 'number', min: 0, value: '0' });
+    formDialog({ title: 'Tambah satuan', fields: [family, name, sortOrder], submitLabel: 'Tambah', successMessage: 'Satuan ditambahkan.',
+      onSubmit: async () => { await post('admin/master/units', { service_family: family.value(), name: name.value(), sort_order: Number(sortOrder.value()) || 0 }, { idempotent: true }); reload(); } });
+  }
+  function editUnit(row: Unit): void {
+    const name = field({ name: 'name', label: 'Nama satuan', required: true, maxlength: 40, value: row.name });
+    const sortOrder = field({ name: 'sort_order', label: 'Urutan tampil', type: 'number', min: 0, value: String(row.sort_order) });
+    const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
+    formDialog({ title: 'Ubah satuan · ' + row.name, fields: [name, sortOrder, status], submitLabel: 'Simpan', successMessage: 'Satuan diperbarui.',
+      onSubmit: async () => { await patch('admin/master/units/' + row.id, { name: name.value(), sort_order: Number(sortOrder.value()) || 0, status: status.value() }); reload(); } });
+  }
+  function addTier(): void {
+    const service = field({ name: 'service_code', label: 'Layanan', required: true, options: services.map((item) => ({ value: item.code, label: item.name })) });
+    const minQty = field({ name: 'min_qty', label: 'Qty dari', type: 'number', required: true, min: 0, value: '1' });
+    const maxQty = field({ name: 'max_qty', label: 'Qty sampai (kosongkan jika tak terbatas)', type: 'number', min: 0 });
+    const ratio = field({ name: 'ratio_percent', label: 'Rasio (%) dari ongkir', type: 'number', required: true, min: 0, value: '0', hint: 'Ongkir dibulatkan ke atas kelipatan Rp1.000 dulu, baru dikalikan rasio ini.' });
+    formDialog({ title: 'Tambah tingkatan qty', fields: [service, minQty, maxQty, ratio], submitLabel: 'Tambah', successMessage: 'Tingkatan ditambahkan.',
+      onSubmit: async () => { await post('admin/master/quantity-tiers', { service_code: service.value(), min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()) }, { idempotent: true }); reload(); } });
+  }
+  function editTier(row: QuantityTier): void {
+    const minQty = field({ name: 'min_qty', label: 'Qty dari', type: 'number', required: true, min: 0, value: String(row.min_qty) });
+    const maxQty = field({ name: 'max_qty', label: 'Qty sampai (kosongkan jika tak terbatas)', type: 'number', min: 0, value: row.max_qty === null ? '' : String(row.max_qty) });
+    const ratio = field({ name: 'ratio_percent', label: 'Rasio (%) dari ongkir', type: 'number', required: true, min: 0, value: String(row.ratio_percent) });
+    const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
+    formDialog({ title: 'Ubah tingkatan · ' + serviceName(row.service_code), fields: [minQty, maxQty, ratio, status], submitLabel: 'Simpan', successMessage: 'Tingkatan diperbarui.',
+      onSubmit: async () => { await patch('admin/master/quantity-tiers/' + row.id, { min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()), status: status.value() }); reload(); } });
+  }
+
+  const byFamily = new Map<string, Unit[]>();
+  for (const row of units) byFamily.set(row.service_family, [...(byFamily.get(row.service_family) ?? []), row]);
+  const byService = new Map<string, QuantityTier[]>();
+  for (const row of tiers) byService.set(row.service_code, [...(byService.get(row.service_code) ?? []), row]);
+
+  mount(host, h('div', { class: 'ce-stack' },
+    card('Satuan per keluarga layanan', h('div', { class: 'ce-stack' },
+      ...[...byFamily.entries()].map(([family, rows]) => h('div', null, h('div', { class: 'ce-section-title' }, FAMILY_LABEL[family] ?? family),
+        h('div', { class: 'ce-list' }, rows.map((row) => h('div', { class: 'ce-row-between' },
+          h('span', null, row.name, row.status === 'INACTIVE' ? ' (nonaktif)' : ''),
+          canWrite ? button('Ubah', { onClick: () => editUnit(row) }) : null))))),
+      canWrite ? button('Tambah satuan', { variant: 'primary', icon: 'plus', onClick: addUnit }) : null)),
+    card('Tarif berdasar jumlah order (per layanan)', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Biaya tambahan dihitung dari rasio × ongkir (dibulatkan ke atas kelipatan Rp1.000), berdasarkan jumlah order (qty) pada order tersebut.'),
+      ...(services.length ? services.map((service) => {
+        const rows = byService.get(service.code) ?? [];
+        return h('div', null, h('div', { class: 'ce-section-title' }, service.name),
+          rows.length ? h('div', { class: 'ce-list' }, rows.map((row) => h('div', { class: 'ce-row-between' },
+            h('span', null, 'Qty ' + row.min_qty + '–' + (row.max_qty ?? '∞') + ' · ' + row.ratio_percent + '%' + (row.status === 'INACTIVE' ? ' (nonaktif)' : '')),
+            canWrite ? button('Ubah', { onClick: () => editTier(row) }) : null)))
+            : h('p', { class: 'ce-muted' }, 'Belum ada tingkatan untuk layanan ini.'));
+      }) : [h('p', { class: 'ce-muted' }, 'Belum ada layanan.')]),
+      canWrite ? button('Tambah tingkatan', { variant: 'primary', icon: 'plus', onClick: addTier }) : null))));
 }
 
 // ---- Jam operasional dan geofence -----------------------------------------------------------
