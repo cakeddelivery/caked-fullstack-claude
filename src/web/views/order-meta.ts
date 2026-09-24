@@ -17,3 +17,19 @@ export const STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_U
 
 export const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
 export const PAYMENT_STATUS_LABEL: Record<string, string> = { PENDING: 'Belum dibayar', INSTRUCTION_SENT: 'Instruksi terkirim', SUBMITTED: 'Menunggu verifikasi', VERIFIED: 'Terverifikasi', FAILED: 'Gagal', REFUNDED: 'Dikembalikan' };
+
+/** Same family grouping as the order form's PICKUP_LABEL (driver-order-form.ts) — reused here so the driver's own progress screen names the pickup step after what's actually being picked up. */
+export type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE';
+const PICKUP_WORD: Record<Family, string> = { RIDE: 'Jemput', MARKETPLACE: 'Beli', DELIVERY: 'Ambil' };
+
+export function statusLabel(status: string, family?: Family | null): string {
+  if (family && status === 'GOING_TO_PICKUP') return 'Menuju Alamat ' + PICKUP_WORD[family];
+  if (family && status === 'ARRIVED_PICKUP') return 'Tiba di Alamat ' + PICKUP_WORD[family];
+  return STATUS_LABEL[status] ?? status;
+}
+
+export function nextActionLabel(next: string, family?: Family | null): string {
+  if (family && next === 'GOING_TO_PICKUP') return 'Mulai menuju Alamat ' + PICKUP_WORD[family];
+  if (family && next === 'ARRIVED_PICKUP') return 'Tiba di Alamat ' + PICKUP_WORD[family];
+  return NEXT_ACTION_LABEL[next] ?? next;
+}

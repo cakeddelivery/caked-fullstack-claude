@@ -76,12 +76,12 @@ type Branding = { business_name: string; tagline: string | null; footer_note: st
 
 async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<Branding>('admin/settings/branding');
-  const businessName = field({ name: 'business_name', label: 'Nama usaha di invoice', required: true, maxlength: 80, value: data.business_name });
-  const tagline = field({ name: 'tagline', label: 'Tagline', maxlength: 120, value: data.tagline ?? '' });
-  const footer = field({ name: 'footer_note', label: 'Catatan kaki invoice', multiline: true, maxlength: 400, value: data.footer_note ?? '' });
+  const businessName = field({ name: 'business_name', label: 'Nama usaha di invoice', required: true, maxlength: 80, value: data.business_name, capitalize: true });
+  const tagline = field({ name: 'tagline', label: 'Tagline', maxlength: 120, value: data.tagline ?? '', capitalize: true });
+  const footer = field({ name: 'footer_note', label: 'Catatan kaki invoice', multiline: true, maxlength: 400, value: data.footer_note ?? '', capitalize: true });
   const accounts = [0, 1, 2].map((index) => {
     const row = data.transfer_accounts[index];
-    return { bank: field({ name: 'bank' + index, label: 'Bank ' + (index + 1), maxlength: 60, value: row?.bank ?? '' }), number: field({ name: 'number' + index, label: 'Nomor rekening ' + (index + 1), inputmode: 'numeric', maxlength: 30, value: row?.account_number ?? '' }), holder: field({ name: 'holder' + index, label: 'Atas nama ' + (index + 1), maxlength: 80, value: row?.holder ?? '' }) };
+    return { bank: field({ name: 'bank' + index, label: 'Bank ' + (index + 1), maxlength: 60, value: row?.bank ?? '', capitalize: true }), number: field({ name: 'number' + index, label: 'Nomor rekening ' + (index + 1), inputmode: 'numeric', maxlength: 30, value: row?.account_number ?? '' }), holder: field({ name: 'holder' + index, label: 'Atas nama ' + (index + 1), maxlength: 80, value: row?.holder ?? '', capitalize: true }) };
   });
   const all = [businessName, tagline, footer, ...accounts.flatMap((item) => [item.bank, item.number, item.holder])];
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });

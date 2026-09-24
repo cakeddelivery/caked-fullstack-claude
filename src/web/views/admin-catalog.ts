@@ -21,9 +21,9 @@ const optional = (value: string): string | undefined => (value ? value : undefin
 async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<void> {
   const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
   const area = withValue(field({ name: 'area_id', label: 'Area', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) }), outlet?.area_id ?? areas[0]?.id ?? '');
-  const name = field({ name: 'name', label: 'Nama outlet / toko', required: true, maxlength: 120, value: outlet?.name ?? '' });
+  const name = field({ name: 'name', label: 'Nama outlet / toko', required: true, maxlength: 120, value: outlet?.name ?? '', capitalize: true });
   const family = field({ name: 'service_family', label: 'Jenis usaha', maxlength: 40, value: outlet?.service_family ?? '', placeholder: 'Mis. FOOD, TOKO' });
-  const address = field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, value: outlet?.address ?? '' });
+  const address = field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, value: outlet?.address ?? '', capitalize: true });
   const region = field({ name: 'region_name', label: 'Region ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai sebagai region asal saat driver memilih outlet ini.' });
   const latitude = field({ name: 'latitude', label: 'Latitude', type: 'number', value: outlet?.latitude === null || outlet?.latitude === undefined ? '' : String(outlet.latitude) });
   const longitude = field({ name: 'longitude', label: 'Longitude', type: 'number', value: outlet?.longitude === null || outlet?.longitude === undefined ? '' : String(outlet.longitude) });
@@ -65,14 +65,14 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, row.address), h('small', null, [row.region_name, row.service_family].filter(Boolean).join(' · ') || 'Tanpa region'), row.status === 'ACTIVE' ? null : badge('Nonaktif', 'neutral')),
-          canWrite ? button('Ubah', { icon: 'sliders', onClick: () => { void openOutlet(row, () => { void load(false); }); } }) : null));
+          canWrite ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => { void openOutlet(row, () => { void load(false); }); } }) : null));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, canWrite ? button('Tambah outlet', { variant: 'primary', icon: 'plus', full: true, onClick: () => { void openOutlet(null, () => { void load(false); }); } }) : null, search.root, tabs, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, canWrite ? button('Tambah outlet', { variant: 'primary', size: 'sm', icon: 'plus', full: true, onClick: () => { void openOutlet(null, () => { void load(false); }); } }) : null, search.root, tabs, list, more));
   drawTabs();
   void load(false);
 }
@@ -80,9 +80,9 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
 // ---- Products ---------------------------------------------------------------------------------
 
 function openProduct(product: Product | null, onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama produk', required: true, maxlength: 160, value: product?.name ?? '' });
+  const name = field({ name: 'name', label: 'Nama produk', required: true, maxlength: 160, value: product?.name ?? '', capitalize: true });
   const type = withValue(field({ name: 'product_type', label: 'Jenis', required: true, options: TYPE_OPTIONS }), product?.product_type ?? 'GOODS');
-  const category = field({ name: 'category', label: 'Kategori', maxlength: 60, value: product?.category ?? '' });
+  const category = field({ name: 'category', label: 'Kategori', maxlength: 60, value: product?.category ?? '', capitalize: true });
   const sku = field({ name: 'sku', label: 'SKU', maxlength: 40, value: product?.sku ?? '' });
   const unit = field({ name: 'unit', label: 'Satuan', required: true, maxlength: 20, value: product?.unit ?? 'Pcs' });
   const price = field({ name: 'price', label: 'Harga (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 0, value: product ? String(product.price) : '' });
@@ -125,14 +125,14 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, (TYPE_LABEL[row.product_type] ?? row.product_type) + (row.category ? ' · ' + row.category : '') + ' · per ' + row.unit)),
-          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.price)), canWrite ? button('Ubah', { icon: 'sliders', onClick: () => openProduct(row, () => { void load(false); }) }) : null)));
+          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.price)), canWrite ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openProduct(row, () => { void load(false); }) }) : null)));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, canWrite ? button('Tambah produk', { variant: 'primary', icon: 'plus', full: true, onClick: () => openProduct(null, () => { void load(false); }) }) : null, search.root, tabs, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, canWrite ? button('Tambah produk', { variant: 'primary', size: 'sm', icon: 'plus', full: true, onClick: () => openProduct(null, () => { void load(false); }) }) : null, search.root, tabs, list, more));
   drawTabs();
   void load(false);
 }

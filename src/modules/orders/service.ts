@@ -389,8 +389,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const events = await store.select({ id: orderEvents.id, event_type: orderEvents.eventType, from_status: orderEvents.fromStatus, to_status: orderEvents.toStatus, actor_type: orderEvents.actorType, occurred_at: orderEvents.occurredAt, metadata: orderEvents.metadata })
       .from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
     const [payment] = await store.select({ status: payments.status, method: payments.method, proof_file_id: payments.proofAssetId, claim_status: payments.claimStatus }).from(payments).where(eq(payments.orderId, order.id));
+    const [service] = await store.select({ service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
     const base = summary(order, invoice ? { number: invoice.invoiceNumber, status: invoice.status } : null);
     const shaped = includeCommission ? base : adminShape(base, false);
-    return { ...shaped, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    return { ...shaped, service_family: service?.service_family ?? null, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

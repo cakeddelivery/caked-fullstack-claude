@@ -6,11 +6,11 @@ import { authImage, compressImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { readPosition, type Position } from './attendance-dialog.js';
-import { NEXT_ACTION_LABEL, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './order-meta.js';
+import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
 import { shareLinkRow } from './order-share.js';
 
 type Detail = {
-  id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string;
+  id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { address: string; region_name: string | null; notes: string | null }; destination: { address: string; region_name: string | null; notes: string | null };
   item_description: string | null; notes: string | null; payment_method: string; payment_status: string; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null;
@@ -18,6 +18,17 @@ type Detail = {
   payment: { proof_file_id: string | null; claim_status: string } | null;
 };
 type Reason = { code: string; label: string; fee_percent: number };
+
+/** PICKED_UP and COMPLETED are the only steps that ever show a dialog (they collect an evidence photo); everything else auto-advances on tap. RIDE orders have nothing to photograph at pickup, so PICKED_UP auto-advances for them too. */
+function needsPhotoDialog(next: string, family: Family | null): boolean {
+  if (next === 'COMPLETED') return true;
+  if (next === 'PICKED_UP') return family !== 'RIDE';
+  return false;
+}
+
+function pickupPhotoLabel(family: Family | null): string {
+  return family === 'MARKETPLACE' ? 'Foto Nota' : 'Foto Bukti Pengambilan';
+}
 
 /** GPS is supporting evidence only (AGENTS.md §5.4): never block a progress step waiting for it. */
 async function tryPosition(): Promise<Position | null> {
@@ -37,9 +48,19 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Order tidak dapat dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)), button('Kembali', { onClick: () => navigate('/riwayat') })); }
   }
 
+  async function submitProgress(order: Detail, next: string, photo = ''): Promise<void> {
+    const position = await tryPosition();
+    await post('driver/orders/' + order.id + '/progress', {
+      progress_type: next, expected_version: order.state_version,
+      ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
+    }, { idempotent: true, timeoutMs: 45_000 });
+    toast(next === 'COMPLETED' ? 'Pesanan selesai. Invoice difinalisasi.' : 'Progress diperbarui.', 'success');
+    await load();
+  }
+
+  /** Only PICKED_UP (non-RIDE) and COMPLETED show a dialog, and it now holds nothing but the evidence photo — no notes field, per Owner request. */
   function openProgress(order: Detail, next: string): void {
-    const wantsPhoto = next === 'PICKED_UP' || next === 'COMPLETED';
-    const note = field({ name: 'note', label: 'Catatan (opsional)', multiline: true, maxlength: 500 });
+    const photoLabel = next === 'COMPLETED' ? 'Foto serah terima (opsional)' : pickupPhotoLabel(order.service_family);
     let photo = '';
     const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'evidence-input' });
     const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau foto', hidden: true });
@@ -48,26 +69,19 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!file) return;
       void compressImage(file, 1280, 420_000).then((dataUrl) => { photo = dataUrl; preview.src = dataUrl; preview.hidden = false; }, (error: unknown) => { picker.value = ''; toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'); });
     });
-    const confirm = button(NEXT_ACTION_LABEL[next] ?? 'Lanjutkan', { variant: 'primary', icon: 'check', full: true });
+    const confirm = button(nextActionLabel(next, order.service_family), { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
-      title: NEXT_ACTION_LABEL[next] ?? 'Lanjutkan progress', variant: 'sheet',
+      title: nextActionLabel(next, order.service_family), variant: 'sheet',
       body: [
         h('p', { class: 'ce-muted' }, next === 'COMPLETED' ? 'Pastikan pesanan sudah diterima pelanggan dan pembayaran sudah sesuai.' : 'Progress diubah manual oleh Anda. GPS hanya menjadi data pendukung.'),
-        note.root,
-        wantsPhoto ? h('div', { class: 'ce-field' }, h('label', { for: 'evidence-input' }, next === 'PICKED_UP' ? 'Foto pickup (opsional)' : 'Foto serah terima (opsional)'), picker, preview) : null,
+        h('div', { class: 'ce-field' }, h('label', { for: 'evidence-input' }, photoLabel), picker, preview),
       ],
       footer: confirm,
     });
     confirm.addEventListener('click', () => {
       void withBusy(confirm, async () => {
-        const position = await tryPosition();
-        await post('driver/orders/' + order.id + '/progress', {
-          progress_type: next, expected_version: order.state_version, ...(note.value() ? { note: note.value() } : {}),
-          ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
-        }, { idempotent: true, timeoutMs: 45_000 });
-        toast(next === 'COMPLETED' ? 'Pesanan selesai. Invoice difinalisasi.' : 'Progress diperbarui.', 'success');
+        await submitProgress(order, next, photo);
         dialog.close();
-        await load();
       });
     });
   }
@@ -103,7 +117,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : index < currentIndex || order.status === 'COMPLETED' ? 'done' : index === currentIndex ? 'current' : 'idle';
       return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
         h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-        h('div', null, h('strong', null, STATUS_LABEL[step] ?? step), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
+        h('div', null, h('strong', null, statusLabel(step, order.service_family)), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
     }));
   }
 
@@ -120,11 +134,14 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     } });
 
     const actionBar = terminal ? null : h('div', { class: 'ce-sticky-action' },
-      next ? button(NEXT_ACTION_LABEL[next] ?? 'Lanjutkan', { variant: 'primary', large: true, full: true, icon: 'progress', onClick: () => openProgress(order, next) }) : null,
+      next ? button(nextActionLabel(next, order.service_family), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
+        if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
+        else void withBusy(target, () => submitProgress(order, next));
+      } }) : null,
       button('Batalkan order', { variant: 'ghost', icon: 'cross', onClick: () => openCancel(order) }));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => navigate('/riwayat') }), badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
       h('h1', { class: 'ce-page-title' }, order.order_code),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya pembatalan', rupiah(order.cancellation_fee)]])) : null,
       card('Progress', stepper(order)),

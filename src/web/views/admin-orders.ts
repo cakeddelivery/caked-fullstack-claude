@@ -43,11 +43,11 @@ function openCancel(orderId: string, code: string, onDone: () => void): void {
 
 /** Corrects text fields only; prices, driver and status stay untouched. */
 function openCorrection(detail: { id: string; order_code: string; customer_name: string; pickup: { address: string }; destination: { address: string }; item_description: string | null; notes: string | null }, onDone: () => void): void {
-  const name = field({ name: 'customer_name', label: 'Nama pelanggan', maxlength: 120, value: detail.customer_name });
-  const pickup = field({ name: 'pickup_address', label: 'Alamat jemput', multiline: true, maxlength: 500, value: detail.pickup.address });
-  const destination = field({ name: 'destination_address', label: 'Alamat tujuan', multiline: true, maxlength: 500, value: detail.destination.address });
-  const item = field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000, value: detail.item_description ?? '' });
-  const notes = field({ name: 'notes', label: 'Catatan', multiline: true, maxlength: 1000, value: detail.notes ?? '' });
+  const name = field({ name: 'customer_name', label: 'Nama pelanggan', maxlength: 120, value: detail.customer_name, capitalize: true });
+  const pickup = field({ name: 'pickup_address', label: 'Alamat jemput', multiline: true, maxlength: 500, value: detail.pickup.address, capitalize: true });
+  const destination = field({ name: 'destination_address', label: 'Alamat tujuan', multiline: true, maxlength: 500, value: detail.destination.address, capitalize: true });
+  const item = field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000, value: detail.item_description ?? '', capitalize: true });
+  const notes = field({ name: 'notes', label: 'Catatan', multiline: true, maxlength: 1000, value: detail.notes ?? '', capitalize: true });
   const reason = field({ name: 'reason', label: 'Alasan koreksi', required: true, maxlength: 300, minlength: 3 });
   formDialog({
     title: 'Koreksi ' + detail.order_code, fields: [name, pickup, destination, item, notes, reason], submitLabel: 'Simpan koreksi', successMessage: 'Koreksi tersimpan dan tercatat di riwayat order.',
@@ -121,7 +121,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
           h('div', null, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.driver_name ?? 'Tanpa driver')), h('small', null, row.destination.address),
             h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
             h('strong', { class: 'ce-money' }, rupiah(row.total_amount))),
-          button('Detail', { icon: 'eye', onClick: () => openOrder(row, app, () => { void load(false); }) })));
+          button('Detail', { size: 'sm', icon: 'eye', onClick: () => openOrder(row, app, () => { void load(false); }) })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;

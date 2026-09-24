@@ -29,7 +29,7 @@ function ratingCard(): HTMLElement {
       row('Performa', data.performance, data.counts.on_bid_days + ' hari ON BID · ' + data.counts.completed_orders + ' order selesai · ' + data.counts.reward_days + ' hari reward'),
       row('Profesionalitas', data.professional, 'Absensi lengkap dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
   }, (error: unknown) => mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Rating tidak dapat dimuat.')));
-  return card('Rating saya', body);
+  return card('Rating saya', body, { collapsible: true });
 }
 
 /** Profile screen: data is read-only here; edits go through an admin-verified change request. */
@@ -52,13 +52,13 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
           ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Wilayah', data.region_name ?? '—'], ['Alamat', data.address_text ?? '—'],
           ['Bergabung', dateOnly(data.joined_at)], ['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Aktif' : 'Tidak aktif'],
           ['Rekening', data.bank_name ? data.bank_name + ' ' + (data.bank_account_masked ?? '') : '—'],
-        ])),
-        card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const))),
+        ]), { collapsible: true, open: true }),
+        card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const)), { collapsible: true }),
         card('Dokumen', [
           keyValues(data.documents.filter((doc) => doc.expires_on).map((doc) => [(DOC_LABEL[doc.type] ?? doc.type) + ' berlaku sampai', dateOnly(doc.expires_on)] as const)),
           h('div', { class: 'ce-doc-grid' }, data.documents.map((doc) => authImage(doc.file_id, DOC_LABEL[doc.type] ?? doc.type))),
           h('p', { class: 'ce-muted' }, icon('shield', { size: 14 }), ' Perubahan data dan dokumen diverifikasi admin Cak Ed sebelum berlaku.'),
-        ]),
+        ], { collapsible: true }),
         changeRequestsCard(data, () => renderDriverProfile(host, app)),
         ratingCard(),
       );

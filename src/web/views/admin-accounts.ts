@@ -14,9 +14,9 @@ const SOURCE_LABEL: Record<string, string> = {
 };
 
 function openAccountDialog(onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama rekening', required: true, placeholder: 'mis. BRI CV Pradipta' });
+  const name = field({ name: 'name', label: 'Nama rekening', required: true, placeholder: 'mis. BRI CV Pradipta', capitalize: true });
   const type = field({ name: 'type', label: 'Tipe', required: true, options: [{ value: 'SALDO', label: 'Saldo (kas perusahaan)' }, { value: 'PASS_THROUGH', label: 'Klaim TF (pass-through)' }] });
-  const bankName = field({ name: 'bank_name', label: 'Nama bank', placeholder: 'mis. BRI' });
+  const bankName = field({ name: 'bank_name', label: 'Nama bank', placeholder: 'mis. BRI', capitalize: true });
   const accountNumber = field({ name: 'account_number', label: 'Nomor rekening' });
   const openingBalance = field({ name: 'opening_balance', label: 'Saldo awal (Rp)', type: 'number', min: 0, value: '0' });
   formDialog({
@@ -30,8 +30,8 @@ function openAccountDialog(onSaved: () => void): void {
 }
 
 function openEditDialog(account: Account, onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama rekening', required: true, value: account.name });
-  const bankName = field({ name: 'bank_name', label: 'Nama bank', value: account.bank_name ?? '' });
+  const name = field({ name: 'name', label: 'Nama rekening', required: true, value: account.name, capitalize: true });
+  const bankName = field({ name: 'bank_name', label: 'Nama bank', value: account.bank_name ?? '', capitalize: true });
   const accountNumber = field({ name: 'account_number', label: 'Nomor rekening', value: account.account_number ?? '' });
   const openingBalance = field({ name: 'opening_balance', label: 'Saldo awal (Rp)', type: 'number', min: 0, value: String(account.opening_balance) });
   const status = field({ name: 'status', label: 'Status', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] });

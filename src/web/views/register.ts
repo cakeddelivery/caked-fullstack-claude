@@ -25,7 +25,7 @@ export function photoField(name: string, label: string, options: { required?: bo
       (error: unknown) => { input.value = ''; errorNode.textContent = error instanceof Error ? error.message : 'Foto tidak dapat diproses.'; },
     );
   });
-  const root = h('div', { class: 'ce-field' }, h('label', { for: id }, label, options.required ? h('span', { class: 'ce-required' }, ' (wajib)') : null), input, preview, h('small', { id: id + '-hint', class: 'ce-hint' }, options.hint), errorNode);
+  const root = h('div', { class: 'ce-field' }, h('label', { for: id }, label, options.required ? h('span', { class: 'ce-required' }, ' *') : null), input, preview, h('small', { id: id + '-hint', class: 'ce-hint' }, options.hint), errorNode);
   return { root, input, name, value: () => dataUrl, setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
 }
 
@@ -47,21 +47,21 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
   const idempotencyKey = crypto.randomUUID();
 
   const text = {
-    full_name: field({ name: 'full_name', label: 'Nama lengkap', required: true, autocomplete: 'name', maxlength: 120 }),
+    full_name: field({ name: 'full_name', label: 'Nama lengkap', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
     whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor ini dipakai untuk masuk dengan kode OTP.' }),
     email: field({ name: 'email', label: 'Email', type: 'email', autocomplete: 'email', hint: 'Opsional.' }),
     nik: field({ name: 'nik', label: 'NIK (16 digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
     gender: field({ name: 'gender', label: 'Jenis kelamin', required: true, options: GENDER }),
     birth_date: field({ name: 'birth_date', label: 'Tanggal lahir', type: 'date', required: true }),
     education: field({ name: 'education', label: 'Pendidikan terakhir', options: EDUCATION, hint: 'Opsional.' }),
-    address_text: field({ name: 'address_text', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500 }),
-    region_name: field({ name: 'region_name', label: 'Kecamatan / wilayah domisili', required: true, maxlength: 120 }),
-    vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek dan tipe motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125' }),
+    address_text: field({ name: 'address_text', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Kecamatan / wilayah domisili', required: true, maxlength: 120, capitalize: true }),
+    vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek dan tipe motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125', capitalize: true }),
     plate_number: field({ name: 'plate_number', label: 'Nomor plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
     vehicle_year: field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', inputmode: 'numeric', min: 1990, hint: 'Opsional.' }),
     sim_expires_on: field({ name: 'sim_expires_on', label: 'Masa berlaku SIM', type: 'date', required: true }),
     stnk_expires_on: field({ name: 'stnk_expires_on', label: 'Masa berlaku STNK', type: 'date', required: true }),
-    bank_name: field({ name: 'bank_name', label: 'Nama bank', maxlength: 80, hint: 'Opsional, diisi bersama nomor rekening.' }),
+    bank_name: field({ name: 'bank_name', label: 'Nama bank', maxlength: 80, hint: 'Opsional, diisi bersama nomor rekening.', capitalize: true }),
     bank_account_number: field({ name: 'bank_account_number', label: 'Nomor rekening', inputmode: 'numeric', maxlength: 30 }),
   };
   const photos = {

@@ -11,14 +11,14 @@ export function badge(label: string, tone: Tone, iconName?: IconName): HTMLEleme
   return h('span', { class: 'ce-badge ce-tone-' + tone }, icon(iconName ?? TONE_ICON[tone], { size: 14 }), label);
 }
 
-type ButtonOptions = { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; icon?: IconName; type?: 'button' | 'submit'; full?: boolean; large?: boolean; onClick?: (event: MouseEvent, button: HTMLButtonElement) => void; label?: string };
+type ButtonOptions = { variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; icon?: IconName; type?: 'button' | 'submit'; full?: boolean; large?: boolean; size?: 'sm'; onClick?: (event: MouseEvent, button: HTMLButtonElement) => void; label?: string };
 
 export function button(content: Child, options: ButtonOptions = {}): HTMLButtonElement {
   const node = h(
     'button',
     {
       type: options.type ?? 'button',
-      class: ['ce-btn', 'ce-btn-' + (options.variant ?? 'secondary'), options.full ? 'ce-btn-full' : '', options.large ? 'ce-btn-lg' : ''].filter(Boolean).join(' '),
+      class: ['ce-btn', 'ce-btn-' + (options.variant ?? 'secondary'), options.full ? 'ce-btn-full' : '', options.large ? 'ce-btn-lg' : '', options.size === 'sm' ? 'ce-btn-sm' : ''].filter(Boolean).join(' '),
       'aria-label': options.label,
     },
     options.icon ? icon(options.icon, { size: 18 }) : null,
@@ -114,7 +114,21 @@ export type FieldOptions = {
   options?: readonly { value: string; label: string }[];
   /** Renders `options` as a row of tap-friendly buttons instead of a dropdown. Best for 5 or fewer choices. */
   buttons?: boolean;
+  /** Capitalizes the first letter of every word on blur, so free-text entries stay consistent without the user having to do it themselves. */
+  capitalize?: boolean;
 };
+
+/** Applies title-case on blur only (not on every keystroke) so the cursor never jumps mid-typing. */
+export function capitalizeWords(value: string): string {
+  return value.replace(/\S+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));
+}
+
+function capitalizeOnBlur(input: HTMLInputElement | HTMLTextAreaElement): void {
+  input.addEventListener('blur', () => {
+    const capped = capitalizeWords(input.value);
+    if (capped !== input.value) input.value = capped;
+  });
+}
 export type Field = { root: HTMLElement; input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; name: string; value(): string; setError(message: string | null): void };
 
 export function field(options: FieldOptions): Field {
@@ -151,13 +165,14 @@ export function field(options: FieldOptions): Field {
   }
   if (options.value !== undefined) input.value = options.value;
   if (buttonGroup) for (const node of Array.from(buttonGroup.children)) node.setAttribute('aria-pressed', String((node as HTMLElement).dataset.value === input.value));
+  if (options.capitalize && (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) capitalizeOnBlur(input);
   const describedBy = [options.hint ? hintId : '', errorId].filter(Boolean).join(' ');
   input.setAttribute('aria-describedby', describedBy);
   const error = h('small', { id: errorId, class: 'ce-field-error' });
   const root = h(
     'div',
     { class: 'ce-field' },
-    h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' (wajib)') : null),
+    h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' *') : null),
     buttonGroup ?? input,
     buttonGroup ? input : null,
     options.hint ? h('small', { id: hintId, class: 'ce-hint' }, options.hint) : null,
@@ -196,7 +211,15 @@ export function clearIssues(fields: readonly Field[]): void { for (const item of
 
 // ---- Layout pieces ----------------------------------------------------------------------
 
-export function card(title: Child, body: Child, options: { action?: Child; footer?: Child; className?: string } = {}): HTMLElement {
+export function card(title: Child, body: Child, options: { action?: Child; footer?: Child; className?: string; collapsible?: boolean; open?: boolean } = {}): HTMLElement {
+  if (options.collapsible) {
+    return h(
+      'details', { class: 'ce-fold ce-fold-card ' + (options.className ?? ''), open: options.open },
+      h('summary', null, title),
+      h('div', { class: 'ce-card-body' }, body),
+      options.footer ? h('footer', { class: 'ce-card-foot' }, options.footer) : null,
+    );
+  }
   return h(
     'section', { class: 'ce-card ' + (options.className ?? '') },
     title || options.action ? h('header', { class: 'ce-card-head' }, h('h3', null, title), options.action ?? null) : null,

@@ -1,5 +1,5 @@
 import { get, post, type ApiError } from './ui/api.js';
-import { badge, button, card, confirmDialog, errorState, keyValues, progressBar, skeleton, toast, withBusy } from './ui/components.js';
+import { badge, button, capitalizeWords, card, confirmDialog, errorState, keyValues, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
@@ -107,15 +107,16 @@ function rewardCard(view: View): HTMLElement | null {
     progress ? h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' pesanan selesai') : null,
     claim,
     reward.claimed ? h('div', { class: 'ce-inline-notice' }, 'Reward ' + rupiah(reward.claimed.amount) + ' sudah diklaim dan dipakai otomatis pada pesanan Anda berikutnya.') : null,
-  ]);
+  ], { collapsible: true });
 }
 
 function ratingCard(view: View): HTMLElement | null {
-  if (view.rating.score !== null) return card('Penilaian Anda', h('p', null, '★'.repeat(view.rating.score) + '☆'.repeat(5 - view.rating.score) + ' · terima kasih atas penilaiannya.'));
+  if (view.rating.score !== null) return card('Penilaian Anda', h('p', null, '★'.repeat(view.rating.score) + '☆'.repeat(5 - view.rating.score) + ' · terima kasih atas penilaiannya.'), { collapsible: true });
   if (!view.rating.can_rate) return null;
   let score = 0;
   const stars = h('div', { class: 'ce-stars', role: 'radiogroup', 'aria-label': 'Beri bintang' });
   const review = h('textarea', { class: 'ce-review', rows: 3, maxlength: 500, placeholder: 'Tulis ulasan singkat (opsional)', 'aria-label': 'Ulasan' });
+  review.addEventListener('blur', () => { const capped = capitalizeWords(review.value); if (capped !== review.value) review.value = capped; });
   const submit = button('Kirim penilaian', { variant: 'primary', full: true });
   submit.disabled = true;
   const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); } }, icon('star', { size: 28, filled: value <= score }))));
@@ -123,14 +124,14 @@ function ratingCard(view: View): HTMLElement | null {
   submit.addEventListener('click', () => {
     void withBusy(submit, async () => { await post(api('/rating'), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}) }, { anonymous: true }); toast('Terima kasih atas penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
   });
-  return card('Beri penilaian driver', [stars, review, submit]);
+  return card('Beri penilaian driver', [stars, review, submit], { collapsible: true, open: true });
 }
 
 /** Where to send the money for transfer orders that are not verified yet. */
 function transferCard(view: View): HTMLElement | null {
   const accounts = branding?.transfer_accounts ?? [];
   if (view.payment.method !== 'BANK_TRANSFER' || view.payment.status === 'VERIFIED' || !accounts.length || !view.invoice) return null;
-  return card('Pembayaran transfer', h('div', { class: 'ce-stack' }, accounts.map((account) => h('div', { class: 'ce-stack' }, h('strong', null, account.bank + ' · ' + account.account_number), h('small', null, 'a.n. ' + account.holder)))));
+  return card('Pembayaran transfer', h('div', { class: 'ce-stack' }, accounts.map((account) => h('div', { class: 'ce-stack' }, h('strong', null, account.bank + ' · ' + account.account_number), h('small', null, 'a.n. ' + account.holder)))), { collapsible: true, open: true });
 }
 
 function render(view: View): void {
@@ -147,12 +148,12 @@ function render(view: View): void {
       timeline(view),
       view.driver ? h('p', { class: 'ce-muted' }, icon('user', { size: 14 }), ' Driver: ' + view.driver.name + (view.driver.vehicle ? ' · ' + view.driver.vehicle : '')) : null,
     ], { action: button('Muat ulang', { variant: 'ghost', icon: 'refresh', onClick: () => { void load(); } }) }),
-    card('Rincian pengiriman', keyValues([['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—']])),
+    card('Rincian pengiriman', keyValues([['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—']]), { collapsible: true }),
     invoice ? card('Rincian tagihan', [
       keyValues([...invoice.lines.map((line) => [line.label, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount)] as const), ['Total', rupiah(invoice.total_amount)]]),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
       button('Unduh invoice (JPG)', { icon: 'upload', full: true, onClick: () => downloadInvoice(view) }),
-    ]) : null,
+    ], { collapsible: true, open: true }) : null,
     transferCard(view),
     rewardCard(view),
     ratingCard(view),

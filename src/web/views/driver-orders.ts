@@ -12,13 +12,14 @@ export type OrderRow = {
 };
 
 export function orderCard(row: OrderRow, open: (id: string) => void): HTMLElement {
-  return h('article', { class: 'ce-list-item ce-order-card' },
+  return h('article', { class: 'ce-list-item ce-order-card ce-tappable-row', role: 'button', tabindex: '0', onClick: () => open(row.id),
+      onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(row.id); } } },
     h('div', null,
       h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package')),
       h('span', null, row.customer_name),
       h('small', null, row.destination.address),
       h('small', null, PAYMENT_LABEL[row.payment_method] ?? row.payment_method + ' · ' + dateTime(row.created_at)),
-      h('div', { class: 'ce-row-between' }, h('strong', { class: 'ce-money' }, rupiah(row.total_amount)), button(row.next_progress ? 'Lanjutkan' : 'Lihat', { variant: row.next_progress ? 'primary' : 'secondary', icon: 'chevron', onClick: () => open(row.id) }))));
+      h('div', { class: 'ce-row-between' }, h('strong', { class: 'ce-money' }, rupiah(row.total_amount)), button(row.next_progress ? 'Lanjutkan' : 'Lihat', { variant: row.next_progress ? 'primary' : 'secondary', icon: 'chevron', onClick: (event) => { event.stopPropagation(); open(row.id); } }))));
 }
 
 /** "Riwayat" tab of the legacy app: active orders first, finished ones behind a tab. */

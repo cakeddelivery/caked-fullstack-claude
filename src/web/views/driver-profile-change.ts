@@ -16,11 +16,11 @@ const STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label
 export function openProfileChange(profile: ProfileForChange, onDone: () => void): void {
   const vehicle = profile.vehicles[0];
   const email = field({ name: 'email', label: 'Email', type: 'email', maxlength: 160, value: profile.email ?? '', autocomplete: 'email' });
-  const address = field({ name: 'address_text', label: 'Alamat', multiline: true, maxlength: 500, value: profile.address_text ?? '' });
-  const region = field({ name: 'region_name', label: 'Wilayah', maxlength: 120, value: profile.region_name ?? '' });
-  const bankName = field({ name: 'bank_name', label: 'Nama bank', maxlength: 80, value: profile.bank_name ?? '', hint: 'Isi nama bank dan nomor rekening bersamaan bila ingin mengganti rekening.' });
+  const address = field({ name: 'address_text', label: 'Alamat', multiline: true, maxlength: 500, value: profile.address_text ?? '', capitalize: true });
+  const region = field({ name: 'region_name', label: 'Wilayah', maxlength: 120, value: profile.region_name ?? '', capitalize: true });
+  const bankName = field({ name: 'bank_name', label: 'Nama bank', maxlength: 80, value: profile.bank_name ?? '', hint: 'Isi nama bank dan nomor rekening bersamaan bila ingin mengganti rekening.', capitalize: true });
   const bankNumber = field({ name: 'bank_account_number', label: 'Nomor rekening baru', inputmode: 'numeric', maxlength: 30, placeholder: 'Kosongkan bila tidak diganti' });
-  const brand = field({ name: 'vehicle_brand_model', label: 'Merk / tipe motor', maxlength: 120, value: vehicle?.brand_model ?? '' });
+  const brand = field({ name: 'vehicle_brand_model', label: 'Merk / tipe motor', maxlength: 120, value: vehicle?.brand_model ?? '', capitalize: true });
   const plate = field({ name: 'plate_number', label: 'Nomor plat', maxlength: 12, value: vehicle?.plate_number ?? '' });
   const year = field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', inputmode: 'numeric', min: 1990, value: vehicle?.manufacture_year ? String(vehicle.manufacture_year) : '' });
   const simPhoto = photoField('sim_photo', 'Foto SIM baru', { hint: 'Unggah bila SIM diperbarui.' });
@@ -55,7 +55,7 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
 /** Pending request banner plus history, shown on the profile screen. */
 export function changeRequestsCard(profile: ProfileForChange, onChanged: () => void): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(2));
-  const container = card('Perubahan data', body);
+  const container = card('Perubahan data', body, { collapsible: true });
   void (async () => {
     try {
       const { data } = await get<Change[]>('driver/profile-changes?limit=5');

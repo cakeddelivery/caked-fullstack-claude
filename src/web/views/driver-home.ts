@@ -101,7 +101,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
           h('small', null, driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : '')))),
       h('div', { class: 'ce-hero-stats' },
         h('span', null, icon('check', { size: 14 }), driver.completed_order_count + ' order selesai'),
-        h('span', null, icon('star', { size: 14 }), score === null ? 'Belum ada rating' : score.toFixed(1) + '/5 rating')),
+        h('button', { type: 'button', class: 'ce-hero-stat-link', onClick: () => navigate('/profil') }, icon('star', { size: 14 }), score === null ? 'Belum ada rating' : score.toFixed(1) + '/5 rating')),
       // Merged status card (DESIGN_SYSTEM feedback, 23 Sep 2026): toggle + location note + badge in one compact block, replacing four separate rows.
       h('div', { class: 'ce-hero-panel' },
         h('div', { class: 'ce-hero-switch' },

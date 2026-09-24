@@ -13,12 +13,12 @@ const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').t
 /** Manual bookkeeping for company overhead (gaji, sewa, dll.) — nothing else in the system tracks it, and Laba Rugi/Neraca/Arus Kas depend on it. */
 export function renderAdminExpenses(host: HTMLElement, _app: AppContext): void {
   const list = h('div', { class: 'ce-list' });
-  const categoryField = field({ name: 'category', label: 'Kategori', required: true, placeholder: 'Pilih atau ketik kategori' });
+  const categoryField = field({ name: 'category', label: 'Kategori', required: true, placeholder: 'Pilih atau ketik kategori', capitalize: true });
   categoryField.input.setAttribute('list', 'expense-categories');
   const datalist = h('datalist', { id: 'expense-categories' }, CATEGORIES.map((c) => h('option', { value: c })));
   const amountField = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
   const dateField = field({ name: 'expense_date', label: 'Tanggal', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
-  const descriptionField = field({ name: 'description', label: 'Deskripsi (opsional)', multiline: true });
+  const descriptionField = field({ name: 'description', label: 'Deskripsi (opsional)', multiline: true, capitalize: true });
 
   const submit = button('Simpan biaya', {
     variant: 'primary',

@@ -79,7 +79,7 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
   function addTariff(): void {
     const area = field({ name: 'area_id', label: 'Area', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
     if (areas.length === 1) area.input.value = areas[0]!.id;
-    const name = field({ name: 'region_name', label: 'Nama region tujuan', required: true, maxlength: 120, hint: 'Contoh: Lamongan Kota. Penulisan huruf besar/kecil dan tanda baca tidak membedakan region.' });
+    const name = field({ name: 'region_name', label: 'Nama region tujuan', required: true, maxlength: 120, hint: 'Contoh: Lamongan Kota. Penulisan huruf besar/kecil dan tanda baca tidak membedakan region.', capitalize: true });
     const kind = field({ name: 'tariff_type', label: 'Tipe tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }] });
     const amount = field({ name: 'amount', label: 'Ongkir dasar (Rp)', type: 'number', min: 1, required: true });
     formDialog({ title: 'Tambah tarif ongkir', fields: [area, name, kind, amount], submitLabel: 'Tambah tarif', successMessage: 'Tarif ditambahkan.',
@@ -99,7 +99,7 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.region_name), h('div', { class: 'ce-badges' }, badge(tariffLabel(row.tariff_type), row.tariff_type === 'LAMKOT' ? 'brand' : 'info', 'route')), h('small', null, 'Ongkir dasar ' + rupiah(row.amount))),
-          canWrite ? h('div', { class: 'ce-actions' }, button('Ubah', { onClick: () => editTariff(row) }), button(row.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { variant: row.status === 'ACTIVE' ? 'danger' : 'secondary', onClick: (_event, target) => { void toggleTariff(row, target); } })) : null));
+          canWrite ? h('div', { class: 'ce-actions' }, button('Ubah', { size: 'sm', onClick: () => editTariff(row) }), button(row.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { size: 'sm', variant: row.status === 'ACTIVE' ? 'danger' : 'secondary', onClick: (_event, target) => { void toggleTariff(row, target); } })) : null));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -107,7 +107,7 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, canWrite ? button('Tambah tarif', { variant: 'primary', icon: 'plus', onClick: addTariff }) : null, h('div', { class: 'ce-filter-row' }, search.root, type.root), statusTabs, list, more);
+  mount(host, canWrite ? button('Tambah tarif', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addTariff }) : null, h('div', { class: 'ce-filter-row' }, search.root, type.root), statusTabs, list, more);
   drawStatus();
   await load(false);
 }
@@ -119,7 +119,7 @@ async function renderServices(host: HTMLElement, canWrite: boolean): Promise<voi
   const reload = () => { void renderServices(host, canWrite); };
 
   function edit(row: Service): void {
-    const name = field({ name: 'name', label: 'Nama layanan', required: true, maxlength: 80, value: row.name });
+    const name = field({ name: 'name', label: 'Nama layanan', required: true, maxlength: 80, value: row.name, capitalize: true });
     const ratio = field({ name: 'fare_ratio', label: 'Pengali tarif', type: 'number', required: true, min: 0.1, max: 10, hint: 'Ongkir = tarif dasar × pengali (1 = tanpa perubahan).', value: String(row.fare_ratio) });
     const minimum = field({ name: 'minimum_fare', label: 'Ongkir minimum (Rp)', type: 'number', required: true, min: 0, value: String(row.minimum_fare) });
     const surcharge = field({ name: 'same_direction_surcharge', label: 'Tambahan rute SEJALAN (Rp)', type: 'number', required: true, min: 0, hint: 'Berlaku hanya untuk tarif NO LAMKOT rute SEJALAN.', value: String(row.same_direction_surcharge) });
@@ -135,7 +135,7 @@ async function renderServices(host: HTMLElement, canWrite: boolean): Promise<voi
   mount(host, h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, row.name), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral')),
       keyValues([['Pengali tarif', '× ' + row.fare_ratio], ['Ongkir minimum', rupiah(row.minimum_fare)], ['Tambahan SEJALAN', rupiah(row.same_direction_surcharge)], ['Komisi driver', row.commission_percent === null ? '—' : row.commission_percent + '%']])),
-    canWrite ? h('div', { class: 'ce-actions' }, button('Ubah layanan', { onClick: () => edit(row) }), button('Ubah komisi', { variant: 'primary', onClick: () => commission(row) })) : null))));
+    canWrite ? h('div', { class: 'ce-actions' }, button('Ubah layanan', { size: 'sm', onClick: () => edit(row) }), button('Ubah komisi', { variant: 'primary', size: 'sm', onClick: () => commission(row) })) : null))));
 }
 
 // ---- Biaya tambahan -------------------------------------------------------------------------
@@ -167,7 +167,7 @@ async function renderCharges(host: HTMLElement, canWrite: boolean): Promise<void
 
   mount(host, h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, row.name), h('small', null, describe(row)), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'))),
-    canWrite ? button('Ubah', { onClick: () => edit(row) }) : null))));
+    canWrite ? button('Ubah', { size: 'sm', onClick: () => edit(row) }) : null))));
 }
 
 // ---- Satuan per layanan dan tarif berdasar jumlah order --------------------------------------
@@ -181,13 +181,13 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
 
   function addUnit(): void {
     const family = field({ name: 'service_family', label: 'Keluarga layanan', required: true, options: Object.entries(FAMILY_LABEL).map(([value, label]) => ({ value, label })) });
-    const name = field({ name: 'name', label: 'Nama satuan', required: true, maxlength: 40, hint: 'Contoh: Porsi, Pcs, Box, Karton.' });
+    const name = field({ name: 'name', label: 'Nama satuan', required: true, maxlength: 40, hint: 'Contoh: Porsi, Pcs, Box, Karton.', capitalize: true });
     const sortOrder = field({ name: 'sort_order', label: 'Urutan tampil', type: 'number', min: 0, value: '0' });
     formDialog({ title: 'Tambah satuan', fields: [family, name, sortOrder], submitLabel: 'Tambah', successMessage: 'Satuan ditambahkan.',
       onSubmit: async () => { await post('admin/master/units', { service_family: family.value(), name: name.value(), sort_order: Number(sortOrder.value()) || 0 }, { idempotent: true }); reload(); } });
   }
   function editUnit(row: Unit): void {
-    const name = field({ name: 'name', label: 'Nama satuan', required: true, maxlength: 40, value: row.name });
+    const name = field({ name: 'name', label: 'Nama satuan', required: true, maxlength: 40, value: row.name, capitalize: true });
     const sortOrder = field({ name: 'sort_order', label: 'Urutan tampil', type: 'number', min: 0, value: String(row.sort_order) });
     const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
     formDialog({ title: 'Ubah satuan · ' + row.name, fields: [name, sortOrder, status], submitLabel: 'Simpan', successMessage: 'Satuan diperbarui.',
@@ -220,8 +220,8 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
       ...[...byFamily.entries()].map(([family, rows]) => h('div', null, h('div', { class: 'ce-section-title' }, FAMILY_LABEL[family] ?? family),
         h('div', { class: 'ce-list' }, rows.map((row) => h('div', { class: 'ce-row-between' },
           h('span', null, row.name, row.status === 'INACTIVE' ? ' (nonaktif)' : ''),
-          canWrite ? button('Ubah', { onClick: () => editUnit(row) }) : null))))),
-      canWrite ? button('Tambah satuan', { variant: 'primary', icon: 'plus', onClick: addUnit }) : null)),
+          canWrite ? button('Ubah', { size: 'sm', onClick: () => editUnit(row) }) : null))))),
+      canWrite ? button('Tambah satuan', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addUnit }) : null)),
     card('Tarif berdasar jumlah order (per layanan)', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, 'Biaya tambahan dihitung dari rasio × ongkir (dibulatkan ke atas kelipatan Rp1.000), berdasarkan jumlah order (qty) pada order tersebut.'),
       ...(services.length ? services.map((service) => {
@@ -229,10 +229,10 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
         return h('div', null, h('div', { class: 'ce-section-title' }, service.name),
           rows.length ? h('div', { class: 'ce-list' }, rows.map((row) => h('div', { class: 'ce-row-between' },
             h('span', null, 'Qty ' + row.min_qty + '–' + (row.max_qty ?? '∞') + ' · ' + row.ratio_percent + '%' + (row.status === 'INACTIVE' ? ' (nonaktif)' : '')),
-            canWrite ? button('Ubah', { onClick: () => editTier(row) }) : null)))
+            canWrite ? button('Ubah', { size: 'sm', onClick: () => editTier(row) }) : null)))
             : h('p', { class: 'ce-muted' }, 'Belum ada tingkatan untuk layanan ini.'));
       }) : [h('p', { class: 'ce-muted' }, 'Belum ada layanan.')]),
-      canWrite ? button('Tambah tingkatan', { variant: 'primary', icon: 'plus', onClick: addTier }) : null))));
+      canWrite ? button('Tambah tingkatan', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addTier }) : null))));
 }
 
 // ---- Jam operasional dan geofence -----------------------------------------------------------
@@ -255,7 +255,7 @@ async function renderAreaSettings(host: HTMLElement, canWrite: boolean): Promise
     const closes = field({ name: 'closes_at', label: 'Jam tutup', type: 'time', required: true, value: hours.closes_at });
     const nightStart = field({ name: 'night_starts_at', label: 'Malam mulai', type: 'time', required: true, value: hours.night_starts_at });
     const nightEnd = field({ name: 'night_ends_at', label: 'Malam selesai', type: 'time', required: true, value: hours.night_ends_at });
-    const name = field({ name: 'name', label: 'Nama titik pusat', required: true, maxlength: 80, value: fence?.name ?? 'Titik Nol' });
+    const name = field({ name: 'name', label: 'Nama titik pusat', required: true, maxlength: 80, value: fence?.name ?? 'Titik Nol', capitalize: true });
     const lat = field({ name: 'latitude', label: 'Lintang', type: 'number', required: true, hint: 'Contoh: -7.120524', value: fence ? String(fence.latitude) : '' });
     const lng = field({ name: 'longitude', label: 'Bujur', type: 'number', required: true, hint: 'Contoh: 112.415671', value: fence ? String(fence.longitude) : '' });
     const radius = field({ name: 'radius_m', label: 'Radius (meter)', type: 'number', required: true, min: 50, max: 100000, value: fence ? String(fence.radius_m) : '10000' });
@@ -287,17 +287,17 @@ async function renderAreas(host: HTMLElement, canWrite: boolean, reload: () => v
   const { data } = await get<Area[]>('admin/areas');
   function add(): void {
     const code = field({ name: 'code', label: 'Kode area', required: true, maxlength: 12, hint: 'Huruf besar, angka, - atau _ (2–12 karakter).' });
-    const name = field({ name: 'name', label: 'Nama area', required: true, maxlength: 80 });
+    const name = field({ name: 'name', label: 'Nama area', required: true, maxlength: 80, capitalize: true });
     formDialog({ title: 'Tambah area', fields: [code, name], submitLabel: 'Tambah area', successMessage: 'Area ditambahkan.', onSubmit: async () => { await post('admin/areas', { code: code.value(), name: name.value() }, { idempotent: true }); reload(); } });
   }
   function rename(row: Area): void {
-    const name = field({ name: 'name', label: 'Nama area', required: true, maxlength: 80, value: row.name });
+    const name = field({ name: 'name', label: 'Nama area', required: true, maxlength: 80, value: row.name, capitalize: true });
     formDialog({ title: 'Ubah area · ' + row.code, fields: [name], submitLabel: 'Simpan', successMessage: 'Area diperbarui.', onSubmit: async () => { await patch('admin/areas/' + row.id, { name: name.value() }); reload(); } });
   }
   async function toggle(row: Area, target: HTMLButtonElement): Promise<void> {
     await withBusy(target, async () => { await patch('admin/areas/' + row.id, { status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }); reload(); }, (error) => toast(error.message, 'error'));
   }
-  mount(host, canWrite ? button('Tambah area', { variant: 'primary', icon: 'plus', onClick: add }) : null, h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
+  mount(host, canWrite ? button('Tambah area', { variant: 'primary', size: 'sm', icon: 'plus', onClick: add }) : null, h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, row.name), h('small', null, 'Kode ' + row.code), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'))),
-    canWrite ? h('div', { class: 'ce-actions' }, button('Ubah', { onClick: () => rename(row) }), button(row.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { variant: row.status === 'ACTIVE' ? 'danger' : 'secondary', onClick: (_event, target) => { void toggle(row, target); } })) : null))));
+    canWrite ? h('div', { class: 'ce-actions' }, button('Ubah', { size: 'sm', onClick: () => rename(row) }), button(row.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { size: 'sm', variant: row.status === 'ACTIVE' ? 'danger' : 'secondary', onClick: (_event, target) => { void toggle(row, target); } })) : null))));
 }

@@ -28,14 +28,6 @@ const OUTLET_LABEL: Record<Family, string> = { MARKETPLACE: 'Nama Toko/Resto', D
 const CHARGE_SWITCHES = [{ code: 'NIGHT', flag: 'night', label: 'Charge malam' }, { code: 'RAIN', flag: 'rain', label: 'Charge hujan' }, { code: 'OUT_OF_OPERATION', flag: 'out_of_operation', label: 'Luar jam operasional' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
 const minutes = (value: string): number => { const [h1, m1] = value.split(':').map(Number); return (h1 ?? 0) * 60 + (m1 ?? 0); };
 
-/** Capitalizes the first letter of every word, applied on blur so the cursor never jumps mid-typing. */
-function capitalizeWords(value: string): string {
-  return value.replace(/\S+/g, (word) => word.charAt(0).toUpperCase() + word.slice(1));
-}
-function capitalizeOnBlur(input: HTMLInputElement | HTMLTextAreaElement): void {
-  input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
-}
-
 /** True when the clock is inside the configured night window (used only to suggest the night charge). */
 function insideNight(window: FormData['night_window']): boolean {
   if (!window) return false;
@@ -61,23 +53,51 @@ function stepperField(options: { name: string; label: string; value: number; ste
   return { ...base, root };
 }
 
-/** Text field with suggestions fetched from the server; picking or typing a brand-new name is both fine — resolved on blur/submit. */
-function comboField(options: { name: string; label: string; placeholder?: string; hint?: string; fetchUrl: string }): Field & { suggestions(): { id: string; name: string }[] } {
-  const listId = 'combo-' + options.name + '-' + Math.random().toString(36).slice(2, 7);
-  const base = field({ name: options.name, label: options.label, maxlength: 160, ...(options.placeholder === undefined ? {} : { placeholder: options.placeholder }), ...(options.hint === undefined ? {} : { hint: options.hint }) });
-  base.input.setAttribute('list', listId);
-  const datalist = h('datalist', { id: listId });
-  base.root.append(datalist);
+/**
+ * Text field with suggestions fetched from the server; picking or typing a brand-new name is both fine — resolved on blur/submit.
+ * Uses a custom dropdown (not <datalist>) so it can show a scrollable 3-row list and a colored "new vs. existing" hint, neither of which the native datalist UI allows.
+ */
+function comboField(options: { name: string; label: string; placeholder?: string; hint?: string; fetchUrl: string; capitalize?: boolean }): Field & { suggestions(): { id: string; name: string }[] } {
+  const base = field({ name: options.name, label: options.label, maxlength: 160, ...(options.placeholder === undefined ? {} : { placeholder: options.placeholder }), ...(options.hint === undefined ? {} : { hint: options.hint }), ...(options.capitalize ? { capitalize: true } : {}) });
+  base.input.setAttribute('autocomplete', 'off');
   let items: { id: string; name: string }[] = [];
   let timer = 0;
+  const dropdown = h('div', { class: 'ce-combo-dropdown', hidden: true });
+  // Wrapped so the dropdown can float (position: absolute) right under the input, above the sticky action bar, instead of pushing later fields down the page.
+  const wrap = h('div', { class: 'ce-combo-wrap' });
+  base.input.replaceWith(wrap);
+  wrap.append(base.input, dropdown);
+
+  function choose(name: string): void {
+    window.clearTimeout(timer);
+    base.input.value = name;
+    items = [];
+    mount(dropdown);
+    dropdown.hidden = true;
+    base.input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  // The "new data" notice lives inside the same floating panel as the suggestions (not a separate line below the input), so the two never overlap.
+  function paint(): void {
+    const q = base.value();
+    if (q.length < 2) { dropdown.hidden = true; mount(dropdown); return; }
+    const isNew = !items.some((item) => item.name.trim().toLowerCase() === q.trim().toLowerCase());
+    const rows: HTMLElement[] = [];
+    if (isNew) rows.push(h('div', { class: 'ce-combo-status ce-combo-status-new' }, 'Data baru akan ditambahkan'));
+    rows.push(...items.map((item) => h('button', { type: 'button', class: 'ce-combo-option', onClick: () => choose(item.name) }, item.name)));
+    mount(dropdown, rows);
+    dropdown.hidden = false;
+  }
   base.input.addEventListener('input', () => {
     window.clearTimeout(timer);
     const q = base.value();
-    if (q.length < 2) { items = []; mount(datalist); return; }
+    if (q.length < 2) { items = []; paint(); return; }
     timer = window.setTimeout(() => {
-      void get<{ id: string; name: string }[]>(options.fetchUrl + '?q=' + encodeURIComponent(q)).then(({ data }) => { items = data; mount(datalist, data.map((item) => h('option', { value: item.name }))); }, () => {});
+      void get<{ id: string; name: string }[]>(options.fetchUrl + '?q=' + encodeURIComponent(q)).then(({ data }) => { items = data; paint(); }, () => {});
     }, 300);
   });
+  base.input.addEventListener('focus', () => { if (base.value().length >= 2) paint(); });
+  // Delayed so a click on a dropdown option (which blurs the input first) still registers before the list disappears.
+  base.input.addEventListener('blur', () => { window.setTimeout(() => { dropdown.hidden = true; }, 150); });
   return { ...base, suggestions: () => items };
 }
 
@@ -107,26 +127,24 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const asButtons = (count: number) => count > 0 && count <= 6;
     const f = {
       customer_whatsapp: field({ name: 'customer_whatsapp', label: 'Nomor WhatsApp pelanggan', type: 'tel', required: true, inputmode: 'tel', placeholder: 'Contoh: 081234567890' }),
-      customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120 }),
-      destination_address: field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500 }),
+      customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120, capitalize: true }),
+      destination_address: field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }),
       destination_region: field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, hint: 'Ketik atau pilih dari daftar tarif aktif. Ongkir tujuan dihitung dari master data region ini.' }),
       service_code: field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: asButtons(form.services.length), options: form.services.map((item) => ({ value: item.code, label: item.name })), value: form.services[0]?.code ?? '' }),
       tariff_type: field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' }),
       route: field({ name: 'route', label: 'Rute', required: true, buttons: true, options: [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }], value: 'BEDA_ARAH' }),
-      pickup_address: field({ name: 'pickup.address', label: 'Alamat jemput / ambil', required: true, multiline: true, maxlength: 500 }),
+      pickup_address: field({ name: 'pickup.address', label: 'Alamat jemput / ambil', required: true, multiline: true, maxlength: 500, capitalize: true }),
       pickup_region: field({ name: 'pickup.region_name', label: 'Region asal', maxlength: 120, hint: 'Wajib untuk tarif NO LAMKOT. Ongkir asal dihitung dari master data region ini.' }),
-      item_description: field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000, hint: 'Terisi otomatis dari AI Parser bila dipakai.' }),
+      item_description: field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000, hint: 'Terisi otomatis dari AI Parser bila dipakai.', capitalize: true }),
       order_unit: field({ name: 'order_unit', label: 'Satuan', buttons: true, options: [{ value: 'Pcs', label: 'Pcs' }], value: 'Pcs' }),
-      notes: field({ name: 'notes', label: 'Catatan pengiriman', multiline: true, maxlength: 1000 }),
+      notes: field({ name: 'notes', label: 'Catatan pengiriman', multiline: true, maxlength: 1000, capitalize: true }),
       payment_method: field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
     };
     const order_count = stepperField({ name: 'order_count', label: 'Jumlah order', value: 1, max: 10000 });
     const extra_stops = stepperField({ name: 'extra_stops', label: 'Tambah tempat (titik)', value: 0, max: 1000, hint: 'Setiap titik tambahan dikenai charge tetap per titik.' });
     const waiting_minutes = field({ name: 'waiting_minutes', label: 'Waktu tunggu', buttons: true, options: WAITING_OPTIONS, value: '30' });
-    const outlet = comboField({ name: 'pickup.outlet_name', label: OUTLET_LABEL.MARKETPLACE, placeholder: 'Ketik nama, pilih yang ada atau buat baru', fetchUrl: 'driver/outlets' });
+    const outlet = comboField({ name: 'pickup.outlet_name', label: OUTLET_LABEL.MARKETPLACE, placeholder: 'Ketik nama, pilih yang ada atau buat baru', fetchUrl: 'driver/outlets', capitalize: true });
     let resolvedOutletId: string | null = null;
-
-    for (const el of [f.customer_name.input, f.destination_address.input, f.pickup_address.input, f.item_description.input, f.notes.input, outlet.input]) capitalizeOnBlur(el as HTMLInputElement | HTMLTextAreaElement);
 
     f.destination_region.input.setAttribute('list', 'region-options');
     f.pickup_region.input.setAttribute('list', 'region-options');
@@ -161,7 +179,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const proofNote = h('small', { class: 'ce-hint' }, 'Foto bukti transfer pelanggan (JPG/PNG).');
     const proofPreview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau bukti transfer', hidden: true });
     const proofInput = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'proof-input' });
-    const proofField = h('div', { class: 'ce-field', hidden: true }, h('label', { for: 'proof-input' }, 'Bukti transfer', h('span', { class: 'ce-required' }, ' (wajib)')), proofInput, proofPreview, proofNote);
+    const proofField = h('div', { class: 'ce-field', hidden: true }, h('label', { for: 'proof-input' }, 'Bukti transfer', h('span', { class: 'ce-required' }, ' *')), proofInput, proofPreview, proofNote);
     proofInput.addEventListener('change', () => {
       const file = proofInput.files?.[0];
       paymentProof = ''; proofPreview.hidden = true;
@@ -225,10 +243,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       scheduleQuote();
     });
 
-    const productName = comboField({ name: 'product_name', label: 'Nama produk', placeholder: 'Ketik nama produk', fetchUrl: 'driver/products' });
+    const productName = comboField({ name: 'product_name', label: 'Nama produk', placeholder: 'Ketik nama produk', fetchUrl: 'driver/products', capitalize: true });
     const productPrice = stepperField({ name: 'product_price', label: 'Harga', value: 0, step: 1000, money: true, max: 100_000_000 });
     const productQty = stepperField({ name: 'product_qty', label: 'Jumlah', value: 1, max: 999 });
-    capitalizeOnBlur(productName.input as HTMLInputElement);
     productName.input.addEventListener('change', () => {
       const match = productName.suggestions().find((item) => item.name.trim().toLowerCase() === productName.value().trim().toLowerCase());
       const known = match ? extras.products.find((item) => item.id === match.id) : undefined;
@@ -261,7 +278,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       }, (error) => toast(error.message, 'error'));
     } });
     const productCard = h('div', { id: 'produk-card' }, card('Produk', h('div', { class: 'ce-stack' },
-      productName.root, h('div', { class: 'ce-two' }, productPrice.root, productQty.root), addProduct, itemsList, totalPembelianRow,
+      productName.root, productPrice.root, productQty.root, addProduct, itemsList, totalPembelianRow,
       h('small', { class: 'ce-hint' }, 'Harga produk dihitung server dan ditambahkan ke tagihan pelanggan. Komisi tetap dari ongkos kirim.'))));
 
     // AI helper: the proposal only pre-fills the form; the driver still reviews everything before submitting.
@@ -329,12 +346,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       extrasFold,
       card('Pembayaran', [f.payment_method.root, proofField]),
       card('Catatan', [f.notes.root]),
-      h('div', { class: 'ce-stat-grid' }, stats.pembelian, stats.ongkir, stats.charge, stats.tagihan),
       quoteDetails,
     );
     submit.type = 'button';
     submit.addEventListener('click', () => formNode.requestSubmit());
-    const actionBar = h('div', { class: 'ce-sticky-action' }, submit);
+    const actionBar = h('div', { class: 'ce-sticky-action' },
+      h('div', { class: 'ce-sticky-stats' }, stats.pembelian, stats.ongkir, stats.charge, stats.tagihan),
+      submit);
 
     formNode.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -369,12 +387,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     function drawDone(order: Created): void {
       const link = window.location.origin + order.portal_url;
       const message = 'Halo ' + order.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + order.order_code + '): ' + link;
+      const family = familyOf(f.service_code.value());
       mount(host, h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-success' }, icon('check', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order dibuat'), h('p', { class: 'ce-muted' }, order.order_code + ' · Invoice ' + order.invoice.number + ' · ' + rupiah(order.total_amount))),
         card('Kirim invoice ke pelanggan', shareLinkRow(link, message, order.customer_whatsapp, 'Link berlaku sampai ' + new Date(order.portal_expires_at).toLocaleDateString('id-ID') + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.')),
         button('Buka order', { variant: 'primary', full: true, icon: 'route', onClick: () => navigate('/order/' + order.id) }),
         button('Buat order lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) }),
-        badge('Progress order dimulai dari Menuju Pickup', 'info', 'progress')));
+        badge('Progress order dimulai dari Menuju ' + PICKUP_LABEL[family], 'info', 'progress')));
     }
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' }, h('h1', { class: 'ce-page-title' }, 'Order Baru'), formNode, actionBar));
