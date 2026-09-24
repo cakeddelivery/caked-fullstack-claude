@@ -80,6 +80,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     f.pickup_region.input.setAttribute('list', 'region-options');
     f.tariff_type.input.value = 'LAMKOT';
     f.route.input.value = 'BEDA_ARAH';
+    const syncPickupRegion = () => { f.pickup_region.root.hidden = f.tariff_type.value() !== 'NO_LAMKOT'; };
+    f.tariff_type.input.addEventListener('change', syncPickupRegion);
+    syncPickupRegion();
 
     const flagInputs = new Map<string, HTMLInputElement>();
     const flag = (code: string, label: string, checked = false): HTMLElement => {
@@ -200,19 +203,27 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const parserCard = extras.parser ? card('Isi dari chat pelanggan (AI)', [parseText.root, parseButton, parseNote, h('small', { class: 'ce-hint' }, 'AI hanya membantu mengisi form. Chat tidak disimpan.')]) : null;
 
     const all: Field[] = Object.values(f);
+    const extrasFold = h('details', { class: 'ce-fold ce-fold-card' },
+      h('summary', null, 'Rincian charge & biaya tambahan'),
+      h('div', { class: 'ce-stack' },
+        f.item_description.root,
+        h('div', { class: 'ce-two' }, f.order_count.root, f.order_unit.root),
+        h('div', { class: 'ce-two' }, f.extra_stops.root, f.waiting_minutes.root),
+        flags));
     const formNode = h('form', { class: 'ce-form', novalidate: true },
       summary, regionList, parserCard,
-      card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]),
+      card('Layanan', [f.service_code.root, h('div', { class: 'ce-two' }, f.tariff_type.root, f.route.root)]),
       card('Pelanggan', [f.customer_name.root, f.customer_whatsapp.root]),
       card('Alamat', [f.outlet.root, f.pickup_address.root, f.pickup_region.root, f.destination_address.root, f.destination_region.root]),
       productCard,
-      card('Barang', [f.item_description.root, h('div', { class: 'ce-two' }, f.order_count.root, f.order_unit.root)]),
-      card('Biaya tambahan', [h('div', { class: 'ce-two' }, f.extra_stops.root, f.waiting_minutes.root), flags]),
+      extrasFold,
       card('Catatan', [f.notes.root]),
       card('Pembayaran', [f.payment_method.root, proofField]),
       card('Estimasi tagihan', quoteBox),
-      submit,
     );
+    submit.type = 'button';
+    submit.addEventListener('click', () => formNode.requestSubmit());
+    const actionBar = h('div', { class: 'ce-sticky-action' }, submit);
 
     formNode.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -249,7 +260,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         badge('Progress order dimulai dari Menuju Pickup', 'info', 'progress')));
     }
 
-    mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order Baru'), formNode));
+    mount(host, h('div', { class: 'ce-stack ce-has-sticky' }, h('h1', { class: 'ce-page-title' }, 'Order Baru'), formNode, actionBar));
     scheduleQuote();
   }
 }
