@@ -112,6 +112,8 @@ export type FieldOptions = {
   name: string; label: string; type?: string; required?: boolean; hint?: string; placeholder?: string; autocomplete?: string; inputmode?: string;
   maxlength?: number; minlength?: number; min?: number | string; max?: number | string; pattern?: string; multiline?: boolean; value?: string; accept?: string;
   options?: readonly { value: string; label: string }[];
+  /** Renders `options` as a row of tap-friendly buttons instead of a dropdown. Best for 5 or fewer choices. */
+  buttons?: boolean;
 };
 export type Field = { root: HTMLElement; input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; name: string; value(): string; setError(message: string | null): void };
 
@@ -120,7 +122,22 @@ export function field(options: FieldOptions): Field {
   const hintId = id + '-hint';
   const errorId = id + '-error';
   let input: Field['input'];
-  if (options.options) {
+  let buttonGroup: HTMLElement | null = null;
+  if (options.options && options.buttons) {
+    input = h('select', { id, name: options.name, required: options.required, hidden: true });
+    input.append(h('option', { value: '' }, options.placeholder ?? 'Pilih…'));
+    for (const item of options.options) input.append(h('option', { value: item.value }, item.label));
+    const select = input;
+    const choose = (value: string) => {
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      paintButtons();
+    };
+    const paintButtons = () => { for (const node of Array.from(buttonGroup!.children)) node.setAttribute('aria-pressed', String((node as HTMLElement).dataset.value === select.value)); };
+    buttonGroup = h('div', { class: 'ce-tabs', role: 'group', id }, options.options.map((item) =>
+      h('button', { type: 'button', class: 'ce-tab', 'data-value': item.value, 'aria-pressed': 'false', onClick: () => choose(item.value) }, item.label)));
+  } else if (options.options) {
     input = h('select', { id, name: options.name, required: options.required });
     input.append(h('option', { value: '' }, options.placeholder ?? 'Pilih…'));
     for (const item of options.options) input.append(h('option', { value: item.value }, item.label));
@@ -133,6 +150,7 @@ export function field(options: FieldOptions): Field {
     });
   }
   if (options.value !== undefined) input.value = options.value;
+  if (buttonGroup) for (const node of Array.from(buttonGroup.children)) node.setAttribute('aria-pressed', String((node as HTMLElement).dataset.value === input.value));
   const describedBy = [options.hint ? hintId : '', errorId].filter(Boolean).join(' ');
   input.setAttribute('aria-describedby', describedBy);
   const error = h('small', { id: errorId, class: 'ce-field-error' });
@@ -140,7 +158,8 @@ export function field(options: FieldOptions): Field {
     'div',
     { class: 'ce-field' },
     h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' (wajib)') : null),
-    input,
+    buttonGroup ?? input,
+    buttonGroup ? input : null,
     options.hint ? h('small', { id: hintId, class: 'ce-hint' }, options.hint) : null,
     error,
   );

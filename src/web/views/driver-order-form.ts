@@ -56,30 +56,28 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     }
 
     const regionList = h('datalist', { id: 'region-options' }, form.regions.map((region) => h('option', { value: region.name })));
+    const asButtons = (count: number) => count > 0 && count <= 5;
     const f = {
-      service_code: field({ name: 'service_code', label: 'Jenis layanan', required: true, options: form.services.map((item) => ({ value: item.code, label: item.name })) }),
-      tariff_type: field({ name: 'tariff_type', label: 'Tipe tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }] }),
-      route: field({ name: 'route', label: 'Rute', required: true, options: [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }] }),
-      customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120 }),
       customer_whatsapp: field({ name: 'customer_whatsapp', label: 'Nomor WhatsApp pelanggan', type: 'tel', required: true, inputmode: 'tel', placeholder: 'Contoh: 081234567890' }),
+      customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120 }),
+      destination_address: field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500 }),
+      destination_region: field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, hint: 'Ketik atau pilih dari daftar tarif aktif. Ongkir tujuan dihitung dari master data region ini.' }),
+      service_code: field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: asButtons(form.services.length), options: form.services.map((item) => ({ value: item.code, label: item.name })), value: form.services[0]?.code ?? '' }),
+      tariff_type: field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' }),
+      route: field({ name: 'route', label: 'Rute', required: true, buttons: true, options: [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }], value: 'BEDA_ARAH' }),
       outlet: field({ name: 'pickup.outlet_id', label: 'Outlet / toko langganan', options: extras.outlets.map((item) => ({ value: item.id, label: item.name })), placeholder: 'Tidak memakai outlet (isi alamat manual)' }),
       pickup_address: field({ name: 'pickup.address', label: 'Alamat jemput / ambil', required: true, multiline: true, maxlength: 500 }),
-      pickup_region: field({ name: 'pickup.region_name', label: 'Region asal', maxlength: 120, hint: 'Wajib untuk tarif NO LAMKOT.' }),
-      destination_address: field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500 }),
-      destination_region: field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, hint: 'Ketik atau pilih dari daftar tarif aktif.' }),
+      pickup_region: field({ name: 'pickup.region_name', label: 'Region asal', maxlength: 120, hint: 'Wajib untuk tarif NO LAMKOT. Ongkir asal dihitung dari master data region ini.' }),
       item_description: field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000 }),
       order_count: field({ name: 'order_count', label: 'Jumlah order', type: 'number', min: 0, max: 10000, inputmode: 'numeric', value: '1' }),
-      order_unit: field({ name: 'order_unit', label: 'Satuan', options: UNITS.map((unit) => ({ value: unit, label: unit })), value: 'Pcs' }),
+      order_unit: field({ name: 'order_unit', label: 'Satuan', buttons: true, options: UNITS.map((unit) => ({ value: unit, label: unit })), value: 'Pcs' }),
       extra_stops: field({ name: 'extra_stops', label: 'Tambah tempat (titik)', type: 'number', min: 0, max: 1000, inputmode: 'numeric', value: '0' }),
       waiting_minutes: field({ name: 'waiting_minutes', label: 'Waktu tunggu (menit)', type: 'number', min: 0, max: 1440, inputmode: 'numeric', value: '0', hint: 'Blok 30 menit; blok pertama gratis.' }),
       notes: field({ name: 'notes', label: 'Catatan pengiriman', multiline: true, maxlength: 1000 }),
-      payment_method: field({ name: 'payment_method', label: 'Metode pembayaran', required: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
+      payment_method: field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
     };
-    f.service_code.input.value = form.services[0]?.code ?? '';
     f.destination_region.input.setAttribute('list', 'region-options');
     f.pickup_region.input.setAttribute('list', 'region-options');
-    f.tariff_type.input.value = 'LAMKOT';
-    f.route.input.value = 'BEDA_ARAH';
     const syncPickupRegion = () => { f.pickup_region.root.hidden = f.tariff_type.value() !== 'NO_LAMKOT'; };
     f.tariff_type.input.addEventListener('change', syncPickupRegion);
     syncPickupRegion();
@@ -212,9 +210,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         flags));
     const formNode = h('form', { class: 'ce-form', novalidate: true },
       summary, regionList, parserCard,
-      card('Layanan', [f.service_code.root, h('div', { class: 'ce-two' }, f.tariff_type.root, f.route.root)]),
-      card('Pelanggan', [f.customer_name.root, f.customer_whatsapp.root]),
-      card('Alamat', [f.outlet.root, f.pickup_address.root, f.pickup_region.root, f.destination_address.root, f.destination_region.root]),
+      card('Pelanggan', [f.customer_whatsapp.root, f.customer_name.root, f.destination_address.root, f.destination_region.root]),
+      card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]),
+      card('Alamat jemput', [f.outlet.root, f.pickup_address.root, f.pickup_region.root]),
       productCard,
       extrasFold,
       card('Catatan', [f.notes.root]),

@@ -57,10 +57,11 @@ describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
     const value = await identity(); const requested = await service.request(value.p, randomUUID());
     return { ...value, id: requested.challenge_id, code: delivered.get(value.email!)! };
   }
-  it('issues hashed session-bound OTP, elevates for five minutes and exposes /me metadata without secrets', async () => {
-    const c = await challenge(); const before = Date.now();
+  it('issues hashed session-bound OTP, elevates for the rest of the session and exposes /me metadata without secrets', async () => {
+    const c = await challenge();
+    const [sessionBefore] = await store.db.select().from(sessions).where(eq(sessions.id, c.p.sessionId));
     const result = await service.verify(c.p, c.id, c.code, 'test-success');
-    expect(result.verification_level).toBe('ELEVATED'); expect(result.elevated_until.getTime()).toBeGreaterThanOrEqual(before + 299_000); expect(result.elevated_until.getTime()).toBeLessThanOrEqual(Date.now() + 300_000);
+    expect(result.verification_level).toBe('ELEVATED'); expect(result.elevated_until).toEqual(sessionBefore!.expiresAt);
     const [row] = await store.db.select().from(stepUpChallenges).where(eq(stepUpChallenges.id, c.id));
     expect(row!.codeHash).not.toContain(c.code); expect(row!.sessionId).toBe(c.p.sessionId); expect(row!.consumedAt).not.toBeNull(); expect(row!.attempts).toBe(1);
     const me = await createAuthService(store.db, config).me(c.p); expect(me.elevated_until).toEqual(result.elevated_until);
