@@ -3,9 +3,9 @@ import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { drivers, orderMessages, orderPortalLinks, orders, users } from '../../db/schema.js';
 import { requireOwnDriver } from '../drivers/access.js';
-import { enqueueMessage } from '../notifications/outbox.js';
+import { notify, PORTAL_TOKEN_PURPOSE } from '../notifications/triggers.js';
 import { AppError } from '../../shared/errors.js';
-import { hashToken } from '../../shared/security.js';
+import { hashToken, openValue } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { TERMINAL } from '../orders/service.js';
@@ -35,23 +35,29 @@ export function createChatService(db: Database, config: Config) {
     return row.order;
   }
 
-  /** Nudges the other side over WhatsApp, throttled to once per order per day per direction so a chat burst does not spam the gateway. */
+  /** Nudges the other side (push first, WhatsApp fallback — see notify()), throttled to once per order per day per direction so a chat burst never spams either channel. */
   async function notifyOther(order: Order, to: 'DRIVER' | 'CUSTOMER'): Promise<void> {
     const dedupeKey = 'chat:' + to.toLowerCase() + ':' + order.id + ':' + businessDate();
     if (to === 'CUSTOMER') {
-      await enqueueMessage(db, {
-        kind: 'CHAT_MESSAGE', recipient: order.customerWhatsappSnapshot,
-        body: 'Halo ' + order.customerNameSnapshot + ', ada pesan baru dari driver untuk pesanan ' + order.orderCode + '. Buka link invoice Anda untuk membalas.',
-        dedupeKey, entityType: 'order', entityId: order.id, ttlHours: 24,
+      const [link] = await db.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
+      const token = link?.tokenSealed ? openValue(link.tokenSealed, config.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
+      const url = token ? config.allowedOrigin.replace(/\/+$/, '') + '/portal/' + token : null;
+      await notify(db, { type: 'ORDER', id: order.id, phone: order.customerWhatsappSnapshot }, {
+        kind: 'CHAT_MESSAGE', dedupeKey,
+        whatsappBody: 'Halo ' + order.customerNameSnapshot + ', ada pesan baru dari driver untuk pesanan ' + order.orderCode + '. Buka link invoice Anda untuk membalas.',
+        pushTitle: 'Pesan Baru', pushBody: 'Ada pesan baru dari driver untuk pesanan ' + order.orderCode + '.', pushUrl: url,
+        entityType: 'order', entityId: order.id, ttlHours: 24,
       });
       return;
     }
     if (!order.assignedDriverId) return;
-    const [row] = await db.select({ phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+    const [row] = await db.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
     if (!row) return;
-    await enqueueMessage(db, {
-      kind: 'CHAT_MESSAGE', recipient: row.phone, body: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '. Buka aplikasi Cak Ed untuk membalas.',
-      dedupeKey, entityType: 'order', entityId: order.id, ttlHours: 24,
+    await notify(db, { type: 'USER', id: row.id, phone: row.phone }, {
+      kind: 'CHAT_MESSAGE', dedupeKey,
+      whatsappBody: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '. Buka aplikasi Cak Ed untuk membalas.',
+      pushTitle: 'Pesan Baru', pushBody: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '.', pushUrl: config.allowedOrigin.replace(/\/+$/, '') + '/#/order/' + order.id,
+      entityType: 'order', entityId: order.id, ttlHours: 24,
     });
   }
 

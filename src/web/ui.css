@@ -12,6 +12,8 @@
 
 /* Buttons */
 .ce-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-4); color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; text-decoration: none; transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast); }
+/* An author rule of equal specificity to the UA [hidden] rule always wins, so .ce-btn's own display would otherwise show a button whose .hidden was set true anywhere in the app (pagination "Muat berikutnya", conditional actions, etc.). */
+.ce-btn[hidden] { display: none; }
 .ce-btn:hover { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
 .ce-btn:active { transform: translateY(1px); }
 .ce-btn:disabled { color: var(--text-disabled); border-color: var(--border-default); background: var(--surface-disabled); cursor: not-allowed; }

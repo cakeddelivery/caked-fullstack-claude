@@ -869,12 +869,14 @@ export const aiParserLogs = pgTable('ai_parser_logs', {
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [index('ai_parser_logs_created_index').on(t.createdAt), check('ai_parser_status_valid', sql`${t.status} in ('OK', 'ERROR')`)]);
 
-// ---- Module M12: WhatsApp notification outbox (transactional: a message is queued in the same transaction as the event) ----
+// ---- Module M12: notification outbox (transactional: a message is queued in the same transaction as the event) ----
 
 export const notificationOutbox = pgTable('notification_outbox', {
   id: uuid('id').primaryKey().defaultRandom(),
   kind: text('kind').notNull(),
+  /** WhatsApp: a phone number. Push: 'user:<uuid>' or 'order:<uuid>', resolved against push_subscriptions by the worker. */
   recipient: text('recipient').notNull(),
+  channel: text('channel').notNull().default('WHATSAPP'),
   /** Cleared once the message is sent or given up, so links and names do not linger in the database. */
   body: text('body').notNull(),
   dedupeKey: text('dedupe_key').notNull().unique(),
@@ -891,4 +893,22 @@ export const notificationOutbox = pgTable('notification_outbox', {
   index('notification_outbox_due_index').on(t.status, t.nextAttemptAt),
   index('notification_outbox_created_index').on(t.createdAt),
   check('notification_outbox_status_valid', sql`${t.status} in ('PENDING', 'SENT', 'FAILED', 'EXPIRED')`),
+  check('notification_outbox_channel_valid', sql`${t.channel} in ('WHATSAPP', 'PUSH')`),
+]);
+
+/** Web Push endpoints. Polymorphic like file_assets.ownerType/ownerId: 'USER' keys a driver/admin by users.id, 'ORDER' keys an anonymous portal visitor by orders.id (no customer account exists to key on instead). */
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  ownerType: text('owner_type').notNull(),
+  ownerId: uuid('owner_id').notNull(),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  userAgent: text('user_agent'),
+  createdAt: time('created_at').notNull().defaultNow(),
+  lastSeenAt: time('last_seen_at').notNull().defaultNow(),
+  revokedAt: time('revoked_at'),
+}, (t) => [
+  index('push_subscriptions_owner_index').on(t.ownerType, t.ownerId).where(sql`${t.revokedAt} is null`),
+  check('push_subscriptions_owner_type_valid', sql`${t.ownerType} in ('USER', 'ORDER')`),
 ]);

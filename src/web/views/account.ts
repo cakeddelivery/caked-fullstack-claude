@@ -3,6 +3,7 @@ import { get, post, put, request, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
+import { enablePush, pushPermission } from '../ui/push.js';
 
 type Entry = { id: string; name?: string; platform?: string; current: boolean; issued_at: string; expires_at?: string; revoked_at: string | null; last_seen_at: string | null };
 
@@ -225,6 +226,28 @@ function googleAccountPanel(app: AppContext): HTMLElement {
   return panel;
 }
 
+/** Push notification is the default channel now (Owner decision); WhatsApp only applies when no active subscription exists. */
+function pushNotificationCard(): HTMLElement {
+  const status = h('p', { class: 'ce-muted' });
+  const enableBtn = button('Aktifkan notifikasi di perangkat ini', { variant: 'primary', icon: 'bell', full: true, onClick: (_event, target) => {
+    void withBusy(target, async () => {
+      const ok = await enablePush('/sw.js', 'push/subscribe');
+      draw();
+      toast(ok ? 'Notifikasi push diaktifkan di perangkat ini.' : 'Notifikasi tidak dapat diaktifkan. Periksa izin notifikasi peramban Anda.', ok ? 'success' : 'error');
+    });
+  } });
+  function draw(): void {
+    const permission = pushPermission();
+    if (permission === 'unsupported') status.textContent = 'Peramban ini tidak mendukung notifikasi push.';
+    else if (permission === 'granted') status.textContent = 'Notifikasi push aktif di perangkat ini.';
+    else if (permission === 'denied') status.textContent = 'Notifikasi diblokir di pengaturan peramban. Aktifkan lewat pengaturan situs untuk menerima notifikasi.';
+    else status.textContent = 'Belum aktif. Tanpa ini, notifikasi (order, top-up, klaim, dll.) tetap dikirim lewat WhatsApp.';
+    enableBtn.hidden = permission === 'granted' || permission === 'unsupported' || permission === 'denied';
+  }
+  draw();
+  return card('Notifikasi Push', [status, enableBtn]);
+}
+
 export function renderAccount(host: HTMLElement, app: AppContext): void {
   const { identity } = app;
   const sessions = h('div');
@@ -239,6 +262,7 @@ export function renderAccount(host: HTMLElement, app: AppContext): void {
         ['Status akun', identity.status ?? '—'],
       ]), { action: button('Keluar', { icon: 'logout', onClick: (_event, target) => { void withBusy(target, () => app.logout()); } }) }),
       stepUpPanel(app),
+      pushNotificationCard(),
       emailLoginPanel(app),
       googleAccountPanel(app),
       card('Sesi aktif dan riwayat', sessions),

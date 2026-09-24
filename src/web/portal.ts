@@ -4,6 +4,7 @@ import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
+import { enablePush, pushPermission } from './ui/push.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
 
 type Line = { kind: string; label: string; amount: number };
@@ -23,6 +24,21 @@ if (!root) throw new Error('Portal container missing');
 const token = window.location.pathname.split('/').filter(Boolean).at(-1) ?? '';
 const api = (path: string) => 'public/orders/' + encodeURIComponent(token) + path;
 const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'];
+
+/**
+ * The portal has no static manifest (unlike the driver/admin shell): each link is its own order, so `start_url` must point
+ * at THIS order's URL, not a generic root that would 404 for an anonymous visitor. Built as a blob and linked at runtime
+ * (CSP's manifest-src allows 'self' and blob: for exactly this).
+ */
+function installPortalManifest(): void {
+  const manifest = {
+    id: window.location.pathname, name: 'Invoice Cak Ed', short_name: 'Invoice', start_url: window.location.pathname, scope: '/portal/',
+    display: 'standalone', background_color: '#ffffff', theme_color: '#6834a6',
+    icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }],
+  };
+  const link = h('link', { rel: 'manifest', href: URL.createObjectURL(new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' })) });
+  document.head.appendChild(link);
+}
 
 type Branding = {
   business_name: string; tagline: string | null; footer_note: string | null; company_address: string | null; company_phone: string | null;
@@ -108,6 +124,25 @@ function transferCard(view: View): HTMLElement | null {
   return card('Pembayaran transfer', h('div', { class: 'ce-stack' }, accounts.map((account) => h('div', { class: 'ce-stack' }, h('strong', null, account.bank + ' · ' + account.account_number), h('small', null, 'a.n. ' + account.holder)))), { collapsible: true, open: true });
 }
 
+/** Push notification is the default channel now (Owner decision); WhatsApp only applies when this order has no active subscription. */
+function notificationCard(view: View): HTMLElement | null {
+  if (TERMINAL.includes(view.status)) return null;
+  const permission = pushPermission();
+  if (permission === 'unsupported' || permission === 'granted') return null;
+  const status = h('p', { class: 'ce-muted' }, permission === 'denied'
+    ? 'Notifikasi diblokir di pengaturan peramban. Aktifkan lewat pengaturan situs untuk menerima kabar order ini.'
+    : 'Aktifkan notifikasi supaya kabar order (progress, chat driver) langsung muncul di HP Anda, tanpa harus membuka halaman ini terus-menerus.');
+  const enableBtn = button('Aktifkan Notifikasi', { variant: 'primary', icon: 'bell', full: true, onClick: (_event, target) => {
+    void withBusy(target, async () => {
+      const ok = await enablePush('/portal-sw.js', api('/push-subscribe'), { anonymous: true });
+      toast(ok ? 'Notifikasi diaktifkan untuk order ini.' : 'Notifikasi tidak dapat diaktifkan. Periksa izin notifikasi peramban Anda.', ok ? 'success' : 'error');
+      if (ok) void load(true);
+    });
+  } });
+  enableBtn.hidden = permission === 'denied';
+  return card('Notifikasi', [status, enableBtn], { collapsible: true, open: true });
+}
+
 type Message = { id: string; sender_type: 'DRIVER' | 'CUSTOMER'; body: string; created_at: string };
 let chatTimer = 0;
 
@@ -166,6 +201,7 @@ function render(view: View): void {
       h('h1', { class: 'ce-hero-name' }, invoice?.number ?? view.order_code),
       h('small', null, 'Order ' + view.order_code + ' · atas nama ' + view.customer_name),
       h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[view.status] ?? view.status, statusTone(view.status), STATUS_ICON[view.status] ?? 'package'), invoice ? badge(invoice.status === 'FINAL' ? 'Invoice final' : invoice.status === 'VOID' ? 'Invoice dibatalkan' : 'Invoice sementara', 'brand', 'file') : null)),
+    notificationCard(view),
     card('Status pengiriman', [
       cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
       timeline(view),
@@ -197,4 +233,5 @@ async function load(quiet = false): Promise<void> {
   }
 }
 
+installPortalManifest();
 void loadBranding().then(() => load());

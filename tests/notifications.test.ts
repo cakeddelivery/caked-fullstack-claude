@@ -6,6 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createFonnteSender, MessageError, type MessageSender } from '../src/adapters/messaging.js';
 import { createOtpProvider, otpProviderReady, ProviderError } from '../src/adapters/otp-provider.js';
+import { disabledPushSender } from '../src/adapters/push.js';
 import { loadConfig } from '../src/config/env.js';
 import { createDatabase } from '../src/db/client.js';
 import { notificationOutbox, setupCharges } from '../src/db/schema.js';
@@ -112,14 +113,14 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     // The link in the message is the very same one the driver holds, and it opens the invoice.
     expect((await call('GET', '/public/orders/' + sharedToken)).statusCode).toBe(200);
 
-    await runOutboxOnce(resources.db, fakeSender(), { limit: 500 });
+    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { limit: 500 });
     const delivered = sent.find((item) => item.message.includes(order.order_code))!;
     expect(delivered.to).toBe(order.customer_whatsapp);
     const after = await rowFor('invoice:' + order.id);
     expect(after).toMatchObject({ status: 'SENT', body: '' });
     expect(after.sentAt).toBeInstanceOf(Date);
     // A second pass never re-sends what is already SENT.
-    await runOutboxOnce(resources.db, fakeSender(), { limit: 500 });
+    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { limit: 500 });
     expect(sent.filter((item) => item.message.includes(order.order_code))).toHaveLength(1);
   });
 
@@ -138,7 +139,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     await enqueueMessage(resources.db, { kind: 'TEST', recipient: phone, body: 'Halo', dedupeKey: key });
     let now = new Date();
     const unavailable = () => new MessageError('PROVIDER_ERROR', 'offline');
-    const first = await runOutboxOnce(resources.db, fakeSender(unavailable), { now, limit: 500 });
+    const first = await runOutboxOnce(resources.db, fakeSender(unavailable), disabledPushSender, { now, limit: 500 });
     expect(first.retrying).toBeGreaterThanOrEqual(1);
     expect(first.sent).toBe(0);
     const afterFirst = await rowFor(key);
@@ -146,18 +147,18 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     expect(afterFirst.nextAttemptAt.getTime()).toBeGreaterThan(now.getTime() + 50_000);
 
     // Not due yet: nothing is sent early.
-    await runOutboxOnce(resources.db, fakeSender(), { now, limit: 500 });
+    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now, limit: 500 });
     expect(sent.some((item) => item.to === phone)).toBe(false);
     for (let attempt = 2; attempt <= 5; attempt += 1) {
       now = new Date(now.getTime() + 3 * 60 * 60 * 1000);
       await resources.db.update(notificationOutbox).set({ expiresAt: new Date(now.getTime() + 60_000) }).where(eq(notificationOutbox.dedupeKey, key));
-      await runOutboxOnce(resources.db, fakeSender(unavailable), { now, limit: 500 });
+      await runOutboxOnce(resources.db, fakeSender(unavailable), disabledPushSender, { now, limit: 500 });
     }
     expect(await rowFor(key)).toMatchObject({ status: 'FAILED', attempts: 5 });
 
     const badKey = 'test:invalid:' + Date.now();
     await enqueueMessage(resources.db, { kind: 'TEST', recipient: '+6281200000778', body: 'Halo', dedupeKey: badKey });
-    const bad = await runOutboxOnce(resources.db, fakeSender(() => new MessageError('INVALID_TARGET', 'bad')), { limit: 500 });
+    const bad = await runOutboxOnce(resources.db, fakeSender(() => new MessageError('INVALID_TARGET', 'bad')), disabledPushSender, { limit: 500 });
     expect(bad.failed).toBeGreaterThanOrEqual(1);
     expect(await rowFor(badKey)).toMatchObject({ status: 'FAILED', attempts: 1 });
   });
@@ -166,13 +167,13 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     const key = 'test:stale:' + Date.now();
     await enqueueMessage(resources.db, { kind: 'TEST', recipient: '+6281200000779', body: 'Sudah basi', dedupeKey: key, ttlHours: 1 });
     const later = new Date(Date.now() + 2 * 60 * 60 * 1000);
-    const run = await runOutboxOnce(resources.db, fakeSender(), { now: later, limit: 500 });
+    const run = await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now: later, limit: 500 });
     expect(run.expired).toBeGreaterThanOrEqual(1);
     expect(await rowFor(key)).toMatchObject({ status: 'EXPIRED', body: '' });
 
     const quiet = 'test:quiet:' + Date.now();
     await enqueueMessage(resources.db, { kind: 'TEST', recipient: '+6281200000780', body: 'Tunggu', dedupeKey: quiet });
-    const disabled = await runOutboxOnce(resources.db, { enabled: false, async sendText() { throw new MessageError('DISABLED', 'off'); } });
+    const disabled = await runOutboxOnce(resources.db, { enabled: false, async sendText() { throw new MessageError('DISABLED', 'off'); } }, disabledPushSender);
     expect(disabled.sent).toBe(0);
     expect(await rowFor(quiet)).toMatchObject({ status: 'PENDING', attempts: 0 });
   });

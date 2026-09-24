@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { createWebPushSender, disabledPushSender } from './adapters/push.js';
 import { loadConfig } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { createMessagingSettings } from './modules/settings/messaging.js';
@@ -16,7 +17,8 @@ async function main() {
   const app = await buildApp(config, { messaging });
   // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
   const stopScheduler = startDailyCloseScheduler(database.db, app.log);
-  const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), app.log);
+  const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
+  const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
   app.addHook('onClose', async () => { stopScheduler(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {

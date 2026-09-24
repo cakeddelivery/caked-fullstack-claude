@@ -32,6 +32,9 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().min(8).optional(),
   EMAIL_FROM: z.string().min(3).optional(),
   SENTRY_DSN: z.string().url().optional(),
+  VAPID_PUBLIC_KEY: z.string().min(20).optional(),
+  VAPID_PRIVATE_KEY: z.string().min(20).optional(),
+  VAPID_SUBJECT: z.string().min(5).optional(),
 });
 
 export interface Config {
@@ -67,6 +70,8 @@ export interface Config {
   email?: { provider: 'resend'; resendApiKey: string; from: string };
   /** Set to report 5xx errors and uncaught exceptions to Sentry. Absent in development/test — the app runs identically without it. */
   sentry?: { dsn: string };
+  /** Set all three to enable Web Push (a `mailto:` or `https://` VAPID subject). Without it, notifications stay WhatsApp-only — the app runs identically. */
+  push?: { publicKey: string; privateKey: string; subject: string };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -89,6 +94,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (google.some(Boolean) && !google.every(Boolean)) throw new Error('GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI must be set together');
   const email = [value.EMAIL_PROVIDER, value.RESEND_API_KEY, value.EMAIL_FROM];
   if (email.some(Boolean) && !email.every(Boolean)) throw new Error('EMAIL_PROVIDER, RESEND_API_KEY and EMAIL_FROM must be set together');
+  const vapid = [value.VAPID_PUBLIC_KEY, value.VAPID_PRIVATE_KEY, value.VAPID_SUBJECT];
+  if (vapid.some(Boolean) && !vapid.every(Boolean)) throw new Error('VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT must be set together');
   if (value.NODE_ENV === 'production' && value.STORAGE_DIR === undefined && !r2.every(Boolean)) console.warn('Media uses the local folder. Configure R2_* for production so files survive a server rebuild.');
   return {
     databaseUrl: value.DATABASE_URL,
@@ -113,5 +120,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.GOOGLE_CLIENT_ID && value.GOOGLE_CLIENT_SECRET && value.GOOGLE_REDIRECT_URI ? { google: { clientId: value.GOOGLE_CLIENT_ID, clientSecret: value.GOOGLE_CLIENT_SECRET, redirectUri: value.GOOGLE_REDIRECT_URI } } : {}),
     ...(value.EMAIL_PROVIDER && value.RESEND_API_KEY && value.EMAIL_FROM ? { email: { provider: value.EMAIL_PROVIDER, resendApiKey: value.RESEND_API_KEY, from: value.EMAIL_FROM } } : {}),
     ...(value.SENTRY_DSN ? { sentry: { dsn: value.SENTRY_DSN } } : {}),
+    ...(value.VAPID_PUBLIC_KEY && value.VAPID_PRIVATE_KEY && value.VAPID_SUBJECT ? { push: { publicKey: value.VAPID_PUBLIC_KEY, privateKey: value.VAPID_PRIVATE_KEY, subject: value.VAPID_SUBJECT } } : {}),
   };
 }

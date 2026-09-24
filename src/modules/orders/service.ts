@@ -19,8 +19,7 @@ import { syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { loadPricingContext } from '../pricing/context.js';
 import { postEntry } from '../finance/ledger.js';
-import { enqueueMessage } from '../notifications/outbox.js';
-import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
+import { notify, PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeQuote, type QuoteInput } from '../pricing/quote.js';
 import type { OrderRequest, QuoteRequest } from './contracts.js';
@@ -271,7 +270,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const token = recovered ?? (await issuePortalLink(tx, order.id)).token;
         const url = config.allowedOrigin.replace(/\/+$/, '') + '/portal/' + token;
         const body = 'Halo ' + order.customerNameSnapshot + ', untuk memudahkan pengantaran pesanan ' + order.orderCode + ', mohon bagikan lokasi Anda saat ini lewat tombol "Bagikan Lokasi Saya" di halaman berikut:\n' + url;
-        await enqueueMessage(tx, { kind: 'LOCATION_REQUEST', recipient: order.customerWhatsappSnapshot, body, dedupeKey: 'location-request:' + order.id + ':' + Math.floor(Date.now() / 60_000), entityType: 'order', entityId: order.id, ttlHours: 6 });
+        await notify(tx, { type: 'ORDER', id: order.id, phone: order.customerWhatsappSnapshot }, {
+          kind: 'LOCATION_REQUEST', dedupeKey: 'location-request:' + order.id + ':' + Math.floor(Date.now() / 60_000), whatsappBody: body,
+          pushTitle: 'Permintaan Lokasi', pushBody: 'Driver meminta Anda membagikan lokasi untuk pesanan ' + order.orderCode + '.', pushUrl: url,
+          entityType: 'order', entityId: order.id, ttlHours: 6,
+        });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.location_requested', entityType: 'order', entityId: order.id });
         return { requested: true };
       });

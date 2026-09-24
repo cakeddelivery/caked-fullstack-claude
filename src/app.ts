@@ -38,6 +38,7 @@ import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
 import { registerChatRoutes } from './modules/chat/routes.js';
+import { registerPushRoutes } from './modules/push/routes.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
 import { AppError } from './shared/errors.js';
 import { ProviderError } from './adapters/otp-provider.js';
@@ -68,7 +69,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
   // Only the configured tile server is added, and only for images and tile requests: no script from any third party is ever allowed.
   const tileOrigin = config.map ? new URL(config.map.tileUrl.replace(/\{[^}]+\}/g, '0')).origin : null;
-  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(tileOrigin ? [tileOrigin] : [])], connectSrc: ["'self'", ...(tileOrigin ? [tileOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(tileOrigin ? [tileOrigin] : [])], connectSrc: ["'self'", ...(tileOrigin ? [tileOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cors, { origin: config.allowedOrigin });
   // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
   // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid
@@ -243,6 +244,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
   registerPortalRoutes(app, resources.db, config);
   registerChatRoutes(app, resources.db, config, authenticate);
+  registerPushRoutes(app, resources.db, config, authenticate);
   app.get('/portal/:token', async (request, reply) => {
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
     return reply.sendFile('portal.html');
