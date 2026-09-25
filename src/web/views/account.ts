@@ -260,13 +260,20 @@ export function renderAccount(host: HTMLElement, app: AppContext): void {
         ['Jenis akses', identity.user_type ?? '—'],
         ['Peran', identity.roles.map((grant) => grant.role + ' (' + grant.scope + ')').join(', ') || '—'],
         ['Status akun', identity.status ?? '—'],
-      ]), { action: button('Keluar', { icon: 'logout', onClick: (_event, target) => { void withBusy(target, () => app.logout()); } }) }),
+      ])),
       stepUpPanel(app),
       pushNotificationCard(),
       emailLoginPanel(app),
       googleAccountPanel(app),
       card('Sesi aktif dan riwayat', sessions),
       card('Perangkat', devices, { footer: h('small', null, 'Mencabut perangkat mengakhiri semua sesi pada perangkat tersebut.') }),
+      button('Keluar', { icon: 'logout', full: true, onClick: (_event, target) => {
+        void (async () => {
+          const ok = await confirmDialog('Keluar', 'Anda akan keluar dari akun ini di perangkat ini.', 'Keluar', true);
+          if (!ok) return;
+          await withBusy(target, () => app.logout());
+        })();
+      } }),
     ),
   );
   entryList('sessions', app, sessions);

@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
-import { badge, button, card, errorState, keyValues, progressBar, skeleton } from '../ui/components.js';
+import { badge, button, card, errorState, keyValues, openDialog, progressBar, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
@@ -17,8 +17,8 @@ const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto selfie', SIM: 'Foto SI
 
 type Rating = { active: boolean; score: number; customer: number; performance: number; professional: number; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number } };
 
-/** Composite score ("Rating 3 Poin"): customer feedback, performance and professionalism over the configured period. */
-function ratingCard(): HTMLElement {
+/** The rating breakdown body, shared by the profile card and the popup opened from Beranda. */
+function ratingBody(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   void get<Rating>('driver/rating').then(({ data }) => {
     if (!data.active) { mount(body, h('p', { class: 'ce-muted' }, 'Penilaian sedang dinonaktifkan oleh admin.')); return; }
@@ -29,7 +29,17 @@ function ratingCard(): HTMLElement {
       row('Performa', data.performance, data.counts.on_bid_days + ' hari ON BID · ' + data.counts.completed_orders + ' order selesai · ' + data.counts.reward_days + ' hari reward'),
       row('Profesionalitas', data.professional, 'Absensi lengkap dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
   }, (error: unknown) => mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Rating tidak dapat dimuat.')));
-  return card('Rating saya', body, { collapsible: true });
+  return body;
+}
+
+/** Composite score ("Rating 3 Poin"): customer feedback, performance and professionalism over the configured period. */
+function ratingCard(): HTMLElement {
+  return card('Rating saya', ratingBody(), { collapsible: true });
+}
+
+/** Same breakdown as the profile card, opened as a popup — used by Beranda's compact "x/5 rating" link so tapping it doesn't need a full page navigation. */
+export function openRatingDialog(): void {
+  openDialog({ title: 'Rating saya', body: ratingBody() });
 }
 
 /** Profile screen: data is read-only here; edits go through an admin-verified change request. */

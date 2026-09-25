@@ -225,9 +225,10 @@
 .ce-combo-option:hover, .ce-combo-option:focus-visible { background: var(--surface-section); }
 .ce-combo-status { padding: var(--space-2) var(--space-3); font-size: var(--text-small); }
 .ce-combo-status-new { color: var(--status-success); font-weight: 700; }
-.ce-sticky-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-1) var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); }
-.ce-sticky-stats .ce-stat-label { font-size: 10px; }
-.ce-sticky-stats .ce-stat-value { font-size: var(--text-body); }
+.ce-sticky-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1) var(--space-2); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); }
+.ce-sticky-stats .ce-stat-label { overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.ce-sticky-stats .ce-stat-value { overflow: hidden; font-size: var(--text-small); text-overflow: ellipsis; white-space: nowrap; }
+.ce-sticky-stats .ce-stat-tagihan .ce-stat-value { font-size: var(--text-body); font-weight: 800; }
 .ce-times { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); padding: var(--space-3); text-align: center; border-radius: var(--radius-control); background: var(--surface-section); }
 .ce-times small { display: block; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .06em; }
 .ce-times strong { font-size: var(--heading-card); }

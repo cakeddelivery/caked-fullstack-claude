@@ -210,7 +210,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     f.payment_method.input.addEventListener('change', () => { proofField.hidden = f.payment_method.value() !== 'BANK_TRANSFER'; });
 
     const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
-    const stats = { pembelian: h('div', { class: 'ce-stat' }), ongkir: h('div', { class: 'ce-stat' }), charge: h('div', { class: 'ce-stat' }), tagihan: h('div', { class: 'ce-stat' }) };
+    const stats = { pembelian: h('div', { class: 'ce-stat' }), ongkir: h('div', { class: 'ce-stat' }), charge: h('div', { class: 'ce-stat' }), tagihan: h('div', { class: 'ce-stat ce-stat-tagihan' }) };
     const statBlock = (host: HTMLElement, label: string, value: string) => mount(host, h('span', { class: 'ce-stat-label' }, label), h('span', { class: 'ce-stat-value' }, value));
     const quoteDetails = h('details', { class: 'ce-fold' }, h('summary', null, 'Rincian lengkap'), h('div', { class: 'ce-quote', 'aria-live': 'polite' }));
     const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check' });
@@ -225,12 +225,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     function drawQuote(quote: Quote | ApiError | null): void {
       const box = quoteDetails.lastElementChild as HTMLElement;
       if (!quote) {
-        statBlock(stats.pembelian, 'Total Pembelian', rupiah(0)); statBlock(stats.ongkir, 'Subtotal Ongkir', rupiah(0)); statBlock(stats.charge, 'Total Charge', rupiah(0)); statBlock(stats.tagihan, 'Tagihan', rupiah(0));
+        statBlock(stats.pembelian, 'Pembelian', rupiah(0)); statBlock(stats.ongkir, 'Ongkir', rupiah(0)); statBlock(stats.charge, 'Charge', rupiah(0)); statBlock(stats.tagihan, 'Tagihan', rupiah(0));
         mount(box, h('small', { class: 'ce-hint' }, 'Isi region tujuan untuk melihat estimasi ongkir.'));
       } else if ('lines' in quote) {
-        statBlock(stats.pembelian, 'Total Pembelian', rupiah(quote.product_subtotal ?? 0));
-        statBlock(stats.ongkir, 'Subtotal Ongkir', rupiah(quote.delivery_fee));
-        statBlock(stats.charge, 'Total Charge', rupiah(quote.additional_charge));
+        statBlock(stats.pembelian, 'Pembelian', rupiah(quote.product_subtotal ?? 0));
+        statBlock(stats.ongkir, 'Ongkir', rupiah(quote.delivery_fee));
+        statBlock(stats.charge, 'Charge', rupiah(quote.additional_charge));
         statBlock(stats.tagihan, 'Tagihan', rupiah(quote.total_amount));
         mount(box, ...quote.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, line.label), h('strong', null, rupiah(line.amount)))),
           h('div', { class: 'ce-quote-total' }, h('span', null, 'Total tagihan pelanggan'), h('strong', null, rupiah(quote.total_amount))),

@@ -150,8 +150,8 @@ let chatTimer = 0;
 function chatCard(view: View): HTMLElement | null {
   if (!view.driver) return null;
   const list = h('div', { class: 'ce-list ce-chat-list' });
+  // Chat is sent exactly as the customer types it — no auto-capitalization, unlike ordinary form fields.
   const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk driver…' });
-  input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
   const send = button('Kirim', { variant: 'primary', icon: 'check' });
 
   async function loadMessages(): Promise<void> {

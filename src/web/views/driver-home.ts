@@ -7,6 +7,7 @@ import { icon, type IconName } from '../ui/icons.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { describeDistance, openAttendanceDialog, readPosition, type Geofence, type Position } from './attendance-dialog.js';
 import type { OrderRow } from './driver-orders.js';
+import { openRatingDialog } from './driver-profile.js';
 import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 import { signed, type Wallet } from './driver-wallet.js';
 
@@ -101,7 +102,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
           h('small', null, driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : '')))),
       h('div', { class: 'ce-hero-stats' },
         h('span', null, icon('check', { size: 14 }), driver.completed_order_count + ' order selesai'),
-        h('button', { type: 'button', class: 'ce-hero-stat-link', onClick: () => navigate('/profil') }, icon('star', { size: 14 }), score === null ? 'Belum ada rating' : score.toFixed(1) + '/5 rating')),
+        h('button', { type: 'button', class: 'ce-hero-stat-link', onClick: () => openRatingDialog() }, icon('star', { size: 14 }), score === null ? 'Belum ada rating' : score.toFixed(1) + '/5 rating')),
       // Merged status card (DESIGN_SYSTEM feedback, 23 Sep 2026): toggle + location note + badge in one compact block, replacing four separate rows.
       h('div', { class: 'ce-hero-panel' },
         h('div', { class: 'ce-hero-switch' },
