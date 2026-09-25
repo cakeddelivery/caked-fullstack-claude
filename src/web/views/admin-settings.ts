@@ -26,7 +26,7 @@ type Loyalty = { name: string; min_orders: number; window_days: number; reward_p
 async function loyaltyTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<Loyalty | null>('admin/loyalty');
   if (!data) { mount(host, h('p', { class: 'ce-muted' }, 'Program loyalty belum tersedia.')); return; }
-  const name = field({ name: 'name', label: 'Nama program', required: true, maxlength: 80, value: data.name });
+  const name = field({ name: 'name', label: 'Nama program', required: true, maxlength: 80, value: data.name, capitalize: true });
   const minOrders = numberField('min_orders', 'Minimal order selesai', data.min_orders, { min: 1 });
   const windowDays = numberField('window_days', 'Rentang hari', data.window_days, { min: 1, hint: 'Order dihitung dalam rentang ini.' });
   const percent = numberField('reward_percent', 'Persen reward dari total ongkir', data.reward_percent, { min: 0, max: 100 });

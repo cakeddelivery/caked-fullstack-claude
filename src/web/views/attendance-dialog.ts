@@ -46,7 +46,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   const preview = h('img', { class: 'ce-camera', alt: 'Hasil foto absensi', hidden: true });
   const cameraNote = h('small', { class: 'ce-hint' }, 'Menyalakan kamera…');
   const locationNote = h('p', { class: 'ce-location', role: 'status' }, icon('pin', { size: 16 }), h('span', null, 'Mengambil lokasi…'));
-  const note = field({ name: 'location_note', label: 'Catatan lokasi (opsional)', maxlength: 300 });
+  const note = field({ name: 'location_note', label: 'Catatan lokasi (opsional)', maxlength: 300, capitalize: true });
   const capture = button('Ambil foto', { icon: 'camera', variant: 'primary', full: true });
   const retake = button('Foto ulang', { icon: 'refresh', full: true });
   retake.hidden = true;

@@ -28,7 +28,7 @@ const asNumber = (item: Field): number => Number(item.value() || 0);
 
 function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void): void {
   const status = DEPOSIT_STATUS[row.status]!;
-  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.' });
+  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.', capitalize: true });
   const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
     note.setError(null);
     if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis alasan penolakan (minimal 3 karakter).'); note.input.focus(); return; }
@@ -92,7 +92,7 @@ type ClaimRow = Claim & { driver_id: string; driver_code: string; full_name: str
 function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): void {
   const status = CLAIM_STATUS[row.status]!;
   const proof = photoField('proof', 'Bukti pembayaran ke driver', { required: true, hint: 'Foto atau tangkapan layar bukti transfer ke rekening driver.' });
-  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.' });
+  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.', capitalize: true });
   const account = field({ name: 'account_id', label: 'Rekening penerima transfer pelanggan', required: true, options: [], placeholder: 'Memuat rekening…', hint: 'Pilih rekening mana yang benar-benar menerima transfer pelanggan ini, sesuai mutasi bank.' });
   void get<{ id: string; name: string; type: string; status: string }[]>('admin/accounts').then(({ data }) => {
     for (const item of data.filter((a) => a.type === 'PASS_THROUGH' && a.status === 'ACTIVE')) account.input.append(h('option', { value: item.id }, item.name));
@@ -174,7 +174,7 @@ function openLedger(row: BalanceRow, canAdjust: boolean, onChanged: () => void):
 
 function openAdjustment(row: BalanceRow, onDone: () => void): void {
   const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, inputmode: 'numeric', hint: 'Positif menambah saldo, negatif mengurangi.' });
-  const reason = field({ name: 'reason', label: 'Alasan penyesuaian', required: true, multiline: true, maxlength: 300, minlength: 5 });
+  const reason = field({ name: 'reason', label: 'Alasan penyesuaian', required: true, multiline: true, maxlength: 300, minlength: 5, capitalize: true });
   const key = crypto.randomUUID();
   formDialog({
     title: 'Penyesuaian saldo · ' + row.driver_code, fields: [amount, reason], submitLabel: 'Simpan penyesuaian', successMessage: 'Penyesuaian saldo tercatat.',
@@ -218,7 +218,7 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
 // ---- Rules --------------------------------------------------------------------------------------
 
 function openLevel(level: Level | null, onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama level', required: true, maxlength: 60, value: level?.name ?? '' });
+  const name = field({ name: 'name', label: 'Nama level', required: true, maxlength: 60, value: level?.name ?? '', capitalize: true });
   const orders = numberField('min_orders', 'Minimal order per hari', level?.min_orders ?? 0, 'Isi 0 jika tidak dipakai.');
   const total = numberField('min_delivery_total', 'Minimal omset per hari (Rp)', level?.min_delivery_total ?? 0, 'Cukup salah satu target tercapai (order ATAU omset).');
   const percent = field({ name: 'reward_percent', label: 'Persen reward dari omset', type: 'number', required: true, inputmode: 'decimal', min: 0, max: 100, value: String(level?.reward_percent ?? 0) });

@@ -23,7 +23,7 @@ type Reason = { code: string; label: string; fee_percent: number };
 /** Ops cancels with the same structured reasons as drivers; a reason with a fee shows it before confirming. */
 function openCancel(orderId: string, code: string, onDone: () => void): void {
   const reasonField = field({ name: 'reason_code', label: 'Alasan pembatalan', required: true, options: [] });
-  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 500, hint: 'Wajib untuk alasan lain.' });
+  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 500, hint: 'Wajib untuk alasan lain.', capitalize: true });
   const hint = h('p', { class: 'ce-muted' });
   let reasons: Reason[] = [];
   void get<Reason[]>('admin/order-cancel-reasons').then(({ data }) => {
@@ -48,7 +48,7 @@ function openCorrection(detail: { id: string; order_code: string; customer_name:
   const destination = field({ name: 'destination_address', label: 'Alamat tujuan', multiline: true, maxlength: 500, value: detail.destination.address, capitalize: true });
   const item = field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000, value: detail.item_description ?? '', capitalize: true });
   const notes = field({ name: 'notes', label: 'Catatan', multiline: true, maxlength: 1000, value: detail.notes ?? '', capitalize: true });
-  const reason = field({ name: 'reason', label: 'Alasan koreksi', required: true, maxlength: 300, minlength: 3 });
+  const reason = field({ name: 'reason', label: 'Alasan koreksi', required: true, maxlength: 300, minlength: 3, capitalize: true });
   formDialog({
     title: 'Koreksi ' + detail.order_code, fields: [name, pickup, destination, item, notes, reason], submitLabel: 'Simpan koreksi', successMessage: 'Koreksi tersimpan dan tercatat di riwayat order.',
     intro: 'Hanya data teks yang dapat dikoreksi. Ongkir, produk, driver, dan status tidak berubah.',

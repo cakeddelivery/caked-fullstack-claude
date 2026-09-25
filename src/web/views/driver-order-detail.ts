@@ -150,7 +150,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
   function openCancel(order: Detail): void {
     const choice = field({ name: 'reason_code', label: 'Alasan pembatalan', required: true, options: reasons.map((reason) => ({ value: reason.code, label: reason.label })) });
-    const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib diisi bila memilih "Alasan lain".' });
+    const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib diisi bila memilih "Alasan lain".', capitalize: true });
     const warning = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
     const confirm = button('Batalkan order', { variant: 'danger', icon: 'cross', full: true });
     choice.input.addEventListener('change', () => {

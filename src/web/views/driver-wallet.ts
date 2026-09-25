@@ -34,7 +34,7 @@ export function entryRow(entry: Entry): HTMLElement {
 
 function openTopUp(onDone: () => void): void {
   const amount = field({ name: 'amount', label: 'Nominal top-up (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 10000, max: 50000000, hint: 'Minimal Rp 10.000. Transfer sesuai nominal lalu unggah bukti.' });
-  const note = field({ name: 'note', label: 'Catatan (opsional)', maxlength: 300, placeholder: 'Mis. transfer BCA a.n. Anda' });
+  const note = field({ name: 'note', label: 'Catatan (opsional)', maxlength: 300, placeholder: 'Mis. transfer BCA a.n. Anda', capitalize: true });
   const proof = photoField('proof', 'Bukti transfer', { required: true, hint: 'Foto atau tangkapan layar bukti transfer.' });
   const chips = h('div', { class: 'ce-amount-chips' }, [50000, 100000, 200000, 500000].map((value) => button(rupiah(value), { onClick: () => { amount.input.value = String(value); } })));
   const key = crypto.randomUUID();

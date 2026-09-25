@@ -24,7 +24,7 @@ async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<v
   const name = field({ name: 'name', label: 'Nama outlet / toko', required: true, maxlength: 120, value: outlet?.name ?? '', capitalize: true });
   const family = field({ name: 'service_family', label: 'Jenis usaha', maxlength: 40, value: outlet?.service_family ?? '', placeholder: 'Mis. FOOD, TOKO' });
   const address = field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, value: outlet?.address ?? '', capitalize: true });
-  const region = field({ name: 'region_name', label: 'Region ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai sebagai region asal saat driver memilih outlet ini.' });
+  const region = field({ name: 'region_name', label: 'Region ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai sebagai region asal saat driver memilih outlet ini.', capitalize: true });
   const latitude = field({ name: 'latitude', label: 'Latitude', type: 'number', value: outlet?.latitude === null || outlet?.latitude === undefined ? '' : String(outlet.latitude) });
   const longitude = field({ name: 'longitude', label: 'Longitude', type: 'number', value: outlet?.longitude === null || outlet?.longitude === undefined ? '' : String(outlet.longitude) });
   const maps = field({ name: 'maps_url', label: 'Link Google Maps', type: 'url', maxlength: 500, value: outlet?.maps_url ?? '' });
@@ -84,9 +84,9 @@ function openProduct(product: Product | null, onSaved: () => void): void {
   const type = withValue(field({ name: 'product_type', label: 'Jenis', required: true, options: TYPE_OPTIONS }), product?.product_type ?? 'GOODS');
   const category = field({ name: 'category', label: 'Kategori', maxlength: 60, value: product?.category ?? '', capitalize: true });
   const sku = field({ name: 'sku', label: 'SKU', maxlength: 40, value: product?.sku ?? '' });
-  const unit = field({ name: 'unit', label: 'Satuan', required: true, maxlength: 20, value: product?.unit ?? 'Pcs' });
+  const unit = field({ name: 'unit', label: 'Satuan', required: true, maxlength: 20, value: product?.unit ?? 'Pcs', capitalize: true });
   const price = field({ name: 'price', label: 'Harga (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 0, value: product ? String(product.price) : '' });
-  const description = field({ name: 'description', label: 'Deskripsi', multiline: true, maxlength: 500, value: product?.description ?? '' });
+  const description = field({ name: 'description', label: 'Deskripsi', multiline: true, maxlength: 500, value: product?.description ?? '', capitalize: true });
   const order = field({ name: 'sort_order', label: 'Urutan tampil', type: 'number', min: 0, inputmode: 'numeric', value: String(product?.sort_order ?? 0) });
   const status = withValue(field({ name: 'status', label: 'Status', options: STATUS_OPTIONS }), product?.status ?? 'ACTIVE');
   formDialog({

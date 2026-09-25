@@ -58,7 +58,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
       const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
       const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
       if (areas.length === 1) area.input.value = areas[0]!.id;
-      const note = field({ name: 'note', label: 'Catatan verifikasi', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak. Opsional saat menyetujui.' });
+      const note = field({ name: 'note', label: 'Catatan verifikasi', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak. Opsional saat menyetujui.', capitalize: true });
       const approve = button('Setujui dan buat akun driver', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => {
         area.setError(null);
         if (!area.value()) { area.setError('Pilih area operasional.'); area.input.focus(); return; }
@@ -132,7 +132,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
 
 /** Account status and BPJSTK enrolment. Suspending ends the driver's shift, so a reason is always recorded. */
 function openManage(row: DriverDetail, onDone: () => void): void {
-  const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, hint: 'Tercatat di audit log.' });
+  const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, hint: 'Tercatat di audit log.', capitalize: true });
   const status = field({ name: 'status', label: 'Status akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (suspend)' }] });
   status.input.value = row.status;
   const bpjs = field({ name: 'bpjstk_active', label: 'BPJS Ketenagakerjaan', required: true, options: [{ value: 'true', label: 'Terdaftar (iuran harian dipotong)' }, { value: 'false', label: 'Tidak terdaftar' }] });

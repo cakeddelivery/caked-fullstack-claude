@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, errorState, keyValues, skeleton, stat, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, errorState, keyValues, skeleton, stat, withBusy, type Tone } from '../ui/components.js';
 import { barChart } from '../ui/chart.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
@@ -157,6 +157,7 @@ async function pajakTab(host: HTMLElement, month: number, year: number): Promise
   try {
     const { data } = await get<Pajak>('admin/reports/pajak?month=' + month + '&year=' + year);
     const nameInput = h('input', { class: 'ce-input', value: data.company.name, placeholder: 'Nama Wajib Pajak' }) as HTMLInputElement;
+    nameInput.addEventListener('blur', () => { const capped = capitalizeWords(nameInput.value); if (capped !== nameInput.value) nameInput.value = capped; });
     const npwpInput = h('input', { class: 'ce-input', value: data.company.npwp ?? '', placeholder: 'NPWP' }) as HTMLInputElement;
     const saveProfile = async () => {
       await put('admin/reports/company-profile', { name: nameInput.value, npwp: npwpInput.value.trim() || null });

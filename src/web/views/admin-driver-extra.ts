@@ -21,7 +21,7 @@ const compare = (label: string, before: string | number | null | undefined, afte
 
 function openChange(row: ChangeRow, canReview: boolean, onDecided: () => void): void {
   const status = STATUS[row.status]!;
-  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak.' });
+  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak.', capitalize: true });
   const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
     note.setError(null);
     if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis alasan penolakan (minimal 3 karakter).'); note.input.focus(); return; }
