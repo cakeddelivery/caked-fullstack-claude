@@ -46,9 +46,12 @@ export async function prepareDatabase(db: Database): Promise<{ areaId: string }>
   return { areaId: area!.id };
 }
 
-let counter = 0;
-export const uniquePhone = (): string => '+6285' + String(Date.now()).slice(-7) + String(counter++).padStart(3, '0');
-export const uniqueNik = (): string => '35' + String(Date.now()).slice(-8) + String(counter++).padStart(6, '0');
+// A random (not sequential) suffix: the local test database is never reset between separate `vitest run`
+// invocations, and a counter that restarts at 0 every process collides with an earlier run's counter at the same
+// millisecond-timestamp tail (seen breaking tests/insights.test.ts and tests/announcements.test.ts).
+const randomDigits = (count: number): string => Array.from({ length: count }, () => Math.floor(Math.random() * 10)).join('');
+export const uniquePhone = (): string => '+6285' + String(Date.now()).slice(-7) + randomDigits(3);
+export const uniqueNik = (): string => '35' + String(Date.now()).slice(-8) + randomDigits(6);
 
 /** A verified account session for tests that need an actor without walking the OTP flow. */
 export async function issueSession(db: Database, userId: string, options: { elevated?: boolean } = {}): Promise<string> {

@@ -651,12 +651,12 @@ Completed:
 - ACCEPTANCE_CRITERIA.md
 
 Phase 1 foundation:
-- Implemented in Native workspace
-- Tests, typecheck, lint, format, PWA check, and build: PASS
-- PostgreSQL migration execution: VERIFIED pada PostgreSQL 16 uji lokal; 9 tabel terbentuk dan rerun tetap 1 entri jurnal
-- Production API startup/persistence: NOT READY — compiled server belum runnable dan repository PostgreSQL belum dirangkai ke API produksi
+- Implemented and running in production (app.caked.id — Docker Compose: app + db + caddy + backup + migrate)
+- Tests, typecheck, lint, format, PWA check, and build: PASS (re-verified 25 Sep 2026, 8 file test / 79 test terkait AC-PLAT-001..007, lihat ACCEPTANCE_CRITERIA.md §21)
+- PostgreSQL migration execution: VERIFIED — migrasi berjalan pada PostgreSQL produksi dan pada PostgreSQL 16 uji lokal
+- Production API startup/persistence: RUNNING — compiled server melayani `/api/v1` dengan PostgreSQL produksi sebagai persistence layer
 
 Next:
-- Selesaikan production API assembly, persistence auth/access/audit, dan kontrak auth yang disetujui
-- Jalankan ulang acceptance gate Phase 1; Phase 2 tetap `NOT_RUN` sampai gate lulus dan gate Phase 2 disetujui
+- Rekonsiliasi status: dokumen ini sebelumnya tertulis "NOT READY" padahal sistem sudah berjalan produksi sejak beberapa sesi lalu; koreksi dicatat 25 Sep 2026 setelah verifikasi ulang test AC-PLAT-001..007
+- Gate Phase 2: Owner menyetujui pembukaan gate Phase 2 secara retroaktif pada 25 Sep 2026 (lihat AGENTS.md §14) — implementasi domain Phase 2 yang sudah berjalan di produksi (riwayat commit "Fase 2 #14/#19/#20/#21/#23/#24") kini dianggap sah; acceptance ID Phase 2 individual tetap harus dijalankan dan dicatat satu per satu
 ```

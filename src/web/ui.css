@@ -60,6 +60,7 @@
 .ce-hint { color: var(--text-tertiary); }
 .ce-hint-success { color: var(--status-success); font-weight: 600; }
 .ce-hint-info { color: var(--status-info); font-weight: 600; }
+.ce-hint-danger { color: var(--status-danger); font-weight: 600; }
 .ce-field-error { min-height: 0; color: var(--status-danger); font-weight: 600; }
 .ce-field-consent label { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: 500; }
 .ce-field-consent input { width: auto; min-height: 0; margin-top: 0.2em; flex: none; }
@@ -396,6 +397,8 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 
 /* Offline banner (PWA) */
 .ce-offline { position: fixed; inset: 0 0 auto 0; z-index: 60; padding: var(--space-2) var(--space-4); color: var(--text-inverse); text-align: center; background: var(--surface-inverse); font-size: var(--text-small); font-weight: 700; }
+.ce-offline-queue { position: fixed; right: var(--space-3); bottom: calc(var(--space-3) + 64px); z-index: 60; padding: var(--space-2) var(--space-3); border: none; border-radius: var(--radius-pill); background: var(--status-info); color: var(--text-inverse); font-size: var(--text-small); font-weight: 700; box-shadow: var(--shadow-overlay); }
+.ce-offline-queue.is-conflict { background: var(--status-danger); }
 
 /* Type scale: <small> would otherwise fall back to the browser's 11px, below the caption token. */
 small { font-size: var(--text-small); }

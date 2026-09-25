@@ -1,10 +1,11 @@
 import { loadIdentity, shellFor, type AppContext } from './session.js';
 import { credentials, onSessionExpired, post, restoreSession } from './ui/api.js';
-import { button, card } from './ui/components.js';
+import { button, card, openDialog } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { mountAdminShell } from './shell/admin.js';
 import { mountDriverShell } from './shell/driver.js';
 import { locationReporter } from './ui/location-reporter.js';
+import { discard, list, retry, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
 import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
 
@@ -96,11 +97,39 @@ async function boot(): Promise<void> {
 
 // A thin banner tells people why nothing loads when the phone loses signal.
 const offlineBanner = h('div', { class: 'ce-offline', role: 'status', hidden: true }, 'Tidak ada koneksi internet. Aksi baru belum dapat dikirim sampai tersambung kembali.');
-document.body.appendChild(offlineBanner);
+const queueChip = h('button', { type: 'button', class: 'ce-offline-queue', hidden: true }) as HTMLButtonElement;
+queueChip.addEventListener('click', () => openQueuePanel());
+document.body.append(offlineBanner, queueChip);
 const syncOnline = () => { offlineBanner.hidden = navigator.onLine; };
 window.addEventListener('online', syncOnline);
 window.addEventListener('offline', syncOnline);
 syncOnline();
+
+/** Progress/self-input actions queued while offline (AC-DRV-007): a small chip so the driver always knows what is still waiting, and can resolve a conflict by hand. */
+subscribe((items) => {
+  queueChip.hidden = items.length === 0;
+  const conflicts = items.filter((item) => item.status === 'conflict').length;
+  queueChip.textContent = conflicts ? conflicts + ' perlu ditinjau' : items.length + ' menunggu sinkron';
+  queueChip.classList.toggle('is-conflict', conflicts > 0);
+});
+
+function openQueuePanel(): void {
+  const body = h('div', { class: 'ce-stack' });
+  const paint = () => mount(body, list().map((item) => queueRow(item, paint)));
+  paint();
+  openDialog({ title: 'Antrian offline', body });
+}
+
+function queueRow(item: QueuedAction, onChange: () => void): HTMLElement {
+  return h('article', { class: 'ce-list-item' },
+    h('div', null, h('strong', null, item.label), h('br', null),
+      h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal disinkronkan.' : 'Menunggu koneksi untuk dikirim otomatis.')),
+    item.status === 'conflict'
+      ? h('div', { class: 'ce-row' }, button('Coba lagi', { icon: 'refresh', size: 'sm', onClick: () => { retry(item.id); onChange(); } }), button('Buang', { icon: 'x', variant: 'ghost', size: 'sm', onClick: () => { discard(item.id); onChange(); } }))
+      : button('Buang', { icon: 'x', variant: 'ghost', size: 'sm', onClick: () => { discard(item.id); onChange(); } }));
+}
+
+startAutoFlush();
 
 if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
 

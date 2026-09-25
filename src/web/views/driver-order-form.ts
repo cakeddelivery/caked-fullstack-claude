@@ -1,10 +1,11 @@
 import type { AppContext } from '../session.js';
-import { get, post, type ApiError } from '../ui/api.js';
+import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { compressImage } from '../ui/files.js';
 import { localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { enqueue } from '../ui/offline-queue.js';
 import { shareLinkRow } from './order-share.js';
 
 type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE';
@@ -421,8 +422,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       if (f.payment_method.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah bukti transfer terlebih dahulu.'; return; }
       if (missing.length) { for (const item of missing) item.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib.'; missing[0]!.input.focus(); return; }
       const family = familyOf(f.service_code.value());
+      // A brand-new outlet only gets an id from the server (driver/outlets/resolve), so offline drafting is limited
+      // to an existing outlet or no outlet at all (AC-DRV-007's "limited" offline mode, not full offline-first).
+      if (!navigator.onLine && family === 'MARKETPLACE' && outlet.value() && !resolvedOutletId) {
+        summary.hidden = false; summary.textContent = 'Outlet baru memerlukan koneksi internet untuk disimpan. Pilih outlet yang sudah pernah dipakai, atau coba lagi setelah online.';
+        return;
+      }
       void withBusy(submit, async () => {
-        if (family === 'MARKETPLACE' && outlet.value() && !resolvedOutletId) {
+        if (navigator.onLine && family === 'MARKETPLACE' && outlet.value() && !resolvedOutletId) {
           const { data } = await post<Outlet>('driver/outlets/resolve', { name: outlet.value(), address: f.pickup_address.value(), ...(f.pickup_region.value() ? { region_name: f.pickup_region.value() } : {}) });
           resolvedOutletId = data.id;
         }
@@ -433,14 +440,38 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           order_unit: f.order_unit.value() || 'Pcs', ...(f.item_description.value() ? { item_description: f.item_description.value() } : {}), ...(f.notes.value() ? { notes: f.notes.value() } : {}),
           payment_method: f.payment_method.value(), ...(f.payment_method.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
         };
-        const { data } = await post<Created>('driver/orders', payload, { idempotencyKey, timeoutMs: 45_000 });
-        drawDone(data);
+        if (!navigator.onLine) {
+          enqueue('driver-order-create', 'POST', 'driver/orders', payload, f.customer_name.value() + ' — ' + f.destination_region.value());
+          drawQueued();
+          return;
+        }
+        try {
+          const { data } = await post<Created>('driver/orders', payload, { idempotencyKey, timeoutMs: 45_000 });
+          drawDone(data);
+        } catch (error) {
+          if (error instanceof ApiError && error.code === 'NETWORK') {
+            enqueue('driver-order-create', 'POST', 'driver/orders', payload, f.customer_name.value() + ' — ' + f.destination_region.value());
+            drawQueued();
+            return;
+          }
+          throw error;
+        }
       }, (error) => {
         // Server field names use dots (destination.address); match them to the labelled inputs.
         if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; return; }
         summary.hidden = false; summary.textContent = error.message;
       });
     });
+
+    /** Order accepted locally but not yet sent to the server (AC-DRV-007): no order code or invoice link exists
+     * until the queue flushes, so this is deliberately a different, more limited screen than drawDone. */
+    function drawQueued(): void {
+      mount(host, h('div', { class: 'ce-stack' },
+        h('div', { class: 'ce-success' }, icon('history', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order disimpan, menunggu koneksi'),
+          h('p', { class: 'ce-muted' }, 'Order untuk ' + f.customer_name.value() + ' akan dikirim otomatis begitu perangkat tersambung internet kembali. Kode order dan link invoice baru tersedia setelah terkirim — pantau lewat lencana "Antrian offline".')),
+        button('Ke Beranda', { variant: 'primary', full: true, icon: 'home', onClick: () => navigate('/beranda') }),
+        button('Buat order lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) })));
+    }
 
     function drawDone(order: Created): void {
       const link = window.location.origin + order.portal_url;

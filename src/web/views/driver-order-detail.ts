@@ -1,11 +1,12 @@
 import type { AppContext } from '../session.js';
-import { get, post } from '../ui/api.js';
+import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage, compressImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
+import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } from '../ui/offline-queue.js';
 import { readPosition, type Position } from './attendance-dialog.js';
 import { chatBubble, type ChatMessage } from './chat-ui.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
@@ -45,7 +46,20 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   host.dispatchEvent(new CustomEvent('ce:nav-visibility', { bubbles: true, detail: { visible: false } }));
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
   let reasons: Reason[] = [];
+  let currentOrder: Detail | null = null;
+  let hadQueuedProgress = false;
   void load();
+
+  // Offline progress/photo queue (AC-DRV-007): once this order's queued step disappears (a successful reconnect
+  // flush), re-fetch the real server state; while it is still pending or has become a conflict, just repaint the
+  // badge in place — no need to hit the network for that.
+  const unsubscribeQueue = subscribeOfflineQueue(() => {
+    if (!host.isConnected) { unsubscribeQueue(); return; }
+    if (!currentOrder) return;
+    const stillQueued = offlineQueue().some((item) => item.kind === 'driver-progress' && item.path === progressPath(currentOrder!));
+    if (hadQueuedProgress && !stillQueued) void load();
+    else draw(currentOrder);
+  });
 
   async function load(): Promise<void> {
     try {
@@ -55,12 +69,32 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Order tidak dapat dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)), button('Kembali', { onClick: () => navigate('/riwayat') })); }
   }
 
+  /** Progress path for this order, used both to submit and to look this order up in the offline queue. */
+  const progressPath = (order: Detail) => 'driver/orders/' + order.id + '/progress';
+
   async function submitProgress(order: Detail, next: string, photo = ''): Promise<void> {
     const position = await tryPosition();
-    await post('driver/orders/' + order.id + '/progress', {
+    const body = {
       progress_type: next, expected_version: order.state_version,
       ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
-    }, { idempotent: true, timeoutMs: 45_000 });
+    };
+    if (!navigator.onLine) {
+      enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family));
+      toast('Tidak ada koneksi. Progress disimpan dan akan terkirim otomatis saat online.', 'info');
+      draw(order);
+      return;
+    }
+    try {
+      await post(progressPath(order), body, { idempotent: true, timeoutMs: 45_000 });
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'NETWORK') {
+        enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family));
+        toast('Tidak ada koneksi. Progress disimpan dan akan terkirim otomatis saat online.', 'info');
+        draw(order);
+        return;
+      }
+      throw error;
+    }
     toast(next === 'COMPLETED' ? 'Pesanan selesai. Invoice difinalisasi.' : 'Progress diperbarui.', 'success');
     await load();
   }
@@ -184,8 +218,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   function draw(order: Detail): void {
+    currentOrder = order;
     const next = order.next_progress;
     const terminal = order.status === 'COMPLETED' || order.status === 'CANCELLED';
+    const queuedProgress = offlineQueue().find((item) => item.kind === 'driver-progress' && item.path === progressPath(order));
+    hadQueuedProgress = Boolean(queuedProgress);
     // Rotating the link is an implementation detail the driver shouldn't have to think about — these two buttons
     // each fetch a fresh link and act on it immediately (copy, or open WhatsApp), instead of a separate "buat
     // ulang" step whose result then had to be copied/sent as a second action.
@@ -203,13 +240,14 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
     const cancelBtn = button('Batalkan order', { icon: 'cross', onClick: () => openCancel(order) });
     cancelBtn.classList.add('ce-btn-danger-solid');
-    const actionBar = terminal ? null : h('div', { class: 'ce-sticky-action' },
-      h('div', { class: 'ce-sticky-action-row' },
-        cancelBtn,
-        next ? button(nextActionLabel(next, order.service_family), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
+    const nextControl = !next ? h('span') : queuedProgress
+      ? badge(queuedProgress.status === 'conflict' ? 'Gagal disinkron — buka Antrian offline' : 'Menunggu koneksi untuk mengirim progress', queuedProgress.status === 'conflict' ? 'danger' : 'info', queuedProgress.status === 'conflict' ? 'alert' : 'progress')
+      : button(nextActionLabel(next, order.service_family), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
           if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
           else void withBusy(target, () => submitProgress(order, next));
-        } }) : h('span')));
+        } });
+    const actionBar = terminal ? null : h('div', { class: 'ce-sticky-action' },
+      h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),

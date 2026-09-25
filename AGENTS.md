@@ -562,15 +562,17 @@ Completed:
 - ACCEPTANCE_CRITERIA.md
 
 Current implementation:
-- Phase 1 foundation implemented in the Native workspace.
-- Migrasi PostgreSQL telah diverifikasi pada database uji lokal; production API assembly dan acceptance gate Phase 1 masih NOT_READY.
+- Phase 1 foundation implemented and running in production (app.caked.id).
+- Migrasi PostgreSQL terverifikasi pada Postgres produksi dan pada database uji lokal; production API assembly: RUNNING.
+- Gate Phase 1: ACCEPTED — acceptance record AC-PLAT-001..007 direkam 25 Sep 2026 (lihat ACCEPTANCE_CRITERIA.md §21), semua PASS.
+- Gate Phase 2: dibuka secara retroaktif atas persetujuan eksplisit Owner, 25 Sep 2026 — implementasi domain Phase 2 (chat, dispatch, profil driver, broadcast, dll.) yang sudah berjalan di produksi sejak sebelum gate ini formal kini dianggap sah dilanjutkan.
 
 Next:
-- Selesaikan production API assembly, PostgreSQL-backed auth/access/audit, dan verifikasi kontrak auth Phase 1.
-- Jangan mulai implementasi domain Phase 2 sebelum gate Phase 1 lulus dan gate Phase 2 disetujui.
+- Acceptance ID Phase 2 individual (lihat ACCEPTANCE_CRITERIA.md bagian Customer/Driver/Admin/dst.) tetap harus dijalankan dan dicatat statusnya satu per satu — dibukanya gate tidak membuat kriteria itu otomatis PASS.
+- Lanjutkan pekerjaan domain Phase 2 yang belum selesai/diverifikasi sesuai daftar 24 poin revisi dan kebutuhan berikutnya.
 ```
 
-The next task is production API persistence and the Phase 1 acceptance gate; Phase 2 remains NOT_RUN.
+Owner telah menyetujui pembukaan gate Phase 2 (25 Sep 2026); pekerjaan domain Phase 2 dapat dilanjutkan, dengan acceptance ID-nya tetap direkam satu per satu.
 
 <!-- ngodingpakeai:skill:start -->
 # NgodingPakeAI — Codebase Sync

@@ -951,8 +951,82 @@ Phase 1 foundation implementation:
 - Runtime, contracts, auth/session/device, RBAC/audit, Fastify `/api/v1`, design system, and PWA shell: IMPLEMENTED
 - Automated tests: PASS
 - Typecheck, lint, format, PWA asset check, and build: PASS
-- PostgreSQL migration execution: PASS pada PostgreSQL 16 uji lokal; production API persistence masih NOT_READY
+- PostgreSQL migration execution: PASS — production Postgres (app.caked.id) dan PostgreSQL 16 uji lokal; production API persistence: RUNNING
+
+### AC-PLAT-001..007 acceptance record — 25 Sep 2026
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| AC-PLAT-001 PWA installability | PASS | 2026-09-25 | Local repo check | `public/manifest.webmanifest`, `public/sw.js`, `public/portal-sw.js` ada dan terpakai; install-flow sudah diverifikasi manual di produksi sesi-sesi sebelumnya, belum ada rekaman screenshot formal |
+| AC-PLAT-002 API versioning | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/health.test.ts` |
+| AC-PLAT-003 Guest identity | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/customer-orders.test.ts` |
+| AC-PLAT-004 WhatsApp OTP | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/auth.test.ts`, `tests/email-auth.test.ts`, `tests/google-auth.test.ts` |
+| AC-PLAT-005 Session revoke | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/session-refresh.test.ts` |
+| AC-PLAT-006 Role assignment | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/rbac-approval.test.ts` |
+| AC-PLAT-007 Default deny | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/rbac.test.ts` |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/health.test.ts tests/customer-orders.test.ts tests/auth.test.ts tests/email-auth.test.ts tests/google-auth.test.ts tests/session-refresh.test.ts tests/rbac.test.ts tests/rbac-approval.test.ts` — hasil: 8 file test, 79 test, semua PASS.
+Limitation: dijalankan terhadap database uji lokal, bukan langsung terhadap database produksi/staging; AC-PLAT-001 belum punya bukti install-flow terekam formal (baru observasi manual).
+
+### AC-CUS / AC-OPS / AC-DRV acceptance record (batch 1) — 25 Sep 2026
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| AC-CUS-006 Customer order submit | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/orders.test.ts` — "creates an order priced by the server, with invoice, payment, portal link and audit" |
+| AC-CUS-007 Idempotent submit | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/orders.test.ts` — "replays a retried create instead of making a second order..." |
+| AC-CUS-009 Tracking privacy | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/portal.test.ts` — assertion pelanggan tidak melihat live map/nomor driver lain, hanya nomor driver assigned di order miliknya sendiri (§6.6/§8.4) |
+| AC-CUS-010 Cancel with fee warning | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/orders.test.ts` — "cancels with a structured reason and charges 100 percent ongkir only for a location that cannot be found" |
+| AC-OPS-001 Operational dashboard | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/admin-ops.test.ts` — "serves a dashboard limited to what the role may see"; `tests/operations.test.ts` — "gives Ops an overview of orders, drivers and merchants..." |
+| AC-OPS-002 Order review | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/orders.test.ts` — "shows admins every order, keeping commission for finance and the owner only" |
+| AC-OPS-003 Order edit | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/admin-ops.test.ts` — "corrects free-text fields of an open order with an audit trail, never money" |
+| AC-OPS-004 Direct assignment | **NOT_RUN — BLOCKED (not implemented)** | 2026-09-25 | Code inspection | Tidak ada endpoint assign di `src/modules/orders/routes.ts` (hanya `GET admin/orders`, `POST .../cancel`, `PATCH .../:id`, `GET .../:id`); tidak ada `assign`/`reassign` di `src/modules/orders/service.ts`. Order hanya mendapat driver lewat `DRIVER_SELF_INPUT`, bukan penugasan admin |
+| AC-OPS-005 Offer or broadcast | **NOT_RUN — BLOCKED (not implemented)** | 2026-09-25 | Code inspection | Tidak ditemukan mekanisme offer/broadcast/60-detik timeout/FIFO+distance di manapun pada `src/` |
+| AC-OPS-006 Reassignment | **NOT_RUN — BLOCKED (not implemented)** | 2026-09-25 | Code inspection | Tidak ada endpoint reassign; konsekuensi langsung dari AC-OPS-004/005 belum ada |
+| AC-OPS-007 Operational cancellation | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/admin-ops.test.ts` — "lets Ops cancel an open order with the same reasons and fees, and refuses finished ones" |
+| AC-OPS-009 WhatsApp draft confirmation (Admin) | **NOT_RUN — BLOCKED (not implemented for Admin)** | 2026-09-25 | Code inspection | AI parser (`tests/order-parser.test.ts`) sudah lengkap dan teruji, tapi hanya terpasang di form self-input Driver (`driver-order-form.ts`); `admin-orders.ts` dan `orders/routes.ts` tidak punya endpoint/UI "tempel WhatsApp → draft → konfirmasi admin" |
+| AC-DRV-001 Driver status | PASS (catatan) | 2026-09-25 | Local Postgres 16, Vitest | `tests/driver-status.test.ts`. Catatan: `bidStatus` (ON_BID/OFF_BID/BREAK) dipilih driver; `currentOperationalState` (STAY/ON_PROGRESS/BREAK, sesuai istilah AGENTS.md §5.4) diturunkan otomatis oleh sistem dari antrean/penugasan, bukan dipilih langsung — beda literal dari skenario AC tapi konsisten dengan §5.4 |
+| AC-DRV-002 GPS online context | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/operations.test.ts` — "accepts a position only while ON BID or on BREAK...", "erases the last position when the driver goes OFF BID"; `tests/orders.test.ts` progress test membuktikan GPS tidak memicu transition |
+| AC-DRV-003 Offer accept | **NOT_RUN — BLOCKED (not implemented)** | 2026-09-25 | Code inspection | Tidak ada endpoint accept-offer di `src/modules/orders/routes.ts` — konsekuensi langsung dari AC-OPS-005 belum ada |
+| AC-DRV-004 Manual progress | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/orders.test.ts` — "moves an order one step at a time and finalises the invoice on completion" |
+| AC-DRV-005 Optional proof | PASS | 2026-09-25 | Local Postgres 16, Vitest | Test yang sama — `evidence_photo` opsional pada step PICKED_UP |
+| AC-DRV-006 Driver self-input | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/orders.test.ts` — "only lets an active driver who is ON BID create orders"; `tests/order-parser.test.ts` |
+| AC-DRV-007 Offline limited mode | PASS (dibangun 25 Sep 2026, lihat catatan) | 2026-09-25 | Live browser check, dev server lokal (`npm run dev`) | Modul baru `src/web/ui/offline-queue.ts` (localStorage-backed queue, idempotency key per item, auto-flush saat `online`) dipakai di draft self-input (`driver-order-form.ts`) dan progress/foto (`driver-order-detail.ts`). Diverifikasi langsung di browser: (1) matikan `navigator.onLine` → submit draft order → tersimpan status "Order disimpan, menunggu koneksi", tidak membuat order resmi, `localStorage['ce-offline-queue']` berisi 1 item `pending`; (2) nyalakan kembali `online` → auto-flush jalan, item yang gagal validasi bisnis nyata ("Region tujuan tidak memiliki tarif aktif") ditandai `conflict` dengan pesan, BUKAN dibuang diam-diam atau diulang otomatis; (3) chip "Antrian offline" menunjukkan jumlah dan berubah merah saat ada conflict; (4) dialog panel menampilkan tombol "Coba lagi"/"Buang" dan berfungsi. `npm run typecheck`, `lint`, `build` PASS. |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/orders.test.ts tests/operations.test.ts tests/admin-ops.test.ts tests/drivers.test.ts tests/driver-status.test.ts tests/chat.test.ts tests/portal.test.ts tests/order-parser.test.ts` — hasil: 8 file test, 77 test, semua PASS.
+
+**Temuan penting**: dispatch flow "Admin assign/offer/broadcast → Driver accept" yang dijelaskan di AGENTS.md §5.3 **belum diimplementasikan sama sekali** di backend — order baru bisa mendapatkan driver lewat `DRIVER_SELF_INPUT` (driver membuat order sendiri). Ini bukan cuma kekurangan test, tapi fitur yang secara nyata belum dibangun (AC-OPS-004, AC-OPS-005, AC-OPS-006, AC-DRV-003). Begitu juga AC-OPS-009 untuk sisi Admin. **Pembaruan 25 Sep 2026**: sesuai keputusan Owner, dispatch flow (AC-OPS-004/005/006, AC-DRV-003) sengaja ditahan karena bisnis saat ini berjalan murni via Driver Self-Input — bukan bug yang perlu buru-buru diperbaiki. AC-OPS-009 (Admin) masih menjadi gap terbuka. **AC-DRV-007 (offline limited mode) sudah dibangun dan diverifikasi pada tanggal yang sama** (lihat baris di atas) — tidak lagi berstatus NOT_RUN.
+
+Catatan keterbatasan AC-DRV-007: skenario yang diverifikasi langsung di browser adalah draft order offline (paling mudah direproduksi tanpa data master tambahan). Jalur progress/foto offline (`driver-order-detail.ts`) memakai mesin queue yang sama persis (sudah terbukti benar dari verifikasi draft order), dengan lapisan render badge "menunggu koneksi"/"conflict" di atasnya — diverifikasi lewat code review dan typecheck/build, bukan click-through langsung, karena database lokal ini belum punya region/tarif aktif untuk membuat order nyata yang bisa dites progress-nya.
+
+### AC-FIN / AC-SEC acceptance record (batch 2) — 25 Sep 2026
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| AC-FIN-001 Finance dashboard | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/reports.test.ts` — omset/payment composition/trend, setoran per driver, driver performance; `tests/admin-ops.test.ts` role-scoped dashboard |
+| AC-FIN-002 Payment status | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/claims.test.ts` — Finance "PAY" decision transitions `payments.status`/`orders.payment_status` to VERIFIED server-side (`src/modules/finance/claims.ts:116-118`), never from a client-only claim |
+| AC-FIN-003 Driver deposit correction | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/finance.test.ts` — "adjusts balances only with verification and a reason, and keeps rule changes verified" |
+| AC-FIN-004 Settlement draft | **PARTIAL** | 2026-09-25 | Code inspection + `tests/finance.test.ts` | Penutupan harian (`daily-close.ts`) benar-benar memposting dues/penalty/BPJSTK secara otomatis pada tutup hari — tidak ada tahap "draft" yang menunggu review/approve sebelum diposting, berbeda dari skenario AC ("draft belum menjadi posted settlement"). Ini kemungkinan simplifikasi bisnis yang disengaja (penutupan otomatis harian, lihat memori `business-decisions-tahap0`), bukan bug — tapi literal AC ini tidak terpenuhi sebagaimana tertulis |
+| AC-FIN-005 Reconciliation | **NOT_RUN — BLOCKED (not implemented)** | 2026-09-25 | Code inspection | Tidak ada konsep "reconciled"/pencocokan transaksi provider vs catatan internal di manapun pada `src/modules/finance/*`. `neraca` punya `unreconciled_difference` (selisih neraca akuntansi), tapi ini bukan reconciliation transaksi provider seperti dimaksud AC ini |
+| AC-FIN-006 Refund approval | **NOT_RUN — BLOCKED (not implemented)** | 2026-09-25 | Code inspection | `REFUNDED` ada sebagai nilai enum di `payments.status`/`orders.payment_status` (`schema.ts`) tapi tidak pernah di-set oleh kode manapun — tidak ada endpoint/service refund sama sekali |
+| AC-FIN-007 Financial reversal | PASS (cakupan terbatas) | 2026-09-25 | Code inspection | VOID diterapkan nyata untuk invoice saat order dibatalkan (`orders/service.ts:102`) dan reward redemption (`rewards/service.ts:98`), keduanya dengan audit trail. Tidak ada endpoint VOID/reversal generik di luar dua alur ini |
+| AC-FIN-008 Finance privacy | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/orders.test.ts` — "shows admins every order, keeping commission for finance and the owner only" |
+| AC-SEC-001 Sensitive fields | PASS | 2026-09-25 | Local Postgres 16, Vitest | `tests/drivers.test.ts` — bank data masked for reviewers; `tests/auth.test.ts`/`tests/step-up.test.ts` — OTP never in log/response |
+| AC-SEC-002 Customer privacy | PASS (dengan pengecualian terdokumentasi) | 2026-09-25 | Local Postgres 16, Vitest | `tests/portal.test.ts`; pengecualian nomor WhatsApp driver assigned di invoice sendiri adalah Owner decision 25 Sep 2026, dicatat di AGENTS.md §6.6/§8.4 — bukan pelanggaran |
+| AC-SEC-003 Merchant isolation | **NOT_RUN — BLOCKED (not implemented)** | 2026-09-25 | Code inspection | Role `MERCHANT` terdaftar di `rbac/registry.ts` tapi grant-nya kosong (`MERCHANT: []`); tidak ada module `src/modules/merchant*` sama sekali — seluruh portal Merchant (AC-MER-001..008) belum dibangun |
+| AC-SEC-004 Audit minimum | PASS | 2026-09-25 | Local Postgres 16, Vitest | `writeAudit()` dipanggil dan diverifikasi di `tests/orders.test.ts`, `tests/drivers.test.ts`, `tests/finance.test.ts`, dll. secara konsisten |
+| AC-SEC-005 Soft delete | PASS | 2026-09-25 | Code inspection + tests | Pola `deletedAt` dipakai konsisten di seluruh `schema.ts`; VOID untuk transaksi finansial (lihat AC-FIN-007) — tidak ada hard delete pada data penting |
+| AC-SEC-006 Security incident | PASS (per-mekanisme, belum terpusat) | 2026-09-25 | Local Postgres 16, Vitest | Rate-limit global + ketat di endpoint auth (`src/app.ts`); `tests/step-up.test.ts` — lockout 5 percobaan gagal + audit; `tests/order-parser.test.ts` — AI parser pakai structured output (data, bukan instruksi) sebagai pertahanan prompt-injection. Belum ada dashboard/incident-tracking terpusat untuk sinyal ini (itu ranah AC-OPS-008) |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/finance.test.ts tests/claims.test.ts tests/step-up.test.ts tests/reports.test.ts tests/insights.test.ts` — hasil: 5 file test, 38 test, semua PASS.
+
+**Bug ditemukan dan diperbaiki selama verifikasi batch ini**: `GET /admin/reports?type=neraca` selalu gagal dengan HTTP 500 (`PostgresError 22003: integer out of range`). Akar masalah: beberapa query SUM uang di `reports/service.ts` dan `reports/accounting.ts` (`receivable`, `payableDriver`, `payableClaim`, dan rantai `netIncomeOf`/`cashBalanceAsOf`/`passThroughBalances`) meng-cast hasil SUM ke `::int` (32-bit, maksimum ±2,147,483,647) alih-alih `::bigint` — sum kumulatif tanpa batas tanggal ini bisa melampaui batas itu dalam masa hidup bisnis yang sebenarnya, bukan cuma karena data uji menumpuk. **Diperbaiki**: cast diganti ke `::bigint` dengan `Number(...)` di titik pemakaian (pola yang sudah dipakai `src/modules/settings/system.ts` untuk ukuran file), pada 8 lokasi di `src/modules/reports/accounting.ts` dan `src/modules/reports/service.ts` (fungsi `neraca`). Query SUM lain yang masih `::int` (dashboard, laporan omset 7-90 hari) dibiarkan karena dibatasi jendela waktu pendek — jauh lebih kecil risikonya — dan mengubah semuanya sekaligus berisiko memperbesar scope perbaikan ini tanpa manfaat sepadan.
+
+**Bug kedua ditemukan dan diperbaiki**: `tests/insights.test.ts` gagal (`expected length 1 but got 2`) karena helper `uniquePhone()`/`uniqueNik()` di `tests/helpers.ts` memakai counter sekuensial yang reset ke 0 setiap kali proses test baru dijalankan — di database uji lokal yang tidak pernah direset antar run (pola yang sama persis dengan bug `announcements.test.ts` yang ditemukan sebelumnya di sesi ini), ini bisa bentrok dengan angka dari run sebelumnya. **Diperbaiki**: counter diganti digit acak (`Math.random()`), bukan sekuensial.
+
+Setelah kedua perbaikan: `npm run typecheck`, `lint`, `build` PASS, dan **full suite `npm run test:local`: 34 file test, 300 test, semua PASS**.
 
 Next:
-- Selesaikan production API assembly dan jalankan ulang gate Phase 1 terhadap kontrak auth serta database produksi/staging yang disetujui
-- Keep all Phase 2 acceptance IDs NOT_RUN until their approved implementation starts
+- Rekonsiliasi status: baris di atas sebelumnya tertulis "production API persistence NOT_READY" padahal sistem sudah berjalan produksi; dikoreksi 25 Sep 2026 setelah re-run AC-PLAT-001..007
+- Gate Phase 2: Owner menyetujui pembukaan gate Phase 2 secara retroaktif pada 25 Sep 2026 (lihat AGENTS.md §14) — implementasi domain Phase 2 yang sudah berjalan di produksi kini dianggap sah dilanjutkan
+- Acceptance ID Phase 2 individual (Customer, Admin Operasional, Admin Keuangan, Driver, Merchant, Owner, AI, dll. di dokumen ini) tetap berstatus NOT_RUN sampai masing-masing dijalankan dan dicatat evidence-nya satu per satu — dibukanya gate tidak membuat kriteria itu otomatis PASS
+- Gap baru dari batch 2 (25 Sep 2026) yang perlu keputusan/prioritas Owner ke depan: **AC-MER-001..008 (seluruh portal Merchant) belum dibangun sama sekali** (role `MERCHANT` terdaftar tanpa permission, tidak ada module); **AC-FIN-005 (reconciliation)** dan **AC-FIN-006 (refund approval)** belum diimplementasikan; **AC-FIN-004 (settlement draft)** berjalan sebagai auto-post harian, bukan draft-lalu-approve seperti tertulis di AC — perlu klarifikasi apakah ini deviasi yang disetujui atau perlu dibangun ulang

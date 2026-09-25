@@ -10,9 +10,11 @@ import { findActiveSaldoAccount } from '../finance/accounts.js';
 const REVENUE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY'] as const;
 
 async function sumEntryMagnitude(db: Database, types: readonly string[], since: string, until: string): Promise<number> {
-  const [row] = await db.select({ total: sql<number>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::int` }).from(driverBalanceEntries)
+  // ::bigint, not ::int — a cumulative sum across a business's whole history can exceed the 32-bit range long
+  // before any single amount does (Postgres then raises "integer out of range" instead of returning a number).
+  const [row] = await db.select({ total: sql<string>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::bigint` }).from(driverBalanceEntries)
     .where(and(sql`${driverBalanceEntries.entryType} in ${types}`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until)));
-  return row?.total ?? 0;
+  return Number(row?.total ?? 0);
 }
 
 export async function revenueOf(db: Database, since: string, until: string): Promise<number> {
@@ -22,8 +24,9 @@ export async function rewardExpenseOf(db: Database, since: string, until: string
   return sumEntryMagnitude(db, ['DAILY_REWARD'], since, until);
 }
 export async function operatingExpenseOf(db: Database, since: string, until: string): Promise<{ total: number; by_category: { category: string; amount: number }[] }> {
-  const rows = await db.select({ category: operatingExpenses.category, amount: sql<number>`coalesce(sum(${operatingExpenses.amount}), 0)::int` }).from(operatingExpenses)
+  const raw = await db.select({ category: operatingExpenses.category, amount: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses)
     .where(and(sql`${operatingExpenses.deletedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until))).groupBy(operatingExpenses.category);
+  const rows = raw.map((row) => ({ category: row.category, amount: Number(row.amount) }));
   return { total: rows.reduce((sum, row) => sum + row.amount, 0), by_category: rows };
 }
 
@@ -43,28 +46,28 @@ export const INCEPTION_DATE = '2020-01-01';
 export async function cashFlowOf(db: Database, since: string, until: string): Promise<{ cash_in: { driver_topup: number }; cash_out: { operating_expense: number } }> {
   const saldo = await findActiveSaldoAccount(db);
   if (!saldo) return { cash_in: { driver_topup: 0 }, cash_out: { operating_expense: 0 } };
-  const rows = await db.select({ direction: accountTransactions.direction, source: accountTransactions.source, total: sql<number>`coalesce(sum(${accountTransactions.amount}), 0)::int` })
+  const rows = await db.select({ direction: accountTransactions.direction, source: accountTransactions.source, total: sql<string>`coalesce(sum(${accountTransactions.amount}), 0)::bigint` })
     .from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)))
     .groupBy(accountTransactions.direction, accountTransactions.source);
-  const sum = (direction: 'IN' | 'OUT', source: string) => rows.filter((r) => r.direction === direction && r.source === source).reduce((s, r) => s + r.total, 0);
+  const sum = (direction: 'IN' | 'OUT', source: string) => rows.filter((r) => r.direction === direction && r.source === source).reduce((s, r) => s + Number(r.total), 0);
   return { cash_in: { driver_topup: sum('IN', 'DRIVER_DEPOSIT') }, cash_out: { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL') } };
 }
 
-const movementExpr = sql<number>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::int`;
+const movementExpr = sql<string>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::bigint`;
 
 export async function cashBalanceAsOf(db: Database): Promise<number> {
   const saldo = await findActiveSaldoAccount(db);
   if (!saldo) return 0;
   const [row] = await db.select({ opening: companyAccounts.openingBalance, movement: movementExpr })
     .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(eq(companyAccounts.id, saldo.id)).groupBy(companyAccounts.id);
-  return (row?.opening ?? 0) + (row?.movement ?? 0);
+  return (row?.opening ?? 0) + Number(row?.movement ?? 0);
 }
 
 export async function passThroughBalances(db: Database): Promise<{ name: string; balance: number }[]> {
   const rows = await db.select({ id: companyAccounts.id, name: companyAccounts.name, opening: companyAccounts.openingBalance, movement: movementExpr })
     .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(and(eq(companyAccounts.type, 'PASS_THROUGH'), isNull(companyAccounts.deletedAt)))
     .groupBy(companyAccounts.id);
-  return rows.map((row) => ({ name: row.name, balance: row.opening + row.movement }));
+  return rows.map((row) => ({ name: row.name, balance: row.opening + Number(row.movement) }));
 }
 
 export async function monthlySeries(db: Database, months: number): Promise<(NetIncome & { year: number; month: number })[]> {

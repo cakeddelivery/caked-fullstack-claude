@@ -158,18 +158,23 @@ export function createReportService(db: Database) {
       const cash = await cashBalanceAsOf(db);
       const passThrough = await passThroughBalances(db);
 
-      const [receivable] = await db.select({ total: sql<number>`coalesce(sum(-${drivers.balanceAmount}), 0)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
-      const [payableDriver] = await db.select({ total: sql<number>`coalesce(sum(${drivers.balanceAmount}), 0)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} > 0`));
-      const [payableClaim] = await db.select({ total: sql<number>`coalesce(sum(${transferClaims.totalAmount}), 0)::int` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
+      // ::bigint — this sums every driver/claim with no date bound, so it is the figure most likely of all the
+      // reports to cross the 32-bit ::int range over the business's lifetime.
+      const [receivable] = await db.select({ total: sql<string>`coalesce(sum(-${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
+      const [payableDriver] = await db.select({ total: sql<string>`coalesce(sum(${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} > 0`));
+      const [payableClaim] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::bigint` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
+      const receivableTotal = Number(receivable?.total ?? 0);
+      const payableDriverTotal = Number(payableDriver?.total ?? 0);
+      const payableClaimTotal = Number(payableClaim?.total ?? 0);
 
       const income = await netIncomeOf(db, INCEPTION_DATE, today);
-      const assets = cash + (receivable?.total ?? 0);
-      const liabilities = (payableDriver?.total ?? 0) + (payableClaim?.total ?? 0);
+      const assets = cash + receivableTotal;
+      const liabilities = payableDriverTotal + payableClaimTotal;
       const equity = income.net;
       return {
         as_of: today,
-        assets: { cash, receivable_from_drivers: receivable?.total ?? 0, total: assets },
-        liabilities: { payable_to_drivers: payableDriver?.total ?? 0, payable_transfer_claims: payableClaim?.total ?? 0, total: liabilities },
+        assets: { cash, receivable_from_drivers: receivableTotal, total: assets },
+        liabilities: { payable_to_drivers: payableDriverTotal, payable_transfer_claims: payableClaimTotal, total: liabilities },
         equity: { retained_earnings: equity, total: equity },
         unreconciled_difference: assets - (liabilities + equity),
         pass_through_accounts: passThrough,
