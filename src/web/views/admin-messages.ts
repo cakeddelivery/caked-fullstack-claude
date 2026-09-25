@@ -34,7 +34,7 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
           h('div', null, h('strong', null, KIND_LABEL[row.kind] ?? row.kind), h('small', null, row.recipient + ' · ' + dateTime(row.created_at)),
             h('small', null, row.status === 'SENT' ? 'Terkirim ' + dateTime(row.sent_at) : row.attempts + ' percobaan' + (row.next_attempt_at ? ' · berikutnya ' + dateTime(row.next_attempt_at) : '')),
             row.last_error ? h('small', { class: 'ce-hint' }, row.last_error) : null, badge(info.label, info.tone)),
-          row.can_retry ? button('Kirim ulang', { icon: 'refresh', onClick: (_event, target) => { void withBusy(target, async () => { await post('admin/notifications/' + row.id + '/retry', {}); toast('Pesan dijadwalkan ulang.', 'success'); await load(false); }); } }) : null));
+          row.can_retry ? button('Kirim ulang', { size: 'sm', icon: 'refresh', onClick: (_event, target) => { void withBusy(target, async () => { await post('admin/notifications/' + row.id + '/retry', {}); toast('Pesan dijadwalkan ulang.', 'success'); await load(false); }); } }) : null));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;

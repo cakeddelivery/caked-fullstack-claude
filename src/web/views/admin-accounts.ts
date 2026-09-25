@@ -87,7 +87,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext): void {
       if (!data.length) { mount(list, emptyState('wallet', 'Belum ada rekening', 'Tambah rekening Saldo dan/atau rekening Klaim TF untuk mulai mencatat mutasi.')); return; }
       mount(list, data.map((account) => {
         const historyHost = h('div', { hidden: true });
-        const toggle = button('Riwayat', { icon: 'history', onClick: (_event, target) => {
+        const toggle = button('Riwayat', { size: 'sm', icon: 'history', onClick: (_event, target) => {
           historyHost.hidden = !historyHost.hidden;
           if (!historyHost.hidden) transactionHistory(historyHost, account);
           target.textContent = historyHost.hidden ? 'Riwayat' : 'Sembunyikan';
@@ -97,8 +97,8 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext): void {
           h('small', { class: 'ce-hint' }, [account.bank_name, account.account_number].filter(Boolean).join(' · ') || 'Belum ada info bank'),
           h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo berjalan'), h('strong', null, rupiah(account.balance))),
           canManage ? h('div', { class: 'ce-row', style: 'gap: 8px' }, toggle,
-            button('Ubah', { icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }),
-            button('Koreksi', { icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) })) : toggle,
+            button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }),
+            button('Koreksi', { size: 'sm', icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) })) : toggle,
           historyHost));
       }));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
@@ -107,7 +107,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext): void {
   mount(host, h('div', { class: 'ce-stack' },
     h('h1', { class: 'ce-page-title' }, 'Rekening'),
     h('p', { class: 'ce-muted' }, 'Rekening Saldo adalah kas riil perusahaan (top-up driver masuk, biaya operasional keluar). Rekening Klaim TF hanya tempat lewat uang pelanggan sebelum diteruskan ke driver — bukan uang perusahaan.'),
-    canManage ? button('Tambah Rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null,
+    canManage ? button('Tambah Rekening', { variant: 'primary', size: 'sm', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null,
     list));
   void load();
 }

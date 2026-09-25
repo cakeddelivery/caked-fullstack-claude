@@ -72,7 +72,7 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · ' + row.deposit_number), h('small', null, dateTime(row.submitted_at))),
-          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.amount)), button(row.status === 'PENDING_REVIEW' && canVerify ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING_REVIEW' ? 'primary' : 'secondary', icon: 'eye', onClick: () => openDeposit(row, canVerify, () => { void load(false); }) }))));
+          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.amount)), button(row.status === 'PENDING_REVIEW' && canVerify ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING_REVIEW' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openDeposit(row, canVerify, () => { void load(false); }) }))));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -144,7 +144,7 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · ' + row.claim_number + ' · ' + row.items.length + ' order'), h('small', null, dateTime(row.submitted_at))),
-          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.total_amount)), button(row.status === 'SUBMITTED' && canVerify ? 'Proses' : 'Lihat', { variant: row.status === 'SUBMITTED' ? 'primary' : 'secondary', icon: 'eye', onClick: () => openClaim(row, canVerify, () => { void load(false); }) }))));
+          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.total_amount)), button(row.status === 'SUBMITTED' && canVerify ? 'Proses' : 'Lihat', { variant: row.status === 'SUBMITTED' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openClaim(row, canVerify, () => { void load(false); }) }))));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -204,7 +204,7 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code), row.balance < 0 ? badge('Saldo minus', 'danger', 'alert') : null),
-          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: row.balance < 0 ? 'ce-money-out' : 'ce-money' }, rupiah(row.balance)), button('Mutasi', { icon: 'history', onClick: () => openLedger(row, canAdjust, () => { void load(false); }) }))));
+          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: row.balance < 0 ? 'ce-money-out' : 'ce-money' }, rupiah(row.balance)), button('Mutasi', { size: 'sm', icon: 'history', onClick: () => openLedger(row, canAdjust, () => { void load(false); }) }))));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -271,7 +271,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
         card('Level reward harian', data.reward_levels.length
           ? h('div', { class: 'ce-list' }, data.reward_levels.map((level) => h('article', { class: 'ce-list-item' },
             h('div', null, h('strong', null, level.name), h('small', null, [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '% dari omset'), level.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')),
-            canManage ? button('Ubah', { icon: 'sliders', onClick: () => openLevel(level, () => { void load(); }) }) : null)))
+            canManage ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openLevel(level, () => { void load(); }) }) : null)))
           : h('p', { class: 'ce-muted' }, 'Belum ada level reward.'),
         { action: canManage ? button('Tambah', { variant: 'ghost', icon: 'plus', onClick: () => openLevel(null, () => { void load(); }) }) : null }),
         canManage ? null : h('p', { class: 'ce-hint' }, 'Perubahan aturan hanya untuk Admin Keuangan dan Owner.'));

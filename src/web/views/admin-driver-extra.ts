@@ -76,7 +76,7 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · ' + row.categories.map((item) => item.label).join(', ')), h('small', null, dateTime(row.submitted_at))),
-          button(row.status === 'PENDING' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING' ? 'primary' : 'secondary', icon: 'eye', onClick: () => openChange(row, canReview, () => { void load(false); }) })));
+          button(row.status === 'PENDING' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openChange(row, canReview, () => { void load(false); }) })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;

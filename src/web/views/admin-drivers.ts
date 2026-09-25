@@ -115,7 +115,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.full_name), h('small', null, row.whatsapp_number + ' · ' + row.region_name), h('small', null, row.vehicle_brand_model + ' · ' + row.plate_number), h('small', null, 'Masuk ' + dateTime(row.submitted_at))),
-          button('Tinjau', { variant: 'primary', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) })));
+          button('Tinjau', { variant: 'primary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -191,7 +191,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
         const bid = BID_LABEL[row.bid_status] ?? { label: row.bid_status, tone: 'neutral' as Tone };
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · ' + row.whatsapp_number + ' · ' + row.area_name), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Akun aktif' : row.status, row.status === 'ACTIVE' ? 'success' : 'warning'), badge(bid.label, bid.tone))),
-          button('Detail', { icon: 'eye', onClick: () => openDriver(row, canManage, () => { void load(false); }) })));
+          button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, () => { void load(false); }) })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;

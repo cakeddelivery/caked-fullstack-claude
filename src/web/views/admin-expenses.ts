@@ -43,7 +43,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext): void {
         h('div', null, h('strong', null, row.category), h('small', null, shortDate(row.expense_date) + (row.created_by ? ' · ' + row.created_by : ''))),
         row.description ? h('small', { class: 'ce-hint' }, row.description) : null,
         h('div', { class: 'ce-row-between' }, h('strong', null, rupiah(row.amount)),
-          button('Hapus', { onClick: (_event, target) => {
+          button('Hapus', { size: 'sm', onClick: (_event, target) => {
             void (async () => {
               if (!(await confirmDialog('Hapus biaya', 'Hapus catatan biaya "' + row.category + '" ' + rupiah(row.amount) + '?', 'Hapus', true))) return;
               await withBusy(target, async () => { await request('DELETE', 'admin/expenses/' + row.id); toast('Biaya dihapus.', 'success'); await load(); }, (error) => toast(friendlyError(error), 'error'));
