@@ -46,8 +46,17 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
   // The FIFO queue starts the moment a driver becomes STAY and keeps its place while STAY.
   const staySince = state === 'STAY' ? (driver.currentOperationalState === 'STAY' ? driver.staySince ?? now : now) : null;
   const [updated] = await tx.update(drivers).set({ bidStatus: to, currentOperationalState: state, staySince, updatedAt: now, ...(to === 'ON_BID' ? { lastOnlineAt: now } : {}) }).where(eq(drivers.id, driverId)).returning();
-  // Nobody is tracked while OFF BID: the last known position is erased, not archived.
-  if (to === 'OFF_BID') await tx.delete(driverLocations).where(eq(driverLocations.driverId, driverId));
+  if (to === 'OFF_BID') {
+    // Nobody is tracked while OFF BID: the last known position is erased, not archived.
+    await tx.delete(driverLocations).where(eq(driverLocations.driverId, driverId));
+    // Going OFF BID is what ends the shift now (no separate manual "absen pulang" step) — record the
+    // check-out automatically, once, only for a driver who actually checked in today.
+    const today = businessDate();
+    const todays = await tx.select({ type: driverAttendance.attendanceType }).from(driverAttendance).where(and(eq(driverAttendance.driverId, driverId), eq(driverAttendance.businessDate, today)));
+    if (todays.some((row) => row.type === 'CHECK_IN') && !todays.some((row) => row.type === 'CHECK_OUT')) {
+      await tx.insert(driverAttendance).values({ driverId, attendanceType: 'CHECK_OUT', businessDate: today, geofenceStatus: 'DISABLED' });
+    }
+  }
   await tx.insert(driverStatusEvents).values({ driverId, fromState: from, toState: to, reason: context.reason ?? null, source: context.source, actorId: context.actorId, occurredAt: now });
   await writeAudit(tx, { correlationId: context.requestId, actorId: context.actorId, source: context.source === 'SYSTEM' ? 'system' : 'human', action: 'driver.bid_status_changed', entityType: 'driver', entityId: driverId, before: { bid_status: from }, after: { bid_status: to } });
   return { driver: updated!, changed: true as const };

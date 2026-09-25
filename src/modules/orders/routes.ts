@@ -24,6 +24,11 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   };
 
   app.get('/api/v1/driver/order-form', async (request) => envelope(request, await service.formData(await authenticate(request))));
+  app.get('/api/v1/driver/customers/lookup', async (request) => {
+    const principal = await authenticate(request);
+    const { whatsapp } = z.object({ whatsapp: z.string().min(5).max(40) }).parse(request.query);
+    return envelope(request, await service.lookupCustomer(principal, whatsapp));
+  });
   app.post('/api/v1/driver/orders/quote', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.quote(principal, quoteSchema.parse(request.body)));

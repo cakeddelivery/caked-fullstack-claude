@@ -11,7 +11,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
-import { hashToken, openValue, sealValue } from '../../shared/security.js';
+import { hashToken, normalizeWhatsapp, openValue, sealValue } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -157,6 +157,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         charges: Object.values(context.rules.charges).filter((rule) => rule?.active).map((rule) => ({ code: rule!.code, name: rule!.name })),
         can_create: driver.bidStatus === 'ON_BID',
       };
+    },
+
+    /** Master-data autofill for the order form: a customer's own name plus their most recently used address/region, keyed by WhatsApp number. */
+    async lookupCustomer(principal: Principal, whatsapp: string) {
+      await requireOwnDriver(db, principal, 'orders.create.own');
+      const normalized = normalizeWhatsapp(whatsapp);
+      if (!/^\+[1-9]\d{7,14}$/.test(normalized)) return { known: false as const, name: null, address: null, region_name: null };
+      const [customer] = await db.select({ id: customers.id, name: customers.name }).from(customers).where(and(eq(customers.whatsappNumber, normalized), isNull(customers.deletedAt)));
+      if (!customer) return { known: false as const, name: null, address: null, region_name: null };
+      const [lastOrder] = await db.select({ destination: orders.destinationSnapshot }).from(orders).where(eq(orders.customerId, customer.id)).orderBy(desc(orders.createdAt)).limit(1);
+      const destination = (lastOrder?.destination ?? null) as { address?: string; region_name?: string } | null;
+      return { known: true as const, name: customer.name, address: destination?.address ?? null, region_name: destination?.region_name ?? null };
     },
 
     async quote(principal: Principal, input: QuoteRequest) {

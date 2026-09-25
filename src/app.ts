@@ -235,7 +235,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
-  const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : createRuleParser());
+  const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001', ...(config.aiWorkspaceId ? { workspaceId: config.aiWorkspaceId } : {}) }) : createRuleParser());
   const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate);

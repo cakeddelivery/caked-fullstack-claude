@@ -39,13 +39,14 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
   for (const item of RIGHT) { const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }); buttons.set(item.path, node); nav.append(node); }
 
   const router = createRouter(
+    content,
     {
-      '/beranda': () => { setActive('/beranda'); renderDriverHome(content, app, router.navigate); },
-      '/riwayat': () => { setActive('/riwayat'); renderDriverOrders(content, app, router.navigate); },
-      '/order-baru': () => { setActive('/order-baru'); renderDriverOrderForm(content, app, router.navigate); },
-      '/order/:id': (route) => { setActive('/riwayat'); renderDriverOrderDetail(content, app, route.params.id ?? '', router.navigate); },
-      '/saldo': () => { setActive('/saldo'); renderDriverWallet(content, app); },
-      '/profil': () => { setActive('/profil'); renderDriverProfile(content, app); },
+      '/beranda': (_route, host) => { setActive('/beranda'); renderDriverHome(host, app, router.navigate); },
+      '/riwayat': (_route, host) => { setActive('/riwayat'); renderDriverOrders(host, app, router.navigate); },
+      '/order-baru': (_route, host) => { setActive('/order-baru'); renderDriverOrderForm(host, app, router.navigate); },
+      '/order/:id': (route, host) => { setActive('/riwayat'); renderDriverOrderDetail(host, app, route.params.id ?? '', router.navigate); },
+      '/saldo': (_route, host) => { setActive('/saldo'); renderDriverWallet(host, app); },
+      '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },
     },
     '/beranda',
   );

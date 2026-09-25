@@ -8,6 +8,12 @@
 .ce-row > * { flex: 1 1 140px; }
 .ce-inline-notice { margin-bottom: var(--space-3); padding: var(--space-3); color: var(--status-info); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--status-info-soft); font-size: var(--text-small); }
 .ce-inline-notice[hidden] { display: none; }
+/* Global correctness net: any author rule that sets `display` on an element beats the UA [hidden] rule at equal
+   specificity (CSS cascade: author normal declarations always win over user-agent ones, regardless of source
+   order). Without this, toggling `.hidden = true` silently does nothing on elements whose class also sets
+   `display` (.ce-field, .ce-card, .ce-stack, etc.) — a bug found and fixed per-class below for .ce-btn only; this
+   rule makes every element's `hidden` toggle work everywhere, present and future. */
+[hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 
 /* Buttons */
@@ -52,6 +58,8 @@
 .ce-field input:focus, .ce-field select:focus, .ce-field textarea:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--brand-primary-soft); outline: 0; }
 .ce-field [aria-invalid='true'] { border-color: var(--status-danger); }
 .ce-hint { color: var(--text-tertiary); }
+.ce-hint-success { color: var(--status-success); font-weight: 600; }
+.ce-hint-info { color: var(--status-info); font-weight: 600; }
 .ce-field-error { min-height: 0; color: var(--status-danger); font-weight: 600; }
 .ce-field-consent label { display: flex; align-items: flex-start; gap: var(--space-2); font-weight: 500; }
 .ce-field-consent input { width: auto; min-height: 0; margin-top: 0.2em; flex: none; }

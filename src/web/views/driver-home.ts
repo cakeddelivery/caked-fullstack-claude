@@ -130,7 +130,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
         attendance.checked_in ? badge(attendance.checked_out ? 'Sudah pulang' : 'Sudah masuk', 'success') : badge('Belum absen', 'neutral', 'alert')),
       !attendance.checked_in
         ? button('Absen masuk', { variant: 'primary', icon: 'camera', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void load(); } }) })
-        : !attendance.checked_out ? button('Absen pulang', { icon: 'logout', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_OUT', geofence, onDone: () => { void load(); } }) }) : null,
+        : null,
       wallet
         ? h('button', { type: 'button', class: 'ce-summary-order', onClick: () => navigate('/saldo') },
             h('span', null, 'Setoran hari ini (estimasi)'),

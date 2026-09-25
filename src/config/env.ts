@@ -22,6 +22,9 @@ const envSchema = z.object({
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   AI_PARSER_MODEL: z.string().min(3).default('claude-haiku-4-5-20251001'),
+  /** Only required when ANTHROPIC_API_KEY is an organization-level key not scoped to one workspace (Anthropic then
+   * rejects every request with "not scoped to a workspace" unless this header is supplied). */
+  ANTHROPIC_WORKSPACE_ID: z.string().min(3).optional(),
   MAP_TILE_URL: z.string().url().default('https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
   MAP_TILE_ATTRIBUTION: z.string().min(3).max(300).default('&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'),
   MAP_TILE_MAX_ZOOM: z.coerce.number().int().min(1).max(22).default(19),
@@ -57,6 +60,8 @@ export interface Config {
   storageDir?: string;
   /** Enables the AI order parser when set. Without it the feature reports itself as inactive. */
   aiApiKey?: string;
+  /** See ANTHROPIC_WORKSPACE_ID above. */
+  aiWorkspaceId?: string;
   /** Set all four to store media in Cloudflare R2 (or any S3-compatible bucket) instead of the local folder. */
   objectStorage?: { endpoint: string; bucket: string; accessKeyId: string; secretAccessKey: string };
   /** True behind a reverse proxy (Caddy) so rate limits and audit use the real client address. */
@@ -115,6 +120,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
     trustProxy: value.TRUST_PROXY === 'true',
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
+    ...(value.ANTHROPIC_WORKSPACE_ID ? { aiWorkspaceId: value.ANTHROPIC_WORKSPACE_ID } : {}),
     aiParserModel: value.AI_PARSER_MODEL,
     map: { tileUrl: value.MAP_TILE_URL, attribution: value.MAP_TILE_ATTRIBUTION, maxZoom: value.MAP_TILE_MAX_ZOOM },
     ...(value.GOOGLE_CLIENT_ID && value.GOOGLE_CLIENT_SECRET && value.GOOGLE_REDIRECT_URI ? { google: { clientId: value.GOOGLE_CLIENT_ID, clientSecret: value.GOOGLE_CLIENT_SECRET, redirectUri: value.GOOGLE_REDIRECT_URI } } : {}),

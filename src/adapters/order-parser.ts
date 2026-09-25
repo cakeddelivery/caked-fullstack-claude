@@ -64,7 +64,7 @@ const TOOL = {
 } as const;
 
 /** Claude through the Messages API. Tool use forces structured output; the chat text is never executed or trusted. */
-export function createClaudeParser(options: { apiKey: string; model: string; fetcher?: typeof fetch }): OrderParser {
+export function createClaudeParser(options: { apiKey: string; model: string; workspaceId?: string; fetcher?: typeof fetch }): OrderParser {
   const fetcher = options.fetcher ?? fetch;
   return {
     enabled: true, model: options.model,
@@ -82,7 +82,7 @@ export function createClaudeParser(options: { apiKey: string; model: string; fet
       try {
         response = await fetcher('https://api.anthropic.com/v1/messages', {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-api-key': options.apiKey, 'anthropic-version': '2023-06-01' },
+          headers: { 'content-type': 'application/json', 'x-api-key': options.apiKey, 'anthropic-version': '2023-06-01', ...(options.workspaceId ? { 'anthropic-workspace-id': options.workspaceId } : {}) },
           body: JSON.stringify({ model: options.model, max_tokens: 1024, system, tools: [TOOL], tool_choice: { type: 'tool', name: TOOL.name }, messages: [{ role: 'user', content: text }] }),
           signal: AbortSignal.timeout(20_000),
         });

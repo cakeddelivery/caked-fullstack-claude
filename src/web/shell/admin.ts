@@ -102,11 +102,11 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
 
   /** A route the account may not open shows an explanation instead of a failed request. */
-  function guarded(path: string, permission: string | readonly string[] | undefined, render: () => void): () => void {
-    return () => {
+  function guarded(path: string, permission: string | readonly string[] | undefined, render: (host: HTMLElement) => void): (route: unknown, host: HTMLElement) => void {
+    return (_route, host) => {
       setActive(path);
-      if (can(permission)) render();
-      else mount(body, emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka halaman ini. Hubungi Owner bila Anda memerlukannya.'));
+      if (can(permission)) render(host);
+      else mount(host, emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka halaman ini. Hubungi Owner bila Anda memerlukannya.'));
     };
   }
 
@@ -117,29 +117,30 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const ownerAccess = createOwnerAccess(ownerAccessHost, () => credentials.token, () => { void app.logout(); });
 
   const router = createRouter(
+    body,
     {
-      '/dashboard': guarded('/dashboard', undefined, () => renderAdminDashboard(body, app, (path) => router.navigate(path))),
-      '/operasional': guarded('/operasional', 'operations.read', () => renderAdminOperations(body, app, (path) => router.navigate(path))),
-      '/live': guarded('/live', 'operations.read', () => renderAdminLive(body, app)),
-      '/order': guarded('/order', 'orders.read.all', () => renderAdminOrders(body, app)),
-      '/driver': guarded('/driver', 'drivers.read.all', () => renderDriverDirectory(body, app)),
-      '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', () => renderDriverApplications(body, app)),
-      '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', () => renderDriverChanges(body, app)),
-      '/driver/rating': guarded('/driver/rating', 'drivers.read.all', () => renderDriverRatings(body, app)),
-      '/pelanggan': guarded('/pelanggan', 'orders.read.all', () => renderAdminCustomers(body, app)),
-      '/master/katalog': guarded('/master/katalog', 'masterdata.read', () => renderAdminCatalog(body, app)),
-      '/master/impor': guarded('/master/impor', IMPORT_PERMISSIONS, () => renderAdminImport(body, app)),
-      '/pesan': guarded('/pesan', 'notifications.manage', () => renderAdminMessages(body, app)),
-      '/pengaturan': guarded('/pengaturan', 'masterdata.read', () => renderAdminSettings(body, app)),
-      '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', () => renderAdminAttendance(body, app)),
-      '/keuangan': guarded('/keuangan', 'settlements.read.all', () => renderAdminFinance(body, app)),
-      '/laporan': guarded('/laporan', 'settlements.read.all', () => renderAdminReports(body, app)),
-      '/keuangan/biaya': guarded('/keuangan/biaya', 'settlements.adjust', () => renderAdminExpenses(body, app)),
-      '/keuangan/rekening': guarded('/keuangan/rekening', 'settlements.read.all', () => renderAdminAccounts(body, app)),
-      '/master/ongkir': guarded('/master/ongkir', 'masterdata.read', () => renderAdminMaster(body, app)),
-      '/profil': guarded('/profil', undefined, () => {
+      '/dashboard': guarded('/dashboard', undefined, (host) => renderAdminDashboard(host, app, (path) => router.navigate(path))),
+      '/operasional': guarded('/operasional', 'operations.read', (host) => renderAdminOperations(host, app, (path) => router.navigate(path))),
+      '/live': guarded('/live', 'operations.read', (host) => renderAdminLive(host, app)),
+      '/order': guarded('/order', 'orders.read.all', (host) => renderAdminOrders(host, app)),
+      '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
+      '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
+      '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
+      '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
+      '/pelanggan': guarded('/pelanggan', 'orders.read.all', (host) => renderAdminCustomers(host, app)),
+      '/master/katalog': guarded('/master/katalog', 'masterdata.read', (host) => renderAdminCatalog(host, app)),
+      '/master/impor': guarded('/master/impor', IMPORT_PERMISSIONS, (host) => renderAdminImport(host, app)),
+      '/pesan': guarded('/pesan', 'notifications.manage', (host) => renderAdminMessages(host, app)),
+      '/pengaturan': guarded('/pengaturan', 'masterdata.read', (host) => renderAdminSettings(host, app)),
+      '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', (host) => renderAdminAttendance(host, app)),
+      '/keuangan': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app)),
+      '/laporan': guarded('/laporan', 'settlements.read.all', (host) => renderAdminReports(host, app)),
+      '/keuangan/biaya': guarded('/keuangan/biaya', 'settlements.adjust', (host) => renderAdminExpenses(host, app)),
+      '/keuangan/rekening': guarded('/keuangan/rekening', 'settlements.read.all', (host) => renderAdminAccounts(host, app)),
+      '/master/ongkir': guarded('/master/ongkir', 'masterdata.read', (host) => renderAdminMaster(host, app)),
+      '/profil': guarded('/profil', undefined, (host) => {
         const accountHost = h('div', { class: 'ce-stack' });
-        mount(body, accountHost, isOwner ? ownerAccessFold : null);
+        mount(host, accountHost, isOwner ? ownerAccessFold : null);
         renderAccount(accountHost, app);
         if (isOwner) ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
       }),
