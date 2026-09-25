@@ -41,7 +41,7 @@ export function createMasterService(db: Database) {
     // ---- Areas ---------------------------------------------------------------------------------
     async listAreas(principal: Principal) {
       const context = await accessContext(db, principal.userId!, principal.sessionId);
-      if (!context.permissionKeys.some((key) => key === 'masterdata.read' || key === 'drivers.applications.review')) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
+      if (!context.permissionKeys.some((key) => key === 'masterdata.read' || key === 'drivers.applications.review' || key === 'merchant.manage.own')) throw new AppError(403, 'FORBIDDEN', 'Permission yang sesuai diperlukan.');
       return db.select({ id: areas.id, code: areas.code, name: areas.name, status: areas.status }).from(areas).where(isNull(areas.deletedAt)).orderBy(areas.name);
     },
     async createArea(principal: Principal, input: { code: string; name: string }, requestId: string) {

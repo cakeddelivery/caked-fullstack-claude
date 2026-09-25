@@ -17,7 +17,7 @@ export type Identity = {
 };
 
 export const ADMIN_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'] as const;
-export type ShellKind = 'driver' | 'admin' | 'none';
+export type ShellKind = 'driver' | 'admin' | 'merchant' | 'none';
 
 export async function loadIdentity(): Promise<Identity> {
   const { data } = await get<Partial<Identity>>('auth/me');
@@ -31,6 +31,7 @@ export function shellFor(identity: Identity): ShellKind {
   if (identity.guest) return 'none';
   if (identity.roles.some((grant) => (ADMIN_ROLES as readonly string[]).includes(grant.role))) return 'admin';
   if (hasRole(identity, 'DRIVER')) return 'driver';
+  if (hasRole(identity, 'MERCHANT')) return 'merchant';
   return 'none';
 }
 

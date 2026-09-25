@@ -1,0 +1,84 @@
+import type { AppContext } from '../session.js';
+import { ApiError, get, patch, post } from '../ui/api.js';
+import { badge, button, card, errorState, field, formDialog, keyValues, skeleton, withBusy, type Field } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+
+type Area = { id: string; name: string; status: string };
+type Profile = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; contact_reference: string | null; status: 'ACTIVE' | 'INACTIVE'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED'; area_id: string };
+
+const TYPE_LABEL: Record<Profile['merchant_type'], string> = { FOOD: 'Resto / Warung (Ed Food)', SHOP: 'Toko (Ed Shop)' };
+const VERIFICATION_TONE = { PENDING: 'warning', VERIFIED: 'success', REJECTED: 'danger' } as const;
+const VERIFICATION_LABEL = { PENDING: 'Menunggu verifikasi', VERIFIED: 'Terverifikasi', REJECTED: 'Ditolak' } as const;
+
+function openEditProfile(profile: Profile, onSaved: () => void): void {
+  const name = field({ name: 'name', label: 'Nama usaha', required: true, maxlength: 120, value: profile.name, capitalize: true });
+  const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp usaha', maxlength: 160, value: profile.contact_reference ?? '', hint: 'Ditampilkan ke tim Cak Ed untuk koordinasi, bukan ke pelanggan.' });
+  formDialog({
+    title: 'Ubah profil usaha', fields: [name, contact], submitLabel: 'Simpan', successMessage: 'Profil usaha diperbarui.',
+    onSubmit: async () => { await patch('merchant/profile', { name: name.value(), contact_reference: contact.value() || undefined }); onSaved(); },
+  });
+}
+
+function drawProfile(host: HTMLElement, app: AppContext, profile: Profile, reload: () => void): void {
+  mount(host, h('div', { class: 'ce-stack' },
+    h('h1', { class: 'ce-page-title' }, 'Profil Usaha'),
+    card('Profil Usaha', [
+      keyValues([
+        ['Nama usaha', profile.name],
+        ['Jenis', TYPE_LABEL[profile.merchant_type]],
+        ['Kontak', profile.contact_reference || '—'],
+      ]),
+      h('div', { class: 'ce-row' }, badge(profile.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', profile.status === 'ACTIVE' ? 'success' : 'neutral'), badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
+      button('Ubah profil', { icon: 'sliders', onClick: () => openEditProfile(profile, reload) }),
+    ]),
+    button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void app.logout(); } }),
+  ));
+}
+
+function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): void {
+  const name = field({ name: 'name', label: 'Nama usaha', required: true, maxlength: 120, capitalize: true, placeholder: 'Mis. Warung Bu Ani' });
+  const type = field({ name: 'merchant_type', label: 'Jenis usaha', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Resto / Warung' }, { value: 'SHOP', label: 'Toko' }], value: 'FOOD' });
+  const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
+  const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp usaha', maxlength: 160, hint: 'Untuk koordinasi dengan tim Cak Ed.' });
+  const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const fields: Field[] = [name, type, area, contact];
+  const submit = button('Buat Profil Usaha', { variant: 'primary', large: true, icon: 'check' });
+  submit.type = 'submit';
+  const form = h('form', { class: 'ce-form', novalidate: true }, summary, name.root, type.root, area.root, contact.root, submit);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    for (const item of fields) item.setError(null);
+    summary.hidden = true;
+    const missing = fields.filter((item) => item.input.required && item.value() === '');
+    if (missing.length) { for (const item of missing) item.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi isian wajib.'; return; }
+    void withBusy(submit, async () => {
+      await post('merchant/profile', { name: name.value(), merchant_type: type.value(), area_id: area.value(), contact_reference: contact.value() || undefined });
+      reload();
+    }, (error) => { summary.hidden = false; summary.textContent = error.message; });
+  });
+  mount(host, h('div', { class: 'ce-stack' },
+    h('h1', { class: 'ce-page-title' }, 'Lengkapi Profil Usaha'),
+    card('Profil belum dibuat', [h('p', { class: 'ce-muted' }, 'Isi profil usaha Anda dulu sebelum mengelola cabang dan produk.'), form]),
+  ));
+}
+
+export function renderMerchantProfile(host: HTMLElement, app: AppContext): void {
+  mount(host, h('div', { class: 'ce-stack' }, skeleton(4)));
+  void load();
+
+  async function load(): Promise<void> {
+    try {
+      const { data } = await get<Profile>('merchant/profile');
+      drawProfile(host, app, data, load);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'FORBIDDEN' && error.message.includes('belum terdaftar')) {
+        try {
+          const { data: areas } = await get<Area[]>('admin/areas');
+          drawCreateForm(host, areas.filter((area) => area.status === 'ACTIVE'), load);
+        } catch (areaError) { mount(host, errorState(areaError instanceof Error ? areaError.message : 'Data area tidak dapat dimuat.', load)); }
+        return;
+      }
+      mount(host, errorState(error instanceof Error ? error.message : 'Profil tidak dapat dimuat.', load));
+    }
+  }
+}

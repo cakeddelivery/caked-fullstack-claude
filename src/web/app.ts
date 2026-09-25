@@ -4,6 +4,7 @@ import { button, card, openDialog } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { mountAdminShell } from './shell/admin.js';
 import { mountDriverShell } from './shell/driver.js';
+import { mountMerchantShell } from './shell/merchant.js';
 import { locationReporter } from './ui/location-reporter.js';
 import { discard, list, retry, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
 import { brandHeader, renderLogin } from './views/login.js';
@@ -67,8 +68,8 @@ async function enter(): Promise<void> {
     return;
   }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
-  if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' ? '/beranda' : '/dashboard';
-  teardown = kind === 'driver' ? mountDriverShell(root!, app) : mountAdminShell(root!, app);
+  if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' ? '/beranda' : kind === 'merchant' ? '/profil' : '/dashboard';
+  teardown = kind === 'driver' ? mountDriverShell(root!, app) : kind === 'merchant' ? mountMerchantShell(root!, app) : mountAdminShell(root!, app);
 }
 
 onSessionExpired(() => showLogin('Sesi berakhir. Masuk kembali untuk melanjutkan.'));
