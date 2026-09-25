@@ -301,6 +301,8 @@ a.ce-btn { text-decoration: none; }
 .ce-chat-bubble small { color: var(--text-tertiary); }
 .ce-chat-bubble.is-theirs { justify-self: start; background: var(--surface-section); }
 .ce-chat-bubble.is-mine { justify-self: end; background: var(--brand-primary-soft); }
+.ce-chat-suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ce-chat-suggestions .ce-btn { flex: none; }
 
 /* Driver balance and finance (M6) */
 .ce-balance { justify-items: start; }

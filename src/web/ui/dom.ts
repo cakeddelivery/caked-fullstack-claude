@@ -22,6 +22,13 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs | 
 }
 
 export function mount(node: Element, ...children: Child[]): void { node.replaceChildren(); for (const child of children) append(node, child); }
+
+const URL_RE = /(https?:\/\/[^\s]+)/g;
+/** Splits plain text on http(s) URLs and turns each one into a real link, so a shared-location message (or any
+ * chat text containing a link) is tappable. Never touches innerHTML — same text-node-only guarantee as `h`. */
+export function linkify(text: string): Child[] {
+  return text.split(URL_RE).map((part) => (/^https?:\/\//.test(part) ? h('a', { href: part, target: '_blank', rel: 'noopener noreferrer' }, part) : part));
+}
 export function el<T extends HTMLElement = HTMLElement>(root: ParentNode, selector: string): T {
   const node = root.querySelector<T>(selector);
   if (!node) throw new Error('Missing element ' + selector);

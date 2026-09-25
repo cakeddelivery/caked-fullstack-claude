@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
-import { h, mount } from '../ui/dom.js';
+import { h, linkify, mount } from '../ui/dom.js';
 import { authImage, compressImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
@@ -99,15 +99,22 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     async function loadMessages(): Promise<void> {
       try {
         const { data } = await get<Message[]>('driver/orders/' + order.id + '/messages');
-        mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'DRIVER' ? 'is-mine' : 'is-theirs') }, h('p', null, item.body), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan.'));
+        mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'DRIVER' ? 'is-mine' : 'is-theirs') }, h('p', null, linkify(item.body)), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan.'));
       } catch { /* keep the last successful render on a transient poll failure */ }
+    }
+    async function sendMessage(body: string, target: HTMLButtonElement): Promise<void> {
+      await withBusy(target, async () => { await post('driver/orders/' + order.id + '/messages', { body }); await loadMessages(); });
     }
     send.addEventListener('click', () => {
       const body = input.value.trim();
       if (!body) return;
-      void withBusy(send, async () => { await post('driver/orders/' + order.id + '/messages', { body }); input.value = ''; await loadMessages(); });
+      void sendMessage(body, send).then(() => { input.value = ''; });
     });
-    const dialog = openDialog({ title: 'Chat dengan ' + order.customer_name, variant: 'sheet', body: [list, input], footer: send, onClose: () => window.clearInterval(chatPollTimer) });
+    // Moved here from a standalone page button: requesting the customer's location is now part of the conversation
+    // itself, visible to both sides as a chat message, instead of a silent WhatsApp/push-only nudge.
+    const suggestions = order.status === 'COMPLETED' || order.status === 'CANCELLED' ? null : h('div', { class: 'ce-chat-suggestions' },
+      button('Minta Share Location', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
+    const dialog = openDialog({ title: 'Chat dengan ' + order.customer_name, variant: 'sheet', body: [list, suggestions, input], footer: send, onClose: () => window.clearInterval(chatPollTimer) });
     void loadMessages();
     window.clearInterval(chatPollTimer);
     chatPollTimer = window.setInterval(() => { void loadMessages(); }, 5_000);
@@ -188,9 +195,6 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('div', { class: 'ce-actions' },
           button('Chat Pelanggan', { icon: 'chat', onClick: () => openChat(order) }),
           h('a', { class: 'ce-btn ce-btn-secondary', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 18 }), 'WhatsApp'),
-          !terminal ? button('Minta Share Location', { icon: 'pin', onClick: (_event, target) => {
-            void withBusy(target, async () => { await post('driver/orders/' + order.id + '/request-location', {}); toast('Permintaan lokasi terkirim ke pelanggan.', 'success'); });
-          } }) : null,
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 18 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       card('Alamat', keyValues([['Jemput', order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ['Catatan', order.notes ?? '—']])),

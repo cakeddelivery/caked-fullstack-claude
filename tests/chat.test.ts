@@ -116,12 +116,12 @@ describe.skipIf(!databaseUrl)('In-app chat and customer live location share', ()
     expect(late.statusCode).toBe(422);
   });
 
-  it('lets the driver request the customer share their location, reusing the existing invoice link', async () => {
+  it('drops a chat message with a tappable map link when the customer shares their location', async () => {
     const order = await create(uniquePhone());
-    const requested = await call('POST', '/driver/orders/' + order.id + '/request-location', driver.token, {});
-    expect(requested.statusCode).toBe(200);
-    expect(requested.json().data).toEqual({ requested: true });
-    // The customer's existing invoice link must keep working — request-location must not rotate/invalidate it.
-    expect((await call('GET', '/public/orders/' + tokenOf(order.portal_url), null)).statusCode).toBe(200);
+    const shared = await call('POST', '/public/orders/' + tokenOf(order.portal_url) + '/location', null, { latitude: -7.119544, longitude: 112.415671 });
+    expect(shared.statusCode).toBe(200);
+    const messages = (await call('GET', '/driver/orders/' + order.id + '/messages', driver.token)).json().data as { sender_type: string; body: string }[];
+    expect(messages.at(-1)).toMatchObject({ sender_type: 'CUSTOMER' });
+    expect(messages.at(-1)!.body).toContain('https://www.google.com/maps?q=-7.119544,112.415671');
   });
 });

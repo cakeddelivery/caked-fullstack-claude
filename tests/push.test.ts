@@ -10,6 +10,7 @@ import { notificationOutbox, pushSubscriptions, setupCharges } from '../src/db/s
 import { regionKey } from '../src/modules/master/region.js';
 import { disabledSender, MessageError } from '../src/adapters/messaging.js';
 import { enqueueMessage, runOutboxOnce } from '../src/modules/notifications/outbox.js';
+import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -79,17 +80,17 @@ describe.skipIf(!databaseUrl)('Push notification: subscribe and push-first, What
     const [row] = await resources.db.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.ownerType, 'ORDER'), eq(pushSubscriptions.ownerId, order.id)));
     expect(row).toMatchObject({ endpoint: 'https://push.example.test/cust' });
 
-    const requested = await call('POST', '/driver/orders/' + order.id + '/request-location', driver.token, {});
-    expect(requested.statusCode).toBe(200);
-    const outboxRow = await rowFor('location-request:' + order.id + ':' + Math.floor(Date.now() / 60_000));
+    const sent = await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: 'Bisa bagikan lokasi Anda saat ini?' });
+    expect(sent.statusCode).toBe(200);
+    const outboxRow = await rowFor('chat:customer:' + order.id + ':' + businessDate());
     expect(outboxRow).toMatchObject({ channel: 'PUSH', recipient: 'order:' + order.id });
-    expect(JSON.parse(outboxRow.body)).toMatchObject({ title: 'Permintaan Lokasi' });
+    expect(JSON.parse(outboxRow.body)).toMatchObject({ title: 'Pesan Baru' });
   });
 
   it('falls back to WhatsApp for a recipient with no active subscription', async () => {
     const order = await create(uniquePhone());
-    await call('POST', '/driver/orders/' + order.id + '/request-location', driver.token, {});
-    const row = await rowFor('location-request:' + order.id + ':' + Math.floor(Date.now() / 60_000));
+    await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: 'Halo, pesanan Anda sedang diproses.' });
+    const row = await rowFor('chat:customer:' + order.id + ':' + businessDate());
     expect(row).toMatchObject({ channel: 'WHATSAPP' });
   });
 

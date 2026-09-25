@@ -1,6 +1,6 @@
 import { get, post, type ApiError } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, errorState, keyValues, progressBar, skeleton, toast, withBusy } from './ui/components.js';
-import { h, mount } from './ui/dom.js';
+import { h, linkify, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
@@ -157,7 +157,7 @@ function chatCard(view: View): HTMLElement | null {
   async function loadMessages(): Promise<void> {
     try {
       const { data } = await get<Message[]>(api('/messages'), { anonymous: true });
-      mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'CUSTOMER' ? 'is-mine' : 'is-theirs') }, h('p', null, item.body), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
+      mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'CUSTOMER' ? 'is-mine' : 'is-theirs') }, h('p', null, linkify(item.body)), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
     } catch { /* keep the last successful render on a transient poll failure */ }
   }
   send.addEventListener('click', () => {
@@ -165,31 +165,33 @@ function chatCard(view: View): HTMLElement | null {
     if (!body) return;
     void withBusy(send, async () => { await post(api('/messages'), { body }, { anonymous: true }); input.value = ''; await loadMessages(); }, (error: ApiError) => toast(error.message, 'error'));
   });
+  // Sharing location is a suggested action inside the conversation, not a separate feature — sends the customer's
+  // position (via the existing endpoint the driver's "Rute ke Pelanggan" button reads from) and drops a message
+  // with a tappable map link into this same thread.
+  const shareBtn = button('Kirim Share Loc', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => shareLocation(target, () => { void loadMessages(); }) });
+  const suggestions = TERMINAL.includes(view.status) ? null : h('div', { class: 'ce-chat-suggestions' }, shareBtn);
   void loadMessages();
   window.clearInterval(chatTimer);
   if (!TERMINAL.includes(view.status)) chatTimer = window.setInterval(() => { void loadMessages(); }, 6_000);
-  return card('Chat dengan Driver', [list, input, send], { collapsible: true });
+  return card('Chat dengan Driver', [list, suggestions, input, send], { collapsible: true });
 }
 
-/** Requested by the driver (AGENTS.md §5.4: GPS is operational context, never collected without the customer's own action). */
-function locationCard(view: View): HTMLElement | null {
-  if (TERMINAL.includes(view.status)) return null;
-  const status = h('p', { class: 'ce-muted' }, 'Bagikan lokasi Anda saat ini agar driver mudah menemukan Anda.');
-  const shareBtn = button('Bagikan Lokasi Saya', { variant: 'primary', icon: 'pin', full: true, onClick: () => {
-    void withBusy(shareBtn, () => new Promise<void>((resolve) => {
-      if (!navigator.geolocation) { toast('Peramban tidak mendukung berbagi lokasi.', 'error'); resolve(); return; }
-      navigator.geolocation.getCurrentPosition(
-        (position) => {
-          post(api('/location'), { latitude: position.coords.latitude, longitude: position.coords.longitude }, { anonymous: true })
-            .then(() => { status.textContent = 'Lokasi terkirim ke driver.'; toast('Lokasi terkirim.', 'success'); }, (error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi gagal terkirim.', 'error'))
-            .finally(() => resolve());
-        },
-        () => { toast('Izin lokasi ditolak atau tidak tersedia.', 'error'); resolve(); },
-        { enableHighAccuracy: true, timeout: 10_000 },
-      );
-    }));
-  } });
-  return card('Bagikan Lokasi', [status, shareBtn], { collapsible: true, open: true });
+/** Shares the customer's current position (AGENTS.md §5.4: GPS is operational context, never collected without the
+ * customer's own action) — a suggested action inside the chat now, not a standalone card, so it reads as part of
+ * the conversation with the driver rather than a separate feature. */
+function shareLocation(target: HTMLButtonElement, onDone: () => void): void {
+  void withBusy(target, () => new Promise<void>((resolve) => {
+    if (!navigator.geolocation) { toast('Peramban tidak mendukung berbagi lokasi.', 'error'); resolve(); return; }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        post(api('/location'), { latitude: position.coords.latitude, longitude: position.coords.longitude }, { anonymous: true })
+          .then(() => { toast('Lokasi terkirim ke driver.', 'success'); onDone(); }, (error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi gagal terkirim.', 'error'))
+          .finally(() => resolve());
+      },
+      () => { toast('Izin lokasi ditolak atau tidak tersedia.', 'error'); resolve(); },
+      { enableHighAccuracy: true, timeout: 10_000 },
+    );
+  }));
 }
 
 function render(view: View): void {
@@ -209,7 +211,6 @@ function render(view: View): void {
     ], { action: button('Muat ulang', { variant: 'ghost', icon: 'refresh', onClick: () => { void load(); } }) }),
     card('Rincian pengiriman', keyValues([['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—']]), { collapsible: true }),
     chatCard(view),
-    locationCard(view),
     invoice ? card('Rincian tagihan', [
       keyValues([...invoice.lines.map((line) => [line.label, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount)] as const), ['Total', rupiah(invoice.total_amount)]]),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),

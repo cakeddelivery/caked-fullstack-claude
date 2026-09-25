@@ -1,7 +1,7 @@
 import { and, avg, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { drivers, driverVehicles, invoiceItems, invoices, orderEvents, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
+import { drivers, driverVehicles, invoiceItems, invoices, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashToken } from '../../shared/security.js';
@@ -58,6 +58,10 @@ export function createPortalService(db: Database, config: Config) {
       const order = await resolve(token);
       if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir.', { current_status: order.status });
       await db.update(orders).set({ customerSharedLat: input.latitude.toFixed(6), customerSharedLng: input.longitude.toFixed(6), customerSharedAt: new Date(), updatedAt: new Date() }).where(eq(orders.id, order.id));
+      // Also drops into the shared chat thread (not just the order's "last known location" field) so the driver
+      // sees it show up as a message, with a tappable map link, exactly like the request that likely prompted it.
+      const mapsUrl = 'https://www.google.com/maps?q=' + input.latitude.toFixed(6) + ',' + input.longitude.toFixed(6);
+      await db.insert(orderMessages).values({ orderId: order.id, senderType: 'CUSTOMER', body: 'Lokasi saya saat ini: ' + mapsUrl });
       await writeAudit(db, { correlationId: requestId, actorId: null, action: 'order.customer_location_shared', entityType: 'order', entityId: order.id });
       return { shared: true };
     },
