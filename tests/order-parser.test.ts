@@ -86,6 +86,29 @@ describe('Rule-based parser adapter (no AI, no network)', () => {
     expect(result.destination_region).toBe('Lamongan Kota');
   });
 
+  it('reads name, destination and pickup address from the labeled WhatsApp order template', async () => {
+    const text = [
+      'ED FOOD REGULER',
+      '',
+      '*•Nama Pelanggan :*hengky',
+      '•No. WA : 085591640941',
+      '•Alamat Pengantaran (Lengkap) : rm padang simpang ampek jln lamong rejo depan cafe berlian',
+      '•Alamat dan Nama tempat pembelian : Warung pecel juara Jl. Dokter Wahidin Sudiro Husodo No.157, Banjar Anyar,',
+      '*•Detail pesanan (Nama).ga pake nasi tumis kangkung sama tempe orek kering sama usus tumis',
+      'Pesanan+Jumlah):*1',
+      'Ket. Khusus (optional): g pke nasi',
+    ].join('\n');
+    const result = await createRuleParser().parse(text, context);
+    expect(result).toMatchObject({
+      customer_name: 'hengky',
+      customer_whatsapp: '+6285591640941',
+      destination_address: 'rm padang simpang ampek jln lamong rejo depan cafe berlian',
+      pickup_address: 'Warung pecel juara Jl. Dokter Wahidin Sudiro Husodo No.157, Banjar Anyar',
+      item_description: 'ga pake nasi tumis kangkung sama tempe orek kering sama usus tumis',
+      notes: 'g pke nasi',
+    });
+  });
+
   it('leaves fields null instead of guessing when nothing matches', async () => {
     const result = await createRuleParser().parse('tolong antar paket ke suatu tempat yang tidak dikenal', context);
     expect(result).toMatchObject({ service_code: null, destination_region: null, customer_whatsapp: null, payment_method: null });
