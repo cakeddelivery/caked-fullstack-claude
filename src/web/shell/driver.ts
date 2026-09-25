@@ -29,7 +29,14 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
     node.setAttribute('aria-current', active ? 'page' : 'false');
     mount(node, icon(item.icon, { filled: active, size: 22 }), h('span', null, item.label));
   }
+  /** A route (order detail) can hide the bottom nav via a bubbling custom event instead of a threaded callback,
+   * since the router gives every view a fresh host but never a reference to shell-level chrome like `nav`. */
+  function setNavVisible(visible: boolean): void {
+    nav.hidden = !visible;
+    shell.classList.toggle('is-nav-hidden', !visible);
+  }
   function setActive(path: string): void {
+    setNavVisible(true);
     for (const item of [...LEFT, ...RIGHT]) paint(item, item.path === path);
     fab.classList.toggle('is-active', path === '/order-baru');
   }
@@ -51,7 +58,9 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
     '/beranda',
   );
 
-  mount(root, h('div', { class: 'ce-shell ce-shell-driver' }, content, nav));
+  const shell = h('div', { class: 'ce-shell ce-shell-driver' }, content, nav);
+  content.addEventListener('ce:nav-visibility', (event) => setNavVisible((event as CustomEvent<{ visible: boolean }>).detail.visible));
+  mount(root, shell);
   router.start();
   // Reopening the app on any screen must resume sharing the position when the driver is still ON BID.
   void get<{ driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK' } }>('driver/home').then(({ data }) => locationReporter.sync(data.driver.bid_status), () => undefined);

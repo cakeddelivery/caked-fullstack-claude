@@ -58,17 +58,21 @@ describe.skipIf(!databaseUrl)('In-app chat and customer live location share', ()
 
     const fromDriver = await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: 'Saya sudah menuju lokasi Anda.' });
     expect(fromDriver.statusCode).toBe(200);
-    expect(fromDriver.json().data).toMatchObject({ sender_type: 'DRIVER', body: 'Saya sudah menuju lokasi Anda.' });
+    expect(fromDriver.json().data).toMatchObject({ sender_type: 'DRIVER', body: 'Saya sudah menuju lokasi Anda.', read_at: null });
 
+    // Opening the thread is what marks the other side's messages read (WhatsApp-style grey -> purple ticks in the UI).
     const seenByCustomer = await call('GET', '/public/orders/' + token + '/messages', null);
     expect(seenByCustomer.json().data).toHaveLength(1);
     expect(seenByCustomer.json().data[0]).toMatchObject({ sender_type: 'DRIVER' });
+    expect(seenByCustomer.json().data[0].read_at).toBeTruthy();
 
     const fromCustomer = await call('POST', '/public/orders/' + token + '/messages', null, { body: 'Baik, saya tunggu ya.' });
     expect(fromCustomer.statusCode).toBe(200);
+    expect(fromCustomer.json().data.read_at).toBeNull();
 
     const seenByDriver = await call('GET', '/driver/orders/' + order.id + '/messages', driver.token);
     expect(seenByDriver.json().data.map((item: { sender_type: string }) => item.sender_type)).toEqual(['DRIVER', 'CUSTOMER']);
+    expect(seenByDriver.json().data[1].read_at).toBeTruthy();
   });
 
   it('rejects an empty or oversized message body', async () => {

@@ -163,6 +163,16 @@
 .ce-tab { flex: 1 1 auto; min-height: var(--control-height); padding: 0 var(--space-3); color: var(--text-secondary); border: 0; border-radius: var(--radius-control); background: transparent; font-size: var(--text-small); font-weight: 700; }
 .ce-tab[aria-pressed='true'] { color: var(--brand-primary); background: var(--surface-card); box-shadow: var(--shadow-subtle); }
 .ce-profile-head { display: flex; align-items: center; gap: var(--space-4); }
+.ce-driver-card { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.ce-driver-card-info { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.ce-driver-card-info strong { font-size: var(--text-large); }
+.ce-driver-card-info small { color: var(--text-secondary); }
+.ce-driver-card-actions { display: flex; align-items: flex-start; gap: var(--space-4); flex: none; }
+.ce-icon-action { display: grid; justify-items: center; gap: 4px; border: 0; background: transparent; padding: 0; color: inherit; text-decoration: none; font: inherit; cursor: pointer; }
+.ce-icon-action-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.ce-icon-action-icon.is-chat { color: var(--status-info); background: var(--status-info-soft); }
+.ce-icon-action-icon.is-whatsapp { color: #25d366; background: rgb(37 211 102 / 12%); }
+.ce-icon-action-label { max-width: 72px; color: var(--text-secondary); font-size: 11px; text-align: center; }
 .ce-avatar { display: grid; flex: none; place-items: center; width: 56px; height: 56px; color: var(--brand-on-primary); border-radius: 50%; background: var(--brand-primary); font-weight: 800; }
 .ce-auth-wide .ce-auth-card { width: min(100%, 560px); }
 .ce-auth-body .ce-card { box-shadow: none; }
@@ -271,7 +281,7 @@ img.ce-camera { transform: none; }
 .ce-quote-error { display: flex; align-items: flex-start; gap: var(--space-2); color: var(--status-danger); font-weight: 600; }
 .ce-success { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-4); color: var(--status-success); text-align: center; }
 .ce-share { display: grid; gap: var(--space-3); }
-.ce-link { display: block; padding: var(--space-3); overflow-wrap: anywhere; border: 1px dashed var(--border-strong); border-radius: var(--radius-control); background: var(--brand-primary-soft); font-size: var(--text-small); }
+.ce-link { display: block; padding: var(--space-3); overflow-wrap: anywhere; white-space: pre-wrap; border: 1px dashed var(--border-strong); border-radius: var(--radius-control); background: var(--brand-primary-soft); font-size: var(--text-small); }
 .ce-steps { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .ce-step { position: relative; display: flex; gap: var(--space-3); padding-bottom: var(--space-4); }
 .ce-step:last-child { padding-bottom: 0; }
@@ -285,13 +295,24 @@ img.ce-camera { transform: none; }
 .ce-step small { display: block; color: var(--text-secondary); }
 .ce-has-sticky { padding-bottom: 96px; }
 .ce-sticky-action { position: fixed; z-index: calc(var(--layer-sticky) + 1); right: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); left: 0; display: grid; gap: var(--space-2); max-width: 480px; margin: 0 auto; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; background: var(--surface-card); box-shadow: var(--shadow-overlay); }
+.ce-sticky-action-row { display: grid; grid-template-columns: 1fr 3fr; gap: var(--space-2); align-items: stretch; }
+.ce-sticky-action-row > .ce-btn { height: 100%; }
+/* A page that hides the bottom nav (order detail) needs its sticky bar to sit at the true bottom instead of
+ * leaving the space the (now invisible) nav would have occupied. */
+.ce-shell-driver.is-nav-hidden .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
+.ce-shell-driver.is-nav-hidden .ce-driver-content { padding-bottom: var(--space-6); }
+.ce-btn-danger-solid { color: var(--brand-on-primary); border-color: transparent; background: var(--status-danger); }
+.ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
+.ce-actions-row { flex-wrap: nowrap; }
+.ce-actions-row > .ce-btn { flex: 1 1 0; min-width: 0; padding: 0 var(--space-2); }
 a.ce-btn { text-decoration: none; }
 
 /* Customer portal (public page, mobile first) */
 .ce-portal-head { display: flex; justify-content: flex-start; padding: var(--space-4); background: var(--surface-card); border-bottom: 1px solid var(--border-default); }
 .ce-portal { width: min(100%, 560px); margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-8); }
 .ce-hero-fold { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid rgb(255 255 255 / 22%); }
-.ce-hero-fold summary { color: var(--text-inverse); font-weight: 700; cursor: pointer; }
+/* Beats the generic `.ce-fold > summary` (brand-purple text) at equal class specificity via the extra tag qualifier. */
+details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; cursor: pointer; }
 .ce-hero-fold dl { margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--radius-control); background: rgb(255 255 255 / 12%); }
 .ce-hero-fold dt { color: rgb(255 255 255 / 75%); }
 .ce-hero-fold dd { color: var(--text-inverse); }
@@ -302,10 +323,16 @@ a.ce-btn { text-decoration: none; }
 .ce-invoice-row + .ce-invoice-row { border-top: 1px solid var(--border-default); }
 .ce-invoice-total-box { justify-self: end; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--brand-primary-soft); }
 .ce-invoice-total-box strong { font-size: var(--heading-card); color: var(--brand-primary); }
-.ce-reward-promo { overflow: hidden; border-color: var(--brand-accent); }
-.ce-reward-promo-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); color: var(--text-inverse); background: linear-gradient(135deg, var(--brand-accent), var(--brand-primary)); }
-.ce-reward-promo-head strong { display: block; font-size: var(--text-large); }
+.ce-reward-promo { overflow: hidden; border-color: #51159b; background: #51159b; color: var(--text-inverse); }
+.ce-reward-promo .ce-card-body, .ce-reward-promo .ce-muted, .ce-reward-promo .ce-hint { color: var(--text-inverse); }
+.ce-reward-promo-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); color: var(--text-inverse); }
+.ce-reward-promo-head strong { display: block; font-size: var(--text-large); letter-spacing: .02em; text-transform: uppercase; }
 .ce-reward-promo-head small { opacity: .9; }
+.ce-reward-promo-star { color: #ffd23f; }
+.ce-reward-promo .ce-progress { background: rgb(255 255 255 / 25%); }
+.ce-reward-promo .ce-progress > span { background: #ffd23f; }
+.ce-reward-promo .ce-btn-primary { color: #51159b; border-color: transparent; background: #ffd23f; }
+.ce-reward-promo .ce-btn-primary:hover { background: #ffd23f; opacity: .92; }
 .ce-stars { display: flex; gap: var(--space-1); }
 .ce-star { display: grid; place-items: center; width: 48px; height: 48px; color: var(--text-tertiary); border: 0; border-radius: var(--radius-control); background: transparent; }
 .ce-star.is-on { color: var(--brand-accent); }
@@ -317,8 +344,18 @@ a.ce-btn { text-decoration: none; }
 .ce-chat-bubble small { color: var(--text-tertiary); }
 .ce-chat-bubble.is-theirs { justify-self: start; background: var(--surface-section); }
 .ce-chat-bubble.is-mine { justify-self: end; background: var(--brand-primary-soft); }
+.ce-chat-bubble-foot { display: flex; align-items: center; gap: 4px; }
+.ce-msg-ticks { display: inline-flex; align-items: center; gap: 4px; color: var(--text-tertiary); }
+.ce-msg-ticks.is-read { color: #51159b; }
+.ce-msg-ticks small { color: inherit; }
 .ce-chat-suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-chat-suggestions .ce-btn { flex: none; }
+.ce-chat-suggestions-end { justify-content: flex-end; }
+/* Full-page chat (driver order detail, customer portal): the list fills the space between the header and the
+ * sticky composer instead of being capped like the old inline-card version. */
+.ce-chat-page { min-height: calc(100vh - 160px); padding-bottom: 96px; }
+.ce-chat-page .ce-chat-list-full { max-height: none; min-height: 40vh; }
+.ce-chat-composer { position: fixed; z-index: calc(var(--layer-sticky) + 1); right: 0; bottom: 0; left: 0; display: grid; gap: var(--space-2); max-width: 560px; margin: 0 auto; padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border-default); background: var(--surface-card); box-shadow: var(--shadow-overlay); }
 
 /* Driver balance and finance (M6) */
 .ce-balance { justify-items: start; }

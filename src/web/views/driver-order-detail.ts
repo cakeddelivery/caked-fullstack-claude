@@ -1,14 +1,15 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
-import { h, linkify, mount } from '../ui/dom.js';
+import { h, mount } from '../ui/dom.js';
 import { authImage, compressImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { readPosition, type Position } from './attendance-dialog.js';
+import { chatBubble, type ChatMessage } from './chat-ui.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
-import { shareLinkRow } from './order-share.js';
+import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
@@ -20,7 +21,7 @@ type Detail = {
   payment: { proof_file_id: string | null; claim_status: string } | null;
 };
 type Reason = { code: string; label: string; fee_percent: number };
-type Message = { id: string; sender_type: 'DRIVER' | 'CUSTOMER'; body: string; created_at: string };
+type Message = ChatMessage;
 
 /** PICKED_UP and COMPLETED are the only steps that ever show a dialog (they collect an evidence photo); everything else auto-advances on tap. RIDE orders have nothing to photograph at pickup, so PICKED_UP auto-advances for them too. */
 function needsPhotoDialog(next: string, family: Family | null): boolean {
@@ -39,6 +40,9 @@ async function tryPosition(): Promise<Position | null> {
 }
 
 export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orderId: string, navigate: (path: string) => void): void {
+  // The bottom nav has no place here — this page's own back button and (when chatting) the message input are the
+  // only navigation the driver needs; the shell (driver.ts) listens for this on its persistent router container.
+  host.dispatchEvent(new CustomEvent('ce:nav-visibility', { bubbles: true, detail: { visible: false } }));
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
   let reasons: Reason[] = [];
   void load();
@@ -90,16 +94,18 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   let chatPollTimer = 0;
-  /** Polling, same as everywhere else in this app — there is no websocket/SSE transport anywhere in the codebase. */
-  function openChat(order: Detail): void {
-    const list = h('div', { class: 'ce-list ce-chat-list' });
+  /** Full page, not a dialog — reads like a normal messaging app (own back button, ticks for read receipts).
+   * Polling, same as everywhere else in this app — there is no websocket/SSE transport anywhere in the codebase. */
+  function renderChatPage(order: Detail): void {
+    const list = h('div', { class: 'ce-list ce-chat-list ce-chat-list-full' });
     const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk pelanggan…' });
     input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
     const send = button('Kirim', { variant: 'primary', icon: 'check', full: true });
     async function loadMessages(): Promise<void> {
       try {
         const { data } = await get<Message[]>('driver/orders/' + order.id + '/messages');
-        mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'DRIVER' ? 'is-mine' : 'is-theirs') }, h('p', null, linkify(item.body)), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan.'));
+        mount(list, data.length ? data.map((item) => chatBubble(item, item.sender_type === 'DRIVER')) : h('p', { class: 'ce-muted' }, 'Belum ada pesan.'));
+        list.scrollTop = list.scrollHeight;
       } catch { /* keep the last successful render on a transient poll failure */ }
     }
     async function sendMessage(body: string, target: HTMLButtonElement): Promise<void> {
@@ -110,15 +116,18 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       if (!body) return;
       void sendMessage(body, send).then(() => { input.value = ''; });
     });
+    const terminal = order.status === 'COMPLETED' || order.status === 'CANCELLED';
     // Moved here from a standalone page button: requesting the customer's location is now part of the conversation
-    // itself, visible to both sides as a chat message, instead of a silent WhatsApp/push-only nudge.
-    const suggestions = order.status === 'COMPLETED' || order.status === 'CANCELLED' ? null : h('div', { class: 'ce-chat-suggestions' },
+    // itself, visible to both sides as a chat message. Hidden once the customer has already shared it once.
+    const suggestions = terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
       button('Minta Share Location', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
-    const dialog = openDialog({ title: 'Chat dengan ' + order.customer_name, variant: 'sheet', body: [list, suggestions, input], footer: send, onClose: () => window.clearInterval(chatPollTimer) });
+    mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }), h('strong', null, order.customer_name)),
+      list, suggestions,
+      h('div', { class: 'ce-sticky-action' }, input, send)));
     void loadMessages();
     window.clearInterval(chatPollTimer);
     chatPollTimer = window.setInterval(() => { void loadMessages(); }, 5_000);
-    void dialog;
   }
 
   async function downloadInvoice(order: Detail): Promise<void> {
@@ -169,21 +178,30 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function draw(order: Detail): void {
     const next = order.next_progress;
     const terminal = order.status === 'COMPLETED' || order.status === 'CANCELLED';
-    const linkHost = h('div');
-    const rotate = button('Buat ulang link invoice', { icon: 'refresh', onClick: (_event, target) => {
-      void withBusy(target, async () => {
-        const { data } = await post<{ portal_url: string; portal_expires_at: string }>('driver/orders/' + order.id + '/portal-link', {});
-        const link = window.location.origin + data.portal_url;
-        mount(linkHost, shareLinkRow(link, 'Halo ' + order.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + order.order_code + '): ' + link, order.customer_whatsapp, 'Link lama sudah tidak berlaku. Link ini hanya ditampilkan sekali.'));
-      });
+    // Rotating the link is an implementation detail the driver shouldn't have to think about — these two buttons
+    // each fetch a fresh link and act on it immediately (copy, or open WhatsApp), instead of a separate "buat
+    // ulang" step whose result then had to be copied/sent as a second action.
+    async function freshLink(): Promise<{ link: string; message: string }> {
+      const { data } = await post<{ portal_url: string; portal_expires_at: string }>('driver/orders/' + order.id + '/portal-link', {});
+      const link = window.location.origin + data.portal_url;
+      return { link, message: 'Halo ' + order.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + order.order_code + '): ' + link };
+    }
+    const copyBtn = button('Salin Link', { icon: 'file', onClick: (_event, target) => {
+      void withBusy(target, async () => { const { link } = await freshLink(); await copyLink(link); });
+    } });
+    const waBtn = button('Kirim via WhatsApp', { variant: 'primary', icon: 'phone', onClick: (_event, target) => {
+      void withBusy(target, async () => { const { message } = await freshLink(); window.open(whatsappUrl(order.customer_whatsapp, message), '_blank', 'noopener,noreferrer'); });
     } });
 
+    const cancelBtn = button('Batalkan order', { icon: 'cross', onClick: () => openCancel(order) });
+    cancelBtn.classList.add('ce-btn-danger-solid');
     const actionBar = terminal ? null : h('div', { class: 'ce-sticky-action' },
-      next ? button(nextActionLabel(next, order.service_family), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
-        if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
-        else void withBusy(target, () => submitProgress(order, next));
-      } }) : null,
-      button('Batalkan order', { variant: 'ghost', icon: 'cross', onClick: () => openCancel(order) }));
+      h('div', { class: 'ce-sticky-action-row' },
+        cancelBtn,
+        next ? button(nextActionLabel(next, order.service_family), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
+          if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
+          else void withBusy(target, () => submitProgress(order, next));
+        } }) : h('span')));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
@@ -192,10 +210,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       card('Progress', stepper(order)),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp]]),
-        h('div', { class: 'ce-actions' },
-          button('Chat Pelanggan', { icon: 'chat', onClick: () => openChat(order) }),
-          h('a', { class: 'ce-btn ce-btn-secondary', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 18 }), 'WhatsApp'),
-          order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 18 }), 'Rute ke Pelanggan') : null),
+        h('div', { class: 'ce-actions ce-actions-row' },
+          button('Chat Pelanggan', { icon: 'chat', size: 'sm', onClick: () => renderChatPage(order) }),
+          h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
+          order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       card('Alamat', keyValues([['Jemput', order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ['Catatan', order.notes ?? '—']])),
       card('Tagihan pelanggan', [
@@ -206,8 +224,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),
         order.payment?.proof_file_id ? authImage(order.payment.proof_file_id, 'Bukti transfer') : null,
       ]),
-      card('Link invoice pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan membuka invoice dan progress lewat link ini tanpa login.'), linkHost,
-        h('div', { class: 'ce-actions' }, rotate, order.invoice ? button('Unduh Invoice', { icon: 'upload', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null)]),
+      card('Link invoice pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan membuka invoice dan progress lewat link ini tanpa login.'),
+        h('div', { class: 'ce-actions' }, copyBtn, waBtn, order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'upload', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null)]),
       actionBar));
   }
 }

@@ -1,10 +1,11 @@
 import { get, post, type ApiError } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, errorState, keyValues, progressBar, skeleton, toast, withBusy } from './ui/components.js';
-import { h, linkify, mount } from './ui/dom.js';
+import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushPermission } from './ui/push.js';
+import { chatBubble, type ChatMessage } from './views/chat-ui.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
 
 type Line = { kind: string; label: string; amount: number };
@@ -70,17 +71,20 @@ function downloadInvoice(view: View): void {
 }
 
 /** Name, vehicle and quick contact for the assigned driver — the WhatsApp icon is the one Owner-approved exception
- * to "never expose Driver phone number to Customer" (AGENTS.md §6.6/§8.4, decided 25 Sep 2026). Chat stays in-app. */
+ * to "never expose Driver phone number to Customer" (AGENTS.md §6.6/§8.4, decided 25 Sep 2026). Chat stays in-app,
+ * opened as its own full page (not a dialog) by `onOpenChat`. */
 function driverProfileCard(view: View, onOpenChat: () => void): HTMLElement | null {
   const driver = view.driver;
   if (!driver) return null;
   const initials = driver.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
-  return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-profile-head' },
+  return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card' },
     h('span', { class: 'ce-avatar', 'aria-hidden': 'true' }, initials),
-    h('div', null, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
-    h('div', { class: 'ce-row' },
-      button('', { icon: 'chat', label: 'Chat dengan driver', onClick: onOpenChat }),
-      h('a', { class: 'ce-btn ce-btn-secondary', 'aria-label': 'Hubungi WhatsApp driver', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 18 })))));
+    h('div', { class: 'ce-driver-card-info' }, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
+    h('div', { class: 'ce-driver-card-actions' },
+      h('button', { type: 'button', class: 'ce-icon-action', onClick: onOpenChat },
+        h('span', { class: 'ce-icon-action-icon is-chat' }, icon('chat', { size: 20 })), h('span', { class: 'ce-icon-action-label' }, 'Chat dengan Driver')),
+      h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' },
+        h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })), h('span', { class: 'ce-icon-action-label' }, 'WhatsApp Driver')))));
 }
 
 /** Bordered, zebra-striped line items with the total called out in its own accent box (DESIGN_SYSTEM-style invoice
@@ -110,14 +114,14 @@ function rewardCard(view: View): HTMLElement | null {
   const { reward } = view;
   if (!reward.program) return null;
   const progress = reward.progress;
-  const claim = reward.available ? button('Klaim gratis ongkir ' + rupiah(reward.available.amount), { variant: 'primary', icon: 'star', full: true, onClick: (_event, target) => {
+  const claim = reward.available ? button('KLAIM GRATIS ONGKIR ' + rupiah(reward.available.amount), { variant: 'primary', icon: 'star', full: true, onClick: (_event, target) => {
     void (async () => {
       if (!(await confirmDialog('Klaim gratis ongkir', 'Reward ' + rupiah(reward.available!.amount) + ' akan dipotong otomatis dari ongkos kirim pada pesanan Anda berikutnya.', 'Ya, klaim'))) return;
       await withBusy(target, async () => { await post(api('/reward-claim'), {}, { anonymous: true }); toast('Reward diklaim. Dipakai otomatis pada pesanan berikutnya.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
     })();
   } }) : null;
   return h('section', { class: 'ce-card ce-reward-promo' },
-    h('div', { class: 'ce-reward-promo-head' }, icon('star', { size: 28 }), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, reward.program.reward_percent + '% dari total ongkir'))),
+    h('div', { class: 'ce-reward-promo-head' }, h('span', { class: 'ce-reward-promo-star' }, icon('star', { size: 28, filled: true })), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, reward.program.reward_percent + '% dari total ongkir'))),
     h('div', { class: 'ce-card-body' },
       h('p', { class: 'ce-muted' }, 'Selesaikan ' + reward.program.min_orders + ' pesanan dalam ' + reward.program.window_days + ' hari untuk mendapat potongan ' + reward.program.reward_percent + '% dari total ongkir.'),
       progress ? progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Kemajuan reward') : null,
@@ -170,13 +174,14 @@ function notificationCard(view: View): HTMLElement | null {
   return card('Notifikasi', [status, enableBtn], { collapsible: true, open: true });
 }
 
-type Message = { id: string; sender_type: 'DRIVER' | 'CUSTOMER'; body: string; created_at: string };
+type Message = ChatMessage;
 let chatTimer = 0;
 
-/** Polling, not websockets — this codebase has no real-time transport anywhere; every other near-real-time screen (this page's own status refresh, admin live map) already polls, so chat follows the same convention. */
-function chatCard(view: View): HTMLElement | null {
-  if (!view.driver) return null;
-  const list = h('div', { class: 'ce-list ce-chat-list' });
+/** Full page (own back button to the invoice), not an inline card — reads like a normal messaging app with
+ * WhatsApp-style read ticks. Polling, not websockets: this codebase has no real-time transport anywhere; every
+ * other near-real-time screen (this page's own status refresh, admin live map) already polls the same way. */
+function renderChatPage(view: View): void {
+  const list = h('div', { class: 'ce-list ce-chat-list ce-chat-list-full' });
   // Chat is sent exactly as the customer types it — no auto-capitalization, unlike ordinary form fields.
   const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk driver…' });
   const send = button('Kirim', { variant: 'primary', icon: 'check' });
@@ -184,7 +189,8 @@ function chatCard(view: View): HTMLElement | null {
   async function loadMessages(): Promise<void> {
     try {
       const { data } = await get<Message[]>(api('/messages'), { anonymous: true });
-      mount(list, data.length ? data.map((item) => h('div', { class: 'ce-chat-bubble ' + (item.sender_type === 'CUSTOMER' ? 'is-mine' : 'is-theirs') }, h('p', null, linkify(item.body)), h('small', null, dateTime(item.created_at)))) : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
+      mount(list, data.length ? data.map((item) => chatBubble(item, item.sender_type === 'CUSTOMER')) : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
+      list.scrollTop = list.scrollHeight;
     } catch { /* keep the last successful render on a transient poll failure */ }
   }
   send.addEventListener('click', () => {
@@ -195,12 +201,15 @@ function chatCard(view: View): HTMLElement | null {
   // Sharing location is a suggested action inside the conversation, not a separate feature — sends the customer's
   // position (via the existing endpoint the driver's "Rute ke Pelanggan" button reads from) and drops a message
   // with a tappable map link into this same thread.
-  const shareBtn = button('Kirim Share Loc', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => shareLocation(target, () => { void loadMessages(); }) });
-  const suggestions = TERMINAL.includes(view.status) ? null : h('div', { class: 'ce-chat-suggestions' }, shareBtn);
+  const shareBtn = button('Kirim Share Loc', { variant: 'primary', icon: 'pin', onClick: (_event, target) => shareLocation(target, () => { void loadMessages(); }) });
+  const suggestions = TERMINAL.includes(view.status) ? null : h('div', { class: 'ce-chat-suggestions ce-chat-suggestions-end' }, shareBtn);
+  mount(root!, h('div', { class: 'ce-stack ce-chat-page' },
+    h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => { window.clearInterval(chatTimer); render(view); } }), h('strong', null, view.driver?.name ?? 'Driver')),
+    list, suggestions,
+    h('div', { class: 'ce-chat-composer' }, input, send)));
   void loadMessages();
   window.clearInterval(chatTimer);
   if (!TERMINAL.includes(view.status)) chatTimer = window.setInterval(() => { void loadMessages(); }, 6_000);
-  return card('Chat dengan Driver', [list, suggestions, input, send], { collapsible: true });
 }
 
 /** Shares the customer's current position (AGENTS.md §5.4: GPS is operational context, never collected without the
@@ -224,10 +233,9 @@ function shareLocation(target: HTMLButtonElement, onDone: () => void): void {
 function render(view: View): void {
   const invoice = view.invoice;
   const cancelled = view.status === 'CANCELLED';
-  const chat = chatCard(view);
   mount(root!, h('div', { class: 'ce-stack' },
     notificationCard(view),
-    driverProfileCard(view, () => { if (chat) { (chat as HTMLDetailsElement).open = true; chat.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }),
+    driverProfileCard(view, () => { renderChatPage(view); }),
     h('section', { class: 'ce-hero' },
       h('span', { class: 'ce-hero-label' }, 'INVOICE PELANGGAN'),
       h('h1', { class: 'ce-hero-name' }, invoice?.number ?? view.order_code),
@@ -239,12 +247,11 @@ function render(view: View): void {
       cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
       timeline(view),
     ], { action: button('Muat ulang', { variant: 'ghost', icon: 'refresh', onClick: () => { void load(); } }) }),
-    chat,
     invoice ? card('Rincian tagihan', [
       invoiceTable(invoice.lines, invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
       view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: api('/payment-proof'), target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
-      button('Unduh invoice (JPG)', { icon: 'upload', full: true, onClick: () => downloadInvoice(view) }),
+      view.status === 'COMPLETED' ? button('Unduh invoice (JPG)', { icon: 'upload', full: true, onClick: () => downloadInvoice(view) }) : null,
     ], { collapsible: true, open: true }) : null,
     transferCard(view),
     rewardCard(view),

@@ -13,7 +13,7 @@ import { TERMINAL } from '../orders/service.js';
 type Store = Database | Transaction;
 type Order = typeof orders.$inferSelect;
 
-const shape = (row: typeof orderMessages.$inferSelect) => ({ id: row.id, sender_type: row.senderType, body: row.body, created_at: row.createdAt });
+const shape = (row: typeof orderMessages.$inferSelect) => ({ id: row.id, sender_type: row.senderType, body: row.body, read_at: row.readAt, created_at: row.createdAt });
 
 /**
  * In-app chat, one thread per order (AGENTS.md §7.1's "audited action" applies to the WhatsApp fallback below,
@@ -65,6 +65,9 @@ export function createChatService(db: Database, config: Config) {
     async driverList(principal: Principal, orderId: string) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       await ownOrder(db, orderId, driver.id);
+      // Opening the thread is what "read" means here (no per-message ack from the UI) — mark every unread message
+      // from the other side as read now, same convention on both ends of the conversation.
+      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, orderId), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
       const rows = await db.select().from(orderMessages).where(eq(orderMessages.orderId, orderId)).orderBy(asc(orderMessages.createdAt)).limit(200);
       return rows.map(shape);
     },
@@ -79,6 +82,7 @@ export function createChatService(db: Database, config: Config) {
 
     async portalList(token: string) {
       const order = await resolvePortal(token);
+      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt)));
       const rows = await db.select().from(orderMessages).where(eq(orderMessages.orderId, order.id)).orderBy(asc(orderMessages.createdAt)).limit(200);
       return rows.map(shape);
     },
