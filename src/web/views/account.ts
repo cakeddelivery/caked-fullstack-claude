@@ -3,6 +3,7 @@ import { get, post, put, request, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
+import { icon, type IconName } from '../ui/icons.js';
 import { enablePush, pushPermission } from '../ui/push.js';
 
 type Entry = { id: string; name?: string; platform?: string; current: boolean; issued_at: string; expires_at?: string; revoked_at: string | null; last_seen_at: string | null };
@@ -248,34 +249,72 @@ function pushNotificationCard(): HTMLElement {
   return card('Notifikasi Push', [status, enableBtn]);
 }
 
+type SettingsKey = 'push' | 'email' | 'sessions' | 'google' | 'devices';
+const SETTINGS_MENU: { key: SettingsKey; label: string; icon: IconName }[] = [
+  { key: 'push', label: 'Notifikasi Push', icon: 'bell' },
+  { key: 'email', label: 'Email Login', icon: 'key' },
+  { key: 'sessions', label: 'Sesi Aktif dan Riwayat', icon: 'history' },
+  { key: 'google', label: 'Akun Google', icon: 'shield' },
+  { key: 'devices', label: 'Perangkat', icon: 'phone' },
+];
+
 export function renderAccount(host: HTMLElement, app: AppContext): void {
   const { identity } = app;
   const sessions = h('div');
   const devices = h('div');
-  mount(
-    host,
-    h('div', { class: 'ce-stack' },
-      card('Profil', keyValues([
-        ['Nama', identity.display_name ?? '—'],
-        ['Jenis akses', identity.user_type ?? '—'],
-        ['Peran', identity.roles.map((grant) => grant.role + ' (' + grant.scope + ')').join(', ') || '—'],
-        ['Status akun', identity.status ?? '—'],
-      ])),
-      stepUpPanel(app),
-      pushNotificationCard(),
-      emailLoginPanel(app),
-      googleAccountPanel(app),
-      card('Sesi aktif dan riwayat', sessions),
-      card('Perangkat', devices, { footer: h('small', null, 'Mencabut perangkat mengakhiri semua sesi pada perangkat tersebut.') }),
-      button('Keluar', { icon: 'logout', full: true, onClick: (_event, target) => {
-        void (async () => {
-          const ok = await confirmDialog('Keluar', 'Anda akan keluar dari akun ini di perangkat ini.', 'Keluar', true);
-          if (!ok) return;
-          await withBusy(target, () => app.logout());
-        })();
-      } }),
-    ),
-  );
-  entryList('sessions', app, sessions);
-  entryList('devices', app, devices);
+  let entriesLoaded = false;
+
+  /** Grouped behind one "Pengaturan" menu instead of five always-expanded cards: picking an item is what loads
+   * and shows its own full content, so the account page starts short and each section only costs what it needs. */
+  function settingsDetail(key: SettingsKey): HTMLElement {
+    if (key === 'push') return pushNotificationCard();
+    if (key === 'email') return emailLoginPanel(app);
+    if (key === 'google') return googleAccountPanel(app);
+    if (!entriesLoaded) { entriesLoaded = true; entryList('sessions', app, sessions); entryList('devices', app, devices); }
+    if (key === 'sessions') return card('Sesi aktif dan riwayat', sessions);
+    return card('Perangkat', devices, { footer: h('small', null, 'Mencabut perangkat mengakhiri semua sesi pada perangkat tersebut.') });
+  }
+
+  function drawSettingsDetail(key: SettingsKey): void {
+    const item = SETTINGS_MENU.find((entry) => entry.key === key)!;
+    mount(host, h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => drawSettingsMenu() }), h('strong', null, item.label)),
+      settingsDetail(key)));
+  }
+
+  function drawSettingsMenu(): void {
+    mount(host, h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => drawMain() }), h('strong', null, 'Pengaturan')),
+      h('div', { class: 'ce-list' }, SETTINGS_MENU.map((item) =>
+        h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawSettingsDetail(item.key) },
+          h('div', { class: 'ce-row' }, icon(item.icon, { size: 18 }), h('strong', null, item.label)),
+          icon('chevron', { size: 18 }))))));
+  }
+
+  function drawMain(): void {
+    mount(
+      host,
+      h('div', { class: 'ce-stack' },
+        card('Profil', keyValues([
+          ['Nama', identity.display_name ?? '—'],
+          ['Jenis akses', identity.user_type ?? '—'],
+          ['Peran', identity.roles.map((grant) => grant.role + ' (' + grant.scope + ')').join(', ') || '—'],
+          ['Status akun', identity.status ?? '—'],
+        ])),
+        stepUpPanel(app),
+        h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawSettingsMenu() },
+          h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, login, sesi, dan perangkat')),
+          icon('chevron', { size: 18 })),
+        button('Keluar', { icon: 'logout', full: true, onClick: (_event, target) => {
+          void (async () => {
+            const ok = await confirmDialog('Keluar', 'Anda akan keluar dari akun ini di perangkat ini.', 'Keluar', true);
+            if (!ok) return;
+            await withBusy(target, () => app.logout());
+          })();
+        } }),
+      ),
+    );
+  }
+
+  drawMain();
 }

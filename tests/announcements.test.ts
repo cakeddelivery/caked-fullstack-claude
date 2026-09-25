@@ -35,17 +35,19 @@ describe.skipIf(!databaseUrl)('Driver announcements (Owner/admin broadcast)', ()
   });
 
   it('reaches every driver at once, and each driver has their own read state', async () => {
-    const created = await call('POST', '/admin/announcements', ops.token, { title: 'Libur Nasional', body: 'Kantor tutup besok, order tetap jalan seperti biasa.' });
+    const title = 'Libur Nasional ' + Date.now();
+    const created = await call('POST', '/admin/announcements', ops.token, { title, body: 'Kantor tutup besok, order tetap jalan seperti biasa.' });
     expect(created.statusCode).toBe(200);
+    const id = created.json().data.id as string;
 
+    const findOwn = (rows: { id: string; read: boolean }[]) => rows.find((row) => row.id === id)!;
     const forA = (await call('GET', '/driver/announcements', driverA.token)).json().data;
-    expect(forA).toHaveLength(1);
-    expect(forA[0]).toMatchObject({ title: 'Libur Nasional', read: false });
+    expect(findOwn(forA)).toMatchObject({ title, read: false });
 
-    await call('POST', '/driver/announcements/' + forA[0].id + '/read', driverA.token, {});
-    expect((await call('GET', '/driver/announcements', driverA.token)).json().data[0].read).toBe(true);
+    await call('POST', '/driver/announcements/' + id + '/read', driverA.token, {});
+    expect(findOwn((await call('GET', '/driver/announcements', driverA.token)).json().data).read).toBe(true);
     // Driver B never marked it read — their own state is unaffected by driver A's.
-    expect((await call('GET', '/driver/announcements', driverB.token)).json().data[0].read).toBe(false);
+    expect(findOwn((await call('GET', '/driver/announcements', driverB.token)).json().data).read).toBe(false);
   });
 
   it('lists what was sent for admin, and rejects a driver trying to compose one', async () => {

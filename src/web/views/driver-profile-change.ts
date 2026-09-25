@@ -1,16 +1,11 @@
-import { ApiError, get, post } from '../ui/api.js';
-import { badge, button, card, emptyState, field, formDialog, skeleton, type Field, type Tone } from '../ui/components.js';
-import { h, mount } from '../ui/dom.js';
-import { dateTime } from '../ui/format.js';
+import { ApiError, post } from '../ui/api.js';
+import { field, formDialog, type Field } from '../ui/components.js';
 import { photoField } from './register.js';
 
 export type ProfileForChange = {
   email: string | null; address_text: string | null; region_name: string | null; bank_name: string | null;
   vehicles: { brand_model: string; plate_number: string; manufacture_year: number | null }[];
 };
-type Change = { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[]; submitted_at: string; reviewed_at: string | null; review_note: string | null };
-
-const STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label: 'Menunggu verifikasi admin', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
 /** Every self-service edit becomes a request; nothing changes until an admin approves it. */
 export function openProfileChange(profile: ProfileForChange, onDone: () => void): void {
@@ -50,24 +45,4 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
       onDone();
     },
   });
-}
-
-/** Pending request banner plus history, shown on the profile screen. */
-export function changeRequestsCard(profile: ProfileForChange, onChanged: () => void): HTMLElement {
-  const body = h('div', { class: 'ce-stack' }, skeleton(2));
-  const container = card('Perubahan data', body, { collapsible: true });
-  void (async () => {
-    try {
-      const { data } = await get<Change[]>('driver/profile-changes?limit=5');
-      const pending = data.find((item) => item.status === 'PENDING');
-      mount(body,
-        pending ? h('div', { class: 'ce-inline-notice', role: 'status' }, 'Permintaan perubahan (' + pending.categories.map((item) => item.label).join(', ') + ') sedang diverifikasi admin.') : button('Ajukan perubahan data', { variant: 'primary', icon: 'sliders', full: true, onClick: () => openProfileChange(profile, onChanged) }),
-        data.length ? h('div', { class: 'ce-list' }, data.map((item) => {
-          const status = STATUS[item.status]!;
-          return h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, item.categories.map((category) => category.label).join(', ')), h('small', null, dateTime(item.submitted_at)), item.review_note ? h('small', null, 'Catatan admin: ' + item.review_note) : null, badge(status.label, status.tone)));
-        })) : emptyState('file', 'Belum ada permintaan', 'Data Anda diubah lewat verifikasi admin agar tetap akurat.'),
-      );
-    } catch (error) { mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.')); }
-  })();
-  return container;
 }

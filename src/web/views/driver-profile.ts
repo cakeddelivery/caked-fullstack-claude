@@ -6,7 +6,7 @@ import { authImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { renderAccount } from './account.js';
-import { changeRequestsCard } from './driver-profile-change.js';
+import { openProfileChange, type ProfileForChange } from './driver-profile-change.js';
 
 type Profile = {
   id: string; driver_code: string; full_name: string; whatsapp_number: string; email: string | null; area_name: string; status: string; verification_status: string;
@@ -16,6 +16,7 @@ type Profile = {
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto motor', KTP: 'Foto KTP' };
 
 type Rating = { active: boolean; score: number; customer: number; performance: number; professional: number; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number } };
+type Change = { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[] };
 
 /** The rating breakdown body, shared by the profile card and the popup opened from Beranda. */
 function ratingBody(): HTMLElement {
@@ -42,6 +43,8 @@ export function openRatingDialog(): void {
   openDialog({ title: 'Rating saya', body: ratingBody() });
 }
 
+const forChange = (data: Profile): ProfileForChange => ({ email: data.email, address_text: data.address_text, region_name: data.region_name, bank_name: data.bank_name, vehicles: data.vehicles });
+
 /** Profile screen: data is read-only here; edits go through an admin-verified change request. */
 export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   const details = h('div', { class: 'ce-stack' }, skeleton(4));
@@ -49,29 +52,53 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account));
   renderAccount(account, app);
 
+  /** Data Driver + Kendaraan + Dokumen used to be three separate cards; now one summary tile opens all of it as
+   * its own full page, with "Ajukan Perubahan" at the bottom — replacing the standalone "Perubahan data" section
+   * (its pending-request banner still shows here so a driver doesn't lose track of an open request). */
+  function drawDataPage(data: Profile): void {
+    const pendingBanner = h('div', { class: 'ce-stack' }, skeleton(1));
+    void get<Change[]>('driver/profile-changes?limit=5').then(({ data: changes }) => {
+      const pending = changes.find((item) => item.status === 'PENDING');
+      mount(pendingBanner, pending
+        ? h('div', { class: 'ce-inline-notice', role: 'status' }, 'Permintaan perubahan (' + pending.categories.map((item) => item.label).join(', ') + ') sedang diverifikasi admin.')
+        : button('Ajukan Perubahan', { variant: 'primary', icon: 'sliders', full: true, onClick: () => openProfileChange(forChange(data), () => drawDataPage(data)) }));
+    }, () => mount(pendingBanner, button('Ajukan Perubahan', { variant: 'primary', icon: 'sliders', full: true, onClick: () => openProfileChange(forChange(data), () => drawDataPage(data)) })));
+
+    mount(host, h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => drawMain(data) }), h('strong', null, 'Data Driver')),
+      card('Data driver', keyValues([
+        ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Wilayah', data.region_name ?? '—'], ['Alamat', data.address_text ?? '—'],
+        ['Bergabung', dateOnly(data.joined_at)], ['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Aktif' : 'Tidak aktif'],
+        ['Rekening', data.bank_name ? data.bank_name + ' ' + (data.bank_account_masked ?? '') : '—'],
+      ])),
+      card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const))),
+      card('Dokumen', [
+        keyValues(data.documents.filter((doc) => doc.expires_on).map((doc) => [(DOC_LABEL[doc.type] ?? doc.type) + ' berlaku sampai', dateOnly(doc.expires_on)] as const)),
+        h('div', { class: 'ce-doc-grid' }, data.documents.map((doc) => authImage(doc.file_id, DOC_LABEL[doc.type] ?? doc.type))),
+        h('p', { class: 'ce-muted' }, icon('shield', { size: 14 }), ' Perubahan data dan dokumen diverifikasi admin Cak Ed sebelum berlaku.'),
+      ]),
+      pendingBanner));
+  }
+
+  function drawMain(data: Profile): void {
+    const initials = data.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
+    mount(details,
+      h('section', { class: 'ce-profile-head' },
+        h('span', { class: 'ce-avatar', 'aria-hidden': 'true' }, initials),
+        h('div', null, h('h1', { class: 'ce-page-title' }, data.full_name), h('small', null, data.driver_code + ' · ' + data.area_name),
+          h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status, data.status === 'ACTIVE' ? 'success' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield')))),
+      h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },
+        h('div', null, h('strong', null, 'Data Driver'), h('small', null, 'Data pribadi, kendaraan, dan dokumen')),
+        icon('chevron', { size: 18 })),
+      ratingCard(),
+    );
+    mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account));
+  }
+
   void (async () => {
     try {
       const { data } = await get<Profile>('driver/profile');
-      const initials = data.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
-      mount(details,
-        h('section', { class: 'ce-profile-head' },
-          h('span', { class: 'ce-avatar', 'aria-hidden': 'true' }, initials),
-          h('div', null, h('h1', { class: 'ce-page-title' }, data.full_name), h('small', null, data.driver_code + ' · ' + data.area_name),
-            h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status, data.status === 'ACTIVE' ? 'success' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield')))),
-        card('Data driver', keyValues([
-          ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Wilayah', data.region_name ?? '—'], ['Alamat', data.address_text ?? '—'],
-          ['Bergabung', dateOnly(data.joined_at)], ['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Aktif' : 'Tidak aktif'],
-          ['Rekening', data.bank_name ? data.bank_name + ' ' + (data.bank_account_masked ?? '') : '—'],
-        ]), { collapsible: true, open: true }),
-        card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const)), { collapsible: true }),
-        card('Dokumen', [
-          keyValues(data.documents.filter((doc) => doc.expires_on).map((doc) => [(DOC_LABEL[doc.type] ?? doc.type) + ' berlaku sampai', dateOnly(doc.expires_on)] as const)),
-          h('div', { class: 'ce-doc-grid' }, data.documents.map((doc) => authImage(doc.file_id, DOC_LABEL[doc.type] ?? doc.type))),
-          h('p', { class: 'ce-muted' }, icon('shield', { size: 14 }), ' Perubahan data dan dokumen diverifikasi admin Cak Ed sebelum berlaku.'),
-        ], { collapsible: true }),
-        changeRequestsCard(data, () => renderDriverProfile(host, app)),
-        ratingCard(),
-      );
+      drawMain(data);
     } catch (error) {
       mount(details, errorState(error instanceof Error ? error.message : 'Profil tidak dapat dimuat.', () => renderDriverProfile(host, app)), button('Muat ulang', { onClick: () => renderDriverProfile(host, app) }));
     }

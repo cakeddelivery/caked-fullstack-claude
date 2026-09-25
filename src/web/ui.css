@@ -139,6 +139,11 @@
 .ce-sidebar-nav { display: grid; gap: var(--space-1); }
 .ce-sidebar-label { margin: var(--space-3) 0 var(--space-1); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .ce-sidebar-item { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); padding: 0 var(--space-3); color: var(--text-secondary); border: 0; border-radius: var(--radius-control); background: transparent; font-size: var(--text-body); font-weight: 600; text-align: left; }
+.ce-sidebar-item span { overflow: hidden; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+.ce-sidebar-group-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: transparent; cursor: pointer; }
+.ce-sidebar-group-toggle .ce-icon { transition: transform var(--motion-fast); }
+.ce-sidebar-group-toggle.is-open .ce-icon { transform: rotate(180deg); }
+.ce-sidebar-group-items[hidden] { display: none; }
 .ce-sidebar-item:hover { background: var(--surface-section); }
 .ce-sidebar-item.is-active { color: var(--brand-primary); background: var(--brand-primary-soft); font-weight: 800; }
 .ce-admin-content { display: grid; align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-6); }
@@ -186,8 +191,9 @@
 .ce-doc-missing { color: var(--status-danger); font-size: var(--text-caption); text-align: center; }
 
 .ce-badges { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.ce-more-list { display: grid; gap: var(--space-1); }
-.ce-more-list .ce-sidebar-item { width: 100%; }
+.ce-menu-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--space-3); }
+.ce-menu-card { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-4) var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); color: var(--text-secondary); font-size: var(--text-small); font-weight: 600; text-align: center; }
+.ce-menu-card:hover { border-color: var(--brand-primary); color: var(--brand-primary); }
 
 /* Driver Beranda: hero with the BID switch */
 .ce-hero { display: grid; gap: var(--space-4); padding: var(--space-4); color: var(--text-inverse); border-radius: var(--radius-container); background: linear-gradient(160deg, var(--brand-primary), var(--surface-inverse)); box-shadow: var(--shadow-subtle); }

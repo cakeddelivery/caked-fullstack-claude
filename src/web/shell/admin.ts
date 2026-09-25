@@ -1,7 +1,7 @@
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials } from '../ui/api.js';
-import { emptyState, openDialog } from '../ui/components.js';
+import { button, emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createRouter } from '../ui/router.js';
@@ -58,14 +58,29 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     asideList,
   );
 
+  // Accordion, not a flat always-open list: only one group's submenu is ever expanded at a time, so opening
+  // another one collapses whichever was open before it — the whole sidebar never dumps every submenu at once.
+  const groupSections: { label: string; toggle: HTMLButtonElement; items: HTMLElement }[] = [];
+  function setOpenGroup(label: string | null): void {
+    for (const section of groupSections) {
+      const open = section.label === label;
+      section.items.hidden = !open;
+      section.toggle.setAttribute('aria-expanded', String(open));
+      section.toggle.classList.toggle('is-open', open);
+    }
+  }
   for (const group of groups) {
     const visible = group.items.filter((item) => can(item.permission));
     if (!visible.length) continue;
-    asideList.append(h('span', { class: 'ce-sidebar-label' }, group.label));
+    const items = h('div', { class: 'ce-sidebar-group-items', hidden: true });
+    const toggle = h('button', { type: 'button', class: 'ce-sidebar-label ce-sidebar-group-toggle', 'aria-expanded': 'false', onClick: () => setOpenGroup(toggle.classList.contains('is-open') ? null : group.label) },
+      h('span', null, group.label), icon('chevron', { size: 14 }));
+    groupSections.push({ label: group.label, toggle, items });
+    asideList.append(toggle, items);
     for (const item of visible) {
       const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
       navNodes.push({ item, node: navButton, size: 18 });
-      asideList.append(navButton);
+      items.append(navButton);
     }
   }
 
@@ -73,11 +88,20 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // The bottom bar keeps the same three everyday screens for every role; new menus live under "Lainnya".
   const everyday = allItems.filter((item) => ['/dashboard', '/order', '/pelanggan'].includes(item.path));
   const primaryItems = allItems.length > 4 ? (everyday.length === 3 ? everyday : allItems.slice(0, 3)) : allItems;
-  const openMore = () => {
-    const dialog = openDialog({
-      title: 'Menu lainnya', variant: 'sheet',
-      body: h('div', { class: 'ce-more-list' }, allItems.map((item) => h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => { dialog.close(); router.navigate(item.path); } }, icon(item.icon, { size: 18 }), h('span', null, item.label)))),
-    });
+  // A real full page, not a dialog over whatever screen was showing — the old sheet let the page behind it show
+  // through oddly on mobile ("double menu"). Group headings show first, like the sidebar, then each group's own
+  // items as tappable cards.
+  const showMore = () => {
+    mount(body, h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => router.refresh() }), h('strong', null, 'Menu Lainnya')),
+      groups.map((group) => {
+        const visible = group.items.filter((item) => can(item.permission));
+        if (!visible.length) return null;
+        return h('div', { class: 'ce-stack' },
+          h('span', { class: 'ce-sidebar-label' }, group.label),
+          h('div', { class: 'ce-menu-grid' }, visible.map((item) =>
+            h('button', { type: 'button', class: 'ce-menu-card', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 24 }), h('span', null, item.label)))));
+      })));
   };
   const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi utama' },
     ...primaryItems.map((item) => {
@@ -85,7 +109,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       navNodes.push({ item, node, size: 20 });
       return node;
     }),
-    allItems.length > 4 ? h('button', { type: 'button', class: 'ce-nav-item', onClick: openMore }, icon('more', { size: 20 }), h('span', null, 'Lainnya')) : null);
+    allItems.length > 4 ? h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Lainnya')) : null);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {
@@ -97,6 +121,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     }
     crumb.replaceChildren();
     const group = groups.find((entry) => entry.items.some((item) => item.path === path));
+    setOpenGroup(group?.label ?? null);
     const current = group?.items.find((item) => item.path === path);
     if (!group || !current) return;
     crumb.append(h('span', null, 'Cak Ed'), h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/'), h('span', null, group.label), h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/'), h('strong', { 'aria-current': 'page' }, current.label));
