@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { createPortalService } from './service.js';
@@ -10,11 +11,15 @@ const locationSchema = z.object({ latitude: z.number().min(-90).max(90), longitu
 // Public endpoints hold no session, so they get their own tight rate limit on top of the global one.
 const limit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
 
-export function registerPortalRoutes(app: FastifyInstance, db: Database, config: Config) {
-  const service = createPortalService(db, config);
+export function registerPortalRoutes(app: FastifyInstance, db: Database, config: Config, storage: FileStorage) {
+  const service = createPortalService(db, config, storage);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
 
   app.get('/api/v1/public/orders/:token', limit, async (request) => envelope(request, await service.view(token.parse(request.params).token)));
+  app.get('/api/v1/public/orders/:token/payment-proof', limit, async (request, reply) => {
+    const file = await service.paymentProof(token.parse(request.params).token);
+    return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
+  });
   app.post('/api/v1/public/orders/:token/reward-claim', limit, async (request) => {
     z.object({}).strict().parse(request.body ?? {});
     return envelope(request, await service.claim(token.parse(request.params).token, request.id));

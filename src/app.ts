@@ -246,7 +246,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerFinanceRoutes(app, resources.db, storage, authenticate);
   registerClaimRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
-  registerPortalRoutes(app, resources.db, config);
+  registerPortalRoutes(app, resources.db, config, storage);
   registerChatRoutes(app, resources.db, config, authenticate);
   registerPushRoutes(app, resources.db, config, authenticate);
   app.get('/portal/:token', async (request, reply) => {

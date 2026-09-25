@@ -1,7 +1,8 @@
 import { and, avg, count, eq, gt, isNull } from 'drizzle-orm';
+import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { drivers, driverVehicles, invoiceItems, invoices, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
+import { drivers, driverVehicles, fileAssets, invoiceItems, invoices, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashToken } from '../../shared/security.js';
@@ -11,10 +12,11 @@ import { claimReward, customerRewardSummary } from '../rewards/service.js';
 const invalidLink = () => new AppError(404, 'PORTAL_LINK_INVALID', 'Link invoice tidak ditemukan atau sudah kedaluwarsa.');
 
 /**
- * Customer portal: the link is the credential, scoped to one order. It never exposes a driver phone number,
- * internal commission, other customers' data or free-text progress notes (AGENTS.md §8.4).
+ * Customer portal: the link is the credential, scoped to one order. It never exposes a driver phone number
+ * (except the one Owner-approved exception in `view()` below), internal commission, other customers' data or
+ * free-text progress notes (AGENTS.md §8.4).
  */
-export function createPortalService(db: Database, config: Config) {
+export function createPortalService(db: Database, config: Config, storage: FileStorage) {
   async function resolve(token: string) {
     const [row] = await db.select({ order: orders }).from(orderPortalLinks).innerJoin(orders, eq(orders.id, orderPortalLinks.orderId))
       .where(and(eq(orderPortalLinks.tokenHash, hashToken(token, config.tokenSecret)), isNull(orderPortalLinks.revokedAt), gt(orderPortalLinks.expiresAt, new Date()), isNull(orders.deletedAt)));
@@ -28,9 +30,12 @@ export function createPortalService(db: Database, config: Config) {
       const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
       const lines = invoice ? await db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
       const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
-      const [payment] = await db.select({ status: payments.status, method: payments.method }).from(payments).where(eq(payments.orderId, order.id));
-      const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
-      const [vehicle] = order.assignedDriverId ? await db.select({ brand: driverVehicles.brandModel }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : [];
+      const [payment] = await db.select({ status: payments.status, method: payments.method, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id));
+      // Owner decision, 25 Sep 2026 (AGENTS.md §6.6/§8.4): the assigned driver's own WhatsApp number is shown on
+      // this customer's own order invoice, as the one exception to the usual "never expose Driver phone number"
+      // rule — never any other driver's number, and this page is per-order so it can only ever be this driver's.
+      const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName, whatsapp: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
+      const [vehicle] = order.assignedDriverId ? await db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : [];
       const [rated] = await db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER')));
       const reward = await customerRewardSummary(db, order.customerId);
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
@@ -38,12 +43,22 @@ export function createPortalService(db: Database, config: Config) {
       return {
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
         pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name }, item_description: order.itemDescription,
-        driver: driver ? { name: driver.name, vehicle: vehicle?.brand ?? null } : null,
-        payment: payment ? { method: payment.method, status: payment.status } : { method: order.paymentMethod, status: order.paymentStatus },
+        driver: driver ? { name: driver.name, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null } : null,
+        payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
         events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null },
       };
+    },
+
+    /** The customer's own transfer proof, shown back to them on their own invoice — never any other order's. */
+    async paymentProof(token: string) {
+      const order = await resolve(token);
+      const [payment] = await db.select({ proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id));
+      if (!payment?.proofAssetId) throw new AppError(404, 'NOT_FOUND', 'Bukti transfer tidak ditemukan.');
+      const [asset] = await db.select().from(fileAssets).where(and(eq(fileAssets.id, payment.proofAssetId), isNull(fileAssets.deletedAt)));
+      if (!asset) throw new AppError(404, 'NOT_FOUND', 'Bukti transfer tidak ditemukan.');
+      return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };
     },
 
     async claim(token: string, requestId: string) {

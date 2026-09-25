@@ -274,7 +274,7 @@ Customer may access only its own:
 - Ratings.
 - Support requests.
 
-Customer must not see Driver phone number or live Driver map. Customer performs the final submit for any order drafted by AI.
+Customer must not see live Driver map. **Owner decision, 25 Sep 2026:** the original blanket "Customer must not see Driver phone number" restriction is overridden specifically for the assigned driver's own WhatsApp number on that customer's own order invoice page (a "Hubungi WhatsApp" contact button) — this is the one exception; §8.4's phone-number rule is updated to match. Customer performs the final submit for any order drafted by AI.
 
 ---
 
@@ -388,7 +388,7 @@ Audit coverage includes order, Driver, finance, settings, user, role, permission
 ### 8.4 Personal data
 
 - Do not put sensitive Customer data into public URLs.
-- Do not expose Driver phone numbers directly to Customer.
+- Do not expose Driver phone numbers directly to Customer, except the assigned driver's own number on that customer's own order invoice page (Owner decision, 25 Sep 2026 — see §6.6). Never expose any other driver's number, and never put it in a public URL/query string.
 - Limit Customer address and GPS data to the operational purpose that requires it.
 - Do not log secrets, OTP values, payment credentials, or unnecessary personal data.
 
@@ -470,7 +470,7 @@ Every meaningful change must be verified at the appropriate level:
 - Contrast and status labels.
 - Sticky cart and sticky Driver action.
 - No Customer live map.
-- No exposed Driver phone number.
+- No exposed Driver phone number, except the assigned driver's own number on that customer's own order invoice page (§6.6, §8.4).
 
 ### 11.4 Completion evidence
 

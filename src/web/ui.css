@@ -288,8 +288,24 @@ img.ce-camera { transform: none; }
 a.ce-btn { text-decoration: none; }
 
 /* Customer portal (public page, mobile first) */
-.ce-portal-head { display: flex; justify-content: center; padding: var(--space-4); background: var(--surface-card); border-bottom: 1px solid var(--border-default); }
+.ce-portal-head { display: flex; justify-content: flex-start; padding: var(--space-4); background: var(--surface-card); border-bottom: 1px solid var(--border-default); }
 .ce-portal { width: min(100%, 560px); margin: 0 auto; padding: var(--space-4) var(--space-4) var(--space-8); }
+.ce-hero-fold { margin-top: var(--space-3); padding-top: var(--space-3); border-top: 1px solid rgb(255 255 255 / 22%); }
+.ce-hero-fold summary { color: var(--text-inverse); font-weight: 700; cursor: pointer; }
+.ce-hero-fold dl { margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--radius-control); background: rgb(255 255 255 / 12%); }
+.ce-hero-fold dt { color: rgb(255 255 255 / 75%); }
+.ce-hero-fold dd { color: var(--text-inverse); }
+.ce-invoice-table { display: grid; gap: var(--space-3); }
+.ce-invoice-rows { display: grid; border: 1px solid var(--border-default); border-radius: var(--radius-control); overflow: hidden; }
+.ce-invoice-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-2) var(--space-3); }
+.ce-invoice-row:nth-child(even) { background: var(--surface-section); }
+.ce-invoice-row + .ce-invoice-row { border-top: 1px solid var(--border-default); }
+.ce-invoice-total-box { justify-self: end; display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: var(--radius-control); background: var(--brand-primary-soft); }
+.ce-invoice-total-box strong { font-size: var(--heading-card); color: var(--brand-primary); }
+.ce-reward-promo { overflow: hidden; border-color: var(--brand-accent); }
+.ce-reward-promo-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); color: var(--text-inverse); background: linear-gradient(135deg, var(--brand-accent), var(--brand-primary)); }
+.ce-reward-promo-head strong { display: block; font-size: var(--text-large); }
+.ce-reward-promo-head small { opacity: .9; }
 .ce-stars { display: flex; gap: var(--space-1); }
 .ce-star { display: grid; place-items: center; width: 48px; height: 48px; color: var(--text-tertiary); border: 0; border-radius: var(--radius-control); background: transparent; }
 .ce-star.is-on { color: var(--brand-accent); }

@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { drivers, orderPortalLinks, rewardRedemptions, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
@@ -46,7 +46,8 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
   });
 
   it('lets a customer open the invoice by link, with no session and no internal data', async () => {
-    const order = await create(uniquePhone(), { destination: { address: 'Jl. Panglima Sudirman 21', region_name: 'Lamongan Kota' } });
+    const customerPhone = uniquePhone();
+    const order = await create(customerPhone, { destination: { address: 'Jl. Panglima Sudirman 21', region_name: 'Lamongan Kota' } });
     await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'GOING_TO_PICKUP', note: 'catatan internal driver' });
     const response = await view(order.portal_url);
     expect(response.statusCode).toBe(200);
@@ -54,7 +55,22 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     expect(data).toMatchObject({ status: 'GOING_TO_PICKUP', invoice: { status: 'DRAFT', total_amount: 14000 }, driver: { name: 'Driver Uji' } });
     expect(data.invoice.lines.map((line: { kind: string }) => line.kind)).toEqual(['DELIVERY_FEE', 'ADDITIONAL_CHARGE']);
     expect(data.events.map((event: { status: string }) => event.status)).toEqual(['ASSIGNED', 'GOING_TO_PICKUP']);
-    expect(response.body).not.toMatch(/catatan internal|commission|token_hash|whatsapp|customer_id|driver_id|stateVersion/i);
+    // The assigned driver's own WhatsApp number is the one Owner-approved exception (AGENTS.md §6.6/§8.4); the
+    // customer's own number, and every other internal field, must still never appear on this public page.
+    expect(data.driver.whatsapp_number).toBeTruthy();
+    expect(response.body).not.toContain(customerPhone);
+    expect(response.body).not.toMatch(/catatan internal|commission|token_hash|customer_id|driver_id|stateVersion/i);
+  });
+
+  it("serves the customer's own transfer proof, and never another order's", async () => {
+    const withProof = await create(uniquePhone(), { payment_method: 'BANK_TRANSFER', payment_proof: tinyJpeg(1) });
+    const withoutProof = await create(uniquePhone());
+    expect((await view(withProof.portal_url)).json().data.payment).toMatchObject({ has_proof: true });
+    expect((await view(withoutProof.portal_url)).json().data.payment).toMatchObject({ has_proof: false });
+    const proof = await call('GET', '/public/orders/' + tokenOf(withProof.portal_url) + '/payment-proof', null);
+    expect(proof.statusCode).toBe(200);
+    expect(proof.headers['content-type']).toBe('image/jpeg');
+    expect((await call('GET', '/public/orders/' + tokenOf(withoutProof.portal_url) + '/payment-proof', null)).statusCode).toBe(404);
   });
 
   it('rejects unknown, malformed, expired and replaced links with one consistent answer', async () => {
