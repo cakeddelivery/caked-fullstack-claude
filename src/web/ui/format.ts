@@ -2,6 +2,9 @@ const TIME_ZONE = 'Asia/Jakarta';
 const money = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 });
 
 export const rupiah = (value: unknown): string => (typeof value === 'number' && Number.isFinite(value) ? money.format(value) : 'Rp 0');
+/** +62xxxxxxxxxx -> 0xxxxxxxxxx, the format drivers/admins actually type into a phone field; the server always
+ * normalizes back to +62 on save regardless of which format the field shows. */
+export const localPhone = (value: string): string => (value.startsWith('+62') ? '0' + value.slice(3) : value);
 const asDate = (value: unknown): Date | null => {
   const parsed = typeof value === 'string' || typeof value === 'number' ? new Date(value) : value instanceof Date ? value : null;
   return parsed && !Number.isNaN(parsed.getTime()) ? parsed : null;

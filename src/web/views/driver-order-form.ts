@@ -1,9 +1,9 @@
 import type { AppContext } from '../session.js';
 import { get, post, type ApiError } from '../ui/api.js';
-import { badge, button, card, errorState, field, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, errorState, field, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { compressImage } from '../ui/files.js';
-import { rupiah } from '../ui/format.js';
+import { localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { shareLinkRow } from './order-share.js';
 
@@ -259,7 +259,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     outlet.input.addEventListener('change', () => {
       const match = outlet.suggestions().find((item) => item.name.trim().toLowerCase() === outlet.value().trim().toLowerCase());
       const known = match ? extras.outlets.find((item) => item.id === match.id) : undefined;
-      if (known) { f.pickup_address.input.value = known.address; if (known.region_name) f.pickup_region.input.value = known.region_name; resolvedOutletId = known.id; }
+      if (known) { f.pickup_address.input.value = capitalizeWords(known.address); if (known.region_name) f.pickup_region.input.value = known.region_name; resolvedOutletId = known.id; }
       else resolvedOutletId = null;
       pickupRegionStatus(known && known.region_name ? true : undefined);
       scheduleQuote();
@@ -275,8 +275,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const { data } = await get<KnownCustomer>('driver/customers/lookup?whatsapp=' + encodeURIComponent(value));
         if (token !== lookupToken) return;
         if (!data.known) return;
-        if (data.name && !f.customer_name.value()) f.customer_name.input.value = data.name;
-        if (data.address && !f.destination_address.value()) f.destination_address.input.value = data.address;
+        if (data.name && !f.customer_name.value()) f.customer_name.input.value = capitalizeWords(data.name);
+        if (data.address && !f.destination_address.value()) f.destination_address.input.value = capitalizeWords(data.address);
         if (data.region_name && !f.destination_region.value()) { f.destination_region.input.value = data.region_name; destinationRegionStatus(true); }
         toast('Pelanggan terdaftar ditemukan, data terisi otomatis.', 'success');
         scheduleQuote();
@@ -333,13 +333,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       void withBusy(target, async () => {
         const { data } = await post<Parsed>('driver/orders/parse', { text }, { timeoutMs: 40_000 });
         if (data.service_code) { f.service_code.input.value = data.service_code; syncFamily(); }
-        if (data.customer_name) f.customer_name.input.value = data.customer_name;
-        if (data.customer_whatsapp) f.customer_whatsapp.input.value = data.customer_whatsapp;
-        if (data.pickup.address) f.pickup_address.input.value = data.pickup.address;
-        if (data.destination.address) f.destination_address.input.value = data.destination.address;
+        if (data.customer_name) f.customer_name.input.value = capitalizeWords(data.customer_name);
+        if (data.customer_whatsapp) f.customer_whatsapp.input.value = localPhone(data.customer_whatsapp);
+        if (data.pickup.address) f.pickup_address.input.value = capitalizeWords(data.pickup.address);
+        if (data.destination.address) f.destination_address.input.value = capitalizeWords(data.destination.address);
         if (data.destination.region_name) f.destination_region.input.value = data.destination.region_name;
-        if (data.item_description) f.item_description.input.value = data.item_description;
-        if (data.notes) f.notes.input.value = data.notes;
+        if (data.item_description) f.item_description.input.value = capitalizeWords(data.item_description);
+        if (data.notes) f.notes.input.value = capitalizeWords(data.notes);
         if (data.payment_method) { f.payment_method.input.value = data.payment_method; proofField.hidden = data.payment_method !== 'BANK_TRANSFER'; }
         drawItems(); scheduleQuote();
         parseNote.hidden = false;
@@ -365,7 +365,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       for (const btn of Array.from(orderCountButtons)) btn.disabled = true;
       f.item_description.root.hidden = family === 'RIDE';
       (f.item_description.input as HTMLInputElement).readOnly = marketplace;
-      if (marketplace) f.item_description.input.value = [...chosenItems.values()].map((item) => item.name + ' x' + item.quantity).join(', ');
+      if (marketplace) f.item_description.input.value = [...chosenItems.values()].map((item) => capitalizeWords(item.name) + ' x' + item.quantity).join(', ');
     }
 
     function syncFamily(): void {
