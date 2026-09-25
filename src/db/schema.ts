@@ -206,6 +206,22 @@ export const driverStatusEvents = pgTable('driver_status_events', {
   check('driver_status_events_source_valid', sql`${t.source} in ('DRIVER', 'ADMIN', 'SYSTEM')`),
 ]);
 
+/** Owner/admin broadcast to every driver (replaces the old "setoran/aksi cepat" strip on Beranda). One message,
+ * shown to all drivers; each driver's own read state is tracked separately in driverAnnouncementReads. */
+export const driverAnnouncements = pgTable('driver_announcements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  createdBy: uuid('created_by').notNull().references(() => users.id),
+  ...timestamps(),
+}, (t) => [index('driver_announcements_created_index').on(t.createdAt)]);
+
+export const driverAnnouncementReads = pgTable('driver_announcement_reads', {
+  announcementId: uuid('announcement_id').notNull().references(() => driverAnnouncements.id),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  readAt: time('read_at').notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.announcementId, t.driverId] })]);
+
 export const driverAttendance = pgTable('driver_attendance', {
   id: uuid('id').primaryKey().defaultRandom(),
   driverId: uuid('driver_id').notNull().references(() => drivers.id),

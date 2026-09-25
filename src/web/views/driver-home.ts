@@ -2,14 +2,15 @@ import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { badge, button, card, errorState, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { clock, dateOnly, rupiah } from '../ui/format.js';
+import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { describeDistance, openAttendanceDialog, readPosition, type Geofence, type Position } from './attendance-dialog.js';
 import type { OrderRow } from './driver-orders.js';
 import { openRatingDialog } from './driver-profile.js';
 import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
-import { signed, type Wallet } from './driver-wallet.js';
+
+type Announcement = { id: string; title: string; body: string; created_at: string; read: boolean };
 
 type Home = {
   driver: {
@@ -35,14 +36,31 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   async function load(): Promise<void> {
     try {
-      const [{ data }, orders, rating, wallet] = await Promise.all([
+      const [{ data }, orders, rating, announcements] = await Promise.all([
         get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number }>('driver/rating').catch(() => null),
-        get<Wallet>('driver/wallet').catch(() => null),
+        get<Announcement[]>('driver/announcements').catch(() => null),
       ]);
-      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null, wallet?.data ?? null);
+      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null, announcements?.data ?? []);
     } catch (error) {
       mount(host, errorState(error instanceof Error ? error.message : 'Beranda tidak dapat dimuat.', () => renderDriverHome(host, app, navigate)));
     }
+  }
+
+  function markRead(id: string): void {
+    void post('driver/announcements/' + id + '/read', {}).catch(() => undefined).then(() => load());
+  }
+
+  /** Replaces the old "setoran hari ini" / "aksi cepat" strip: an Owner/admin broadcast, unread ones flagged so a
+   * driver has to actually open them, not just see a number go by. */
+  function informationCard(items: Announcement[]): HTMLElement {
+    if (!items.length) return card('Informasi', h('p', { class: 'ce-muted' }, 'Belum ada informasi dari admin.'));
+    return card('Informasi', h('div', { class: 'ce-list' }, items.map((item) =>
+      h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => {
+        openDialog({ title: item.title, body: [h('p', null, item.body), h('small', { class: 'ce-hint' }, dateTime(item.created_at))] });
+        if (!item.read) markRead(item.id);
+      } },
+        h('div', null, h('strong', null, item.title), h('small', null, dateTime(item.created_at))),
+        !item.read ? badge('Belum dibaca', 'danger', 'alert') : null))));
   }
 
   async function setStatus(target: 'ON_BID' | 'BREAK' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
@@ -68,7 +86,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     });
   }
 
-  function draw(data: Home, activeOrders: OrderRow[], score: number | null, wallet: Wallet | null): void {
+  function draw(data: Home, activeOrders: OrderRow[], score: number | null, announcements: Announcement[]): void {
     const { driver, attendance, geofence } = data;
     locationReporter.sync(driver.bid_status);
     const state = statusBadge(driver);
@@ -132,18 +150,9 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       !attendance.checked_in
         ? button('Absen masuk', { variant: 'primary', icon: 'camera', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void load(); } }) })
         : null,
-      wallet
-        ? h('button', { type: 'button', class: 'ce-summary-order', onClick: () => navigate('/saldo') },
-            h('span', null, 'Setoran hari ini (estimasi)'),
-            h('strong', { class: wallet.close_preview.net >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(wallet.close_preview.net)))
-        : null,
     ]);
 
-    const quick = h('div', { class: 'ce-quick' },
-      ...([['Order baru', 'plus', '/order-baru'], ['Riwayat', 'history', '/riwayat'], ['Saldo', 'wallet', '/saldo']] as const).map(([label, iconName, path]) =>
-        h('button', { type: 'button', class: 'ce-quick-item', onClick: () => navigate(path) }, icon(iconName, { size: 18 }), h('span', null, label))));
-
-    mount(host, h('div', { class: 'ce-stack' }, hero, walletCard, summary, quick));
+    mount(host, h('div', { class: 'ce-stack' }, hero, walletCard, summary, informationCard(announcements)));
   }
 
   void load();

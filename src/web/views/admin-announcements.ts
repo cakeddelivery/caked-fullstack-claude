@@ -1,0 +1,55 @@
+import type { AppContext } from '../session.js';
+import { get, post, type PageInfo } from '../ui/api.js';
+import { button, card, emptyState, errorState, field, skeleton, toast, withBusy } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { dateTime } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
+
+type Announcement = { id: string; title: string; body: string; created_at: string };
+
+/** One broadcast reaches every driver's Beranda at once (Owner decision: simple, not targeted by driver/wilayah).
+ * Each driver's own read state lives on their side (driver/announcements) — this view only shows what was sent. */
+export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): void {
+  let cursor: string | null = null;
+  const list = h('div', { class: 'ce-list' });
+  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  more.hidden = true;
+
+  async function load(append: boolean): Promise<void> {
+    if (!append) mount(list, skeleton(3));
+    try {
+      const { data, page } = await get<Announcement[]>('admin/announcements?limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (!append) mount(list);
+      if (!data.length && !append) list.append(emptyState('bell', 'Belum ada informasi', 'Broadcast yang Anda kirim ke semua driver akan muncul di sini.'));
+      for (const row of data) list.append(h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, row.title), h('p', null, row.body), h('small', null, dateTime(row.created_at)))));
+      const info: PageInfo | null = page;
+      cursor = info?.next_cursor ?? null;
+      more.hidden = !info?.has_more || !cursor;
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+  }
+
+  const title = field({ name: 'title', label: 'Judul', required: true, maxlength: 120, capitalize: true });
+  const body = field({ name: 'body', label: 'Isi informasi', required: true, multiline: true, maxlength: 2000, capitalize: true });
+  const send = button('Kirim ke Semua Driver', { variant: 'primary', icon: 'bell', full: true, type: 'submit' });
+  const form = h('form', { class: 'ce-form', novalidate: true }, title.root, body.root, send);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    title.setError(null); body.setError(null);
+    if (!title.value()) { title.setError('Wajib diisi.'); return; }
+    if (!body.value()) { body.setError('Wajib diisi.'); return; }
+    void withBusy(send, async () => {
+      await post('admin/announcements', { title: title.value(), body: body.value() });
+      title.input.value = ''; body.input.value = '';
+      toast('Informasi terkirim ke semua driver.', 'success');
+      cursor = null;
+      await load(false);
+    }, (error) => toast(error.message, 'error'));
+  });
+
+  mount(host, h('div', { class: 'ce-stack' },
+    h('h1', { class: 'ce-page-title' }, 'Informasi Driver'),
+    card('Kirim informasi baru', form),
+    card('Riwayat terkirim', [list, more]),
+  ));
+  void load(false);
+}
