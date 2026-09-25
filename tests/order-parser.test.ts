@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { desc } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
-import { createClaudeParser, disabledParser, OrderParserError, type OrderParser, type ParserContext, type RawParse } from '../src/adapters/order-parser.js';
+import { createClaudeParser, createFallbackParser, disabledParser, OrderParserError, type OrderParser, type ParserContext, type RawParse } from '../src/adapters/order-parser.js';
 import { createRuleParser } from '../src/adapters/rule-order-parser.js';
 import { createDatabase } from '../src/db/client.js';
 import { aiParserLogs, outlets, products, setupCharges } from '../src/db/schema.js';
@@ -39,6 +39,30 @@ describe('Claude parser adapter', () => {
     await expect(parse(respond({ content: [{ type: 'text', text: 'halo' }] }))).rejects.toMatchObject({ code: 'BAD_OUTPUT' });
     await expect(parse(respond({ content: [{ type: 'tool_use', input: { items: [{ product_id: 'x', quantity: 0 }] } }] }))).rejects.toMatchObject({ code: 'BAD_OUTPUT' });
     await expect(parse((async () => { throw new TypeError('network'); }) as unknown as typeof fetch)).rejects.toBeInstanceOf(OrderParserError);
+  });
+});
+
+describe('Fallback parser (AI first, rule-based second)', () => {
+  const context: ParserContext = { services: [], regions: ['Lamongan Kota'], outlets: [], products: [] };
+
+  it('falls back to the rule-based parser when the primary throws', async () => {
+    const primary: OrderParser = { enabled: true, model: 'primary', async parse() { throw new OrderParserError('PROVIDER_ERROR', 'down'); } };
+    const parser = createFallbackParser(primary, createRuleParser());
+    expect(parser.enabled).toBe(true);
+    const result = await parser.parse('antar ke Lamongan Kota ya kak, bayar cod', context);
+    expect(result).toMatchObject({ destination_region: 'Lamongan Kota', payment_method: 'CASH_COD' });
+  });
+
+  it('uses the primary result directly when it succeeds, never touching the fallback', async () => {
+    const primary: OrderParser = { enabled: true, model: 'primary', async parse() { return { service_code: 'ED_SEND' }; } };
+    const parser = createFallbackParser(primary, createRuleParser());
+    expect(await parser.parse('teks apa saja', context)).toEqual({ service_code: 'ED_SEND' });
+  });
+
+  it('goes straight to the fallback when the primary is disabled, and stays enabled', async () => {
+    const parser = createFallbackParser(disabledParser, createRuleParser());
+    expect(parser.enabled).toBe(true);
+    await expect(parser.parse('antar ke Lamongan Kota ya kak', context)).resolves.toMatchObject({ destination_region: 'Lamongan Kota' });
   });
 });
 

@@ -40,6 +40,29 @@ export const disabledParser: OrderParser = {
   async parse() { throw new OrderParserError('DISABLED', 'AI Order Parser belum diaktifkan.'); },
 };
 
+/**
+ * Tries `primary` first; if it throws for any reason (provider outage, a misconfigured API key, a timeout), falls
+ * back to `fallback` instead of failing the request. This is what lets the order form's parser stay useful even
+ * when the AI provider itself is having a bad day — the driver still gets a best-effort proposal instead of a
+ * dead-end error, at the cost of losing the specific provider error in `ai_parser_logs` (logged to the server
+ * console instead, so it's still visible for diagnosing the AI provider itself).
+ */
+export function createFallbackParser(primary: OrderParser, fallback: OrderParser): OrderParser {
+  return {
+    enabled: primary.enabled || fallback.enabled,
+    model: primary.model,
+    async parse(text, context) {
+      if (!primary.enabled) return fallback.parse(text, context);
+      try {
+        return await primary.parse(text, context);
+      } catch (error) {
+        console.error('AI order parser failed, falling back to rule-based parsing:', error);
+        return fallback.parse(text, context);
+      }
+    },
+  };
+}
+
 const TOOL = {
   name: 'extract_order',
   description: 'Record the delivery order details found in the customer chat. Use null for anything that is not stated.',

@@ -16,7 +16,7 @@ import { createLocalStorage, createObjectStorage, createR2Client } from './adapt
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
-import { createClaudeParser, type OrderParser } from './adapters/order-parser.js';
+import { createClaudeParser, createFallbackParser, type OrderParser } from './adapters/order-parser.js';
 import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-advisor.js';
 import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
@@ -235,7 +235,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
-  const orderParser = options.orderParser ?? (config.aiApiKey ? createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001', ...(config.aiWorkspaceId ? { workspaceId: config.aiWorkspaceId } : {}) }) : createRuleParser());
+  // AI extraction is better when it works, but must never be the only way to fill the form: any failure (bad key,
+  // provider outage, timeout) falls back to the rule-based parser instead of leaving the driver stuck.
+  const orderParser = options.orderParser ?? (config.aiApiKey
+    ? createFallbackParser(createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001', ...(config.aiWorkspaceId ? { workspaceId: config.aiWorkspaceId } : {}) }), createRuleParser())
+    : createRuleParser());
   const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate);
