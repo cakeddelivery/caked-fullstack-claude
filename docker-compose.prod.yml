@@ -58,8 +58,12 @@ services:
       - "${CADDY_HTTPS_PORT:-443}:443"
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env.production}
+      # Public company-profile site (deploy/Caddyfile). Defaults to a harmless placeholder
+      # host so Caddy always has a value to bind even before DNS/COMPANY_DOMAIN is set.
+      COMPANY_DOMAIN: ${COMPANY_DOMAIN:-company.localhost}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./company-site:/srv/company-site:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [app]

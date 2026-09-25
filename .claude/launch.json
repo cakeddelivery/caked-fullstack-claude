@@ -15,6 +15,13 @@
       "runtimeArgs": ["--env-file=.env.auth-local", "dist/src/server.js"],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "company-site",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--yes", "serve", "-l", "5050", "company-site"],
+      "port": 5050,
+      "autoPort": true
     }
   ]
 }
