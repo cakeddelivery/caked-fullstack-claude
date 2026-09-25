@@ -1,0 +1,113 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { auditLogs } from '../src/db/schema.js';
+import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+// Suffixed with the run's own timestamp: the local test database persists across separate `vitest run`
+// invocations, so a fixed name would let an earlier run's leftover slug shift this run's "-2" expectation to "-3".
+const shopName = 'Warung Bu Ani ' + Date.now();
+const shopSlug = shopName.toLowerCase().replace(/\s+/g, '-');
+
+describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let merchantA: { userId: string; token: string };
+  let merchantB: { userId: string; token: string };
+  let stranger: { userId: string; token: string };
+
+  const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string | null, payload?: unknown) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+
+  beforeAll(async () => {
+    ({ areaId } = await prepareDatabase(resources.db));
+    app = await buildApp(testConfig(databaseUrl!, storageDir));
+    merchantA = await createActor(resources.db, 'MERCHANT', 'Pemilik Warung A');
+    merchantB = await createActor(resources.db, 'MERCHANT', 'Pemilik Warung B');
+    stranger = await createActor(resources.db, 'CUSTOMER', 'Bukan Merchant');
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('rejects every merchant action for an account without the MERCHANT role', async () => {
+    expect((await call('POST', '/merchant/profile', stranger.token, { name: 'Toko X', merchant_type: 'SHOP', area_id: areaId })).statusCode).toBe(403);
+    expect((await call('GET', '/merchant/profile', stranger.token)).statusCode).toBe(403);
+    expect((await call('GET', '/merchant/branches', stranger.token)).statusCode).toBe(403);
+  });
+
+  it('rejects reading or editing a profile before one is created, then creates it exactly once', async () => {
+    expect((await call('GET', '/merchant/profile', merchantA.token)).statusCode).toBe(403);
+
+    const created = await call('POST', '/merchant/profile', merchantA.token, { name: shopName, merchant_type: 'FOOD', area_id: areaId, contact_reference: '+6281300000001' });
+    expect(created.statusCode).toBe(200);
+    const body = created.json().data;
+    expect(body).toMatchObject({ name: shopName, slug: shopSlug, merchant_type: 'FOOD', status: 'ACTIVE', verification_status: 'PENDING' });
+
+    const again = await call('POST', '/merchant/profile', merchantA.token, { name: shopName + ' Dua', merchant_type: 'FOOD', area_id: areaId });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.code).toBe('ALREADY_EXISTS');
+
+    const logs = await resources.db.select().from(auditLogs).where(eq(auditLogs.entityId, body.id));
+    expect(logs.some((row) => row.action === 'merchant.created')).toBe(true);
+  });
+
+  it('gives two merchants of the same name different slugs, and lets each read and update only their own profile', async () => {
+    const createdB = await call('POST', '/merchant/profile', merchantB.token, { name: shopName, merchant_type: 'SHOP', area_id: areaId });
+    expect(createdB.statusCode).toBe(200);
+    expect(createdB.json().data.slug).toBe(shopSlug + '-2');
+
+    const patched = await call('PATCH', '/merchant/profile', merchantA.token, { name: shopName + ' Baru' });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().data.name).toBe(shopName + ' Baru');
+
+    const readB = await call('GET', '/merchant/profile', merchantB.token);
+    expect(readB.json().data.name).toBe(shopName);
+  });
+
+  it('keeps each merchant inside their own branches and products, rejecting cross-merchant branch_id', async () => {
+    const branchA = await call('POST', '/merchant/branches', merchantA.token, { name: 'Cabang Pusat', address: 'Jl. Melati No. 1' });
+    expect(branchA.statusCode).toBe(200);
+    const branchIdA = branchA.json().data.id as string;
+
+    const branchB = await call('POST', '/merchant/branches', merchantB.token, { name: 'Cabang Toko B', address: 'Jl. Kenanga No. 2' });
+    const branchIdB = branchB.json().data.id as string;
+
+    const listA = await call('GET', '/merchant/branches', merchantA.token);
+    expect(listA.json().data).toHaveLength(1);
+    expect(listA.json().data[0].id).toBe(branchIdA);
+
+    // Merchant A cannot create a product under Merchant B's branch, nor update B's branch.
+    const crossProduct = await call('POST', '/merchant/products', merchantA.token, { branch_id: branchIdB, name: 'Nasi Goreng', price: 15000 });
+    expect(crossProduct.statusCode).toBe(404);
+    const crossBranchEdit = await call('PATCH', '/merchant/branches/' + branchIdB, merchantA.token, { name: 'Diambil alih' });
+    expect(crossBranchEdit.statusCode).toBe(404);
+
+    const product = await call('POST', '/merchant/products', merchantA.token, { branch_id: branchIdA, name: 'Nasi Goreng', price: 15000, category: 'Makanan' });
+    expect(product.statusCode).toBe(200);
+    const productId = product.json().data.id as string;
+    expect(product.json().data).toMatchObject({ branch_id: branchIdA, name: 'Nasi Goreng', price: 15000, status: 'ACTIVE' });
+
+    // Merchant B cannot update Merchant A's product.
+    const crossProductEdit = await call('PATCH', '/merchant/products/' + productId, merchantB.token, { price: 1 });
+    expect(crossProductEdit.statusCode).toBe(404);
+
+    const updated = await call('PATCH', '/merchant/products/' + productId, merchantA.token, { price: 17000, status: 'INACTIVE' });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().data).toMatchObject({ price: 17000, status: 'INACTIVE' });
+
+    const productsA = await call('GET', '/merchant/products?branch_id=' + branchIdA, merchantA.token);
+    expect(productsA.json().data).toHaveLength(1);
+    const productsB = await call('GET', '/merchant/products', merchantB.token);
+    expect(productsB.json().data).toHaveLength(0);
+  });
+});

@@ -27,6 +27,7 @@ import { registerExpenseRoutes } from './modules/reports/expenses.js';
 import { registerAccountRoutes } from './modules/finance/accounts.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerAnnouncementRoutes } from './modules/announcements/routes.js';
+import { registerMerchantRoutes } from './modules/merchant/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
 import { createMessagingSettings, registerMessagingRoutes, type MessagingSettings } from './modules/settings/messaging.js';
 import { createSystemStatus, registerSystemRoutes } from './modules/settings/system.js';
@@ -236,6 +237,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   registerAnnouncementRoutes(app, resources.db, authenticate);
+  registerMerchantRoutes(app, resources.db, authenticate);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
   // AI extraction is better when it works, but must never be the only way to fill the form: any failure (bad key,
   // provider outage, timeout) falls back to the rule-based parser instead of leaving the driver stuck.

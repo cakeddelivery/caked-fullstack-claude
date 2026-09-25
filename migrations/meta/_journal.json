@@ -190,6 +190,13 @@
       "when": 1790324876286,
       "tag": "0026_heavy_bruce_banner",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1790351267905,
+      "tag": "0027_secret_havok",
+      "breakpoints": true
     }
   ]
 }

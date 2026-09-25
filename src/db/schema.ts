@@ -928,3 +928,83 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
   index('push_subscriptions_owner_index').on(t.ownerType, t.ownerId).where(sql`${t.revokedAt} is null`),
   check('push_subscriptions_owner_type_valid', sql`${t.ownerType} in ('USER', 'ORDER')`),
 ]);
+
+// ---- Module M13: Merchant portal and marketplace catalog (DATABASE.md §8) -------------------------------
+// New tables, deliberately separate from the pre-existing `outlets`/`products` (those stay reserved for the
+// Driver self-input order form and are not linked to a Merchant). Phase 1 of the Merchant portal is a single
+// owner account per merchant (no staff yet) — `merchant_staff` is created now so inviting staff later is an
+// additive row, not a schema migration, but nothing writes to it until that feature ships.
+
+export const merchants = pgTable('merchants', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  ownerId: uuid('owner_id').notNull().references(() => users.id).unique(),
+  name: text('name').notNull(),
+  nameNormalized: text('name_normalized').notNull(),
+  slug: text('slug').notNull(),
+  merchantType: text('merchant_type').notNull(),
+  logoAssetId: uuid('logo_asset_id').references(() => fileAssets.id),
+  contactReference: text('contact_reference'),
+  status: text('status').notNull().default('ACTIVE'),
+  verificationStatus: text('verification_status').notNull().default('PENDING'),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('merchants_slug_unique').on(t.slug).where(sql`${t.deletedAt} is null`),
+  index('merchants_area_status_index').on(t.areaId, t.status),
+  check('merchants_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('merchants_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
+  check('merchants_type_valid', sql`${t.merchantType} in ('FOOD', 'SHOP')`),
+]);
+
+export const merchantBranches = pgTable('merchant_branches', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantId: uuid('merchant_id').notNull().references(() => merchants.id),
+  name: text('name').notNull(),
+  address: text('address').notNull(),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }),
+  operatingStatus: text('operating_status').notNull().default('OPEN'),
+  verificationStatus: text('verification_status').notNull().default('VERIFIED'),
+  ...timestamps(),
+}, (t) => [
+  index('merchant_branches_merchant_index').on(t.merchantId),
+  check('merchant_branches_operating_valid', sql`${t.operatingStatus} in ('OPEN', 'CLOSED')`),
+  check('merchant_branches_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
+]);
+
+/** No self-service invite flow yet (Phase 1 is single-owner) — this exists so adding one later needs no migration. */
+export const merchantStaff = pgTable('merchant_staff', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantId: uuid('merchant_id').notNull().references(() => merchants.id),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  staffRole: text('staff_role').notNull().default('STAFF'),
+  status: text('status').notNull().default('ACTIVE'),
+  invitedBy: uuid('invited_by').references(() => users.id),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('merchant_staff_merchant_user_unique').on(t.merchantId, t.userId).where(sql`${t.deletedAt} is null`),
+  check('merchant_staff_role_valid', sql`${t.staffRole} in ('OWNER', 'STAFF')`),
+  check('merchant_staff_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+/** A Merchant's own marketplace catalog, scoped by branch — separate from the flat `products` table the Driver
+ * self-input form uses (that one has no owner and no link to an outlet at all). Availability is modeled per
+ * branch simply by which branch a row belongs to; a shared product across branches is a later reconciliation. */
+export const merchantProducts = pgTable('merchant_products', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantBranchId: uuid('merchant_branch_id').notNull().references(() => merchantBranches.id),
+  name: text('name').notNull(),
+  nameNormalized: text('name_normalized').notNull(),
+  category: text('category'),
+  price: integer('price').notNull(),
+  description: text('description'),
+  photoAssetId: uuid('photo_asset_id').references(() => fileAssets.id),
+  status: text('status').notNull().default('ACTIVE'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('merchant_products_branch_name_unique').on(t.merchantBranchId, t.nameNormalized).where(sql`${t.deletedAt} is null`),
+  index('merchant_products_branch_status_index').on(t.merchantBranchId, t.status),
+  check('merchant_products_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('merchant_products_price_valid', sql`${t.price} >= 0`),
+]);

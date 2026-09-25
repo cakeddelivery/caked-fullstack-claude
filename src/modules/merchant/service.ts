@@ -1,0 +1,142 @@
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { Database } from '../../db/client.js';
+import { merchantBranches, merchantProducts, merchants } from '../../db/schema.js';
+import { normalizeName } from '../catalog/service.js';
+import { AppError } from '../../shared/errors.js';
+import { writeAudit } from '../../shared/audit.js';
+import type { Principal } from '../auth/service.js';
+import { authorize } from '../rbac/policy.js';
+import { requireOwnMerchant } from './access.js';
+
+const PERMISSION = 'merchant.manage.own' as const;
+
+function slugify(name: string): string {
+  const base = name.trim().toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return base || 'merchant';
+}
+
+const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
+  id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, contact_reference: row.contactReference,
+  status: row.status, verification_status: row.verificationStatus, area_id: row.areaId,
+});
+const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
+  id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
+  operating_status: row.operatingStatus, verification_status: row.verificationStatus,
+});
+const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({
+  id: row.id, branch_id: row.merchantBranchId, name: row.name, category: row.category, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder,
+});
+
+export function createMerchantService(db: Database) {
+  return {
+    async createProfile(principal: Principal, input: { name: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; contact_reference?: string | undefined }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, PERMISSION);
+      const [existing] = await db.select({ id: merchants.id }).from(merchants).where(and(eq(merchants.ownerId, actor.user.id), isNull(merchants.deletedAt)));
+      if (existing) throw new AppError(409, 'ALREADY_EXISTS', 'Akun ini sudah memiliki profil merchant.');
+      return db.transaction(async (tx) => {
+        const nameNormalized = normalizeName(input.name);
+        let slug = slugify(input.name);
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          const candidate = attempt === 0 ? slug : slug + '-' + (attempt + 1);
+          const [existing] = await tx.select({ id: merchants.id }).from(merchants).where(and(eq(merchants.slug, candidate), isNull(merchants.deletedAt)));
+          if (!existing) { slug = candidate; break; }
+        }
+        const [row] = await tx.insert(merchants).values({
+          ownerId: actor.user.id, name: input.name, nameNormalized, slug, merchantType: input.merchant_type,
+          contactReference: input.contact_reference ?? null, areaId: input.area_id,
+        }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.created', entityType: 'merchant', entityId: row!.id, after: { name: input.name, merchant_type: input.merchant_type } });
+        return shapeMerchant(row!);
+      });
+    },
+
+    async getProfile(principal: Principal) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      return shapeMerchant(merchant);
+    },
+
+    async updateProfile(principal: Principal, input: { name?: string | undefined; contact_reference?: string | undefined; area_id?: string | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const before = shapeMerchant(merchant);
+      const [updated] = await db.update(merchants).set({
+        ...(input.name ? { name: input.name, nameNormalized: normalizeName(input.name) } : {}),
+        ...(input.contact_reference !== undefined ? { contactReference: input.contact_reference } : {}),
+        ...(input.area_id ? { areaId: input.area_id } : {}),
+        updatedAt: new Date(),
+      }).where(eq(merchants.id, merchant.id)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.updated', entityType: 'merchant', entityId: merchant.id, before, after: shapeMerchant(updated!) });
+      return shapeMerchant(updated!);
+    },
+
+    async createBranch(principal: Principal, input: { name: string; address: string; latitude?: number | undefined; longitude?: number | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [row] = await db.insert(merchantBranches).values({
+        merchantId: merchant.id, name: input.name, address: input.address,
+        ...(input.latitude !== undefined ? { latitude: String(input.latitude) } : {}), ...(input.longitude !== undefined ? { longitude: String(input.longitude) } : {}),
+      }).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.created', entityType: 'merchant_branch', entityId: row!.id, after: { name: input.name } });
+      return shapeBranch(row!);
+    },
+
+    async listBranches(principal: Principal) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const rows = await db.select().from(merchantBranches).where(and(eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt))).orderBy(asc(merchantBranches.createdAt)).limit(200);
+      return rows.map(shapeBranch);
+    },
+
+    async updateBranch(principal: Principal, branchId: string, input: { name?: string | undefined; address?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; operating_status?: 'OPEN' | 'CLOSED' | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [branch] = await db.select().from(merchantBranches).where(and(eq(merchantBranches.id, branchId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
+      if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
+      const before = shapeBranch(branch);
+      const [updated] = await db.update(merchantBranches).set({
+        ...(input.name ? { name: input.name } : {}), ...(input.address ? { address: input.address } : {}),
+        ...(input.latitude !== undefined ? { latitude: String(input.latitude) } : {}), ...(input.longitude !== undefined ? { longitude: String(input.longitude) } : {}),
+        ...(input.operating_status ? { operatingStatus: input.operating_status } : {}),
+        updatedAt: new Date(),
+      }).where(eq(merchantBranches.id, branchId)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.updated', entityType: 'merchant_branch', entityId: branchId, before, after: shapeBranch(updated!) });
+      return shapeBranch(updated!);
+    },
+
+    async createProduct(principal: Principal, input: { branch_id: string; name: string; price: number; category?: string | undefined; description?: string | undefined; sort_order?: number | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, input.branch_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
+      if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
+      const [row] = await db.insert(merchantProducts).values({
+        merchantBranchId: branch.id, name: input.name, nameNormalized: normalizeName(input.name), category: input.category ?? null,
+        price: input.price, description: input.description ?? null, sortOrder: input.sort_order ?? 0,
+      }).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.product.created', entityType: 'merchant_product', entityId: row!.id, after: { name: input.name, price: input.price } });
+      return shapeProduct(row!);
+    },
+
+    async listProducts(principal: Principal, query: { branch_id?: string | undefined }) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const rows = await db.select({ product: merchantProducts }).from(merchantProducts)
+        .innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(merchantProducts.deletedAt), query.branch_id ? eq(merchantProducts.merchantBranchId, query.branch_id) : undefined))
+        .orderBy(asc(merchantProducts.sortOrder), asc(merchantProducts.createdAt)).limit(500);
+      return rows.map((row) => shapeProduct(row.product));
+    },
+
+    async updateProduct(principal: Principal, productId: string, input: { name?: string | undefined; price?: number | undefined; category?: string | undefined; description?: string | undefined; sort_order?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [existing] = await db.select({ product: merchantProducts }).from(merchantProducts)
+        .innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantProducts.id, productId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantProducts.deletedAt)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
+      const before = shapeProduct(existing.product);
+      const [updated] = await db.update(merchantProducts).set({
+        ...(input.name ? { name: input.name, nameNormalized: normalizeName(input.name) } : {}),
+        ...(input.price !== undefined ? { price: input.price } : {}), ...(input.category !== undefined ? { category: input.category } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}), ...(input.sort_order !== undefined ? { sortOrder: input.sort_order } : {}),
+        ...(input.status ? { status: input.status } : {}),
+        updatedAt: new Date(),
+      }).where(eq(merchantProducts.id, productId)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.product.updated', entityType: 'merchant_product', entityId: productId, before, after: shapeProduct(updated!) });
+      return shapeProduct(updated!);
+    },
+  };
+}
+export type MerchantService = ReturnType<typeof createMerchantService>;
