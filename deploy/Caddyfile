@@ -1,3 +1,11 @@
+# Force the production Let's Encrypt CA. Without this, Caddy can end up issuing from the
+# staging CA (browsers reject staging certificates) if a stale autosaved config or an old
+# manual Admin API change ever pointed it there — this pins it explicitly so that never
+# silently persists across deploys.
+{
+	acme_ca https://acme-v02.api.letsencrypt.org/directory
+}
+
 # Caddy obtains and renews the HTTPS certificate automatically for {$DOMAIN}.
 # For a local trial use DOMAIN=:80 (plain HTTP, no certificate).
 {$DOMAIN} {
