@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import type { Config } from '../src/config/env.js';
 import type { Database } from '../src/db/client.js';
-import { areas, devices, drivers, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
+import { areas, customers, devices, drivers, permissions, rolePermissions, roles, sessions, userRoles, users } from '../src/db/schema.js';
 import { nextDriverCode } from '../src/modules/drivers/codes.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
 import { ensureMasterDefaults } from '../src/modules/master/defaults.js';
@@ -85,6 +85,22 @@ export async function createDriver(db: Database, areaId: string, overrides: Part
   const [role] = await db.select().from(roles).where(eq(roles.code, 'DRIVER'));
   await db.insert(userRoles).values({ userId, roleId: role!.id, scopeType: 'SELF', scopeId: driver.id, assignedBy: userId, reason: 'test fixture', effectiveFrom: new Date() });
   return { userId, driverId: driver.id, token: await issueSession(db, userId) };
+}
+
+/** A verified customer account (as if converted from Guest via WhatsApp OTP), with a SELF-scoped CUSTOMER role and an ACCOUNT session — bypasses the OTP flow, same shortcut createDriver takes. */
+export async function createCustomer(db: Database, overrides: Partial<typeof customers.$inferInsert> = {}): Promise<{ userId: string; customerId: string; whatsappNumber: string; token: string }> {
+  const userId = randomUUID();
+  const whatsappNumber = overrides.whatsappNumber ?? uniquePhone();
+  await db.insert(users).values({ id: userId, userType: 'CUSTOMER', displayName: 'Pelanggan Uji', whatsappNumber });
+  const [customer] = await db.insert(customers).values({ userId, whatsappNumber, name: 'Pelanggan Uji', accountConvertedAt: new Date(), ...overrides }).returning();
+  const [role] = await db.select().from(roles).where(eq(roles.code, 'CUSTOMER'));
+  if (!role) throw new Error('canonical role missing: CUSTOMER');
+  await db.insert(userRoles).values({ userId, roleId: role.id, scopeType: 'SELF', scopeId: customer!.id, assignedBy: userId, reason: 'test fixture', effectiveFrom: new Date() });
+  const deviceId = randomUUID();
+  const token = randomBytes(32).toString('base64url');
+  await db.insert(devices).values({ id: deviceId, userId, customerId: customer!.id, name: 'test', platform: 'test' });
+  await db.insert(sessions).values({ id: randomUUID(), userId, customerId: customer!.id, deviceId, tokenHash: hashToken(token, TOKEN_SECRET), kind: 'ACCOUNT', verificationLevel: 'VERIFIED', expiresAt: new Date(Date.now() + 3_600_000) });
+  return { userId, customerId: customer!.id, whatsappNumber, token };
 }
 
 export async function createArea(db: Database, label: string): Promise<string> {

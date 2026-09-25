@@ -28,7 +28,7 @@ export function brandHeader(title: string, subtitle: string): HTMLElement {
  * shown until the server confirms email is actually configured (`auth/capabilities`), so a production server
  * without RESEND_* set never loses its only working login path.
  */
-function otpFlow(kind: 'email' | 'whatsapp', notice: HTMLElement, onLoggedIn: () => Promise<void>) {
+export function otpFlow(kind: 'email' | 'whatsapp', notice: HTMLElement, onLoggedIn: () => Promise<void>) {
   let challengeId = '';
   let resendTimer = 0;
   const isEmail = kind === 'email';

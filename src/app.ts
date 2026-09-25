@@ -249,6 +249,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
     return reply.sendFile('portal.html');
   });
+  app.get('/riwayat', async (_request, reply) => reply.sendFile('riwayat.html'));
   app.addHook('onClose', async () => { await resources.client.end({ timeout: 5 }); });
   return app;
 }

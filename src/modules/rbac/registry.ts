@@ -44,7 +44,7 @@ const GRANTS: Record<Exclude<(typeof ROLE_CODES)[number], 'OWNER'>, PermissionKe
   OPS_ADMIN: ['orders.read.all', 'orders.cancel.all', 'orders.correct', 'drivers.applications.review', 'drivers.changes.review', 'drivers.manage', 'drivers.read.all', 'drivers.attendance.read.all', 'masterdata.read', 'catalog.manage', 'notifications.manage', 'operations.read'],
   FINANCE_ADMIN: ['orders.read.all', 'settlements.read.all', 'settlements.verify', 'settlements.adjust', 'finance.rules.manage', 'drivers.read.all', 'masterdata.read', 'notifications.manage'],
   MERCHANT: [],
-  CUSTOMER: [],
+  CUSTOMER: ['orders.read.own'],
 };
 export const REGISTRY = ROLE_CODES.map((code) => ({
   code,

@@ -59,6 +59,15 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     return envelope(request, await service.requestLocation(await authenticate(request), id(request.params), request.id));
   });
 
+  app.get('/api/v1/customer/orders', async (request) => {
+    const principal = await authenticate(request);
+    return paged(request, await service.myOrders(principal, orderListQuery.parse(request.query)));
+  });
+  app.post('/api/v1/customer/orders/:order_id/portal-link', async (request) => {
+    z.object({}).strict().parse(request.body ?? {});
+    return envelope(request, await service.myOrderPortalLink(await authenticate(request), id(request.params), request.id));
+  });
+
   app.get('/api/v1/admin/orders', async (request) => {
     const principal = await authenticate(request);
     return paged(request, await service.adminList(principal, adminOrderListQuery.parse(request.query)));

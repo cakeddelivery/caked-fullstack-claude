@@ -17,6 +17,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
+import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext } from '../pricing/context.js';
 import { postEntry } from '../finance/ledger.js';
 import { notify, PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
@@ -114,6 +115,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan dalam penugasan Anda.');
     return row;
   };
+
+  /** Simpler than requireOwnDriver: a customer session already carries customerId directly from the token, no join needed — ownership never comes from the request either way. */
+  async function requireOwnCustomer(principal: Principal, permission: PermissionKey) {
+    const actor = await authorize(db, principal.userId, principal.sessionId, permission);
+    if (!principal.customerId) throw new AppError(403, 'FORBIDDEN', 'Akun ini bukan pelanggan.');
+    return { actor, customerId: principal.customerId };
+  }
 
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
     id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: NEXT_PROGRESS[row.status] ?? null,
@@ -253,6 +261,28 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
+        const link = await issuePortalLink(tx, order.id);
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.portal_link_rotated', entityType: 'order', entityId: order.id });
+        return { portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
+      });
+    },
+
+    // ---- Customer self-service (Riwayat Order) ---------------------------------------------------
+    async myOrders(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined }) {
+      const { customerId } = await requireOwnCustomer(principal, 'orders.read.own');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id))
+        .where(and(eq(orders.customerId, customerId), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
+          cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
+        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
+      return pageOf(rows.map((row) => adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), false)), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
+    },
+
+    async myOrderPortalLink(principal: Principal, orderId: string, requestId: string) {
+      const { actor, customerId } = await requireOwnCustomer(principal, 'orders.read.own');
+      return db.transaction(async (tx) => {
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.customerId, customerId), isNull(orders.deletedAt)));
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
         const link = await issuePortalLink(tx, order.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.portal_link_rotated', entityType: 'order', entityId: order.id });
         return { portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };

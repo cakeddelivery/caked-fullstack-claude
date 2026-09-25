@@ -218,6 +218,7 @@ function render(view: View): void {
     transferCard(view),
     rewardCard(view),
     ratingCard(view),
+    h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/riwayat' }, 'Lihat Riwayat Pesanan Saya'),
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);
   if (!TERMINAL.includes(view.status)) timer = window.setInterval(() => { void load(true); }, 30_000);
