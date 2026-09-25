@@ -75,6 +75,19 @@ describe.skipIf(!databaseUrl)('In-app chat and customer live location share', ()
     expect(seenByDriver.json().data[1].read_at).toBeTruthy();
   });
 
+  it('counts unread messages for the chat entry point badge, on both sides', async () => {
+    const order = await create(uniquePhone());
+    const token = tokenOf(order.portal_url);
+    await call('POST', '/public/orders/' + token + '/messages', null, { body: 'Kapan sampai kak?' });
+    await call('POST', '/public/orders/' + token + '/messages', null, { body: 'Halo?' });
+    expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.unread_messages).toBe(2);
+    // Opening the driver thread marks those read; a fresh unread from the driver's own side then shows up for the customer.
+    await call('GET', '/driver/orders/' + order.id + '/messages', driver.token);
+    expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.unread_messages).toBe(0);
+    await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: 'Sebentar lagi ya.' });
+    expect((await call('GET', '/public/orders/' + token, null)).json().data.driver.unread_messages).toBe(1);
+  });
+
   it('rejects an empty or oversized message body', async () => {
     const order = await create(uniquePhone());
     expect((await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: '' })).statusCode).toBe(400);

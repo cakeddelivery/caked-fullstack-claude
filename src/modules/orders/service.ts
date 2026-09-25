@@ -4,7 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, operatingHours, orderAssignments, orderEvents, orderPortalLinks, orders, payments, serviceTypes,
+  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -266,7 +266,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async detail(principal: Principal, orderId: string) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const order = await ownOrder(db, orderId, driver.id);
-      return orderDetail(db, order, true);
+      const [unread] = await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
+      return { ...(await orderDetail(db, order, true)), unread_messages: unread?.total ?? 0 };
     },
 
     async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {

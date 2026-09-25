@@ -38,12 +38,13 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const [vehicle] = order.assignedDriverId ? await db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : [];
       const [rated] = await db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER')));
       const reward = await customerRewardSummary(db, order.customerId);
+      const [unread] = await db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt)));
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
       const destination = order.destinationSnapshot as { address: string; region_name: string | null };
       return {
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
         pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name }, item_description: order.itemDescription,
-        driver: driver ? { name: driver.name, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null } : null,
+        driver: driver ? { name: driver.name, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null, unread_messages: unread?.total ?? 0 } : null,
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,

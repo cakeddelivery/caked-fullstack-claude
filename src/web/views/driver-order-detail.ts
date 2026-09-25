@@ -18,7 +18,7 @@ type Detail = {
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
-  payment: { proof_file_id: string | null; claim_status: string } | null;
+  payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
 };
 type Reason = { code: string; label: string; fee_percent: number };
 type Message = ChatMessage;
@@ -91,6 +91,14 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         dialog.close();
       });
     });
+  }
+
+  /** A red count badge on the chat entry point itself, wherever it appears — "chat masuk" should be visible right
+   * where the driver would tap to read it, not buried in a separate notification list. */
+  function chatButton(order: Detail): HTMLButtonElement {
+    const node = button('Chat Pelanggan', { icon: 'chat', size: 'sm', onClick: () => renderChatPage(order) });
+    if (order.unread_messages > 0) { node.classList.add('ce-chat-badge', 'has-unread'); node.setAttribute('data-count', String(order.unread_messages)); }
+    return node;
   }
 
   let chatPollTimer = 0;
@@ -211,7 +219,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp]]),
         h('div', { class: 'ce-actions ce-actions-row' },
-          button('Chat Pelanggan', { icon: 'chat', size: 'sm', onClick: () => renderChatPage(order) }),
+          chatButton(order),
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),

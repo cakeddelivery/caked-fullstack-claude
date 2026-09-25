@@ -12,7 +12,7 @@ type Line = { kind: string; label: string; amount: number };
 type View = {
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string;
   pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null;
-  driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
+  driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
   events: { status: string | null; occurred_at: string }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
@@ -77,12 +77,14 @@ function driverProfileCard(view: View, onOpenChat: () => void): HTMLElement | nu
   const driver = view.driver;
   if (!driver) return null;
   const initials = driver.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
+  const chatIcon = h('span', { class: 'ce-icon-action-icon is-chat' }, icon('chat', { size: 20 }));
+  if (driver.unread_messages > 0) { chatIcon.classList.add('ce-chat-badge', 'has-unread'); chatIcon.setAttribute('data-count', String(driver.unread_messages)); }
   return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card' },
     h('span', { class: 'ce-avatar', 'aria-hidden': 'true' }, initials),
     h('div', { class: 'ce-driver-card-info' }, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
     h('div', { class: 'ce-driver-card-actions' },
       h('button', { type: 'button', class: 'ce-icon-action', onClick: onOpenChat },
-        h('span', { class: 'ce-icon-action-icon is-chat' }, icon('chat', { size: 20 })), h('span', { class: 'ce-icon-action-label' }, 'Chat dengan Driver')),
+        chatIcon, h('span', { class: 'ce-icon-action-label' }, 'Chat dengan Driver')),
       h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' },
         h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })), h('span', { class: 'ce-icon-action-label' }, 'WhatsApp Driver')))));
 }
