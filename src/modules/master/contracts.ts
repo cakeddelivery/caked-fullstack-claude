@@ -43,6 +43,7 @@ export const chargeUpdateSchema = z
   .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
 
 export const commissionSetSchema = z.object({ percent: z.number().min(0).max(100) }).strict();
+export const merchantFeeSetSchema = z.object({ amount: z.number().int().min(0).max(1_000_000) }).strict();
 
 export const operatingHoursSchema = z.object({ opens_at: clockTime, closes_at: clockTime, night_starts_at: clockTime, night_ends_at: clockTime }).strict();
 

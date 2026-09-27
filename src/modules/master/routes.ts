@@ -4,7 +4,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import type { Principal } from '../auth/service.js';
 import {
-  areaCreateSchema, areaUpdateSchema, chargeUpdateSchema, commissionSetSchema, geofenceSchema, operatingHoursSchema, quantityTierCreateSchema, quantityTierUpdateSchema, serviceUpdateSchema, setupChargeCreateSchema,
+  areaCreateSchema, areaUpdateSchema, chargeUpdateSchema, commissionSetSchema, geofenceSchema, merchantFeeSetSchema, operatingHoursSchema, quantityTierCreateSchema, quantityTierUpdateSchema, serviceUpdateSchema, setupChargeCreateSchema,
   setupChargeListQuery, setupChargeUpdateSchema, unitCreateSchema, unitUpdateSchema,
 } from './contracts.js';
 import { createMasterService } from './service.js';
@@ -51,6 +51,12 @@ export function registerMasterRoutes(app: FastifyInstance, db: Database, authent
   app.put('/api/v1/admin/service-types/:service_id/commission', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.setCommission(principal, id(request.params, 'service_id'), commissionSetSchema.parse(request.body).percent, request.id));
+  });
+
+  app.get('/api/v1/admin/merchant-fee', async (request) => envelope(request, await service.merchantFeeHistory(await authenticate(request))));
+  app.put('/api/v1/admin/merchant-fee', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.setMerchantFee(principal, merchantFeeSetSchema.parse(request.body).amount, request.id));
   });
 
   app.get('/api/v1/admin/setup-charges', async (request) => {

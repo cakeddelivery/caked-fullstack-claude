@@ -9,6 +9,8 @@ import { orders, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
+const DRIVER_PROGRESS_CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
+
 const databaseUrl = requireTestDatabase();
 const shopName = 'Warung Marketplace ' + Date.now();
 
@@ -228,5 +230,40 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     }, idem());
     expect(checkout.statusCode).toBe(201);
     expect(checkout.json().data.lines).toContainEqual(expect.objectContaining({ label: expect.stringContaining('Large, Boba'), amount: 46000 }));
+  });
+
+  it('snapshots the Owner-set admin fee onto the order without touching what the Customer pays, and rolls it into the Merchant finance summary once completed', async () => {
+    const guest = await guestToken();
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Selesai No. 5', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(201);
+    const orderId = checkout.json().data.id as string;
+    const data = checkout.json().data;
+    // The 500 admin fee is an internal record against the Merchant's own take — never added to what the Customer
+    // pays (computed here from the order's own subtotal/delivery/promo fields so it holds regardless of any promo
+    // an earlier test in this file left active on the branch).
+    expect(data.total_amount).toBe(20000 + data.delivery_fee - (data.promo_discount ?? 0));
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, orderId));
+    expect(stored).toMatchObject({ merchantFeeAmount: 500, subtotalAmount: 20000 });
+
+    const before = (await call('GET', '/merchant/finance-summary', merchant.token)).json().data;
+
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID' });
+    await call('POST', '/admin/orders/' + orderId + '/assign-driver', ops.token, { driver_id: driver.driverId });
+    for (const step of DRIVER_PROGRESS_CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step });
+    expect((await resources.db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)))[0]!.status).toBe('COMPLETED');
+
+    const after = (await call('GET', '/merchant/finance-summary', merchant.token)).json().data;
+    expect(after.order_count).toBe(before.order_count + 1);
+    expect(after.gross_sales).toBe(before.gross_sales + 20000); // product subtotal only, delivery fee excluded
+    expect(after.admin_fee_total).toBe(before.admin_fee_total + 500);
+    expect(after.net_amount).toBe(after.gross_sales - after.admin_fee_total);
+
+    // Isolated per Merchant: a stranger's summary never sees this order.
+    const stranger = await createActor(resources.db, 'MERCHANT', 'Merchant Finance Lain');
+    await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Finance Lain ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Finance Lain No. 1' });
+    expect((await call('GET', '/merchant/finance-summary', stranger.token)).json().data).toMatchObject({ order_count: 0, gross_sales: 0, admin_fee_total: 0, net_amount: 0 });
   });
 });

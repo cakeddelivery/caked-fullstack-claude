@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, cancelReasons, commissionRules, operatingHours, rewardRules, serviceTypes, serviceUnits } from '../../db/schema.js';
+import { additionalCharges, areas, cancelReasons, commissionRules, merchantFeeRules, operatingHours, rewardRules, serviceTypes, serviceUnits } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 
 type Store = Database | Transaction;
@@ -29,6 +29,9 @@ export const CHARGE_DEFAULTS = [
 ] as const;
 
 export const DEFAULT_COMMISSION_PERCENT = '15';
+
+/** Owner decision, 27 Sep 2026: Cak Ed keeps a flat Rp500 admin fee from every completed Marketplace transaction. */
+export const DEFAULT_MERCHANT_FEE_AMOUNT = 500;
 
 /** Loyalty program values from the legacy app (10 orders in 90 days earns 10% of ongkir). Validity is left open until the Owner sets it. */
 export const LOYALTY_DEFAULT = { code: 'FREE_SHIPPING_LOYALTY', name: 'Gratis ongkir pelanggan setia', minOrders: 10, windowDays: 90, rewardPercent: '10', roundTo: 1000 } as const;
@@ -71,4 +74,6 @@ export async function ensureMasterDefaults(store: Store): Promise<void> {
   for (const area of await store.select({ id: areas.id }).from(areas).where(isNull(areas.deletedAt))) {
     await store.insert(operatingHours).values({ areaId: area.id }).onConflictDoNothing({ target: operatingHours.areaId });
   }
+  const [activeFee] = await store.select({ id: merchantFeeRules.id }).from(merchantFeeRules).where(eq(merchantFeeRules.status, 'ACTIVE'));
+  if (!activeFee) await store.insert(merchantFeeRules).values({ amount: DEFAULT_MERCHANT_FEE_AMOUNT });
 }

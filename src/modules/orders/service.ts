@@ -19,6 +19,7 @@ import { syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext } from '../pricing/context.js';
+import { loadActiveMerchantFee } from '../master/service.js';
 import { postEntry } from '../finance/ledger.js';
 import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
@@ -369,12 +370,15 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount;
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
         if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
+        // Snapshotted now so a later rate change never rewrites what this order already recorded (same reasoning as
+        // commissionPercent above) — deducted from the Merchant's own take, never added to totalAmount below.
+        const merchantFeeAmount = await loadActiveMerchantFee(tx);
 
         const orderCode = await nextCode(tx, 'CED');
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, marketplaceServiceCode(merchant.merchantType)));
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
-          merchantBranchId: branch.id, merchantPrepStatus: 'NEW',
+          merchantBranchId: branch.id, merchantPrepStatus: 'NEW', merchantFeeAmount,
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },

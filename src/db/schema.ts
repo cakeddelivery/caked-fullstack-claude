@@ -366,6 +366,23 @@ export const commissionRules = pgTable('commission_rules', {
   check('commission_rules_status_valid', sql`${t.status} in ('ACTIVE', 'SUPERSEDED')`),
 ]);
 
+/** Flat admin fee Cak Ed keeps from every completed Marketplace transaction, deducted from the Merchant's own
+ * take (never added to what the Customer pays — orders.total_amount is untouched). Owner-only, versioned exactly
+ * like commissionRules above so changing the rate never rewrites what past orders already recorded. */
+export const merchantFeeRules = pgTable('merchant_fee_rules', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  amount: integer('amount').notNull(),
+  effectiveStart: time('effective_start').notNull().defaultNow(),
+  effectiveEnd: time('effective_end'),
+  status: text('status').notNull().default('ACTIVE'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('merchant_fee_rules_active_unique').on(t.status).where(sql`${t.status} = 'ACTIVE'`),
+  check('merchant_fee_rules_amount_valid', sql`${t.amount} >= 0`),
+  check('merchant_fee_rules_status_valid', sql`${t.status} in ('ACTIVE', 'SUPERSEDED')`),
+]);
+
 export const operatingHours = pgTable('operating_hours', {
   id: uuid('id').primaryKey().defaultRandom(),
   areaId: uuid('area_id').notNull().references(() => areas.id).unique(),
@@ -410,6 +427,10 @@ export const orders = pgTable('orders', {
   /** The Merchant's own prep state (Baru/Diproses/Siap Diambil) — separate from and never gating the main order
    * lifecycle `status` above, which Admin/Driver own. Null for non-Marketplace orders. */
   merchantPrepStatus: text('merchant_prep_status'),
+  /** Snapshot of merchantFeeRules at order creation (Owner decision, 27 Sep 2026) — an internal ledger amount kept
+   * from the Merchant's own take, never added to totalAmount (the Customer's bill never changes). Null for
+   * non-Marketplace orders. Report-only for now (AC-MER-007): no payout/settlement engine reads this yet. */
+  merchantFeeAmount: integer('merchant_fee_amount'),
   customerNameSnapshot: text('customer_name_snapshot').notNull(),
   customerWhatsappSnapshot: text('customer_whatsapp_snapshot').notNull(),
   pickupSnapshot: jsonb('pickup_snapshot').notNull(),

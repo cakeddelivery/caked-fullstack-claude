@@ -19,6 +19,7 @@ const listProductsQuery = z.object({ branch_id: z.string().uuid().optional() }).
 const adminListBranchesQuery = z.object({ needs_region: z.coerce.boolean().optional() }).strict();
 const setBranchRegionSchema = z.object({ region_name: z.string().trim().min(1).max(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']) }).strict();
 const listOrdersQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
+const financeSummaryQuery = z.object({ branch_id: z.string().uuid().optional(), days: z.coerce.number().int().min(1).max(90).default(30) }).strict();
 const promoBase = { name: z.string().trim().min(1).max(120), discount_type: z.enum(['PERCENT', 'FIXED']), discount_percent: z.number().int().min(1).max(100).optional(), discount_amount: z.number().int().min(1).optional(), max_discount_amount: z.number().int().min(1).optional(), min_subtotal_amount: z.number().int().min(0).optional(), product_ids: z.array(z.string().uuid()).max(200).optional(), starts_at: z.string().datetime().optional(), ends_at: z.string().datetime().optional() };
 const discountShapeRefine = (value: { discount_type: 'PERCENT' | 'FIXED'; discount_percent?: number | undefined; discount_amount?: number | undefined }, context: z.RefinementCtx) => {
   if (value.discount_type === 'PERCENT' && value.discount_percent === undefined) context.addIssue({ code: 'custom', path: ['discount_percent'], message: 'Wajib diisi untuk diskon persen.' });
@@ -71,6 +72,8 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, authe
     z.object({}).strict().parse(request.body ?? {});
     return envelope(request, await service.advancePrepStatus(await authenticate(request), orderId(request.params), request.id));
   });
+
+  app.get('/api/v1/merchant/finance-summary', async (request) => envelope(request, await service.getFinanceSummary(await authenticate(request), financeSummaryQuery.parse(request.query))));
 
   app.post('/api/v1/merchant/promos', async (request) => envelope(request, await service.createPromo(await authenticate(request), createPromoSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/promos', async (request) => envelope(request, await service.listPromos(await authenticate(request), listPromosQuery.parse(request.query))));

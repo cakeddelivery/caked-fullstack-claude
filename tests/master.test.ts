@@ -190,6 +190,27 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
     expect(list.find((row: { id: string }) => row.id === created.json().data.id)).toMatchObject({ status: 'INACTIVE' });
   });
 
+  it('versions the Merchant admin fee like commission, keeping changes Owner-only while any admin role can read it (AGENTS.md §6.1)', async () => {
+    expect((await call('GET', '/admin/merchant-fee', ops.token)).statusCode).toBe(200);
+    const seeded = (await call('GET', '/admin/merchant-fee', finance.token)).json().data as { amount: number; status: string }[];
+    expect(seeded.find((row) => row.status === 'ACTIVE')).toMatchObject({ amount: 500 });
+
+    expect((await call('PUT', '/admin/merchant-fee', ops.token, { amount: 1000 })).statusCode).toBe(403);
+    expect((await call('PUT', '/admin/merchant-fee', plainOwner.token, { amount: 1000 })).json().error.code).toBe('ELEVATION_REQUIRED');
+    expect((await call('PUT', '/admin/merchant-fee', owner.token, { amount: -1 })).statusCode).toBe(400);
+
+    const changed = await call('PUT', '/admin/merchant-fee', owner.token, { amount: 750 });
+    expect(changed.json().data).toMatchObject({ amount: 750, unchanged: false });
+    expect((await call('PUT', '/admin/merchant-fee', owner.token, { amount: 750 })).json().data.unchanged).toBe(true);
+
+    const history = (await call('GET', '/admin/merchant-fee', finance.token)).json().data as { amount: number; status: string }[];
+    expect(history.filter((row) => row.status === 'ACTIVE')).toHaveLength(1);
+    expect(history.find((row) => row.status === 'ACTIVE')).toMatchObject({ amount: 750 });
+    expect(history.some((row) => row.status === 'SUPERSEDED' && row.amount === 500)).toBe(true);
+
+    await call('PUT', '/admin/merchant-fee', owner.token, { amount: 500 });
+  });
+
   it('manages quantity tiers per service (not per family), computed later by the pricing engine', async () => {
     const [food] = (await call('GET', '/admin/service-types', ops.token)).json().data.filter((row: { code: string }) => row.code === 'ED_FOOD');
     expect(food).toBeTruthy();

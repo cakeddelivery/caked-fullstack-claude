@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, commissionRules, geofenceConfigs, operatingHours, serviceQuantityTiers, serviceTypes, serviceUnits, setupCharges } from '../../db/schema.js';
+import { additionalCharges, areas, commissionRules, geofenceConfigs, merchantFeeRules, operatingHours, serviceQuantityTiers, serviceTypes, serviceUnits, setupCharges } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -176,6 +176,25 @@ export function createMasterService(db: Database) {
       });
     },
 
+    // ---- Merchant admin fee (Owner-only, versioned like commission above — AGENTS.md §6.1) ------
+    async merchantFeeHistory(principal: Principal) {
+      await read(principal);
+      const rows = await db.select().from(merchantFeeRules).orderBy(desc(merchantFeeRules.effectiveStart));
+      return rows.map((row) => ({ id: row.id, amount: row.amount, status: row.status, effective_start: row.effectiveStart, effective_end: row.effectiveEnd }));
+    },
+    async setMerchantFee(principal: Principal, amount: number, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await write(tx, principal);
+        const [current] = await tx.select().from(merchantFeeRules).where(eq(merchantFeeRules.status, 'ACTIVE')).for('update');
+        if (current && current.amount === amount) return { id: current.id, amount, status: current.status, unchanged: true };
+        const now = new Date();
+        if (current) await tx.update(merchantFeeRules).set({ status: 'SUPERSEDED', effectiveEnd: now }).where(eq(merchantFeeRules.id, current.id));
+        const [created] = await tx.insert(merchantFeeRules).values({ amount, effectiveStart: now, createdBy: actor.user.id }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.merchant_fee.changed', entityType: 'merchant_fee_rule', entityId: created!.id, before: { amount: current?.amount ?? null }, after: { amount } });
+        return { id: created!.id, amount, status: created!.status, unchanged: false };
+      });
+    },
+
     // ---- Service units (Satuan per Layanan, driver order form) ----------------------------------
     async listUnits(principal: Principal) {
       await read(principal);
@@ -275,4 +294,11 @@ export function createMasterService(db: Database) {
       });
     },
   };
+}
+
+/** Internal lookup for Marketplace checkout (orders/service.ts) — no RBAC, since the caller there is snapshotting
+ * the current rate onto a Customer's own order, not reading Owner-only master data for display. */
+export async function loadActiveMerchantFee(store: Database | Transaction): Promise<number> {
+  const [row] = await store.select({ amount: merchantFeeRules.amount }).from(merchantFeeRules).where(eq(merchantFeeRules.status, 'ACTIVE'));
+  return row?.amount ?? 0;
 }

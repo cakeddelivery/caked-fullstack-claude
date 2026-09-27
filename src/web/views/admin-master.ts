@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { rupiah } from '../ui/format.js';
+import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 
 type Area = { id: string; code: string; name: string; status: string };
@@ -19,7 +19,7 @@ type Settings = {
 
 const TABS = [
   { id: 'ongkir', label: 'Ongkir' }, { id: 'layanan', label: 'Layanan dan komisi' }, { id: 'biaya', label: 'Biaya tambahan' }, { id: 'satuan', label: 'Satuan & Qty Layanan' },
-  { id: 'operasional', label: 'Jam dan geofence' }, { id: 'area', label: 'Area' },
+  { id: 'operasional', label: 'Jam dan geofence' }, { id: 'area', label: 'Area' }, { id: 'merchant', label: 'Biaya Merchant' },
 ] as const;
 type TabId = (typeof TABS)[number]['id'];
 
@@ -42,7 +42,8 @@ export function renderAdminMaster(host: HTMLElement, app: AppContext): void {
       else if (tab === 'biaya') await renderCharges(body, canWrite);
       else if (tab === 'satuan') await renderUnitsAndTiers(body, canWrite);
       else if (tab === 'operasional') await renderAreaSettings(body, canWrite);
-      else await renderAreas(body, canWrite, () => { void show(); });
+      else if (tab === 'area') await renderAreas(body, canWrite, () => { void show(); });
+      else await renderMerchantFee(body, canWrite);
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void show(); })); }
   }
 
@@ -300,4 +301,26 @@ async function renderAreas(host: HTMLElement, canWrite: boolean, reload: () => v
   mount(host, canWrite ? button('Tambah area', { variant: 'primary', size: 'sm', icon: 'plus', onClick: add }) : null, h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, row.name), h('small', null, 'Kode ' + row.code), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'))),
     canWrite ? h('div', { class: 'ce-actions' }, button('Ubah', { size: 'sm', onClick: () => rename(row) }), button(row.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { size: 'sm', variant: row.status === 'ACTIVE' ? 'danger' : 'secondary', onClick: (_event, target) => { void toggle(row, target); } })) : null))));
+}
+
+// ---- Biaya Merchant (Owner decision, 27 Sep 2026: flat Rp per transaksi Marketplace, Owner-only) ---------------
+
+type MerchantFeeRow = { id: string; amount: number; status: string; effective_start: string; effective_end: string | null };
+
+async function renderMerchantFee(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<MerchantFeeRow[]>('admin/merchant-fee');
+  const active = data.find((row) => row.status === 'ACTIVE');
+  const reload = () => { void renderMerchantFee(host, canWrite); };
+
+  function edit(): void {
+    const amount = field({ name: 'amount', label: 'Biaya admin per transaksi (Rp)', type: 'number', required: true, min: 0, value: String(active?.amount ?? 500), hint: 'Dipotong dari pendapatan Merchant, bukan ditambahkan ke tagihan Customer. Berlaku untuk order baru; order lama tidak berubah.' });
+    formDialog({ title: 'Ubah biaya admin Merchant', fields: [amount], submitLabel: 'Simpan', successMessage: 'Biaya admin diperbarui.', onSubmit: async () => { await put('admin/merchant-fee', { amount: Number(amount.value()) }); reload(); } });
+  }
+
+  mount(host,
+    card('Biaya admin per transaksi', keyValues([['Nominal saat ini', active ? rupiah(active.amount) : '—'], ['Berlaku sejak', active ? dateTime(active.effective_start) : '—']]),
+      { action: canWrite ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: edit }) : null }),
+    data.length > 1 ? card('Riwayat perubahan', h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, rupiah(row.amount)), h('small', null, dateTime(row.effective_start) + (row.effective_end ? ' – ' + dateTime(row.effective_end) : ' – sekarang'))),
+      badge(row.status === 'ACTIVE' ? 'Aktif' : 'Digantikan', row.status === 'ACTIVE' ? 'success' : 'neutral'))))) : null);
 }

@@ -2,9 +2,11 @@ import type { AppContext } from '../session.js';
 import { ApiError, get, patch, post } from '../ui/api.js';
 import { badge, button, card, errorState, field, formDialog, keyValues, skeleton, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { rupiah } from '../ui/format.js';
 
 type Area = { id: string; name: string; status: string };
 type Profile = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; contact_reference: string | null; status: 'ACTIVE' | 'INACTIVE'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED'; area_id: string };
+type FinanceSummary = { days: number; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number };
 
 const TYPE_LABEL: Record<Profile['merchant_type'], string> = { FOOD: 'Resto / Warung (Ed Food)', SHOP: 'Toko (Ed Shop)' };
 const VERIFICATION_TONE = { PENDING: 'warning', VERIFIED: 'success', REJECTED: 'danger' } as const;
@@ -19,6 +21,20 @@ function openEditProfile(profile: Profile, onSaved: () => void): void {
   });
 }
 
+/** Sales report only (AC-MER-007) — no payout/settlement engine yet, so this never claims money has actually
+ * moved. "Biaya admin" is what Cak Ed keeps from every completed order; "Pendapatan bersih" is an estimate. */
+function financeSummaryCard(): HTMLElement {
+  const body = h('div', { class: 'ce-stack' }, skeleton(2));
+  void get<FinanceSummary>('merchant/finance-summary?days=30').then(
+    ({ data }) => mount(body, keyValues([
+      ['Order selesai (30 hari)', String(data.order_count)], ['Total penjualan', rupiah(data.gross_sales)],
+      ['Biaya admin', '− ' + rupiah(data.admin_fee_total)], ['Perkiraan pendapatan bersih', rupiah(data.net_amount)],
+    ])),
+    (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Ringkasan tidak dapat dimuat.')),
+  );
+  return card('Ringkasan Penjualan', body);
+}
+
 function drawProfile(host: HTMLElement, app: AppContext, profile: Profile, reload: () => void): void {
   mount(host, h('div', { class: 'ce-stack' },
     h('h1', { class: 'ce-page-title' }, 'Profil Usaha'),
@@ -31,6 +47,7 @@ function drawProfile(host: HTMLElement, app: AppContext, profile: Profile, reloa
       h('div', { class: 'ce-row' }, badge(profile.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', profile.status === 'ACTIVE' ? 'success' : 'neutral'), badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
       button('Ubah profil', { icon: 'sliders', onClick: () => openEditProfile(profile, reload) }),
     ]),
+    financeSummaryCard(),
     button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void app.logout(); } }),
   ));
 }

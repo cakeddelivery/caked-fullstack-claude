@@ -1,10 +1,12 @@
-import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { merchantBranches, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { businessDate } from '../../shared/time.js';
+import { dayRange } from '../finance/daily-close.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { TERMINAL } from '../orders/service.js';
@@ -350,6 +352,19 @@ export function createMerchantService(db: Database) {
       }).where(eq(merchantProductOptionChoices.id, choiceId)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.option_choice.updated', entityType: 'merchant_product_option_choice', entityId: choiceId, before, after: shapeChoice(updated!) });
       return shapeChoice(updated!);
+    },
+
+    // ---- Finance summary (AC-MER-007): sales report only — no payout/settlement engine yet -----------
+    // Gross sales counts product subtotal only (deliveryFeeAmount belongs to the Driver/ongkir side, never the
+    // Merchant's own take), and only from COMPLETED orders — a cancelled order never sold anything.
+    async getFinanceSummary(principal: Principal, query: { branch_id?: string | undefined; days: number }) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const since = dayRange(businessDate(new Date(Date.now() - (query.days - 1) * 24 * 60 * 60 * 1000))).start;
+      const rows = await db.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
+        .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), eq(orders.status, 'COMPLETED'), gte(orders.createdAt, since), query.branch_id ? eq(orders.merchantBranchId, query.branch_id) : undefined));
+      const grossSales = rows.reduce((sum, row) => sum + row.order.subtotalAmount, 0);
+      const adminFeeTotal = rows.reduce((sum, row) => sum + (row.order.merchantFeeAmount ?? 0), 0);
+      return { days: query.days, order_count: rows.length, gross_sales: grossSales, admin_fee_total: adminFeeTotal, net_amount: grossSales - adminFeeTotal };
     },
   };
 }

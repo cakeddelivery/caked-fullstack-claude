@@ -225,6 +225,13 @@
       "when": 1790490352331,
       "tag": "0031_furry_norman_osborn",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1790493230522,
+      "tag": "0032_strong_azazel",
+      "breakpoints": true
     }
   ]
 }
