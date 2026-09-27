@@ -1149,3 +1149,14 @@ Limitation: AC-E2E-001 evidence gabungan dari beberapa test terpisah, bukan satu
 
 Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/time.test.ts tests/merchant.test.ts tests/marketplace.test.ts` — hasil: 3 file test, 19 test, semua PASS.
 Limitation: AC-MER-003 baru jadwal harian tunggal (sama tiap hari), belum per-hari-dalam-minggu; AC-MER-005 baru baca + 1 field status milik Merchant sendiri, belum ada aksi lain (mis. tolak order, catatan ke Admin) — cukup untuk visibilitas dasar, bukan state machine Merchant penuh seperti dibayangkan dokumen asli (Incoming/Processing/Ready/Completed/Cancelled terpisah).
+
+### AC-MER-006 acceptance record (batch 8) — 27 Sep 2026
+
+Owner memutuskan (sebelum dibangun, bukan ditebak): diskon persen ATAU nominal tetap per promo, langsung aktif tanpa approval Admin — konsisten dengan Produk/Cabang yang sudah Merchant kelola sendiri.
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| AC-MER-006 Merchant promo | PASS (cakupan: tanpa approval, tanpa kode) | 2026-09-27 | Local Postgres 16, Vitest + live browser check | Tabel `merchant_promos` (diskon persen dengan batas maksimal, atau nominal tetap; minimal belanja; cakupan produk-atau-cabang; periode opsional). Promo berlaku otomatis saat checkout (tanpa kode) lewat `findBestPromo()` di `src/modules/orders/service.ts` — kalau beberapa promo memenuhi syarat, yang potongannya terbesar yang dipakai. Diuji: bentuk diskon divalidasi server-side (400 kalau FIXED tanpa `discount_amount`), isolasi antar-merchant (404 lintas merchant), batas potongan (`max_discount_amount`), minimal belanja yang tidak tercapai diabaikan, cakupan produk spesifik cuma memotong subtotal produk yang cocok (`tests/marketplace.test.ts`). Diverifikasi ulang langsung di browser: promo 15% (batas Rp5.000) atas subtotal Rp18.000 menghasilkan potongan Rp2.700 yang benar di quote, checkout, dan halaman sukses. Merchant tidak bisa mengubah reward global (tabel dan permission terpisah total dari `rewards`/`reward_rules`) |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/marketplace.test.ts` — hasil: 7 test, semua PASS (termasuk 4 test AC-MER-006 yang baru).
+Limitation: interaksi promo dengan Reward Customer (README §6.4: "Reward tidak dapat digabung dengan promo lain") belum relevan diuji karena alur Marketplace saat ini belum menerapkan Reward sama sekali (`pickClaimedReward` cuma dipakai jalur `DRIVER_SELF_INPUT`) — begitu Reward diterapkan ke Marketplace, aturan saling-eksklusif ini perlu ditegakkan eksplisit, belum otomatis benar hari ini.

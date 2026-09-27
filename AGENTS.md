@@ -568,10 +568,12 @@ Current implementation:
 - Gate Phase 2: dibuka secara retroaktif atas persetujuan eksplisit Owner, 25 Sep 2026 — implementasi domain Phase 2 (chat, dispatch, profil driver, broadcast, dll.) yang sudah berjalan di produksi sejak sebelum gate ini formal kini dianggap sah dilanjutkan.
 - Phase 4 (Marketplace/Merchant) dimulai 26-27 Sep 2026: Portal Merchant (profil, cabang opsional, produk), region ongkir cabang (ditetapkan Admin), dispatch manual (Admin assign driver ke order tanpa driver, dispatch offer/broadcast otomatis tetap ditahan), dan Marketplace Customer penuh (discovery publik, quote, checkout, keranjang, filter kategori, upload bukti transfer) — semua PASS, lihat ACCEPTANCE_CRITERIA.md §21 batch 6.
 - Kode Tahap 5 (Caddy host block + CORS untuk subdomain admin/driver/merchant.caked.id) sudah siap, backward-compatible penuh — menunggu Owner membuat 3 DNS record baru di Cloudflare sebelum live di production.
+- 27 Sep 2026 (lanjutan): Order Masuk Merchant (baca order Marketplace miliknya + status persiapan sendiri, terpisah dari status order Admin/Driver), jam operasional cabang (jadwal harian, menutup checkout otomatis di luar jam, terpisah dari toggle tutup-sementara manual), dan Promo Merchant otomatis (persen/nominal tetap, tanpa kode, tanpa approval — keputusan Owner) — semua PASS, lihat ACCEPTANCE_CRITERIA.md §21 batch 7-8.
 
 Next:
 - Acceptance ID Phase 2 individual (lihat ACCEPTANCE_CRITERIA.md bagian Customer/Driver/Admin/dst.) tetap harus dijalankan dan dicatat statusnya satu per satu — dibukanya gate tidak membuat kriteria itu otomatis PASS.
-- Gap Merchant terbesar yang tersisa (lihat ACCEPTANCE_CRITERIA.md §21 batch 6): AC-MER-005 (Merchant belum bisa melihat order masuk sama sekali — order Marketplace tidak punya relasi kolom ke Merchant, cuma snapshot JSON), AC-MER-003 (jam operasional belum terjadwal, cuma toggle buka/tutup manual), AC-MER-006 (promo Merchant belum ada), AC-MER-007 (ringkasan finance Merchant belum ada).
+- Gap Merchant yang tersisa: AC-MER-002 penuh (variant/topping/add-on/size/level — katalog masih flat), AC-MER-007 (ringkasan finance Merchant belum ada), AC-MER-008 (staff Merchant sengaja ditahan, Fase 1 satu akun pemilik).
+- Reward Customer belum diterapkan sama sekali di alur Marketplace (baru dipakai jalur `DRIVER_SELF_INPUT`) — begitu ditambahkan, aturan "Reward tidak dapat digabung dengan promo lain" (README §6.4) perlu ditegakkan eksplisit terhadap Promo Merchant yang baru dibangun.
 ```
 
 Owner telah menyetujui pembukaan gate Phase 2 (25 Sep 2026); pekerjaan domain Phase 2 dapat dilanjutkan, dengan acceptance ID-nya tetap direkam satu per satu.
