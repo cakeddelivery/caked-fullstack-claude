@@ -569,10 +569,12 @@ Current implementation:
 - Phase 4 (Marketplace/Merchant) dimulai 26-27 Sep 2026: Portal Merchant (profil, cabang opsional, produk), region ongkir cabang (ditetapkan Admin), dispatch manual (Admin assign driver ke order tanpa driver, dispatch offer/broadcast otomatis tetap ditahan), dan Marketplace Customer penuh (discovery publik, quote, checkout, keranjang, filter kategori, upload bukti transfer) — semua PASS, lihat ACCEPTANCE_CRITERIA.md §21 batch 6.
 - Kode Tahap 5 (Caddy host block + CORS untuk subdomain admin/driver/merchant.caked.id) sudah siap, backward-compatible penuh — menunggu Owner membuat 3 DNS record baru di Cloudflare sebelum live di production.
 - 27 Sep 2026 (lanjutan): Order Masuk Merchant (baca order Marketplace miliknya + status persiapan sendiri, terpisah dari status order Admin/Driver), jam operasional cabang (jadwal harian, menutup checkout otomatis di luar jam, terpisah dari toggle tutup-sementara manual), dan Promo Merchant otomatis (persen/nominal tetap, tanpa kode, tanpa approval — keputusan Owner) — semua PASS, lihat ACCEPTANCE_CRITERIA.md §21 batch 7-8.
+- 27 Sep 2026 (lanjutan lagi): varian produk penuh (ukuran/topping/add-on, AC-MER-002 penuh), Ringkasan Finance Merchant + biaya admin Rp500/transaksi (AC-MER-007, cakupan laporan — belum ada payout engine, keputusan Owner), dan sistem banner iklan berbayar Marketplace (AC-MER-009: Admin/Ops kelola opsi penempatan, Merchant ajukan + bukti transfer + konfirmasi wa.me, Admin verifikasi manual) — semua PASS, lihat ACCEPTANCE_CRITERIA.md §21 batch 9-11.
 
 Next:
 - Acceptance ID Phase 2 individual (lihat ACCEPTANCE_CRITERIA.md bagian Customer/Driver/Admin/dst.) tetap harus dijalankan dan dicatat statusnya satu per satu — dibukanya gate tidak membuat kriteria itu otomatis PASS.
-- Gap Merchant yang tersisa: AC-MER-002 penuh (variant/topping/add-on/size/level — katalog masih flat), AC-MER-007 (ringkasan finance Merchant belum ada), AC-MER-008 (staff Merchant sengaja ditahan, Fase 1 satu akun pemilik).
+- Gap Merchant yang tersisa: AC-MER-008 (staff Merchant sengaja ditahan, Fase 1 satu akun pemilik).
+- **Wajib dijalankan sekali di produksi setelah migrasi `0032_strong_azazel.sql` (biaya admin Merchant) naik:** `npm run db:seed` — defaultnya (Rp500) baru diisi lewat `ensureMasterDefaults()`, yang tidak otomatis jalan saat server start.
 - Reward Customer belum diterapkan sama sekali di alur Marketplace (baru dipakai jalur `DRIVER_SELF_INPUT`) — begitu ditambahkan, aturan "Reward tidak dapat digabung dengan promo lain" (README §6.4) perlu ditegakkan eksplisit terhadap Promo Merchant yang baru dibangun.
 ```
 
