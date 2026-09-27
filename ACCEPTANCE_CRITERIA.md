@@ -1160,3 +1160,14 @@ Owner memutuskan (sebelum dibangun, bukan ditebak): diskon persen ATAU nominal t
 
 Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/marketplace.test.ts` — hasil: 7 test, semua PASS (termasuk 4 test AC-MER-006 yang baru).
 Limitation: interaksi promo dengan Reward Customer (README §6.4: "Reward tidak dapat digabung dengan promo lain") belum relevan diuji karena alur Marketplace saat ini belum menerapkan Reward sama sekali (`pickClaimedReward` cuma dipakai jalur `DRIVER_SELF_INPUT`) — begitu Reward diterapkan ke Marketplace, aturan saling-eksklusif ini perlu ditegakkan eksplisit, belum otomatis benar hari ini.
+
+### AC-MER-002 acceptance record (batch 9, penuh) — 27 Sep 2026
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| AC-MER-002 Product and category | PASS (penuh) | 2026-09-27 | Local Postgres 16, Vitest + live browser check | Tabel `merchant_product_option_groups`/`merchant_product_option_choices` menambah varian (ukuran/topping/add-on) ke katalog yang sebelumnya flat. Grup bertipe SINGLE (pilih satu, opsional wajib) atau MULTIPLE (pilih beberapa); tiap pilihan punya `price_delta` yang menambah harga dasar. Validasi server-side di `priceMerchantItems()` (`src/modules/orders/service.ts`): grup wajib tanpa pilihan ditolak (`OPTION_REQUIRED`), lebih dari satu pilihan pada grup SINGLE ditolak (`OPTION_INVALID`), pilihan nonaktif/tidak cocok produk ditolak (`OPTION_NOT_FOUND`) — bukan cuma dicegah di form, jadi tidak bisa dilewati lewat panggilan API langsung (`tests/marketplace.test.ts`). CRUD Merchant terisolasi ketat antar-merchant (404 lintas merchant, `tests/merchant.test.ts`). Diverifikasi langsung di browser: pilih "Pedas Sekali" (+Rp2.000) kuantitas 2 pada produk berbasis Rp18.000 menghasilkan Rp40.000 yang benar di dialog kustomisasi maupun halaman keranjang |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/merchant.test.ts tests/marketplace.test.ts` — hasil: 2 file test, 15 test, semua PASS.
+Limitation: tidak ada foto per pilihan (cuma nama + tambahan harga); tidak ada batas jumlah pilihan pada grup MULTIPLE (mis. "maksimal 2 topping") — bisa ditambahkan kalau kebutuhan nyata muncul, sengaja tidak dibangun di muka.
+
+**Dengan batch 9 ini, seluruh gap Merchant yang tercatat di batch 6 (kecuali AC-MER-007 finance summary dan AC-MER-008 staff yang sengaja ditahan) sudah PASS.**
