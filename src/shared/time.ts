@@ -13,3 +13,16 @@ export const jakartaHourMinute = (value: Date = new Date()): [number, number] =>
 
 /** The business date immediately before the given one (Jakarta has no daylight saving, so 24h back is always safe). */
 export const previousBusinessDate = (date: string): string => businessDate(new Date(new Date(date + 'T00:00:00+07:00').getTime() - 60 * 1000));
+
+/** True when `now` (Asia/Jakarta) falls within [opensAt, closesAt), handling an overnight window (e.g. opens 18:00,
+ * closes 02:00). Either bound unset means no schedule is enforced — always "open" for that purpose. */
+export function isWithinHours(opensAt: string | null | undefined, closesAt: string | null | undefined, now: Date = new Date()): boolean {
+  if (!opensAt || !closesAt) return true;
+  const [hour, minute] = jakartaHourMinute(now);
+  const current = hour * 60 + minute;
+  const [openHour, openMinute] = opensAt.split(':').map(Number);
+  const [closeHour, closeMinute] = closesAt.split(':').map(Number);
+  const start = (openHour ?? 0) * 60 + (openMinute ?? 0);
+  const end = (closeHour ?? 0) * 60 + (closeMinute ?? 0);
+  return start <= end ? current >= start && current < end : current >= start || current < end;
+}

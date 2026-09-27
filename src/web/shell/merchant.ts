@@ -5,16 +5,20 @@ import { icon, type IconName } from '../ui/icons.js';
 import { renderMerchantProfile } from '../views/merchant-profile.js';
 import { renderMerchantBranches } from '../views/merchant-branches.js';
 import { renderMerchantProducts } from '../views/merchant-products.js';
+import { renderMerchantOrders } from '../views/merchant-orders.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
-// "Cabang" is deliberately off the nav (Owner decision, 25 Sep 2026): most Merchants have one location, which
-// createProfile already gives them automatically, so multi-branch management is postponed rather than shown as
-// a required step. The route/view/backend stay in place for whenever it's needed — nothing here was thrown away.
-const ITEMS: NavItem[] = [{ path: '/profil', label: 'Profil', icon: 'user' }, { path: '/produk', label: 'Produk', icon: 'package' }];
+// "Cabang" is back on the nav (27 Sep 2026): it now also holds jam operasional, not just multi-location management,
+// so a Merchant needs a real way to reach it — not just a URL only the backend/tests know about.
+const ITEMS: NavItem[] = [
+  { path: '/order', label: 'Order', icon: 'bell' },
+  { path: '/produk', label: 'Produk', icon: 'package' },
+  { path: '/cabang', label: 'Cabang', icon: 'pin' },
+  { path: '/profil', label: 'Profil', icon: 'user' },
+];
 
-/** Mobile-first shell for the Merchant portal, matching the Driver shell's bottom-navigation pattern. Only the
- * pages backed by a real API today (profile, products) — Orders/Promo/Performance/Finance from SITEMAP_FINAL.md
- * follow once their own backend exists (Orders in particular needs the Marketplace to create any). */
+/** Mobile-first shell for the Merchant portal, matching the Driver shell's bottom-navigation pattern. Promo/
+ * Performance/Finance from SITEMAP_FINAL.md follow once their own backend exists. */
 export function mountMerchantShell(root: HTMLElement, app: AppContext): () => void {
   const content = h('div', { class: 'ce-driver-content', id: 'main', tabindex: -1 });
   const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });
@@ -35,6 +39,7 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
   const router = createRouter(
     content,
     {
+      '/order': (_route, host) => { setActive('/order'); renderMerchantOrders(host, app); },
       '/profil': (_route, host) => { setActive('/profil'); renderMerchantProfile(host, app); },
       '/cabang': (_route, host) => { setActive('/cabang'); renderMerchantBranches(host, app); },
       '/produk': (_route, host) => { setActive('/produk'); renderMerchantProducts(host, app); },

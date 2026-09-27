@@ -118,4 +118,48 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(assigned.statusCode).toBe(200);
     expect(assigned.json().data.status).toBe('ASSIGNED');
   });
+
+  it('lets the Merchant see an incoming Marketplace order and advance their own prep status, forward-only and isolated from other merchants', async () => {
+    const guest = await guestToken();
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 2 }],
+      destination: { address: 'Jl. Order Masuk No. 7', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(201);
+    const orderId = checkout.json().data.id as string;
+
+    const stranger = await createActor(resources.db, 'MERCHANT', 'Merchant Lain');
+    await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Lain ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Lain No. 1' });
+    expect((await call('GET', '/merchant/orders/' + orderId, stranger.token)).statusCode).toBe(404);
+    expect((await call('POST', '/merchant/orders/' + orderId + '/advance', stranger.token)).statusCode).toBe(404);
+
+    const incoming = await call('GET', '/merchant/orders', merchant.token);
+    expect(incoming.statusCode).toBe(200);
+    expect(incoming.json().data.find((row: { id: string }) => row.id === orderId)).toMatchObject({ merchant_prep_status: 'NEW', customer_name: 'Pelanggan Marketplace', items: [{ name: 'Nasi Goreng Spesial', quantity: 2 }] });
+
+    const toPreparing = await call('POST', '/merchant/orders/' + orderId + '/advance', merchant.token);
+    expect(toPreparing.statusCode).toBe(200);
+    expect(toPreparing.json().data.merchant_prep_status).toBe('PREPARING');
+    const toReady = await call('POST', '/merchant/orders/' + orderId + '/advance', merchant.token);
+    expect(toReady.json().data.merchant_prep_status).toBe('READY');
+    expect((await call('POST', '/merchant/orders/' + orderId + '/advance', merchant.token)).statusCode).toBe(422);
+  });
+
+  it('refuses checkout outside the branch\'s scheduled operating hours, independent of the manual open/closed toggle', async () => {
+    // A 1-minute daily window is "closed" at any moment this test is likely to run (negligible ~1/1440 flake risk,
+    // no worse than other wall-clock-dependent tests in this suite; isWithinHours itself has deterministic unit
+    // tests in tests/time.test.ts covering same-day and overnight windows precisely).
+    const alwaysClosedBranch = await call('POST', '/merchant/branches', merchant.token, { name: 'Cabang Jam Sempit', address: 'Jl. Jam Sempit No. 1', opens_at: '00:00', closes_at: '00:01' });
+    const closedBranchId = alwaysClosedBranch.json().data.id as string;
+    await call('PATCH', '/admin/merchant-branches/' + closedBranchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    const product = await call('POST', '/merchant/products', merchant.token, { branch_id: closedBranchId, name: 'Produk Jam Sempit', price: 10000 });
+
+    const guest = await guestToken();
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: closedBranchId, items: [{ product_id: product.json().data.id, quantity: 1 }],
+      destination: { address: 'Jl. Coba Saat Tutup No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(422);
+    expect(checkout.json().error.code).toBe('BRANCH_CLOSED');
+  });
 });

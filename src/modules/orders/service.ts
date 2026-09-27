@@ -12,7 +12,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import { hashToken, normalizeWhatsapp, sealValue } from '../../shared/security.js';
-import { businessDate } from '../../shared/time.js';
+import { businessDate, isWithinHours } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { syncDriverState } from '../drivers/operations.js';
@@ -313,6 +313,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const customerId = requireCustomerIdentity(principal);
       return db.transaction(async (tx) => {
         const { branch, merchant } = await loadMarketplaceBranch(tx, input.merchant_branch_id);
+        // The manual OPEN/CLOSED toggle (checked inside loadMarketplaceBranch) is for holidays/unplanned closures;
+        // a scheduled window is independent of it and only blocks the final commit, never browsing or the quote.
+        if (!isWithinHours(branch.opensAt, branch.closesAt)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini sedang di luar jam operasional.', { opens_at: branch.opensAt, closes_at: branch.closesAt });
         const productLines = await priceMerchantItems(tx, branch.id, input.items);
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
         const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
@@ -324,6 +327,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, marketplaceServiceCode(merchant.merchantType)));
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
+          merchantBranchId: branch.id, merchantPrepStatus: 'NEW',
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },

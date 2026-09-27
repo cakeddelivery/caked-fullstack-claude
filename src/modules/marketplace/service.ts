@@ -2,9 +2,13 @@ import { and, asc, eq, ilike, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { merchantBranches, merchantProducts, merchants, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
+import { isWithinHours } from '../../shared/time.js';
 
 const shapeMerchant = (row: typeof merchants.$inferSelect) => ({ id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, area_id: row.areaId });
-const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({ id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null });
+const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
+  id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
+  opens_at: row.opensAt, closes_at: row.closesAt, is_open_now: isWithinHours(row.opensAt, row.closesAt),
+});
 const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({ id: row.id, name: row.name, category: row.category, price: row.price, description: row.description });
 
 /** A branch only appears once an Admin has assigned its ongkir region (merchant/service.ts adminSetBranchRegion) —

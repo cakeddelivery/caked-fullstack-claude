@@ -1,0 +1,76 @@
+import type { AppContext } from '../session.js';
+import { ApiError, get, post, type PageInfo } from '../ui/api.js';
+import { badge, button, card, emptyState, errorState, keyValues, openDialog, skeleton, withBusy } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { dateTime, rupiah } from '../ui/format.js';
+import { pageSize } from '../ui/paging.js';
+import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+
+type OrderItem = { name: string; quantity: number; unit_price: number; subtotal: number };
+type Order = { id: string; order_code: string; status: string; merchant_prep_status: 'NEW' | 'PREPARING' | 'READY' | null; customer_name: string; notes: string | null; items: OrderItem[]; created_at: string };
+
+const PREP_LABEL = { NEW: 'Baru', PREPARING: 'Diproses', READY: 'Siap diambil' } as const;
+const PREP_TONE = { NEW: 'info', PREPARING: 'warning', READY: 'success' } as const;
+const NEXT_PREP_ACTION: Partial<Record<'NEW' | 'PREPARING' | 'READY', string>> = { NEW: 'Mulai diproses', PREPARING: 'Tandai siap diambil' };
+
+function itemsSummary(items: OrderItem[]): string {
+  return items.map((item) => item.quantity + '× ' + item.name).join(', ');
+}
+
+function openOrder(order: Order, onChanged: () => void): void {
+  const body = h('div', { class: 'ce-stack' });
+  const dialog = openDialog({ title: order.order_code, body });
+  const nextAction = order.merchant_prep_status ? NEXT_PREP_ACTION[order.merchant_prep_status] : undefined;
+  const terminal = ['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status);
+  const advanceBtn = nextAction && !terminal ? button(nextAction, { variant: 'primary', icon: 'check', full: true }) : null;
+  advanceBtn?.addEventListener('click', () => {
+    void withBusy(advanceBtn, async () => { await post('merchant/orders/' + order.id + '/advance', {}); dialog.close(); onChanged(); });
+  });
+  mount(body,
+    h('div', { class: 'ce-badges' },
+      badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'),
+      order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null),
+    card('Pesanan', keyValues([
+      ['Pelanggan', order.customer_name], ['Waktu masuk', dateTime(order.created_at)], ['Catatan', order.notes ?? '—'],
+    ])),
+    card('Item', h('div', { class: 'ce-list' }, order.items.map((item) => h('article', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, item.name), h('small', null, item.quantity + ' × ' + rupiah(item.unit_price))),
+      h('strong', { class: 'ce-money' }, rupiah(item.subtotal)))))),
+    advanceBtn);
+}
+
+export function renderMerchantOrders(host: HTMLElement, _app: AppContext): void {
+  let scope: 'active' | 'history' = 'active';
+  let cursor: string | null = null;
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter order' });
+  const list = h('div', { class: 'ce-list' });
+  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  more.hidden = true;
+  const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, value === 'active' ? 'Masuk' : 'Riwayat')));
+
+  async function load(append: boolean): Promise<void> {
+    if (!append) mount(list, skeleton(3));
+    try {
+      const { data, page } = await get<Order[]>('merchant/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (!append) mount(list);
+      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum ada order masuk' : 'Belum ada riwayat', 'Order dari Marketplace akan muncul di sini.'));
+      for (const order of data) {
+        list.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openOrder(order, () => { void load(false); }) },
+          h('div', null,
+            h('div', { class: 'ce-row-between' }, h('strong', null, order.order_code), order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null),
+            h('span', null, order.customer_name), h('small', null, itemsSummary(order.items) + ' · ' + dateTime(order.created_at))),
+          badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package')));
+      }
+      const info: PageInfo | null = page;
+      cursor = info?.next_cursor ?? null;
+      more.hidden = !info?.has_more || !cursor;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'FORBIDDEN') { mount(list, emptyState('shield', 'Lengkapi profil dulu', 'Buat profil usaha di menu Profil sebelum melihat order masuk.')); more.hidden = true; return; }
+      mount(list, errorState(error instanceof Error ? error.message : 'Order tidak dapat dimuat.', () => { void load(false); }));
+    }
+  }
+
+  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order Masuk'), tabs, list, more));
+  drawTabs();
+  void load(false);
+}

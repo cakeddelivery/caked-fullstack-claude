@@ -6,7 +6,7 @@ import { compressImage } from './ui/files.js';
 import { rupiah } from './ui/format.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string };
-type Branch = { id: string; name: string; address: string };
+type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
 type Product = { id: string; name: string; category: string | null; price: number; description: string | null };
 type CartLine = { product: Product; quantity: number };
 type QuoteLine = { kind: string; label: string; amount: number };
@@ -26,6 +26,11 @@ function resetCart(): void { cart.clear(); currentMerchant = null; currentBranch
 
 function header(title: string, onBack?: () => void): HTMLElement {
   return h('div', { class: 'ce-row-between' }, h('div', { class: 'ce-row' }, onBack ? button(icon('chevron', { size: 18 }), { variant: 'ghost', label: 'Kembali', onClick: onBack }) : null, h('h1', { class: 'ce-page-title' }, title)));
+}
+
+function hoursBadge(branch: Branch): ReturnType<typeof badge> | null {
+  if (!branch.opens_at || !branch.closes_at) return null;
+  return branch.is_open_now ? badge('Buka · ' + branch.opens_at + '–' + branch.closes_at, 'success', 'check') : badge('Tutup · buka ' + branch.opens_at, 'neutral', 'more');
 }
 
 function cartBar(onOpen: () => void): HTMLElement | null {
@@ -72,7 +77,7 @@ async function showMerchant(merchant: Merchant): Promise<void> {
     currentMerchant = merchant;
     if (data.branches.length === 1) { await loadProducts(data.branches[0]!, body, bar); return; }
     const branchList = h('div', { class: 'ce-list' }, data.branches.map((branch) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void loadProducts(branch, body, bar); } },
-      h('div', null, h('strong', null, branch.name), h('small', null, branch.address)), icon('chevron', { size: 18 }))));
+      h('div', null, h('strong', null, branch.name), h('small', null, branch.address), hoursBadge(branch)), icon('chevron', { size: 18 }))));
     mount(body, h('p', { class: 'ce-muted' }, 'Pilih cabang:'), branchList);
   } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
 }
@@ -93,7 +98,7 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
       if (!filtered.length) list.append(emptyState('package', 'Belum ada produk', 'Cabang ini belum menambahkan produk.'));
       for (const product of filtered) list.append(productRow(product, () => mount(bar, cartBar(() => void showCart()))));
     };
-    mount(body, h('p', { class: 'ce-muted' }, branch.address), categories.length > 1 ? chips : null, list);
+    mount(body, h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, branch.address), hoursBadge(branch)), categories.length > 1 ? chips : null, list);
     if (categories.length > 1) drawChips();
     drawList();
     mount(bar, cartBar(() => void showCart()));

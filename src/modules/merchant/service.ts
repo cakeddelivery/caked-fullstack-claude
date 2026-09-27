@@ -1,11 +1,13 @@
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantProducts, merchants } from '../../db/schema.js';
+import { merchantBranches, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
+import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
+import { TERMINAL } from '../orders/service.js';
 import { requireOwnMerchant } from './access.js';
 
 const PERMISSION = 'merchant.manage.own' as const;
@@ -22,7 +24,14 @@ const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
 const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
   id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
   operating_status: row.operatingStatus, verification_status: row.verificationStatus, region_name: row.regionName, tariff_type: row.tariffType,
+  opens_at: row.opensAt, closes_at: row.closesAt,
 });
+const shapeOrderItem = (row: typeof orderItems.$inferSelect) => ({ name: row.nameSnapshot, quantity: row.quantity, unit_price: row.unitPrice, subtotal: row.subtotal });
+const shapeMerchantOrder = (row: typeof orders.$inferSelect, items: (typeof orderItems.$inferSelect)[]) => ({
+  id: row.id, order_code: row.orderCode, status: row.status, merchant_prep_status: row.merchantPrepStatus,
+  customer_name: row.customerNameSnapshot, notes: row.notes, items: items.map(shapeOrderItem), created_at: row.createdAt,
+});
+const NEXT_PREP_STATUS: Record<string, string | undefined> = { NEW: 'PREPARING', PREPARING: 'READY' };
 const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({
   id: row.id, branch_id: row.merchantBranchId, name: row.name, category: row.category, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder,
 });
@@ -73,11 +82,12 @@ export function createMerchantService(db: Database) {
       return shapeMerchant(updated!);
     },
 
-    async createBranch(principal: Principal, input: { name: string; address: string; latitude?: number | undefined; longitude?: number | undefined }, requestId: string) {
+    async createBranch(principal: Principal, input: { name: string; address: string; latitude?: number | undefined; longitude?: number | undefined; opens_at?: string | undefined; closes_at?: string | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [row] = await db.insert(merchantBranches).values({
         merchantId: merchant.id, name: input.name, address: input.address,
         ...(input.latitude !== undefined ? { latitude: String(input.latitude) } : {}), ...(input.longitude !== undefined ? { longitude: String(input.longitude) } : {}),
+        ...(input.opens_at !== undefined ? { opensAt: input.opens_at } : {}), ...(input.closes_at !== undefined ? { closesAt: input.closes_at } : {}),
       }).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.created', entityType: 'merchant_branch', entityId: row!.id, after: { name: input.name } });
       return shapeBranch(row!);
@@ -89,7 +99,7 @@ export function createMerchantService(db: Database) {
       return rows.map(shapeBranch);
     },
 
-    async updateBranch(principal: Principal, branchId: string, input: { name?: string | undefined; address?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; operating_status?: 'OPEN' | 'CLOSED' | undefined }, requestId: string) {
+    async updateBranch(principal: Principal, branchId: string, input: { name?: string | undefined; address?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; operating_status?: 'OPEN' | 'CLOSED' | undefined; opens_at?: string | null | undefined; closes_at?: string | null | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [branch] = await db.select().from(merchantBranches).where(and(eq(merchantBranches.id, branchId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
       if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
@@ -98,10 +108,51 @@ export function createMerchantService(db: Database) {
         ...(input.name ? { name: input.name } : {}), ...(input.address ? { address: input.address } : {}),
         ...(input.latitude !== undefined ? { latitude: String(input.latitude) } : {}), ...(input.longitude !== undefined ? { longitude: String(input.longitude) } : {}),
         ...(input.operating_status ? { operatingStatus: input.operating_status } : {}),
+        ...(input.opens_at !== undefined ? { opensAt: input.opens_at } : {}), ...(input.closes_at !== undefined ? { closesAt: input.closes_at } : {}),
         updatedAt: new Date(),
       }).where(eq(merchantBranches.id, branchId)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.updated', entityType: 'merchant_branch', entityId: branchId, before, after: shapeBranch(updated!) });
       return shapeBranch(updated!);
+    },
+
+    // ---- Orders (AC-MER-005): read-only fulfillment context + own prep status, nothing else ----------
+    async listOrders(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined }) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
+        .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
+          cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
+        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
+      const orderIds = rows.map((row) => row.order.id);
+      const items = orderIds.length ? await db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)) : [];
+      return pageOf(rows.map((row) => shapeMerchantOrder(row.order, items.filter((item) => item.orderId === row.order.id))), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+    },
+
+    async getOrder(principal: Principal, orderId: string) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [row] = await db.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
+        .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt)));
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+      const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+      return shapeMerchantOrder(row.order, items);
+    },
+
+    /** Forward-only, mirroring the Driver progress pattern — this never touches order.status, which stays entirely
+     * Admin/Driver's own state machine. A Merchant can only ever move their own prep marker one step at a time. */
+    async advancePrepStatus(principal: Principal, orderId: string, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      return db.transaction(async (tx) => {
+        const [row] = await tx.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
+          .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt))).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        const current = row.order.merchantPrepStatus;
+        const next = current ? NEXT_PREP_STATUS[current] : undefined;
+        if (!next) throw new AppError(422, 'PREP_STATUS_INVALID', 'Status persiapan sudah di tahap akhir atau tidak berlaku untuk order ini.', { current_status: current });
+        const [updated] = await tx.update(orders).set({ merchantPrepStatus: next, updatedAt: new Date() }).where(eq(orders.id, orderId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.order.prep_status_advanced', entityType: 'order', entityId: orderId, before: { merchant_prep_status: current }, after: { merchant_prep_status: next } });
+        const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+        return shapeMerchantOrder(updated!, items);
+      });
     },
 
     // ---- Admin: ongkir region assignment (Owner decision, 27 Sep 2026) --------------------------------

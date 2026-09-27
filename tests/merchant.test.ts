@@ -142,4 +142,19 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
     const stillNeeding = await call('GET', '/admin/merchant-branches?needs_region=true', ops.token);
     expect(stillNeeding.json().data.map((row: { id: string }) => row.id)).not.toContain(branchId);
   });
+
+  it('lets a Merchant set jam operasional on a branch, requiring opens_at and closes_at together', async () => {
+    const branches = await call('GET', '/merchant/branches', merchantA.token);
+    const branchId = branches.json().data[0].id as string;
+
+    expect((await call('PATCH', '/merchant/branches/' + branchId, merchantA.token, { opens_at: '08:00' })).statusCode).toBe(400);
+
+    const updated = await call('PATCH', '/merchant/branches/' + branchId, merchantA.token, { opens_at: '08:00', closes_at: '21:00' });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().data).toMatchObject({ opens_at: '08:00', closes_at: '21:00' });
+
+    const cleared = await call('PATCH', '/merchant/branches/' + branchId, merchantA.token, { opens_at: null, closes_at: null });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json().data).toMatchObject({ opens_at: null, closes_at: null });
+  });
 });

@@ -404,6 +404,12 @@ export const orders = pgTable('orders', {
   paymentMethod: text('payment_method').notNull(),
   paymentStatus: text('payment_status').notNull().default('PENDING'),
   assignedDriverId: uuid('assigned_driver_id').references(() => drivers.id),
+  /** Set only for Marketplace orders (source CUSTOMER_PORTAL via a merchant branch) — pickupSnapshot already carries
+   * a copy for display, but this real FK is what lets a Merchant list their own incoming orders (AC-MER-005). */
+  merchantBranchId: uuid('merchant_branch_id').references(() => merchantBranches.id),
+  /** The Merchant's own prep state (Baru/Diproses/Siap Diambil) — separate from and never gating the main order
+   * lifecycle `status` above, which Admin/Driver own. Null for non-Marketplace orders. */
+  merchantPrepStatus: text('merchant_prep_status'),
   customerNameSnapshot: text('customer_name_snapshot').notNull(),
   customerWhatsappSnapshot: text('customer_whatsapp_snapshot').notNull(),
   pickupSnapshot: jsonb('pickup_snapshot').notNull(),
@@ -436,7 +442,9 @@ export const orders = pgTable('orders', {
   index('orders_area_status_created_index').on(t.areaId, t.status, t.createdAt),
   index('orders_driver_status_index').on(t.assignedDriverId, t.status),
   index('orders_customer_created_index').on(t.customerId, t.createdAt),
+  index('orders_merchant_branch_index').on(t.merchantBranchId, t.createdAt),
   check('orders_status_valid', sql`${t.status} in (${statusList})`),
+  check('orders_merchant_prep_status_valid', sql`${t.merchantPrepStatus} is null or ${t.merchantPrepStatus} in ('NEW', 'PREPARING', 'READY')`),
   check('orders_source_valid', sql`${t.source} in ('CUSTOMER_PORTAL', 'ADMIN_INPUT', 'DRIVER_SELF_INPUT', 'WHATSAPP_DRAFT')`),
   check('orders_payment_method_valid', sql`${t.paymentMethod} in ('CASH_COD', 'BANK_TRANSFER', 'QRIS')`),
   check('orders_payment_status_valid', sql`${t.paymentStatus} in ('PENDING', 'INSTRUCTION_SENT', 'SUBMITTED', 'VERIFIED', 'FAILED', 'REFUNDED')`),
@@ -970,12 +978,18 @@ export const merchantBranches = pgTable('merchant_branches', {
    * pick a cheaper region to undercut their own customers' delivery fee. Null until an Admin sets it. */
   regionName: text('region_name'),
   tariffType: text('tariff_type'),
+  /** Weekly schedule kept simple on purpose: one daily window (HH:MM), same every day. A holiday or unplanned
+   * closure still uses operatingStatus=CLOSED above — the two are independent, matching README §3.3's distinction
+   * between "Operating Hours" and "temporary close". Null on either means no schedule is enforced (always open). */
+  opensAt: text('opens_at'),
+  closesAt: text('closes_at'),
   ...timestamps(),
 }, (t) => [
   index('merchant_branches_merchant_index').on(t.merchantId),
   check('merchant_branches_operating_valid', sql`${t.operatingStatus} in ('OPEN', 'CLOSED')`),
   check('merchant_branches_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('merchant_branches_tariff_valid', sql`${t.tariffType} is null or ${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
+  check('merchant_branches_hours_valid', sql`(${t.opensAt} is null or ${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$') and (${t.closesAt} is null or ${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')`),
 ]);
 
 /** No self-service invite flow yet (Phase 1 is single-owner) — this exists so adding one later needs no migration. */
