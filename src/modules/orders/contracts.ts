@@ -66,6 +66,7 @@ export const progressSchema = z
   });
 
 export const cancelSchema = z.object({ reason_code: z.string().regex(/^[A-Z_]{3,40}$/), note: text(500).optional() }).strict();
+export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).strict();
 export const orderListQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
 export const adminOrderListQuery = z
   .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(), driver_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })

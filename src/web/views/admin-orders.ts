@@ -41,6 +41,23 @@ function openCancel(orderId: string, code: string, onDone: () => void): void {
   }).root.querySelector('.ce-form')?.insertBefore(hint, note.root);
 }
 
+type DriverOption = { id: string; driver_code: string; full_name: string; bid_status: string };
+
+/** Manual dispatch (Owner decision, 27 Sep 2026): Admin picks one driver for an order still waiting at
+ * WAITING_ADMIN. The automatic offer/broadcast dispatch from SITEMAP_FINAL.md stays deferred; this only
+ * covers picking a single driver by hand, e.g. for orders that came in through the Customer marketplace. */
+function openAssignDriver(orderId: string, orderCode: string, onDone: () => void): void {
+  const driverField = field({ name: 'driver_id', label: 'Pilih driver', required: true, options: [] });
+  void get<DriverOption[]>('admin/drivers?status=ACTIVE&limit=100').then(({ data }) => {
+    for (const item of data) driverField.input.append(h('option', { value: item.id }, item.driver_code + ' — ' + item.full_name + (item.bid_status !== 'ON_BID' ? ' (tidak ON BID)' : '')));
+  });
+  formDialog({
+    title: 'Tugaskan driver untuk ' + orderCode, fields: [driverField], submitLabel: 'Tugaskan', successMessage: 'Driver berhasil ditugaskan.',
+    intro: 'Order akan berpindah ke status "Order diterima" atas nama driver yang dipilih.',
+    onSubmit: async () => { await post('admin/orders/' + orderId + '/assign-driver', { driver_id: driverField.value() }); onDone(); },
+  });
+}
+
 /** Corrects text fields only; prices, driver and status stay untouched. */
 function openCorrection(detail: { id: string; order_code: string; customer_name: string; pickup: { address: string }; destination: { address: string }; item_description: string | null; notes: string | null }, onDone: () => void): void {
   const name = field({ name: 'customer_name', label: 'Nama pelanggan', maxlength: 120, value: detail.customer_name, capitalize: true });
@@ -85,6 +102,7 @@ function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
         card('Pembayaran', [keyValues([['Metode', PAYMENT_LABEL[data.payment_method] ?? data.payment_method], ['Status', PAYMENT_STATUS_LABEL[data.payment_status] ?? data.payment_status]]), data.payment?.proof_file_id ? authImage(data.payment.proof_file_id, 'Bukti transfer') : null]),
         !['COMPLETED', 'CANCELLED', 'FAILED'].includes(data.status) && (app.identity.permissions.includes('orders.cancel.all') || app.identity.permissions.includes('orders.correct'))
           ? card('Tindakan admin', h('div', { class: 'ce-stack' },
+            data.status === 'WAITING_ADMIN' && app.identity.permissions.includes('orders.correct') ? button('Tugaskan driver', { icon: 'user', full: true, onClick: () => openAssignDriver(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null,
             app.identity.permissions.includes('orders.correct') ? button('Koreksi data order', { icon: 'sliders', full: true, onClick: () => openCorrection(data, () => { dialog.close(); onChanged(); }) }) : null,
             app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan order', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
           : null,

@@ -388,6 +388,29 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       });
     },
 
+    /** Minimal manual dispatch (Owner decision, 27 Sep 2026): Admin picks one driver for an order that has none yet
+     * (today, only WAITING_ADMIN orders from the Customer portal). The automatic offer/broadcast/FIFO dispatch from
+     * AGENTS.md §5.3 stays deferred; this only covers the "Admin Operasional may... Change Driver" capability. */
+    async adminAssignDriver(principal: Principal, orderId: string, driverId: string, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        if (order.status !== 'WAITING_ADMIN' || order.assignedDriverId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini sudah punya driver atau bukan status menunggu admin.', { current_status: order.status });
+        const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
+        if (!driver || driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Driver harus aktif dan terverifikasi untuk ditugaskan.');
+        if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Driver harus berstatus ON BID untuk ditugaskan order.', { bid_status: driver.bidStatus });
+        if (driver.balanceAmount < order.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver tidak cukup untuk komisi order ini.', { balance: driver.balanceAmount, required: order.commissionAmount });
+        const now = new Date();
+        const [updated] = await tx.update(orders).set({ assignedDriverId: driver.id, status: 'ASSIGNED', stateVersion: order.stateVersion + 1, updatedAt: now }).where(eq(orders.id, order.id)).returning();
+        await tx.insert(orderAssignments).values({ orderId: order.id, driverId: driver.id, mode: 'DIRECT_ASSIGN' });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.assigned', fromStatus: 'WAITING_ADMIN', toStatus: 'ASSIGNED', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { driver_id: driver.id } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.driver_assigned', entityType: 'order', entityId: order.id, before: { assigned_driver_id: null, status: 'WAITING_ADMIN' }, after: { assigned_driver_id: driver.id, status: 'ASSIGNED' } });
+        await syncDriverState(tx, driver.id);
+        return summary(updated!, null);
+      });
+    },
+
     // ---- Admin reads --------------------------------------------------------------------------------
     async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');

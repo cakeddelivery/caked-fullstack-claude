@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { adminOrderListQuery, cancelSchema, correctionSchema, orderListQuery, orderSchema, progressSchema, quoteSchema } from './contracts.js';
+import { adminOrderListQuery, assignDriverSchema, cancelSchema, correctionSchema, orderListQuery, orderSchema, progressSchema, quoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -76,6 +76,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.get('/api/v1/admin/order-cancel-reasons', async (request) => envelope(request, await service.adminCancelReasons(await authenticate(request))));
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
   app.patch('/api/v1/admin/orders/:order_id', async (request) => envelope(request, await service.adminCorrect(await authenticate(request), id(request.params), correctionSchema.parse(request.body), request.id)));
+  app.post('/api/v1/admin/orders/:order_id/assign-driver', async (request) => envelope(request, await service.adminAssignDriver(await authenticate(request), id(request.params), assignDriverSchema.parse(request.body).driver_id, request.id)));
   app.get('/api/v1/admin/orders/:order_id', async (request) => envelope(request, await service.adminDetail(await authenticate(request), id(request.params))));
 
   return service;

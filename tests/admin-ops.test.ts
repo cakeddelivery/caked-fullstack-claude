@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, orders, setupCharges } from '../src/db/schema.js';
+import { drivers, orders, serviceTypes, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -27,6 +27,20 @@ describe.skipIf(!databaseUrl)('Admin operations: order cancel/correct, dashboard
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
   }, idem())).json().data as { id: string };
+
+  // No route creates a CUSTOMER_PORTAL/WAITING_ADMIN order yet (Marketplace checkout is a later stage) — insert one
+  // directly, the same shape that checkout will eventually produce, to test manual dispatch against it now.
+  const waitingOrder = async () => {
+    const customer = await createCustomer(resources.db);
+    const [service] = await resources.db.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, 'ED_FOOD'));
+    const [row] = await resources.db.insert(orders).values({
+      orderCode: 'CED-TEST-' + Date.now() + '-' + Math.floor(Math.random() * 1000), serviceTypeId: service!.id, customerId: customer.customerId, areaId,
+      source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: 'CASH_COD', customerNameSnapshot: 'Pelanggan Uji', customerWhatsappSnapshot: customer.whatsappNumber,
+      pickupSnapshot: { address: 'Warung Bu Ani' }, destinationSnapshot: { address: 'Jl. Melati No. 1' }, deliveryFeeAmount: 10000, totalAmount: 10000, commissionPercent: '10.00', commissionAmount: 1000,
+      pricingSnapshot: {},
+    }).returning();
+    return row!;
+  };
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
@@ -73,6 +87,20 @@ describe.skipIf(!databaseUrl)('Admin operations: order cancel/correct, dashboard
     expect(stored!.totalAmount).toBe(14000);
     await call('POST', '/admin/orders/' + open.id + '/cancel', ops.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
     expect((await call('PATCH', '/admin/orders/' + open.id, ops.token, body)).statusCode).toBe(422);
+  });
+
+  it('lets Ops manually assign a driver to a WAITING_ADMIN order, and only once', async () => {
+    const waiting = await waitingOrder();
+    const idle = await createDriver(resources.db, areaId, { bidStatus: 'OFF_BID' });
+    expect((await call('POST', '/admin/orders/' + waiting.id + '/assign-driver', driver.token, { driver_id: driver.driverId })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/orders/' + waiting.id + '/assign-driver', ops.token, { driver_id: idle.driverId })).statusCode).toBe(422);
+    const assigned = await call('POST', '/admin/orders/' + waiting.id + '/assign-driver', ops.token, { driver_id: driver.driverId });
+    expect(assigned.statusCode).toBe(200);
+    expect(assigned.json().data).toMatchObject({ status: 'ASSIGNED' });
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, waiting.id));
+    expect(stored).toMatchObject({ assignedDriverId: driver.driverId, status: 'ASSIGNED' });
+    // Already assigned: cannot be assigned again through this manual path.
+    expect((await call('POST', '/admin/orders/' + waiting.id + '/assign-driver', ops.token, { driver_id: driver.driverId })).statusCode).toBe(422);
   });
 
   it('serves a dashboard limited to what the role may see', async () => {
