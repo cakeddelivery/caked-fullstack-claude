@@ -28,3 +28,7 @@ export const rewardLevelSchema = z.object({
 
 export const dailyCloseSchema = z.object({ business_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
 export const balanceListQuery = pageQuery.extend({ q: z.string().trim().max(80).optional(), negative_only: z.enum(['true', 'false']).optional() });
+
+export const merchantAdjustmentSchema = z.object({ amount: z.number().int().refine((value) => value !== 0 && Math.abs(value) <= 50_000_000), note: z.string().trim().min(5).max(300) }).strict();
+export const merchantBalanceListQuery = pageQuery.extend({ q: z.string().trim().max(80).optional() });
+export const merchantSettlementRunSchema = z.object({ week_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();

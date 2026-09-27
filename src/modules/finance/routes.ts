@@ -7,8 +7,9 @@ import { safeHash } from '../../shared/security.js';
 import { pageQuery } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { adjustmentSchema, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, rewardLevelSchema } from './contracts.js';
+import { adjustmentSchema, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema } from './contracts.js';
 import { runDailyClose } from './daily-close.js';
+import { runWeeklyMerchantSettlement } from './merchant-settlement.js';
 import { createFinanceService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -65,5 +66,25 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
     const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
     const input = dailyCloseSchema.parse(request.body ?? {});
     return envelope(request, await runDailyClose(db, { date: input.business_date, trigger: 'MANUAL', runBy: actor.user.id, requestId: request.id }));
+  });
+
+  // ---- Merchant settlement (Owner decision, 27 Sep 2026): weekly billing, balance floor -50000 ------------------
+  app.get('/api/v1/admin/finance/merchants', async (request) => paged(request, await service.listMerchantBalances(await authenticate(request), merchantBalanceListQuery.parse(request.query))));
+  app.get('/api/v1/admin/finance/merchants/:merchant_id/settlements', async (request) => paged(request, await service.merchantSettlementHistory(await authenticate(request), id(request.params, 'merchant_id'), pageQuery.parse(request.query))));
+  app.post('/api/v1/admin/finance/merchants/:merchant_id/adjustments', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = merchantAdjustmentSchema.parse(request.body);
+    const merchantId = id(request.params, 'merchant_id');
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/admin/finance/merchants/' + merchantId + '/adjustments', key: key(request), payload: input }, async () => ({
+      status: 201, body: envelope(request, await service.adjustMerchantBalance(principal, merchantId, input, request.id)),
+    }));
+    if (result.replayed) reply.header('idempotent-replayed', 'true');
+    return reply.code(result.status).send(result.body);
+  });
+  app.post('/api/v1/admin/finance/merchant-settlement', async (request) => {
+    const principal = await authenticate(request);
+    const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
+    const input = merchantSettlementRunSchema.parse(request.body ?? {});
+    return envelope(request, await runWeeklyMerchantSettlement(db, { weekStartDate: input.week_start, trigger: 'MANUAL', runBy: actor.user.id, requestId: request.id }));
   });
 }

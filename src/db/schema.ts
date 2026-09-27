@@ -976,6 +976,13 @@ export const merchants = pgTable('merchants', {
   status: text('status').notNull().default('ACTIVE'),
   verificationStatus: text('verification_status').notNull().default('PENDING'),
   areaId: uuid('area_id').notNull().references(() => areas.id),
+  // Same shape as drivers.ratingSummary: { average, count }, recomputed from the `ratings` table (subjectType
+  // MERCHANT) every time a Customer rates via the invoice portal (AC-MER: Merchant rating).
+  ratingSummary: jsonb('rating_summary'),
+  // Running amount Cak Ed owes this Merchant (net of the Rp admin fee), settled weekly — see merchant_settlements
+  // below. Owner decision, 27 Sep 2026: unlike Driver's saldo, this may go negative down to -50000 (an Admin
+  // Keuangan correction/clawback), never further.
+  balanceAmount: integer('balance_amount').notNull().default(0),
   ...timestamps(),
 }, (t) => [
   uniqueIndex('merchants_slug_unique').on(t.slug).where(sql`${t.deletedAt} is null`),
@@ -983,6 +990,7 @@ export const merchants = pgTable('merchants', {
   check('merchants_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('merchants_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('merchants_type_valid', sql`${t.merchantType} in ('FOOD', 'SHOP')`),
+  check('merchants_balance_floor_valid', sql`${t.balanceAmount} >= -50000`),
 ]);
 
 export const merchantBranches = pgTable('merchant_branches', {
@@ -1011,6 +1019,21 @@ export const merchantBranches = pgTable('merchant_branches', {
   check('merchant_branches_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('merchant_branches_tariff_valid', sql`${t.tariffType} is null or ${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
   check('merchant_branches_hours_valid', sql`(${t.opensAt} is null or ${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$') and (${t.closesAt} is null or ${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')`),
+]);
+
+/** Per-day-of-week override of merchant_branches.opensAt/closesAt (Owner decision, 27 Sep 2026). Opt-in: a branch
+ * with no rows here keeps using its single daily opensAt/closesAt exactly as before (isWithinHours falls back to
+ * that when no matching day row exists) — existing branches never need backfilling. dayOfWeek: 0=Sunday..6=Saturday. */
+export const merchantBranchHours = pgTable('merchant_branch_hours', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantBranchId: uuid('merchant_branch_id').notNull().references(() => merchantBranches.id),
+  dayOfWeek: integer('day_of_week').notNull(),
+  opensAt: text('opens_at').notNull(),
+  closesAt: text('closes_at').notNull(),
+}, (t) => [
+  uniqueIndex('merchant_branch_hours_branch_day_unique').on(t.merchantBranchId, t.dayOfWeek),
+  check('merchant_branch_hours_day_valid', sql`${t.dayOfWeek} between 0 and 6`),
+  check('merchant_branch_hours_format_valid', sql`${t.opensAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.closesAt} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
 ]);
 
 /** No self-service invite flow yet (Phase 1 is single-owner) — this exists so adding one later needs no migration. */
@@ -1103,8 +1126,11 @@ export const merchantPromos = pgTable('merchant_promos', {
 }, (t) => [
   index('merchant_promos_branch_status_index').on(t.merchantBranchId, t.status),
   check('merchant_promos_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
-  check('merchant_promos_discount_type_valid', sql`${t.discountType} in ('PERCENT', 'FIXED')`),
-  check('merchant_promos_discount_shape_valid', sql`(${t.discountType} = 'PERCENT' and ${t.discountPercent} between 1 and 100 and ${t.discountAmount} is null) or (${t.discountType} = 'FIXED' and ${t.discountAmount} > 0 and ${t.discountPercent} is null)`),
+  // FREE_ONGKIR (Owner decision, 27 Sep 2026): discountAmount is reused as the ongkir-discount nominal (never the
+  // product subtotal) — waived from the delivery fee at checkout, capped at min 1000 so a promo can't be set to a
+  // near-zero, meaningless amount.
+  check('merchant_promos_discount_type_valid', sql`${t.discountType} in ('PERCENT', 'FIXED', 'FREE_ONGKIR')`),
+  check('merchant_promos_discount_shape_valid', sql`(${t.discountType} = 'PERCENT' and ${t.discountPercent} between 1 and 100 and ${t.discountAmount} is null) or (${t.discountType} = 'FIXED' and ${t.discountAmount} > 0 and ${t.discountPercent} is null) or (${t.discountType} = 'FREE_ONGKIR' and ${t.discountAmount} >= 1000 and ${t.discountPercent} is null)`),
   check('merchant_promos_max_discount_valid', sql`${t.maxDiscountAmount} is null or ${t.maxDiscountAmount} > 0`),
   check('merchant_promos_min_subtotal_valid', sql`${t.minSubtotalAmount} >= 0`),
   check('merchant_promos_period_valid', sql`${t.startsAt} is null or ${t.endsAt} is null or ${t.startsAt} < ${t.endsAt}`),
@@ -1152,4 +1178,30 @@ export const merchantBannerSubmissions = pgTable('merchant_banner_submissions', 
   check('merchant_banner_submissions_status_valid', sql`${t.status} in ('SUBMITTED', 'APPROVED', 'REJECTED')`),
   check('merchant_banner_submissions_price_valid', sql`${t.priceAmount} >= 0`),
   check('merchant_banner_submissions_duration_valid', sql`${t.durationDays} >= 1`),
+]);
+
+// ---- Merchant settlement (Owner decision, 27 Sep 2026) -----------------------------------------------------
+// Merchant is billed weekly, not daily like Driver (README/AGENTS.md finance model): an automatic job posts one
+// AUTO row per Merchant per ISO week (Mon-Sun WIB) summarizing that week's COMPLETED Marketplace orders, adding
+// the net amount to merchants.balanceAmount. Admin Keuangan can also post a MANUAL_ADJUSTMENT row (e.g. marking a
+// balance paid out, or a correction) — both kinds share this one table so the running balance has one audit trail.
+export const merchantSettlements = pgTable('merchant_settlements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantId: uuid('merchant_id').notNull().references(() => merchants.id),
+  kind: text('kind').notNull().default('AUTO'),
+  periodStart: time('period_start'),
+  periodEnd: time('period_end'),
+  orderCount: integer('order_count').notNull().default(0),
+  grossSales: integer('gross_sales').notNull().default(0),
+  adminFeeTotal: integer('admin_fee_total').notNull().default(0),
+  netAmount: integer('net_amount').notNull(),
+  balanceBefore: integer('balance_before').notNull(),
+  balanceAfter: integer('balance_after').notNull(),
+  note: text('note'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('merchant_settlements_merchant_period_unique').on(t.merchantId, t.periodStart).where(sql`${t.kind} = 'AUTO'`),
+  index('merchant_settlements_merchant_index').on(t.merchantId, t.createdAt),
+  check('merchant_settlements_kind_valid', sql`${t.kind} in ('AUTO', 'MANUAL_ADJUSTMENT')`),
 ]);

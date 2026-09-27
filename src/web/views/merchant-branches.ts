@@ -1,11 +1,48 @@
 import type { AppContext } from '../session.js';
-import { ApiError, get, patch, post } from '../ui/api.js';
-import { badge, button, emptyState, errorState, field, formDialog, skeleton, type Field } from '../ui/components.js';
+import { ApiError, get, patch, post, put } from '../ui/api.js';
+import { badge, button, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 
 type Branch = { id: string; name: string; address: string; latitude: number | null; longitude: number | null; operating_status: 'OPEN' | 'CLOSED'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED'; opens_at: string | null; closes_at: string | null };
+type DayHours = { day_of_week: number; opens_at: string; closes_at: string };
+const DAY_LABEL = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 
 const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
+
+/** Owner decision, 27 Sep 2026: an opt-in per-day-of-week override of the branch's single daily schedule above —
+ * a day left unchecked here just keeps using that single opens_at/closes_at, exactly as before. */
+function openWeeklyHours(branch: Branch, onSaved: () => void): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(2));
+  const submit = button('Simpan jadwal', { variant: 'primary', icon: 'check', full: true });
+  const dialog = openDialog({ title: 'Jadwal Mingguan · ' + branch.name, variant: 'sheet', body, footer: submit });
+  const rows: { checkbox: HTMLInputElement; opens: Field; closes: Field }[] = [];
+
+  void get<DayHours[]>('merchant/branches/' + branch.id + '/hours').then(({ data }) => {
+    const byDay = new Map(data.map((row) => [row.day_of_week, row]));
+    mount(body,
+      h('p', { class: 'ce-muted' }, 'Centang hari yang jamnya berbeda dari jadwal harian di atas (' + (branch.opens_at ?? '—') + '–' + (branch.closes_at ?? '—') + '). Hari yang tidak dicentang tetap memakai jadwal harian itu.'),
+      DAY_LABEL.map((label, day) => {
+        const existing = byDay.get(day);
+        const checkbox = h('input', { type: 'checkbox', checked: Boolean(existing) });
+        const opens = field({ name: 'opens_' + day, label: 'Buka', type: 'time', value: existing?.opens_at ?? '08:00' });
+        const closes = field({ name: 'closes_' + day, label: 'Tutup', type: 'time', value: existing?.closes_at ?? '20:00' });
+        opens.root.hidden = closes.root.hidden = !existing;
+        checkbox.addEventListener('change', () => { opens.root.hidden = closes.root.hidden = !checkbox.checked; });
+        rows.push({ checkbox, opens, closes });
+        return h('div', { class: 'ce-list-item' }, h('label', { class: 'ce-qty-stepper' }, checkbox, h('span', null, label)), h('div', { class: 'ce-row' }, opens.root, closes.root));
+      }));
+  }, (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Jadwal tidak dapat dimuat.')));
+
+  submit.addEventListener('click', () => {
+    void withBusy(submit, async () => {
+      const hours = rows.map((row, day) => ({ checked: row.checkbox.checked, day_of_week: day, opens_at: row.opens.value(), closes_at: row.closes.value() })).filter((row) => row.checked);
+      await put('merchant/branches/' + branch.id + '/hours', { hours: hours.map(({ day_of_week, opens_at, closes_at }) => ({ day_of_week, opens_at, closes_at })) });
+      toast('Jadwal mingguan disimpan.', 'success');
+      dialog.close();
+      onSaved();
+    });
+  });
+}
 
 function openBranch(branch: Branch | null, onSaved: () => void): void {
   const name = field({ name: 'name', label: 'Nama cabang', required: true, maxlength: 120, value: branch?.name ?? '', capitalize: true });
@@ -40,7 +77,9 @@ export function renderMerchantBranches(host: HTMLElement, _app: AppContext): voi
       const list = h('div', { class: 'ce-list' },
         data.length ? data.map((row) => h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, row.address), row.opens_at && row.closes_at ? h('small', null, 'Jam buka: ' + row.opens_at + '–' + row.closes_at) : null),
-          h('div', { class: 'ce-row' }, badge(row.operating_status === 'OPEN' ? 'Buka' : 'Tutup sementara', row.operating_status === 'OPEN' ? 'success' : 'neutral'), button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openBranch(row, load) })),
+          h('div', { class: 'ce-row' }, badge(row.operating_status === 'OPEN' ? 'Buka' : 'Tutup sementara', row.operating_status === 'OPEN' ? 'success' : 'neutral'),
+            button('Jadwal', { size: 'sm', icon: 'history', onClick: () => openWeeklyHours(row, load) }),
+            button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openBranch(row, load) })),
         )) : emptyState('pin', 'Belum ada cabang', 'Tambah cabang pertama supaya bisa mulai isi produk.'));
       mount(host, h('div', { class: 'ce-stack' },
         h('h1', { class: 'ce-page-title' }, 'Cabang'),

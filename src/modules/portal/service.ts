@@ -2,7 +2,7 @@ import { and, avg, count, eq, gt, isNull } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { drivers, driverVehicles, fileAssets, invoiceItems, invoices, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
+import { drivers, driverVehicles, fileAssets, invoiceItems, invoices, merchantBranches, merchants, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashToken } from '../../shared/security.js';
@@ -37,6 +37,10 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName, whatsapp: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
       const [vehicle] = order.assignedDriverId ? await db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : [];
       const [rated] = await db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER')));
+      const [merchant] = order.merchantBranchId
+        ? await db.select({ id: merchants.id, name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId))
+        : [];
+      const [merchantRated] = merchant ? await db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'MERCHANT'))) : [];
       const reward = await customerRewardSummary(db, order.customerId);
       const [unread] = await db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt)));
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
@@ -49,6 +53,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
         events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null },
+        merchant: merchant ? { name: merchant.name, rating: { can_rate: order.status === 'COMPLETED' && !merchantRated, score: merchantRated?.score ?? null } } : null,
       };
     },
 
@@ -92,6 +97,24 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         const [stats] = await tx.select({ average: avg(ratings.score), total: count() }).from(ratings).where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.subjectId, order.assignedDriverId!), eq(ratings.visibility, 'VISIBLE')));
         await tx.update(drivers).set({ ratingSummary: { average: Number(Number(stats?.average ?? 0).toFixed(2)), count: Number(stats?.total ?? 0) }, updatedAt: new Date() }).where(eq(drivers.id, order.assignedDriverId!));
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'rating.submitted', entityType: 'rating', entityId: created.id, after: { order_id: order.id, score: input.score } });
+        return { score: input.score };
+      });
+    },
+
+    /** Customer rates the Merchant (not the Driver) on the same invoice page — a distinct rating row and a
+     * distinct ratingSummary column on `merchants`, gated the same way: only after COMPLETED, once per order. */
+    async rateMerchant(token: string, input: { score: number; review?: string | undefined }, requestId: string) {
+      const order = await resolve(token);
+      if (order.status !== 'COMPLETED' || !order.merchantBranchId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rating dapat diberikan setelah pesanan selesai.', { current_status: order.status });
+      const [branch] = await db.select({ merchantId: merchantBranches.merchantId }).from(merchantBranches).where(eq(merchantBranches.id, order.merchantBranchId));
+      if (!branch) throw new AppError(404, 'NOT_FOUND', 'Merchant tidak ditemukan.');
+      return db.transaction(async (tx) => {
+        const [created] = await tx.insert(ratings).values({ orderId: order.id, subjectType: 'MERCHANT', subjectId: branch.merchantId, raterType: 'CUSTOMER', raterId: order.customerId, score: input.score, review: input.review ?? null })
+          .onConflictDoNothing().returning({ id: ratings.id });
+        if (!created) throw new AppError(409, 'RATING_ALREADY_SUBMITTED', 'Anda sudah memberi rating untuk pesanan ini.');
+        const [stats] = await tx.select({ average: avg(ratings.score), total: count() }).from(ratings).where(and(eq(ratings.subjectType, 'MERCHANT'), eq(ratings.subjectId, branch.merchantId), eq(ratings.visibility, 'VISIBLE')));
+        await tx.update(merchants).set({ ratingSummary: { average: Number(Number(stats?.average ?? 0).toFixed(2)), count: Number(stats?.total ?? 0) }, updatedAt: new Date() }).where(eq(merchants.id, branch.merchantId));
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'rating.submitted', entityType: 'rating', entityId: created.id, after: { order_id: order.id, subject: 'MERCHANT', score: input.score } });
         return { score: input.score };
       });
     },

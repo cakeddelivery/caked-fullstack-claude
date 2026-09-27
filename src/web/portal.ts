@@ -17,6 +17,7 @@ type View = {
   events: { status: string | null; occurred_at: string }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
   rating: { can_rate: boolean; score: number | null };
+  merchant: { name: string; rating: { can_rate: boolean; score: number | null } } | null;
 };
 
 const root = document.querySelector<HTMLElement>('#portal');
@@ -133,9 +134,9 @@ function rewardCard(view: View): HTMLElement | null {
     ));
 }
 
-function ratingCard(view: View): HTMLElement | null {
-  if (view.rating.score !== null) return card('Penilaian Anda', h('p', null, '★'.repeat(view.rating.score) + '☆'.repeat(5 - view.rating.score) + ' · terima kasih atas penilaiannya.'), { collapsible: true });
-  if (!view.rating.can_rate) return null;
+function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boolean; score: number | null }): HTMLElement | null {
+  if (rating.score !== null) return card('Penilaian Anda', h('p', null, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score) + ' · terima kasih atas penilaiannya.'), { collapsible: true });
+  if (!rating.can_rate) return null;
   let score = 0;
   const stars = h('div', { class: 'ce-stars', role: 'radiogroup', 'aria-label': 'Beri bintang' });
   const review = h('textarea', { class: 'ce-review', rows: 3, maxlength: 500, placeholder: 'Tulis ulasan singkat (opsional)', 'aria-label': 'Ulasan' });
@@ -145,10 +146,12 @@ function ratingCard(view: View): HTMLElement | null {
   const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); } }, icon('star', { size: 28, filled: value <= score }))));
   draw();
   submit.addEventListener('click', () => {
-    void withBusy(submit, async () => { await post(api('/rating'), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}) }, { anonymous: true }); toast('Terima kasih atas penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
+    void withBusy(submit, async () => { await post(api(endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}) }, { anonymous: true }); toast('Terima kasih atas penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
   });
-  return card('Beri penilaian driver', [stars, review, submit], { collapsible: true, open: true });
+  return card(title, [stars, review, submit], { collapsible: true, open: true });
 }
+const ratingCard = (view: View): HTMLElement | null => ratingFormCard('Beri penilaian driver', '/rating', view.rating);
+const merchantRatingCard = (view: View): HTMLElement | null => (view.merchant ? ratingFormCard('Beri penilaian ' + view.merchant.name, '/rating/merchant', view.merchant.rating) : null);
 
 /** Where to send the money for transfer orders that are not verified yet. */
 function transferCard(view: View): HTMLElement | null {
@@ -258,6 +261,7 @@ function render(view: View): void {
     transferCard(view),
     rewardCard(view),
     ratingCard(view),
+    merchantRatingCard(view),
     h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/riwayat' }, 'Lihat Riwayat Pesanan Saya'),
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);

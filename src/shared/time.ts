@@ -14,6 +14,12 @@ export const jakartaHourMinute = (value: Date = new Date()): [number, number] =>
 /** The business date immediately before the given one (Jakarta has no daylight saving, so 24h back is always safe). */
 export const previousBusinessDate = (date: string): string => businessDate(new Date(new Date(date + 'T00:00:00+07:00').getTime() - 60 * 1000));
 
+/** 0=Sunday..6=Saturday, in Asia/Jakarta — for per-day-of-week schedules (e.g. merchant_branch_hours). */
+export function jakartaDayOfWeek(value: Date = new Date()): number {
+  const weekday = new Intl.DateTimeFormat('en-US', { timeZone: TIME_ZONE, weekday: 'short' }).format(value);
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday);
+}
+
 /** True when `now` (Asia/Jakarta) falls within [opensAt, closesAt), handling an overnight window (e.g. opens 18:00,
  * closes 02:00). Either bound unset means no schedule is enforced — always "open" for that purpose. */
 export function isWithinHours(opensAt: string | null | undefined, closesAt: string | null | undefined, now: Date = new Date()): boolean {

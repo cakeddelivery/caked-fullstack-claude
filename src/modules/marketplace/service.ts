@@ -1,14 +1,28 @@
 import { and, asc, eq, ilike, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, setupCharges } from '../../db/schema.js';
+import { merchantBranches, merchantBranchHours, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
-import { isWithinHours } from '../../shared/time.js';
+import { isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
+
+type HoursOverride = { opensAt: string; closesAt: string };
+/** Looks up today's per-day-of-week override for one or more branches (Owner decision, 27 Sep 2026); a branch with
+ * no matching row keeps using its own single opensAt/closesAt, so existing branches need no backfill. */
+async function todaysHoursOverrides(db: Database, branchIds: string[]): Promise<Map<string, HoursOverride>> {
+  if (!branchIds.length) return new Map();
+  const rows = await db.select({ branchId: merchantBranchHours.merchantBranchId, opensAt: merchantBranchHours.opensAt, closesAt: merchantBranchHours.closesAt })
+    .from(merchantBranchHours).where(and(inArray(merchantBranchHours.merchantBranchId, branchIds), eq(merchantBranchHours.dayOfWeek, jakartaDayOfWeek())));
+  return new Map(rows.map((row) => [row.branchId, { opensAt: row.opensAt, closesAt: row.closesAt }]));
+}
 
 const shapeMerchant = (row: typeof merchants.$inferSelect) => ({ id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, area_id: row.areaId });
-const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
-  id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
-  opens_at: row.opensAt, closes_at: row.closesAt, is_open_now: isWithinHours(row.opensAt, row.closesAt),
-});
+const shapeBranch = (row: typeof merchantBranches.$inferSelect, override?: HoursOverride | undefined) => {
+  const opensAt = override?.opensAt ?? row.opensAt;
+  const closesAt = override?.closesAt ?? row.closesAt;
+  return {
+    id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
+    opens_at: opensAt, closes_at: closesAt, is_open_now: isWithinHours(opensAt, closesAt),
+  };
+};
 const shapeChoice = (row: typeof merchantProductOptionChoices.$inferSelect) => ({ id: row.id, name: row.name, price_delta: row.priceDelta });
 const shapeGroup = (row: typeof merchantProductOptionGroups.$inferSelect, choices: (typeof merchantProductOptionChoices.$inferSelect)[]) => ({
   id: row.id, name: row.name, selection_type: row.selectionType, required: row.required, choices: choices.map(shapeChoice),
@@ -35,7 +49,9 @@ export function createMarketplaceService(db: Database) {
       if (!merchant) throw new AppError(404, 'NOT_FOUND', 'Merchant tidak ditemukan.');
       const rows = await db.select().from(merchantBranches).where(and(eq(merchantBranches.merchantId, merchantId), isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN')))
         .orderBy(asc(merchantBranches.createdAt)).limit(100);
-      return { merchant: shapeMerchant(merchant), branches: rows.filter((row) => row.regionName).map(shapeBranch) };
+      const ready = rows.filter((row) => row.regionName);
+      const overrides = await todaysHoursOverrides(db, ready.map((row) => row.id));
+      return { merchant: shapeMerchant(merchant), branches: ready.map((row) => shapeBranch(row, overrides.get(row.id))) };
     },
 
     async listProducts(branchId: string) {
@@ -46,8 +62,9 @@ export function createMarketplaceService(db: Database) {
       const groups = productIds.length ? await db.select().from(merchantProductOptionGroups).where(and(inArray(merchantProductOptionGroups.merchantProductId, productIds), isNull(merchantProductOptionGroups.deletedAt))).orderBy(asc(merchantProductOptionGroups.sortOrder)) : [];
       const groupIds = groups.map((group) => group.id);
       const choices = groupIds.length ? await db.select().from(merchantProductOptionChoices).where(and(inArray(merchantProductOptionChoices.optionGroupId, groupIds), eq(merchantProductOptionChoices.status, 'ACTIVE'))).orderBy(asc(merchantProductOptionChoices.sortOrder)) : [];
+      const overrides = await todaysHoursOverrides(db, [branchId]);
       return {
-        merchant: shapeMerchant(row.merchant), branch: shapeBranch(row.branch),
+        merchant: shapeMerchant(row.merchant), branch: shapeBranch(row.branch, overrides.get(branchId)),
         products: products.map((product) => shapeProduct(product, groups.filter((group) => group.merchantProductId === product.id).map((group) => shapeGroup(group, choices.filter((choice) => choice.optionGroupId === group.id))))),
       };
     },

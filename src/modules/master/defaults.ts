@@ -51,6 +51,9 @@ export const CANCEL_REASON_DEFAULTS = [
   { code: 'MERCHANT_CLOSED', label: 'Toko atau merchant tutup', feePercent: 0, sortOrder: 4 },
   { code: 'VEHICLE_ISSUE', label: 'Kendala kendaraan driver', feePercent: 0, sortOrder: 5 },
   { code: 'OTHER', label: 'Alasan lain (wajib dijelaskan)', feePercent: 0, sortOrder: 6 },
+  // Owner decision, 27 Sep 2026: Merchant menolak order Marketplace langsung membatalkan order (bukan
+  // dikembalikan ke Admin) — tanpa biaya, karena bukan kesalahan Customer atau Driver.
+  { code: 'MERCHANT_REJECTED', label: 'Ditolak Merchant', feePercent: 0, allowedActors: 'MERCHANT', sortOrder: 7 },
 ] as const;
 
 /** Idempotent: creates whatever is missing and never overwrites what an admin has edited. */

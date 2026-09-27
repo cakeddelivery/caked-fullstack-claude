@@ -25,6 +25,7 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
     return envelope(request, await service.claim(token.parse(request.params).token, request.id));
   });
   app.post('/api/v1/public/orders/:token/rating', limit, async (request) => envelope(request, await service.rate(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));
+  app.post('/api/v1/public/orders/:token/rating/merchant', limit, async (request) => envelope(request, await service.rateMerchant(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));
   app.post('/api/v1/public/orders/:token/location', limit, async (request) => envelope(request, await service.shareLocation(token.parse(request.params).token, locationSchema.parse(request.body), request.id)));
   return service;
 }

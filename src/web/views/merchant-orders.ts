@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, keyValues, openDialog, skeleton, withBusy } from '../ui/components.js';
+import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -17,6 +17,24 @@ function itemsSummary(items: OrderItem[]): string {
   return items.map((item) => item.quantity + '× ' + item.name).join(', ');
 }
 
+/** Owner decision, 27 Sep 2026: rejecting an incoming order cancels it outright (never sent back to Admin), with
+ * no fee — the Merchant must give Admin a reason, which becomes the order's cancellation note. */
+function openReject(order: Order, onChanged: () => void): void {
+  const reason = field({ name: 'reason', label: 'Alasan penolakan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Dikirim ke Admin sebagai catatan pembatalan.' });
+  const submit = button('Tolak order', { variant: 'danger', icon: 'cross', full: true });
+  const dialog = openDialog({ title: 'Tolak ' + order.order_code, body: [h('p', { class: 'ce-muted' }, 'Order akan langsung dibatalkan tanpa biaya untuk Customer.'), reason.root], footer: submit });
+  submit.addEventListener('click', () => {
+    reason.setError(null);
+    if (reason.value().trim().length < 3) { reason.setError('Tulis alasan penolakan (minimal 3 karakter).'); reason.input.focus(); return; }
+    void withBusy(submit, async () => {
+      await post('merchant/orders/' + order.id + '/reject', { reason: reason.value() });
+      toast('Order ditolak dan dibatalkan.', 'success');
+      dialog.close();
+      onChanged();
+    });
+  });
+}
+
 function openOrder(order: Order, onChanged: () => void): void {
   const body = h('div', { class: 'ce-stack' });
   const dialog = openDialog({ title: order.order_code, body });
@@ -26,6 +44,7 @@ function openOrder(order: Order, onChanged: () => void): void {
   advanceBtn?.addEventListener('click', () => {
     void withBusy(advanceBtn, async () => { await post('merchant/orders/' + order.id + '/advance', {}); dialog.close(); onChanged(); });
   });
+  const rejectBtn = !terminal ? button('Tolak order', { variant: 'danger', icon: 'cross', full: true, onClick: () => { openReject(order, () => { dialog.close(); onChanged(); }); } }) : null;
   mount(body,
     h('div', { class: 'ce-badges' },
       badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'),
@@ -36,7 +55,7 @@ function openOrder(order: Order, onChanged: () => void): void {
     card('Item', h('div', { class: 'ce-list' }, order.items.map((item) => h('article', { class: 'ce-list-item' },
       h('div', null, h('strong', null, item.name), h('small', null, item.quantity + ' × ' + rupiah(item.unit_price))),
       h('strong', { class: 'ce-money' }, rupiah(item.subtotal)))))),
-    advanceBtn);
+    advanceBtn, rejectBtn);
 }
 
 export function renderMerchantOrders(host: HTMLElement, _app: AppContext): void {

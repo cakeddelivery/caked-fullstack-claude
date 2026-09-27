@@ -4,7 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -12,7 +12,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import { hashToken, normalizeWhatsapp, sealValue } from '../../shared/security.js';
-import { businessDate, isWithinHours } from '../../shared/time.js';
+import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { syncDriverState } from '../drivers/operations.js';
@@ -42,6 +42,33 @@ const toQuoteInput = (input: QuoteRequest, originRegion?: string | undefined): Q
 });
 
 export type OrderService = ReturnType<typeof createOrderService>;
+
+/** Shared by driver, admin, and Merchant-reject cancellation so all three apply the same reasons, fee and side
+ * effects. Merchant rejection always carries fee 0 (never the Customer's or Driver's fault) — enforced by only
+ * ever calling this with the MERCHANT_REJECTED reason (feePercent 0), never by a special-case here. */
+export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT'; actorId: string }, requestId: string) {
+  if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
+  const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
+  if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
+  if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);
+  const fee = Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
+  const now = new Date();
+  const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee }).where(eq(orders.id, order.id)).returning();
+  const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
+  if (invoice) {
+    if (fee > 0) {
+      await tx.delete(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id));
+      await tx.insert(invoiceItems).values({ invoiceId: invoice.id, kind: 'CANCELLATION_FEE', label: 'Biaya pembatalan (' + reason.label + ')', amount: fee, sortOrder: 0 });
+      await tx.update(invoices).set({ status: 'FINAL', totalAmount: fee, finalizedAt: now, updatedAt: now }).where(eq(invoices.id, invoice.id));
+    } else await tx.update(invoices).set({ status: 'VOID', updatedAt: now }).where(eq(invoices.id, invoice.id));
+  }
+  await tx.update(orderAssignments).set({ status: 'ENDED', endedAt: now }).where(and(eq(orderAssignments.orderId, order.id), eq(orderAssignments.status, 'ACTIVE')));
+  await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee } });
+  await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
+  await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
+  if (order.assignedDriverId) await syncDriverState(tx, order.assignedDriverId);
+  return updated!;
+}
 
 export function createOrderService(db: Database, storage: FileStorage, config: Config) {
   const money = (value: number) => value;
@@ -120,7 +147,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   /** Automatic promo, never a code the Customer types in (Owner decision, 27 Sep 2026). When several active promos
    * qualify, the one giving the biggest discount wins — no priority field to configure, kept deliberately simple.
    * A promo scoped to specific products only discounts the subtotal of the matching lines, never the whole cart. */
-  async function findBestPromo(store: Store, branchId: string, productLines: { product: { id: string }; amount: number }[]) {
+  async function findBestPromo(store: Store, branchId: string, productLines: { product: { id: string }; amount: number }[], deliveryFee: number) {
     const now = new Date();
     const candidates = await store.select().from(merchantPromos).where(and(eq(merchantPromos.merchantBranchId, branchId), eq(merchantPromos.status, 'ACTIVE'), isNull(merchantPromos.deletedAt)));
     let best: { promo: typeof merchantPromos.$inferSelect; discount: number } | null = null;
@@ -131,12 +158,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const qualifyingLines = productIds && productIds.length ? productLines.filter((line) => productIds.includes(line.product.id)) : productLines;
       const qualifyingSubtotal = qualifyingLines.reduce((sum, line) => sum + line.amount, 0);
       if (qualifyingSubtotal <= 0 || qualifyingSubtotal < promo.minSubtotalAmount) continue;
+      // FREE_ONGKIR (Owner decision, 27 Sep 2026) waives the delivery fee, never the product subtotal — capped at
+      // whatever the delivery fee actually is, so a Rp20.000 free-ongkir promo never discounts more than that.
       const discount = promo.discountType === 'PERCENT'
         ? Math.min(promo.maxDiscountAmount ?? Infinity, Math.round(qualifyingSubtotal * (promo.discountPercent! / 100)))
+        : promo.discountType === 'FREE_ONGKIR' ? Math.min(promo.discountAmount!, deliveryFee)
         : Math.min(promo.discountAmount!, qualifyingSubtotal);
       if (discount > 0 && (!best || discount > best.discount)) best = { promo, discount };
     }
     return best;
+  }
+
+  /** Today's per-day-of-week override (Owner decision, 27 Sep 2026), falling back to the branch's own single daily
+   * opensAt/closesAt when no row exists for today — existing branches keep working with zero migration needed. */
+  async function effectiveHours(store: Store, branch: { id: string; opensAt: string | null; closesAt: string | null }): Promise<[string | null, string | null]> {
+    const [override] = await store.select({ opensAt: merchantBranchHours.opensAt, closesAt: merchantBranchHours.closesAt }).from(merchantBranchHours)
+      .where(and(eq(merchantBranchHours.merchantBranchId, branch.id), eq(merchantBranchHours.dayOfWeek, jakartaDayOfWeek())));
+    return override ? [override.opensAt, override.closesAt] : [branch.opensAt, branch.closesAt];
   }
 
   /** A branch only becomes orderable once an Admin has assigned its ongkir region (§8.1 access control note in
@@ -150,6 +188,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   const marketplaceServiceCode = (merchantType: string): 'ED_FOOD' | 'ED_SHOP' => (merchantType === 'FOOD' ? 'ED_FOOD' : 'ED_SHOP');
+  const promoLineLabel = (promo: typeof merchantPromos.$inferSelect): string => (promo.discountType === 'FREE_ONGKIR' ? 'Gratis ongkir: ' + promo.name : 'Diskon ' + promo.name);
 
   /** Ongkir Marketplace (Owner decision, 27 Sep 2026): dihitung murni dari region tujuan (pelanggan), bukan dari
    * kombinasi rute asal-tujuan seperti order Driver Self-Input — order Marketplace cuma 1 jemput + 1 antar, tidak
@@ -163,30 +202,6 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return quote;
   }
 
-  /** Shared by driver and admin cancellation so both apply the same reasons, fee and side effects. */
-  async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined }, by: { type: 'DRIVER' | 'ADMIN'; actorId: string }, requestId: string) {
-    if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
-    const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
-    if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
-    if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);
-    const fee = Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
-    const now = new Date();
-    const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee }).where(eq(orders.id, order.id)).returning();
-    const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
-    if (invoice) {
-      if (fee > 0) {
-        await tx.delete(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id));
-        await tx.insert(invoiceItems).values({ invoiceId: invoice.id, kind: 'CANCELLATION_FEE', label: 'Biaya pembatalan (' + reason.label + ')', amount: fee, sortOrder: 0 });
-        await tx.update(invoices).set({ status: 'FINAL', totalAmount: fee, finalizedAt: now, updatedAt: now }).where(eq(invoices.id, invoice.id));
-      } else await tx.update(invoices).set({ status: 'VOID', updatedAt: now }).where(eq(invoices.id, invoice.id));
-    }
-    await tx.update(orderAssignments).set({ status: 'ENDED', endedAt: now }).where(and(eq(orderAssignments.orderId, order.id), eq(orderAssignments.status, 'ACTIVE')));
-    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee } });
-    await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
-    await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
-    if (order.assignedDriverId) await syncDriverState(tx, order.assignedDriverId);
-    return updated!;
-  }
 
   const ownOrder = async (store: Store, orderId: string, driverId: string, lock = false) => {
     const query = store.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.assignedDriverId, driverId), isNull(orders.deletedAt)));
@@ -347,9 +362,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const productLines = await priceMerchantItems(db, branch.id, input.items);
       const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
       const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
-      const best = await findBestPromo(db, branch.id, productLines);
+      const best = await findBestPromo(db, branch.id, productLines, quote.deliveryFee);
       const promoDiscount = best?.discount ?? 0;
-      const lines = [...quote.lines, ...productLines, ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: 'Diskon ' + best!.promo.name, amount: promoDiscount }] : [])];
+      const lines = [...quote.lines, ...productLines, ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : [])];
       return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines };
     },
 
@@ -361,11 +376,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const { branch, merchant } = await loadMarketplaceBranch(tx, input.merchant_branch_id);
         // The manual OPEN/CLOSED toggle (checked inside loadMarketplaceBranch) is for holidays/unplanned closures;
         // a scheduled window is independent of it and only blocks the final commit, never browsing or the quote.
-        if (!isWithinHours(branch.opensAt, branch.closesAt)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini sedang di luar jam operasional.', { opens_at: branch.opensAt, closes_at: branch.closesAt });
+        const [opensAt, closesAt] = await effectiveHours(tx, branch);
+        if (!isWithinHours(opensAt, closesAt)) throw new AppError(422, 'BRANCH_CLOSED', 'Cabang ini sedang di luar jam operasional.', { opens_at: opensAt, closes_at: closesAt });
         const productLines = await priceMerchantItems(tx, branch.id, input.items);
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
         const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
-        const best = await findBestPromo(tx, branch.id, productLines);
+        const best = await findBestPromo(tx, branch.id, productLines, quote.deliveryFee);
         const promoDiscount = best?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount;
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
@@ -394,7 +410,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
         await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
-        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: 'Diskon ' + best!.promo.name, amount: promoDiscount }] : [])];
+        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: promoLineLabel(best!.promo), amount: promoDiscount }] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: branch.id } });

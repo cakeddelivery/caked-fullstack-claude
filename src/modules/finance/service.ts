@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, ilike, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, drivers, fileAssets, orders, users } from '../../db/schema.js';
+import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, drivers, fileAssets, merchants, merchantSettlements, orders, users } from '../../db/schema.js';
 import { findActiveSaldoAccount, postAccountEntry } from './accounts.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -191,6 +191,50 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         const entry = await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: input.amount, businessDate: businessDate(), description: 'Penyesuaian: ' + input.reason, createdBy: actor.user.id, metadata: { reason: input.reason } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.balance.adjusted', entityType: 'driver', entityId: driverId, after: { amount: input.amount, reason: input.reason } });
         return entryView(entry!);
+      });
+    },
+
+    // ---- Merchant settlement (Owner decision, 27 Sep 2026): weekly, not daily like Driver; balance may go
+    // negative down to -50000 (never further) as an Admin Keuangan correction/clawback. ---------------------------
+    async listMerchantBalances(principal: Principal, query: { limit: number; cursor?: string | undefined; q?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
+      const rows = await db.select({ id: merchants.id, name: merchants.name, balance_amount: merchants.balanceAmount }).from(merchants)
+        .where(and(isNull(merchants.deletedAt), term ? ilike(merchants.name, term) : undefined, cursor ? or(lt(merchants.name, cursor.id), and(eq(merchants.name, cursor.id), lt(merchants.id, cursor.id))) : undefined))
+        .orderBy(desc(merchants.name), desc(merchants.id)).limit(query.limit + 1);
+      return pageOf(rows, query.limit, (row) => ({ t: '', id: row.name }));
+    },
+
+    async merchantSettlementHistory(principal: Principal, merchantId: string, query: Page) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(merchantSettlements)
+        .where(and(eq(merchantSettlements.merchantId, merchantId), cursor ? or(lt(merchantSettlements.createdAt, new Date(cursor.t)), and(eq(merchantSettlements.createdAt, new Date(cursor.t)), lt(merchantSettlements.id, cursor.id))) : undefined))
+        .orderBy(desc(merchantSettlements.createdAt), desc(merchantSettlements.id)).limit(query.limit + 1);
+      return pageOf(rows.map((row) => ({
+        id: row.id, kind: row.kind, period_start: row.periodStart, period_end: row.periodEnd, order_count: row.orderCount,
+        gross_sales: row.grossSales, admin_fee_total: row.adminFeeTotal, net_amount: row.netAmount,
+        balance_before: row.balanceBefore, balance_after: row.balanceAfter, note: row.note, created_at: row.createdAt,
+      })), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+    },
+
+    /** Mirrors Driver's negative-saldo correction (postEntry/adjust above), but the floor is -50000, not 0 — Owner
+     * decision, since Merchant is billed weekly rather than blocked from new orders on any negative balance. */
+    async adjustMerchantBalance(principal: Principal, merchantId: string, input: { amount: number; note: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const [merchant] = await tx.select({ id: merchants.id, balanceAmount: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId)).for('update');
+        if (!merchant) throw new AppError(404, 'NOT_FOUND', 'Merchant tidak ditemukan.');
+        const balanceAfter = merchant.balanceAmount + input.amount;
+        if (balanceAfter < -50000) throw new AppError(422, 'BALANCE_FLOOR_EXCEEDED', 'Saldo Merchant tidak boleh minus lebih dari Rp50.000.', { balance_after: balanceAfter });
+        const [row] = await tx.insert(merchantSettlements).values({
+          merchantId, kind: 'MANUAL_ADJUSTMENT', orderCount: 0, grossSales: 0, adminFeeTotal: 0, netAmount: input.amount,
+          balanceBefore: merchant.balanceAmount, balanceAfter, note: input.note, createdBy: actor.user.id,
+        }).returning();
+        await tx.update(merchants).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(merchants.id, merchantId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.merchant_balance.adjusted', entityType: 'merchant', entityId: merchantId, before: { balance: merchant.balanceAmount }, after: { balance: balanceAfter, amount: input.amount, note: input.note } });
+        return { id: row!.id, balance_before: merchant.balanceAmount, balance_after: balanceAfter };
       });
     },
 

@@ -2,11 +2,15 @@ import type { AppContext } from '../session.js';
 import { ApiError, get, patch, post } from '../ui/api.js';
 import { badge, button, card, errorState, field, formDialog, keyValues, skeleton, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { rupiah } from '../ui/format.js';
+import { dateTime, rupiah } from '../ui/format.js';
 
 type Area = { id: string; name: string; status: string };
-type Profile = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; contact_reference: string | null; status: 'ACTIVE' | 'INACTIVE'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED'; area_id: string };
+type Profile = {
+  id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; contact_reference: string | null; status: 'ACTIVE' | 'INACTIVE'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED'; area_id: string;
+  rating_summary: { average: number; count: number }; balance_amount: number;
+};
 type FinanceSummary = { days: number; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number };
+type SettlementEntry = { id: string; kind: 'AUTO' | 'MANUAL_ADJUSTMENT'; period_start: string | null; period_end: string | null; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number; note: string | null; created_at: string };
 
 const TYPE_LABEL: Record<Profile['merchant_type'], string> = { FOOD: 'Resto / Warung (Ed Food)', SHOP: 'Toko (Ed Shop)' };
 const VERIFICATION_TONE = { PENDING: 'warning', VERIFIED: 'success', REJECTED: 'danger' } as const;
@@ -35,6 +39,25 @@ function financeSummaryCard(): HTMLElement {
   return card('Ringkasan Penjualan', body);
 }
 
+const stars = (average: number): string => '★'.repeat(Math.round(average)) + '☆'.repeat(5 - Math.round(average));
+const SETTLEMENT_LABEL = { AUTO: 'Tagihan mingguan', MANUAL_ADJUSTMENT: 'Koreksi Admin Keuangan' } as const;
+
+/** Weekly billing history + running balance (Owner decision, 27 Sep 2026) — AUTO rows are the actual weekly bill,
+ * MANUAL_ADJUSTMENT rows are Admin Keuangan corrections, both on one timeline so the balance is never a mystery. */
+function settlementCard(): HTMLElement {
+  const body = h('div', { class: 'ce-stack' }, skeleton(2));
+  void get<{ balance_amount: number; entries: SettlementEntry[] }>('merchant/settlements?limit=10').then(
+    ({ data }) => mount(body,
+      keyValues([['Saldo berjalan', rupiah(data.balance_amount)]]),
+      data.entries.length ? h('div', { class: 'ce-list' }, data.entries.map((row) => h('article', { class: 'ce-list-item' },
+        h('div', null, h('strong', null, SETTLEMENT_LABEL[row.kind]), h('small', null, row.period_start && row.period_end ? dateTime(row.period_start) + ' – ' + dateTime(row.period_end) : (row.note ?? '—')), h('small', null, dateTime(row.created_at))),
+        h('strong', { class: 'ce-money' }, (row.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(row.net_amount)))))) : h('p', { class: 'ce-muted' }, 'Belum ada riwayat tagihan.'),
+    ),
+    (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.')),
+  );
+  return card('Tagihan Mingguan', body);
+}
+
 function drawProfile(host: HTMLElement, app: AppContext, profile: Profile, reload: () => void): void {
   mount(host, h('div', { class: 'ce-stack' },
     h('h1', { class: 'ce-page-title' }, 'Profil Usaha'),
@@ -43,11 +66,13 @@ function drawProfile(host: HTMLElement, app: AppContext, profile: Profile, reloa
         ['Nama usaha', profile.name],
         ['Jenis', TYPE_LABEL[profile.merchant_type]],
         ['Kontak', profile.contact_reference || '—'],
+        ['Rating', profile.rating_summary.count > 0 ? stars(profile.rating_summary.average) + ' (' + profile.rating_summary.average.toFixed(1) + ' dari ' + profile.rating_summary.count + ' penilaian)' : 'Belum ada penilaian'],
       ]),
       h('div', { class: 'ce-row' }, badge(profile.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', profile.status === 'ACTIVE' ? 'success' : 'neutral'), badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
       button('Ubah profil', { icon: 'sliders', onClick: () => openEditProfile(profile, reload) }),
     ]),
     financeSummaryCard(),
+    settlementCard(),
     button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void app.logout(); } }),
   ));
 }

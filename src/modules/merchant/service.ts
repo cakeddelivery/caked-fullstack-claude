@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, or } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { fileAssets, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
+import { fileAssets, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -11,7 +11,7 @@ import { businessDate } from '../../shared/time.js';
 import { dayRange } from '../finance/daily-close.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { TERMINAL } from '../orders/service.js';
+import { cancelInTx, TERMINAL } from '../orders/service.js';
 import { requireOwnMerchant } from './access.js';
 
 const CATALOG_PERMISSION = 'catalog.manage' as const;
@@ -26,6 +26,8 @@ function slugify(name: string): string {
 const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
   id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, contact_reference: row.contactReference,
   status: row.status, verification_status: row.verificationStatus, area_id: row.areaId,
+  rating_summary: (row.ratingSummary as { average: number; count: number } | null) ?? { average: 0, count: 0 },
+  balance_amount: row.balanceAmount,
 });
 const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
   id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
@@ -144,6 +146,31 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       return shapeBranch(updated!);
     },
 
+    // ---- Per-day-of-week hours (Owner decision, 27 Sep 2026): opt-in override of the branch's single daily
+    // schedule above — a branch with no rows here just keeps using opensAt/closesAt as before. ------------------
+    async listBranchHours(principal: Principal, branchId: string) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, branchId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
+      if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
+      const rows = await db.select().from(merchantBranchHours).where(eq(merchantBranchHours.merchantBranchId, branchId)).orderBy(asc(merchantBranchHours.dayOfWeek));
+      return rows.map((row) => ({ day_of_week: row.dayOfWeek, opens_at: row.opensAt, closes_at: row.closesAt }));
+    },
+
+    /** Replaces the whole week at once (simpler than per-day CRUD for a 7-toggle form) — an empty list clears the
+     * override entirely, reverting the branch back to its single daily opensAt/closesAt. */
+    async setBranchHours(principal: Principal, branchId: string, input: { hours: { day_of_week: number; opens_at: string; closes_at: string }[] }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, branchId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
+      if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
+      return db.transaction(async (tx) => {
+        await tx.delete(merchantBranchHours).where(eq(merchantBranchHours.merchantBranchId, branchId));
+        if (input.hours.length) await tx.insert(merchantBranchHours).values(input.hours.map((h) => ({ merchantBranchId: branchId, dayOfWeek: h.day_of_week, opensAt: h.opens_at, closesAt: h.closes_at })));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.hours_set', entityType: 'merchant_branch', entityId: branchId, after: { days: input.hours.length } });
+        const rows = await tx.select().from(merchantBranchHours).where(eq(merchantBranchHours.merchantBranchId, branchId)).orderBy(asc(merchantBranchHours.dayOfWeek));
+        return rows.map((row) => ({ day_of_week: row.dayOfWeek, opens_at: row.opensAt, closes_at: row.closesAt }));
+      });
+    },
+
     // ---- Orders (AC-MER-005): read-only fulfillment context + own prep status, nothing else ----------
     async listOrders(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined }) {
       const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
@@ -181,6 +208,21 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.order.prep_status_advanced', entityType: 'order', entityId: orderId, before: { merchant_prep_status: current }, after: { merchant_prep_status: next } });
         const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
         return shapeMerchantOrder(updated!, items);
+      });
+    },
+
+    /** Owner decision, 27 Sep 2026: a Merchant rejecting an incoming order cancels it outright (never sent back to
+     * Admin for reassignment) — no fee, since it is never the Customer's or Driver's fault. Reuses the exact same
+     * cancellation mechanics as Driver/Admin cancellation (cancelInTx), just with a Merchant-only reason code. */
+    async rejectOrder(principal: Principal, orderId: string, input: { reason: string }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      return db.transaction(async (tx) => {
+        const [row] = await tx.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
+          .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt))).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        const updated = await cancelInTx(tx, row.order, { reason_code: 'MERCHANT_REJECTED', note: input.reason }, { type: 'MERCHANT', actorId: actor.user.id }, requestId);
+        const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
+        return shapeMerchantOrder(updated, items);
       });
     },
 
@@ -246,13 +288,13 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     },
 
     // ---- Promo (AC-MER-006): automatic at checkout, no code, no Admin approval (Owner decision, 27 Sep 2026) ----
-    async createPromo(principal: Principal, input: { branch_id: string; name: string; discount_type: 'PERCENT' | 'FIXED'; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | undefined; starts_at?: string | undefined; ends_at?: string | undefined }, requestId: string) {
+    async createPromo(principal: Principal, input: { branch_id: string; name: string; discount_type: 'PERCENT' | 'FIXED' | 'FREE_ONGKIR'; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | undefined; starts_at?: string | undefined; ends_at?: string | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, input.branch_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
       if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
       const [row] = await db.insert(merchantPromos).values({
         merchantBranchId: branch.id, name: input.name, discountType: input.discount_type,
-        discountPercent: input.discount_type === 'PERCENT' ? input.discount_percent : null, discountAmount: input.discount_type === 'FIXED' ? input.discount_amount : null,
+        discountPercent: input.discount_type === 'PERCENT' ? input.discount_percent : null, discountAmount: input.discount_type !== 'PERCENT' ? input.discount_amount : null,
         maxDiscountAmount: input.max_discount_amount ?? null, minSubtotalAmount: input.min_subtotal_amount ?? 0, productIds: input.product_ids && input.product_ids.length ? input.product_ids : null,
         startsAt: input.starts_at ? new Date(input.starts_at) : null, endsAt: input.ends_at ? new Date(input.ends_at) : null,
       }).returning();
@@ -269,7 +311,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       return rows.map((row) => shapePromo(row.promo));
     },
 
-    async updatePromo(principal: Principal, promoId: string, input: { name?: string | undefined; discount_type?: 'PERCENT' | 'FIXED' | undefined; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | null | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | null | undefined; starts_at?: string | null | undefined; ends_at?: string | null | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+    async updatePromo(principal: Principal, promoId: string, input: { name?: string | undefined; discount_type?: 'PERCENT' | 'FIXED' | 'FREE_ONGKIR' | undefined; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | null | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | null | undefined; starts_at?: string | null | undefined; ends_at?: string | null | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [existing] = await db.select({ promo: merchantPromos }).from(merchantPromos)
         .innerJoin(merchantBranches, eq(merchantBranches.id, merchantPromos.merchantBranchId))
@@ -280,7 +322,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const [updated] = await db.update(merchantPromos).set({
         ...(input.name ? { name: input.name } : {}), ...(input.discount_type ? { discountType: input.discount_type } : {}),
         ...(input.discount_percent !== undefined || input.discount_type ? { discountPercent: discountType === 'PERCENT' ? (input.discount_percent ?? existing.promo.discountPercent) : null } : {}),
-        ...(input.discount_amount !== undefined || input.discount_type ? { discountAmount: discountType === 'FIXED' ? (input.discount_amount ?? existing.promo.discountAmount) : null } : {}),
+        ...(input.discount_amount !== undefined || input.discount_type ? { discountAmount: discountType !== 'PERCENT' ? (input.discount_amount ?? existing.promo.discountAmount) : null } : {}),
         ...(input.max_discount_amount !== undefined ? { maxDiscountAmount: input.max_discount_amount } : {}),
         ...(input.min_subtotal_amount !== undefined ? { minSubtotalAmount: input.min_subtotal_amount } : {}),
         ...(input.product_ids !== undefined ? { productIds: input.product_ids && input.product_ids.length ? input.product_ids : null } : {}),
@@ -383,6 +425,21 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const grossSales = rows.reduce((sum, row) => sum + row.order.subtotalAmount, 0);
       const adminFeeTotal = rows.reduce((sum, row) => sum + (row.order.merchantFeeAmount ?? 0), 0);
       return { days: query.days, order_count: rows.length, gross_sales: grossSales, admin_fee_total: adminFeeTotal, net_amount: grossSales - adminFeeTotal };
+    },
+
+    /** Weekly settlement history + running balance (Owner decision, 27 Sep 2026) — the AUTO rows are the actual
+     * weekly bill; MANUAL_ADJUSTMENT rows are Admin Keuangan corrections/payouts, both on the same timeline. */
+    async getSettlements(principal: Principal, query: { limit: number; cursor?: string | undefined }) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select().from(merchantSettlements)
+        .where(and(eq(merchantSettlements.merchantId, merchant.id), cursor ? or(lt(merchantSettlements.createdAt, new Date(cursor.t)), and(eq(merchantSettlements.createdAt, new Date(cursor.t)), lt(merchantSettlements.id, cursor.id))) : undefined))
+        .orderBy(desc(merchantSettlements.createdAt), desc(merchantSettlements.id)).limit(query.limit + 1);
+      const page = pageOf(rows.map((row) => ({
+        id: row.id, kind: row.kind, period_start: row.periodStart, period_end: row.periodEnd, order_count: row.orderCount,
+        gross_sales: row.grossSales, admin_fee_total: row.adminFeeTotal, net_amount: row.netAmount, note: row.note, created_at: row.createdAt,
+      })), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+      return { balance_amount: merchant.balanceAmount, entries: page.data, page: page.page };
     },
 
     // ---- Marketplace banner ads (Owner decision, 27 Sep 2026) --------------------------------------------

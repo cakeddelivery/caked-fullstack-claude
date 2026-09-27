@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { orders, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
+import { jakartaDayOfWeek } from '../src/shared/time.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const DRIVER_PROGRESS_CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
@@ -23,8 +24,9 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
   let merchant: { userId: string; token: string };
   let branchId = '';
   let productId = '';
+  let reusableGuest = '';
 
-  const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
+  const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const guestToken = async (): Promise<string> => (await call('POST', '/auth/guest', null, { whatsapp_number: uniquePhone(), name: 'Pelanggan Marketplace' })).json().data.session.access_token as string;
 
@@ -44,6 +46,10 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
     const product = await call('POST', '/merchant/products', merchant.token, { branch_id: branchId, name: 'Nasi Goreng Spesial', price: 20000, category: 'Makanan' });
     productId = product.json().data.id as string;
+    // Shared across the later, newer tests below (reject/rating/promo/hours) instead of a fresh guestToken() call
+    // each — /auth/guest is rate-limited to 10/min in every environment (not just production), and this file's own
+    // tests already use most of that budget.
+    reusableGuest = await guestToken();
   });
   afterAll(async () => {
     await app?.close();
@@ -265,5 +271,104 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const stranger = await createActor(resources.db, 'MERCHANT', 'Merchant Finance Lain');
     await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Finance Lain ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Finance Lain No. 1' });
     expect((await call('GET', '/merchant/finance-summary', stranger.token)).json().data).toMatchObject({ order_count: 0, gross_sales: 0, admin_fee_total: 0, net_amount: 0 });
+  });
+
+  it('lets a Merchant reject an incoming order, cancelling it outright with no fee (Owner decision, 27 Sep 2026)', async () => {
+    const guest = reusableGuest;
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Tolak Order No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    const orderId = checkout.json().data.id as string;
+
+    const stranger = await createActor(resources.db, 'MERCHANT', 'Merchant Tolak Lain');
+    await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Tolak Lain ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Tolak Lain No. 1' });
+    expect((await call('POST', '/merchant/orders/' + orderId + '/reject', stranger.token, { reason: 'Bukan punyaku' })).statusCode).toBe(404);
+
+    const rejected = await call('POST', '/merchant/orders/' + orderId + '/reject', merchant.token, { reason: 'Stok bahan habis' });
+    expect(rejected.statusCode).toBe(200);
+    expect(rejected.json().data.status).toBe('CANCELLED');
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, orderId));
+    expect(stored).toMatchObject({ status: 'CANCELLED', cancellationReasonCode: 'MERCHANT_REJECTED', cancellationNote: 'Stok bahan habis', cancelledByType: 'MERCHANT', cancellationFeeAmount: 0 });
+
+    // A short reason is refused before it ever reaches the service layer.
+    const another = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Tolak Order No. 2', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect((await call('POST', '/merchant/orders/' + another.json().data.id + '/reject', merchant.token, { reason: 'x' })).statusCode).toBe(400);
+    // Rejecting an already-terminal order is refused.
+    expect((await call('POST', '/merchant/orders/' + orderId + '/reject', merchant.token, { reason: 'Coba lagi' })).json().error.code).toBe('ORDER_INVALID_STATE');
+  });
+
+  it('lets a Customer rate the Merchant on the invoice portal once the order is completed, once per order', async () => {
+    const guest = reusableGuest;
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Rating Merchant No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    const orderId = checkout.json().data.id as string;
+    const portalUrl = checkout.json().data.portal_url as string;
+    const portalToken = portalUrl.split('/portal/')[1]!;
+
+    const before = await call('GET', '/public/orders/' + portalToken, null);
+    expect(before.json().data.merchant).toMatchObject({ name: shopName, rating: { can_rate: false, score: null } });
+
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID' });
+    await call('POST', '/admin/orders/' + orderId + '/assign-driver', ops.token, { driver_id: driver.driverId });
+    for (const step of DRIVER_PROGRESS_CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step });
+
+    const afterComplete = await call('GET', '/public/orders/' + portalToken, null);
+    expect(afterComplete.json().data.merchant.rating).toEqual({ can_rate: true, score: null });
+
+    const rate = await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 5, review: 'Enak dan cepat' });
+    expect(rate.statusCode).toBe(200);
+    expect((await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 4 })).json().error.code).toBe('RATING_ALREADY_SUBMITTED');
+
+    const merchantProfile = await call('GET', '/merchant/profile', merchant.token);
+    expect(merchantProfile.json().data.rating_summary).toMatchObject({ average: 5, count: expect.any(Number) });
+  });
+
+  it('lets a Merchant create a FREE_ONGKIR promo that waives the delivery fee (capped at the fee itself), never the product subtotal', async () => {
+    const created = await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Gratis Ongkir Min 15rb', discount_type: 'FREE_ONGKIR', discount_amount: 6000, min_subtotal_amount: 15000 });
+    expect(created.statusCode).toBe(200);
+    expect(created.json().data).toMatchObject({ discount_type: 'FREE_ONGKIR', discount_amount: 6000 });
+    // Below the Rp1000 floor is refused server-side.
+    expect((await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Terlalu Kecil', discount_type: 'FREE_ONGKIR', discount_amount: 500 })).statusCode).toBe(400);
+
+    const guest = reusableGuest;
+    // Product subtotal 20000 >= min 15000, delivery fee 8000 (Lamongan Kota) -> ongkir waived down to 8000-6000=2000, never touching the 20000 product subtotal.
+    const quote = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }], destination_region: 'Lamongan Kota' });
+    expect(quote.json().data).toMatchObject({ product_subtotal: 20000, delivery_fee: 8000, promo_discount: 6000, promo_name: 'Gratis Ongkir Min 15rb', total_amount: 22000 });
+    await call('PATCH', '/merchant/promos/' + created.json().data.id, merchant.token, { status: 'INACTIVE' });
+  });
+
+  it('lets a Merchant set a per-day-of-week operating schedule that overrides the single daily one for that day only', async () => {
+    const branch = await call('POST', '/merchant/branches', merchant.token, { name: 'Cabang Jadwal Mingguan', address: 'Jl. Jadwal No. 1', opens_at: '08:00', closes_at: '20:00' });
+    const scheduleBranchId = branch.json().data.id as string;
+    await call('PATCH', '/admin/merchant-branches/' + scheduleBranchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    const product = await call('POST', '/merchant/products', merchant.token, { branch_id: scheduleBranchId, name: 'Produk Jadwal', price: 10000 });
+
+    const today = jakartaDayOfWeek();
+    const set = await call('PUT', '/merchant/branches/' + scheduleBranchId + '/hours', merchant.token, { hours: [{ day_of_week: today, opens_at: '00:00', closes_at: '00:01' }] });
+    expect(set.statusCode).toBe(200);
+    expect(set.json().data).toEqual([{ day_of_week: today, opens_at: '00:00', closes_at: '00:01' }]);
+
+    const guest = reusableGuest;
+    // Today's override (00:00-00:01) makes the branch closed right now, overriding the wide 08:00-20:00 daily default.
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: scheduleBranchId, items: [{ product_id: product.json().data.id, quantity: 1 }],
+      destination: { address: 'Jl. Jadwal Tutup No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(422);
+    expect(checkout.json().error.code).toBe('BRANCH_CLOSED');
+
+    // Clearing the override (empty array) reverts to the branch's own wide daily hours, open right now.
+    await call('PUT', '/merchant/branches/' + scheduleBranchId + '/hours', merchant.token, { hours: [] });
+    const reopened = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: scheduleBranchId, items: [{ product_id: product.json().data.id, quantity: 1 }],
+      destination: { address: 'Jl. Jadwal Buka No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(reopened.statusCode).toBe(201);
   });
 });

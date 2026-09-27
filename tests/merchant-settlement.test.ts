@@ -1,0 +1,117 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { merchants, merchantSettlements, setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { runWeeklyMerchantSettlement } from '../src/modules/finance/merchant-settlement.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+const DRIVER_PROGRESS_CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
+const shopName = 'Toko Settlement ' + Date.now();
+
+describe.skipIf(!databaseUrl)('Merchant settlement: weekly billing and Admin Keuangan balance corrections', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let owner: { userId: string; token: string };
+  let finance: { userId: string; token: string };
+  let ops: { userId: string; token: string };
+  let merchant: { userId: string; token: string };
+  let merchantId = '';
+  let branchId = '';
+  let productId = '';
+
+  const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const guestToken = async (): Promise<string> => (await call('POST', '/auth/guest', null, { whatsapp_number: '628' + Date.now().toString().slice(-10), name: 'Pelanggan Settlement' })).json().data.session.access_token as string;
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    areaId = await createArea(resources.db, 'STL');
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 8000 });
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3017));
+    owner = await createActor(resources.db, 'OWNER', 'Owner Settlement', { type: 'GLOBAL' }, { elevated: true });
+    finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Settlement', { type: 'GLOBAL' }, { elevated: true });
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Settlement');
+    merchant = await createActor(resources.db, 'MERCHANT', 'Pemilik Settlement');
+    await call('POST', '/merchant/profile', merchant.token, { name: shopName, merchant_type: 'FOOD', area_id: areaId, address: 'Jl. Settlement No. 1' });
+    const branches = await call('GET', '/merchant/branches', merchant.token);
+    branchId = branches.json().data[0].id as string;
+    await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    const product = await call('POST', '/merchant/products', merchant.token, { branch_id: branchId, name: 'Produk Settlement', price: 30000 });
+    productId = product.json().data.id as string;
+    merchantId = (await call('GET', '/merchant/profile', merchant.token)).json().data.id as string;
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('posts one AUTO settlement per Merchant for the week\'s COMPLETED orders, idempotent on a repeated run', async () => {
+    const guest = await guestToken();
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Settlement Selesai No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    const orderId = checkout.json().data.id as string;
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID' });
+    await call('POST', '/admin/orders/' + orderId + '/assign-driver', ops.token, { driver_id: driver.driverId });
+    for (const step of DRIVER_PROGRESS_CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step });
+
+    const [before] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
+    const first = await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-1' });
+    expect(first.merchants_processed).toBeGreaterThanOrEqual(1);
+    expect(first.total_net_amount).toBeGreaterThanOrEqual(30000 - 500); // subtotal 30000 minus the Rp500 admin fee
+
+    const [after] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
+    expect(after!.balance).toBe(before!.balance + (30000 - 500));
+
+    // Re-running the same week is a no-op for a Merchant already posted (unique index + onConflictDoNothing).
+    const rows = await resources.db.select().from(merchantSettlements).where(eq(merchantSettlements.merchantId, merchantId));
+    const autoCountBefore = rows.filter((row) => row.kind === 'AUTO').length;
+    await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-2' });
+    const rowsAfter = await resources.db.select().from(merchantSettlements).where(eq(merchantSettlements.merchantId, merchantId));
+    expect(rowsAfter.filter((row) => row.kind === 'AUTO').length).toBe(autoCountBefore);
+    const [stillSame] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
+    expect(stillSame!.balance).toBe(after!.balance);
+  });
+
+  it('lets the Merchant see its own settlement history and running balance', async () => {
+    const own = await call('GET', '/merchant/settlements', merchant.token);
+    expect(own.statusCode).toBe(200);
+    expect(own.json().data.entries.length).toBeGreaterThanOrEqual(1);
+    expect(own.json().data.entries[0]).toMatchObject({ kind: 'AUTO' });
+    expect(typeof own.json().data.balance_amount).toBe('number');
+  });
+
+  it('lets Admin Keuangan adjust a Merchant balance, enforcing the -50000 floor (Owner decision, 27 Sep 2026)', async () => {
+    expect((await call('POST', '/admin/finance/merchants/' + merchantId + '/adjustments', ops.token, { amount: -1000, note: 'Coba tanpa izin' }, idem())).statusCode).toBe(403);
+
+    const [current] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
+    const overshoot = -(current!.balance + 50000) - 1; // one rupiah past the floor
+    const blocked = await call('POST', '/admin/finance/merchants/' + merchantId + '/adjustments', finance.token, { amount: overshoot, note: 'Melebihi batas' }, idem());
+    expect(blocked.json().error.code).toBe('BALANCE_FLOOR_EXCEEDED');
+
+    const atFloor = -(current!.balance + 50000); // lands exactly on -50000, still allowed
+    const adjusted = await call('POST', '/admin/finance/merchants/' + merchantId + '/adjustments', finance.token, { amount: atFloor, note: 'Koreksi ke batas' }, idem());
+    expect(adjusted.statusCode).toBe(201);
+    const [floored] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, merchantId));
+    expect(floored!.balance).toBe(-50000);
+
+    // Admin's own view of the Merchant's balance list and settlement history reflects the correction.
+    const list = await call('GET', '/admin/finance/merchants?q=' + encodeURIComponent(shopName), finance.token);
+    expect(list.json().data.find((row: { id: string }) => row.id === merchantId)).toMatchObject({ balance_amount: -50000 });
+    const history = await call('GET', '/admin/finance/merchants/' + merchantId + '/settlements', finance.token);
+    expect(history.json().data.some((row: { kind: string }) => row.kind === 'MANUAL_ADJUSTMENT')).toBe(true);
+
+    // Restore for hygiene (not strictly required, but keeps this merchant's balance sane if other tests run after).
+    await call('POST', '/admin/finance/merchants/' + merchantId + '/adjustments', finance.token, { amount: 50000, note: 'Pulihkan' }, idem());
+  });
+});

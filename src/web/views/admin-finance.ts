@@ -18,6 +18,9 @@ type LedgerPage = { driver: { id: string; driver_code: string; full_name: string
 type Fee = { code: string; name: string; amount: number; min_orders: number | null; min_delivery_total: number | null; monthly_cap: number | null; status: 'ACTIVE' | 'INACTIVE' };
 type Level = { id: string; name: string; min_orders: number; min_delivery_total: number; reward_percent: number; status: 'ACTIVE' | 'INACTIVE' };
 type Run = { business_date: string; status: string; trigger: string; summary: { drivers_processed?: number; dues?: number; penalties?: number; bpjstk?: number; rewards?: number; drivers_off_bid?: number; skipped_active_orders?: number }; finished_at: string | null };
+type MerchantBalanceRow = { id: string; name: string; balance_amount: number };
+type MerchantSettlementEntry = { id: string; kind: 'AUTO' | 'MANUAL_ADJUSTMENT'; period_start: string | null; period_end: string | null; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number; balance_before: number; balance_after: number; note: string | null; created_at: string };
+const SETTLEMENT_KIND_LABEL = { AUTO: 'Tagihan mingguan otomatis', MANUAL_ADJUSTMENT: 'Koreksi manual' } as const;
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
 const numberField = (name: string, label: string, value: number, hint?: string): Field => field({ name, label, type: 'number', required: true, inputmode: 'numeric', min: 0, value: String(value), ...(hint ? { hint } : {}) });
@@ -215,6 +218,76 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
   void load(false);
 }
 
+// ---- Merchant balances and weekly settlement (Owner decision, 27 Sep 2026) -----------------------
+
+function openMerchantAdjustment(row: MerchantBalanceRow, onDone: () => void): void {
+  const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, inputmode: 'numeric', hint: 'Positif menambah saldo, negatif mengurangi. Saldo tidak boleh minus lebih dari Rp50.000.' });
+  const note = field({ name: 'note', label: 'Alasan koreksi', required: true, multiline: true, maxlength: 300, minlength: 5, capitalize: true });
+  const key = crypto.randomUUID();
+  formDialog({
+    title: 'Koreksi saldo · ' + row.name, fields: [amount, note], submitLabel: 'Simpan koreksi', successMessage: 'Koreksi saldo tercatat.',
+    intro: 'Koreksi dicatat sebagai riwayat baru dan tidak dapat dihapus. Membutuhkan verifikasi tambahan.',
+    onSubmit: async () => { await post('admin/finance/merchants/' + row.id + '/adjustments', { amount: Number(amount.value()), note: note.value() }, { idempotencyKey: key }); onDone(); },
+  });
+}
+
+function openMerchantLedger(row: MerchantBalanceRow, canAdjust: boolean, onChanged: () => void): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(4));
+  openDialog({ title: row.name, body, variant: 'drawer' });
+  const load = async () => {
+    try {
+      const { data } = await get<MerchantSettlementEntry[]>('admin/finance/merchants/' + row.id + '/settlements?limit=50');
+      mount(body,
+        card('Saldo saat ini', [h('strong', { class: 'ce-balance-value ce-balance-plain' }, rupiah(row.balance_amount)), canAdjust ? button('Koreksi saldo', { icon: 'sliders', onClick: () => openMerchantAdjustment(row, () => { void load(); onChanged(); }) }) : null]),
+        h('div', { class: 'ce-list' }, data.length ? data.map((entry) => h('article', { class: 'ce-list-item' },
+          h('div', null, h('strong', null, SETTLEMENT_KIND_LABEL[entry.kind]), h('small', null, entry.period_start && entry.period_end ? dateTime(entry.period_start) + ' – ' + dateTime(entry.period_end) : (entry.note ?? '—')), h('small', null, dateTime(entry.created_at))),
+          h('strong', { class: entry.net_amount < 0 ? 'ce-money-out' : 'ce-money' }, (entry.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(entry.net_amount))))) : emptyState('wallet', 'Belum ada riwayat', 'Belum ada tagihan atau koreksi untuk Merchant ini.')));
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
+  };
+  void load();
+}
+
+function merchantBalancesTab(host: HTMLElement, canAdjust: boolean): void {
+  let cursor: string | null = null;
+  const search = field({ name: 'q', label: 'Cari nama usaha', type: 'search' });
+  const list = h('div', { class: 'ce-list' });
+  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  more.hidden = true;
+  let timer = 0;
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+
+  async function load(append: boolean): Promise<void> {
+    if (!append) mount(list, skeleton(3));
+    try {
+      const q = search.value();
+      const { data, page } = await get<MerchantBalanceRow[]>('admin/finance/merchants?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (!append) mount(list);
+      if (!data.length && !append) list.append(emptyState('users', 'Merchant tidak ditemukan', 'Belum ada Merchant dengan tagihan.'));
+      for (const row of data) {
+        list.append(h('article', { class: 'ce-list-item' },
+          h('div', null, h('strong', null, row.name), row.balance_amount < 0 ? badge('Saldo minus', 'danger', 'alert') : null),
+          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: row.balance_amount < 0 ? 'ce-money-out' : 'ce-money' }, rupiah(row.balance_amount)), button('Riwayat', { size: 'sm', icon: 'history', onClick: () => openMerchantLedger(row, canAdjust, () => { void load(false); }) }))));
+      }
+      const info: PageInfo | null = page;
+      cursor = info?.next_cursor ?? null;
+      more.hidden = !info?.has_more || !cursor;
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+  }
+
+  const runNow = button('Jalankan tagihan minggu lalu sekarang', { icon: 'refresh', full: true, onClick: (_event, target) => {
+    void (async () => {
+      if (!(await confirmDialog('Jalankan tagihan mingguan', 'Tagihan minggu yang baru saja berakhir diposting sekarang untuk setiap Merchant dengan order selesai pada minggu itu. Sudah berjalan otomatis setiap minggu — ini hanya untuk memicu lebih awal atau menyusulkan yang terlewat.', 'Jalankan'))) return;
+      await withBusy(target, async () => {
+        const { data } = await post<{ merchants_processed: number }>('admin/finance/merchant-settlement', {});
+        toast(data.merchants_processed + ' Merchant diproses.', 'success');
+        await load(false);
+      }, (error) => toast(friendlyError(error), 'error'));
+    })();
+  } });
+  mount(host, h('div', { class: 'ce-stack' }, canAdjust ? card('Tagihan mingguan', h('p', { class: 'ce-muted' }, 'Berjalan otomatis setiap minggu (Senin dini hari), menjumlahkan penjualan minggu sebelumnya dikurangi biaya admin, lalu menambah saldo Merchant.'), { action: null }) : null, canAdjust ? runNow : null, search.root, list, more));
+  void load(false);
+}
+
 // ---- Rules --------------------------------------------------------------------------------------
 
 function openLevel(level: Level | null, onSaved: () => void): void {
@@ -321,6 +394,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext): void {
     { id: 'deposits', label: 'Top-up', render: (target: HTMLElement) => depositsTab(target, can('settlements.verify')) },
     { id: 'claims', label: 'Klaim TF', render: (target: HTMLElement) => claimsTab(target, can('settlements.verify')) },
     { id: 'balances', label: 'Saldo Driver', render: (target: HTMLElement) => balancesTab(target, can('settlements.adjust')) },
+    { id: 'merchants', label: 'Saldo Merchant', render: (target: HTMLElement) => merchantBalancesTab(target, can('settlements.adjust')) },
     { id: 'rules', label: 'Aturan', render: (target: HTMLElement) => rulesTab(target, can('finance.rules.manage')) },
     { id: 'close', label: 'Tutup Hari', render: (target: HTMLElement) => closeTab(target, can('settlements.adjust')) },
   ];
