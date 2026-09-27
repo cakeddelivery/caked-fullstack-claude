@@ -65,7 +65,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     return paged(request, await service.myOrders(principal, orderListQuery.parse(request.query)));
   });
   app.post('/api/v1/marketplace/quote', async (request) => envelope(request, await service.marketplaceQuote(marketplaceQuoteSchema.parse(request.body))));
-  app.post('/api/v1/customer/orders', { bodyLimit: 200_000 }, async (request, reply) => {
+  app.post('/api/v1/customer/orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
     const principal = await authenticate(request);
     const input = marketplaceOrderSchema.parse(request.body);
     return idempotent(request, reply, principal, '/customer/orders', input, 201, true, () => service.createMarketplaceOrder(principal, input, request.id));

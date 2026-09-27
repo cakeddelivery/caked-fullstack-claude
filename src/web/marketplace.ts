@@ -2,6 +2,7 @@ import { credentials, get, post } from './ui/api.js';
 import { badge, button, card, emptyState, errorState, field, keyValues, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { icon } from './ui/icons.js';
+import { compressImage } from './ui/files.js';
 import { rupiah } from './ui/format.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string };
@@ -81,10 +82,20 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
   mount(body, skeleton(4));
   try {
     const { data } = await get<{ products: Product[] }>('marketplace/branches/' + branch.id + '/products', { anonymous: true });
+    const categories = [...new Set(data.products.map((product) => product.category).filter((category): category is string => Boolean(category)))].sort();
+    let activeCategory: string | null = null;
+    const chips = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Kategori produk' });
     const list = h('div', { class: 'ce-list' });
-    if (!data.products.length) list.append(emptyState('package', 'Belum ada produk', 'Cabang ini belum menambahkan produk.'));
-    for (const product of data.products) list.append(productRow(product, () => mount(bar, cartBar(() => void showCart()))));
-    mount(body, h('p', { class: 'ce-muted' }, branch.address), list);
+    const drawChips = () => mount(chips, [null, ...categories].map((category) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(activeCategory === category), onClick: () => { activeCategory = category; drawChips(); drawList(); } }, category ?? 'Semua')));
+    const drawList = () => {
+      const filtered = activeCategory ? data.products.filter((product) => product.category === activeCategory) : data.products;
+      mount(list);
+      if (!filtered.length) list.append(emptyState('package', 'Belum ada produk', 'Cabang ini belum menambahkan produk.'));
+      for (const product of filtered) list.append(productRow(product, () => mount(bar, cartBar(() => void showCart()))));
+    };
+    mount(body, h('p', { class: 'ce-muted' }, branch.address), categories.length > 1 ? chips : null, list);
+    if (categories.length > 1) drawChips();
+    drawList();
     mount(bar, cartBar(() => void showCart()));
   } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
 }
@@ -136,18 +147,33 @@ async function showCheckout(): Promise<void> {
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
   const address = field({ name: 'address', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true });
-  const regionOptions: { value: string; label: string }[] = [];
-  const region = field({ name: 'region', label: 'Wilayah', required: true, options: regionOptions });
+  // A plain <select> would dump thousands of desa/kelurahan into one dropdown — unusable on a phone. Same fix
+  // already used for the Driver order form: a text field with a <datalist> the browser filters as the user types.
+  const region = field({ name: 'region', label: 'Wilayah', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true });
+  region.input.setAttribute('list', 'marketplace-region-options');
+  region.input.setAttribute('autocomplete', 'off');
+  const regionList = h('datalist', { id: 'marketplace-region-options' });
   const notes = field({ name: 'notes', label: 'Catatan (opsional)', maxlength: 1000, capitalize: true });
   const payment = field({ name: 'payment', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Bayar di tempat' }, { value: 'BANK_TRANSFER', label: 'Transfer bank' }] });
+  let paymentProof = '';
+  const proofPreview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau bukti transfer', hidden: true });
+  const proofInput = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'marketplace-proof-input' });
+  const proofField = h('div', { class: 'ce-field', hidden: true }, h('label', { for: 'marketplace-proof-input' }, 'Bukti transfer', h('span', { class: 'ce-required' }, ' *')), proofInput, proofPreview, h('small', { class: 'ce-hint' }, 'Foto bukti transfer (JPG/PNG).'));
+  proofInput.addEventListener('change', () => {
+    const file = proofInput.files?.[0];
+    paymentProof = ''; proofPreview.hidden = true;
+    if (!file) return;
+    void compressImage(file, 1280, 420_000).then((dataUrl) => { paymentProof = dataUrl; proofPreview.src = dataUrl; proofPreview.hidden = false; }, (error: unknown) => { proofInput.value = ''; toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'); });
+  });
+  payment.input.addEventListener('change', () => { proofField.hidden = payment.value() !== 'BANK_TRANSFER'; });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Pilih wilayah untuk melihat estimasi ongkir.');
   const submit = button('Buat Pesanan', { variant: 'primary', icon: 'check', full: true });
 
   async function loadRegions(): Promise<void> {
     try {
       const { data } = await get<string[]>('marketplace/branches/' + branch.id + '/regions', { anonymous: true });
-      for (const name of data) region.input.append(h('option', { value: name }, name));
-    } catch { /* the region select just stays empty; submitting without one is caught by validation */ }
+      mount(regionList, data.map((name) => h('option', { value: name })));
+    } catch { /* the suggestion list just stays empty; submitting without a valid region is caught by validation */ }
   }
 
   async function refreshQuote(): Promise<void> {
@@ -165,7 +191,7 @@ async function showCheckout(): Promise<void> {
       const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; portal_url: string }>('customer/orders', {
         merchant_branch_id: branch.id, items: [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
         destination: { address: address.value(), region_name: region.value(), ...(notes.value() ? { notes: notes.value() } : {}) },
-        payment_method: payment.value(),
+        payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
       }, { idempotent: true });
       showSuccess(data);
     }, (error) => { toast(error.message, 'error'); });
@@ -176,7 +202,7 @@ async function showCheckout(): Promise<void> {
     card(merchant.name, h('p', { class: 'ce-muted' }, branch.address)),
     h('form', { class: 'ce-form', novalidate: true },
       needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
-      address.root, region.root, notes.root, payment.root,
+      address.root, region.root, regionList, notes.root, payment.root, proofField,
       card('Estimasi', quoteBox), submit)));
   void loadRegions();
 }

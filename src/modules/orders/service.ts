@@ -65,7 +65,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return { token, expiresAt };
   }
 
-  async function storeOrderImage(tx: Transaction, image: string, label: string, orderId: string, uploadedBy: string): Promise<string> {
+  async function storeOrderImage(tx: Transaction, image: string, label: string, orderId: string, uploadedBy: string | null): Promise<string> {
     const decoded = decodeImageDataUrl(image, label);
     const stored = await storage.put(decoded.bytes, decoded.extension, 'orders');
     const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'ORDER', ownerId: orderId, uploadedBy }).returning({ id: fileAssets.id });
@@ -323,7 +323,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const orderCode = await nextCode(tx, 'CED');
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, marketplaceServiceCode(merchant.merchantType)));
         const [order] = await tx.insert(orders).values({
-          orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: 'PENDING',
+          orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
@@ -332,7 +332,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           pricingSnapshot: quote.snapshot,
         }).returning();
 
-        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: 'PENDING', amount: totalAmount, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        // A Guest checkout session has no userId (only customerId) — uploadedBy is nullable on file_assets for
+        // exactly this case, same as the anonymous audit actor below.
+        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, principal.userId) : null;
+        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
         await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.product.name, productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.product.price, subtotal: line.amount })));

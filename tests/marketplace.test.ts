@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { orders, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const shopName = 'Warung Marketplace ' + Date.now();
@@ -93,6 +93,16 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect((await call('POST', '/customer/orders', null, {
       merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }], destination: { address: 'Jl. Tanpa Sesi No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
     }, idem())).statusCode).toBe(401);
+  });
+
+  it('requires a payment proof photo for Bank Transfer checkout, and stores it against the order', async () => {
+    const guest = await guestToken();
+    const body = { merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }], destination: { address: 'Jl. Transfer No. 3', region_name: 'Lamongan Kota' }, payment_method: 'BANK_TRANSFER' as const };
+    expect((await call('POST', '/customer/orders', guest, body, idem())).statusCode).toBe(400);
+
+    const withProof = await call('POST', '/customer/orders', guest, { ...body, payment_proof: tinyJpeg() }, idem());
+    expect(withProof.statusCode).toBe(201);
+    expect(withProof.json().data).toMatchObject({ payment_status: 'SUBMITTED' });
   });
 
   it('lets an Ops Admin close the loop by manually assigning a driver to the resulting WAITING_ADMIN order', async () => {

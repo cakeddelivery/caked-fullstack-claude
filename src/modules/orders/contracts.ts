@@ -74,8 +74,10 @@ export type MarketplaceQuoteRequest = z.infer<typeof marketplaceQuoteSchema>;
 export const marketplaceOrderSchema = z.object({
   merchant_branch_id: z.string().uuid(), items: marketplaceItemsField,
   destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
-  payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), notes: text(1000).optional(),
-}).strict();
+  payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
+}).strict().superRefine((value, context) => {
+  if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
+});
 export type MarketplaceOrderRequest = z.infer<typeof marketplaceOrderSchema>;
 export const orderListQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
 export const adminOrderListQuery = z
