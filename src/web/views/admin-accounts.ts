@@ -96,7 +96,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext): void {
           h('div', { class: 'ce-row-between' }, badge(TYPE_LABEL[account.type] ?? account.type, account.type === 'SALDO' ? 'brand' : 'info' as Tone), account.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')),
           h('small', { class: 'ce-hint' }, [account.bank_name, account.account_number].filter(Boolean).join(' · ') || 'Belum ada info bank'),
           h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo berjalan'), h('strong', null, rupiah(account.balance))),
-          canManage ? h('div', { class: 'ce-row', style: 'gap: 8px' }, toggle,
+          canManage ? h('div', { class: 'ce-row' }, toggle,
             button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }),
             button('Koreksi', { size: 'sm', icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) })) : toggle,
           historyHost));

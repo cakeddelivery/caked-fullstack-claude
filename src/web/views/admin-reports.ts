@@ -149,7 +149,7 @@ function monthYearPicker(month: number, year: number, onChange: (month: number, 
     Array.from({ length: 12 }, (_, i) => h('option', { value: String(i + 1), selected: i + 1 === month ? '' : undefined }, String(i + 1).padStart(2, '0'))));
   const yearSelect = h('select', { class: 'ce-input', onChange: (e: Event) => onChange(month, Number((e.target as HTMLSelectElement).value)) },
     Array.from({ length: 6 }, (_, i) => year - 3 + i).map((y) => h('option', { value: String(y), selected: y === year ? '' : undefined }, String(y))));
-  return h('div', { class: 'ce-row', style: 'gap: 8px' }, monthSelect, yearSelect);
+  return h('div', { class: 'ce-row' }, monthSelect, yearSelect);
 }
 
 async function pajakTab(host: HTMLElement, month: number, year: number): Promise<void> {
