@@ -1,0 +1,41 @@
+import { and, asc, eq, ilike, isNull } from 'drizzle-orm';
+import type { Database } from '../../db/client.js';
+import { merchantBranches, merchantProducts, merchants } from '../../db/schema.js';
+import { AppError } from '../../shared/errors.js';
+
+const shapeMerchant = (row: typeof merchants.$inferSelect) => ({ id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, area_id: row.areaId });
+const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({ id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null });
+const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({ id: row.id, name: row.name, category: row.category, price: row.price, description: row.description });
+
+/** A branch only appears once an Admin has assigned its ongkir region (merchant/service.ts adminSetBranchRegion) —
+ * that assignment is also this codebase's only sign-off that the branch is real and ready to take orders. */
+const branchReady = and(isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN'), eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt));
+
+export function createMarketplaceService(db: Database) {
+  return {
+    async listMerchants(query: { merchant_type?: 'FOOD' | 'SHOP' | undefined; area_id?: string | undefined; q?: string | undefined }) {
+      const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
+      const rows = await db.selectDistinctOn([merchants.id], { merchant: merchants }).from(merchants)
+        .innerJoin(merchantBranches, eq(merchantBranches.merchantId, merchants.id))
+        .where(and(branchReady, query.merchant_type ? eq(merchants.merchantType, query.merchant_type) : undefined, query.area_id ? eq(merchants.areaId, query.area_id) : undefined, term ? ilike(merchants.name, term) : undefined))
+        .orderBy(merchants.id, asc(merchants.name)).limit(100);
+      return rows.map((row) => shapeMerchant(row.merchant));
+    },
+
+    async listBranches(merchantId: string) {
+      const [merchant] = await db.select().from(merchants).where(and(eq(merchants.id, merchantId), eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt)));
+      if (!merchant) throw new AppError(404, 'NOT_FOUND', 'Merchant tidak ditemukan.');
+      const rows = await db.select().from(merchantBranches).where(and(eq(merchantBranches.merchantId, merchantId), isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN')))
+        .orderBy(asc(merchantBranches.createdAt)).limit(100);
+      return { merchant: shapeMerchant(merchant), branches: rows.filter((row) => row.regionName).map(shapeBranch) };
+    },
+
+    async listProducts(branchId: string) {
+      const [row] = await db.select({ branch: merchantBranches, merchant: merchants }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(and(eq(merchantBranches.id, branchId), branchReady));
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan atau sedang tutup.');
+      const products = await db.select().from(merchantProducts).where(and(eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt))).orderBy(asc(merchantProducts.sortOrder), asc(merchantProducts.createdAt)).limit(500);
+      return { merchant: shapeMerchant(row.merchant), branch: shapeBranch(row.branch), products: products.map(shapeProduct) };
+    },
+  };
+}
+export type MarketplaceService = ReturnType<typeof createMarketplaceService>;

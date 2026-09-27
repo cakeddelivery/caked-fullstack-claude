@@ -1,0 +1,17 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { createMarketplaceService } from './service.js';
+
+const listMerchantsQuery = z.object({ merchant_type: z.enum(['FOOD', 'SHOP']).optional(), area_id: z.string().uuid().optional(), q: z.string().trim().max(120).optional() }).strict();
+
+/** Public discovery only — browsing the Marketplace needs no session, matching Guest checkout (AGENTS.md §5.2). */
+export function registerMarketplaceRoutes(app: FastifyInstance, db: Database) {
+  const service = createMarketplaceService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const uuidParam = (params: unknown, name: string): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
+
+  app.get('/api/v1/marketplace/merchants', async (request) => envelope(request, await service.listMerchants(listMerchantsQuery.parse(request.query))));
+  app.get('/api/v1/marketplace/merchants/:merchant_id/branches', async (request) => envelope(request, await service.listBranches(uuidParam(request.params, 'merchant_id'))));
+  app.get('/api/v1/marketplace/branches/:branch_id/products', async (request) => envelope(request, await service.listProducts(uuidParam(request.params, 'branch_id'))));
+}

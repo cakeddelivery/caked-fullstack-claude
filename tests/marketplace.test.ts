@@ -1,0 +1,111 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { orders, setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+const shopName = 'Warung Marketplace ' + Date.now();
+
+describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checkout', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let ops: { userId: string; token: string };
+  let merchant: { userId: string; token: string };
+  let branchId = '';
+  let productId = '';
+
+  const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const guestToken = async (): Promise<string> => (await call('POST', '/auth/guest', null, { whatsapp_number: uniquePhone(), name: 'Pelanggan Marketplace' })).json().data.session.access_token as string;
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    // A fresh area of our own, not the shared one prepareDatabase returns: the local test database persists across
+    // separate `vitest run` invocations, so a setup_charges row on a shared area would collide with itself on rerun.
+    areaId = await createArea(resources.db, 'MKT');
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 8000 });
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3014));
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Admin');
+    merchant = await createActor(resources.db, 'MERCHANT', 'Pemilik Warung Marketplace');
+
+    await call('POST', '/merchant/profile', merchant.token, { name: shopName, merchant_type: 'FOOD', area_id: areaId, address: 'Jl. Marketplace No. 1' });
+    const branches = await call('GET', '/merchant/branches', merchant.token);
+    branchId = branches.json().data[0].id as string;
+    await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    const product = await call('POST', '/merchant/products', merchant.token, { branch_id: branchId, name: 'Nasi Goreng Spesial', price: 20000, category: 'Makanan' });
+    productId = product.json().data.id as string;
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('only lists a merchant in discovery once its branch has an Admin-assigned region', async () => {
+    const stranger = await createActor(resources.db, 'MERCHANT', 'Belum Diverifikasi');
+    await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Belum Siap ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Belum Siap No. 1' });
+
+    const list = await call('GET', '/marketplace/merchants?merchant_type=FOOD', null);
+    expect(list.statusCode).toBe(200);
+    expect(list.json().data.map((row: { name: string }) => row.name)).toContain(shopName);
+
+    const shopList = await call('GET', '/marketplace/merchants?merchant_type=SHOP', null);
+    expect(shopList.json().data.map((row: { name: string }) => row.name)).not.toContain('Toko Belum Siap');
+
+    const branchList = await call('GET', '/marketplace/merchants/' + (await call('GET', '/merchant/profile', merchant.token)).json().data.id + '/branches', null);
+    expect(branchList.json().data.branches).toHaveLength(1);
+    const products = await call('GET', '/marketplace/branches/' + branchId + '/products', null);
+    expect(products.json().data.products).toMatchObject([{ name: 'Nasi Goreng Spesial', price: 20000 }]);
+  });
+
+  it('quotes ongkir purely from the destination region, refuses a branch with no region yet, and lets a Guest complete checkout at WAITING_ADMIN', async () => {
+    const guest = await guestToken();
+
+    const quote = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 2 }], destination_region: 'Lamongan Kota' });
+    expect(quote.statusCode).toBe(200);
+    expect(quote.json().data).toMatchObject({ delivery_fee: 8000, product_subtotal: 40000, total_amount: 48000 });
+
+    // A second branch that Admin has not yet assigned a region to cannot be quoted or ordered from.
+    const secondBranch = await call('POST', '/merchant/branches', merchant.token, { name: 'Cabang Baru', address: 'Jl. Cabang Baru No. 2' });
+    const secondBranchId = secondBranch.json().data.id as string;
+    expect((await call('POST', '/marketplace/quote', guest, { merchant_branch_id: secondBranchId, items: [{ product_id: productId, quantity: 1 }], destination_region: 'Lamongan Kota' })).statusCode).toBe(422);
+
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 2 }],
+      destination: { address: 'Perumahan Melati Blok A1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(201);
+    expect(checkout.json().data).toMatchObject({ status: 'WAITING_ADMIN', total_amount: 48000, delivery_fee: 8000 });
+    expect(checkout.json().data.portal_url).toMatch(/^\/portal\//);
+
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, checkout.json().data.id));
+    expect(stored).toMatchObject({ source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', assignedDriverId: null, subtotalAmount: 40000 });
+
+    // Checking out without a session at all is refused, matching every other authenticated write in this API.
+    expect((await call('POST', '/customer/orders', null, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }], destination: { address: 'Jl. Tanpa Sesi No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem())).statusCode).toBe(401);
+  });
+
+  it('lets an Ops Admin close the loop by manually assigning a driver to the resulting WAITING_ADMIN order', async () => {
+    const guest = await guestToken();
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Tutup Lingkaran No. 9', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(201);
+
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID' });
+    const assigned = await call('POST', '/admin/orders/' + checkout.json().data.id + '/assign-driver', ops.token, { driver_id: driver.driverId });
+    expect(assigned.statusCode).toBe(200);
+    expect(assigned.json().data.status).toBe('ASSIGNED');
+  });
+});

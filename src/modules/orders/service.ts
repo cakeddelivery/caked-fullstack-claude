@@ -4,7 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -23,7 +23,7 @@ import { postEntry } from '../finance/ledger.js';
 import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeQuote, type QuoteInput } from '../pricing/quote.js';
-import type { OrderRequest, QuoteRequest } from './contracts.js';
+import type { MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest } from './contracts.js';
 
 type Store = Database | Transaction;
 export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
@@ -84,6 +84,42 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     });
   }
 
+  /** Marketplace items are always priced from the merchant's own product row, never from the client. Unlike the
+   * driver catalog, every item must also belong to the one branch being ordered from — no mixing branches. */
+  async function priceMerchantItems(store: Store, branchId: string, items: { product_id: string; quantity: number }[]) {
+    const rows = await store.select().from(merchantProducts).where(and(inArray(merchantProducts.id, items.map((item) => item.product_id)), eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt)));
+    const missing = items.filter((item) => !rows.some((row) => row.id === item.product_id));
+    if (missing.length) throw new AppError(422, 'PRODUCT_NOT_FOUND', 'Sebagian produk tidak tersedia atau sudah nonaktif.', { product_ids: missing.map((item) => item.product_id) });
+    return items.map((item) => {
+      const product = rows.find((row) => row.id === item.product_id)!;
+      return { kind: 'PRODUCT' as const, code: 'PRODUCT', label: product.name + ' × ' + item.quantity, amount: product.price * item.quantity, product, quantity: item.quantity };
+    });
+  }
+
+  /** A branch only becomes orderable once an Admin has assigned its ongkir region (§8.1 access control note in
+   * merchant/service.ts) — that assignment doubles as the Admin's sign-off that the branch is real and live. */
+  async function loadMarketplaceBranch(store: Store, branchId: string) {
+    const [row] = await store.select({ branch: merchantBranches, merchant: merchants }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId))
+      .where(and(eq(merchantBranches.id, branchId), isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN'), eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt)));
+    if (!row) throw new AppError(404, 'NOT_FOUND', 'Cabang Merchant tidak ditemukan atau sedang tutup.');
+    if (!row.branch.regionName || !row.branch.tariffType) throw new AppError(422, 'BRANCH_NOT_READY', 'Cabang ini belum diverifikasi Admin untuk menerima order Marketplace.');
+    return row;
+  }
+
+  const marketplaceServiceCode = (merchantType: string): 'ED_FOOD' | 'ED_SHOP' => (merchantType === 'FOOD' ? 'ED_FOOD' : 'ED_SHOP');
+
+  /** Ongkir Marketplace (Owner decision, 27 Sep 2026): dihitung murni dari region tujuan (pelanggan), bukan dari
+   * kombinasi rute asal-tujuan seperti order Driver Self-Input — order Marketplace cuma 1 jemput + 1 antar, tidak
+   * ada driver yang menilai SEARAH/SEJALAN/BEDA_ARAH secara manual saat checkout. tariff_type dipaksa LAMKOT karena
+   * computeQuote() lalu memakai destinationRate apa adanya (lihat quote.ts baris 86) tanpa menyentuh origin sama
+   * sekali; origin_region sengaja tidak dikirim supaya cabang manapun tidak pernah masuk ke jalur kombinasi NO_LAMKOT.
+   */
+  async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string) {
+    const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, context.rates, context.rules);
+    return quote;
+  }
+
   /** Shared by driver and admin cancellation so both apply the same reasons, fee and side effects. */
   async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined }, by: { type: 'DRIVER' | 'ADMIN'; actorId: string }, requestId: string) {
     if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
@@ -121,6 +157,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const actor = await authorize(db, principal.userId, principal.sessionId, permission);
     if (!principal.customerId) throw new AppError(403, 'FORBIDDEN', 'Akun ini bukan pelanggan.');
     return { actor, customerId: principal.customerId };
+  }
+
+  /** Marketplace checkout must work for a Guest session too (AGENTS.md §5.2), and a Guest customer has no `users`
+   * row or role grant at all — authorize()/requireOwnCustomer would 403 them outright. Any customer session, guest
+   * or verified, may act on its own customerId here; no RBAC permission gate applies to placing one's own order. */
+  function requireCustomerIdentity(principal: Principal): string {
+    if (!principal.customerId) throw new AppError(403, 'FORBIDDEN', 'Sesi pelanggan diperlukan untuk checkout.');
+    return principal.customerId;
   }
 
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
@@ -248,6 +292,55 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const link = await issuePortalLink(tx, order!.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'ASSIGNED', total_amount: totalAmount, delivery_fee: quote.deliveryFee } });
         await syncDriverState(tx, driver.id);
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
+      });
+    },
+
+    // ---- Marketplace (Customer checkout) -------------------------------------------------------------
+    async marketplaceQuote(principal: Principal, input: MarketplaceQuoteRequest) {
+      requireCustomerIdentity(principal);
+      const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
+      const productLines = await priceMerchantItems(db, branch.id, input.items);
+      const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
+      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal, lines: [...quote.lines, ...productLines] };
+    },
+
+    /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2) — no driver yet; an Admin assigns one
+     * manually afterwards (see adminAssignDriver). Works for a Guest session exactly like a verified one. */
+    async createMarketplaceOrder(principal: Principal, input: MarketplaceOrderRequest, requestId: string) {
+      const customerId = requireCustomerIdentity(principal);
+      return db.transaction(async (tx) => {
+        const { branch, merchant } = await loadMarketplaceBranch(tx, input.merchant_branch_id);
+        const productLines = await priceMerchantItems(tx, branch.id, input.items);
+        const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
+        const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
+        const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal;
+        const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
+        if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
+
+        const orderCode = await nextCode(tx, 'CED');
+        const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, marketplaceServiceCode(merchant.merchantType)));
+        const [order] = await tx.insert(orders).values({
+          orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: 'PENDING',
+          customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
+          pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
+          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
+          notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, totalAmount,
+          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
+          pricingSnapshot: quote.snapshot,
+        }).returning();
+
+        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: 'PENDING', amount: totalAmount, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        const invoiceNumber = await nextCode(tx, 'INV');
+        const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
+        await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.product.name, productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.product.price, subtotal: line.amount })));
+        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount }))];
+        await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
+
+        await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: branch.id } });
+        const link = await issuePortalLink(tx, order!.id);
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL' } });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
       });
     },

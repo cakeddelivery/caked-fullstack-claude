@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { adminOrderListQuery, assignDriverSchema, cancelSchema, correctionSchema, orderListQuery, orderSchema, progressSchema, quoteSchema } from './contracts.js';
+import { adminOrderListQuery, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, progressSchema, quoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -63,6 +63,12 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.get('/api/v1/customer/orders', async (request) => {
     const principal = await authenticate(request);
     return paged(request, await service.myOrders(principal, orderListQuery.parse(request.query)));
+  });
+  app.post('/api/v1/marketplace/quote', async (request) => envelope(request, await service.marketplaceQuote(await authenticate(request), marketplaceQuoteSchema.parse(request.body))));
+  app.post('/api/v1/customer/orders', { bodyLimit: 200_000 }, async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = marketplaceOrderSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/customer/orders', input, 201, true, () => service.createMarketplaceOrder(principal, input, request.id));
   });
   app.post('/api/v1/customer/orders/:order_id/portal-link', async (request) => {
     z.object({}).strict().parse(request.body ?? {});
