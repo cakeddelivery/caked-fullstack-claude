@@ -1,11 +1,13 @@
 import type { AppContext } from '../session.js';
-import { ApiError, get, patch, post } from '../ui/api.js';
-import { badge, button, emptyState, errorState, field, formDialog, skeleton, type Field } from '../ui/components.js';
+import { ApiError, del, get, patch, post } from '../ui/api.js';
+import { badge, button, card, emptyState, errorState, field, formDialog, openDialog, skeleton, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
 type Branch = { id: string; name: string };
 type Product = { id: string; branch_id: string; name: string; category: string | null; price: number; description: string | null; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
+type Choice = { id: string; name: string; price_delta: number; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
+type Group = { id: string; product_id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: Choice[] };
 
 const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
 const optional = (value: string): string | undefined => (value ? value : undefined);
@@ -33,6 +35,53 @@ function openProduct(branches: Branch[], product: Product | null, onSaved: () =>
   });
 }
 
+// ---- Product options: size/topping/add-on groups, each choice adjusts price (AC-MER-002) ---------------
+
+function openAddChoice(group: Group, onSaved: () => void): void {
+  const name = field({ name: 'name', label: 'Nama pilihan', required: true, maxlength: 80, capitalize: true });
+  const priceDelta = field({ name: 'price_delta', label: 'Tambahan harga (Rp)', type: 'number', min: 0, inputmode: 'numeric', value: '0' });
+  formDialog({
+    title: 'Tambah pilihan · ' + group.name, fields: [name, priceDelta], submitLabel: 'Simpan', successMessage: 'Pilihan ditambahkan.',
+    onSubmit: async () => { await post('merchant/options/' + group.id + '/choices', { name: name.value(), price_delta: Number(priceDelta.value() || 0) }); onSaved(); },
+  });
+}
+
+function openAddGroup(product: Product, onSaved: () => void): void {
+  const name = field({ name: 'name', label: 'Nama grup pilihan', required: true, maxlength: 80, capitalize: true, hint: 'Mis. "Ukuran" atau "Topping".' });
+  const selectionType = withValue(field({ name: 'selection_type', label: 'Tipe pilihan', required: true, buttons: true, options: [{ value: 'SINGLE', label: 'Pilih satu (mis. Ukuran)' }, { value: 'MULTIPLE', label: 'Pilih beberapa (mis. Topping)' }] }), 'SINGLE');
+  const required = withValue(field({ name: 'required', label: 'Wajib dipilih Customer?', buttons: true, options: [{ value: 'true', label: 'Wajib' }, { value: 'false', label: 'Opsional' }] }), 'false');
+  formDialog({
+    title: 'Tambah grup pilihan', fields: [name, selectionType, required], submitLabel: 'Simpan', successMessage: 'Grup pilihan ditambahkan.',
+    intro: 'Setelah tersimpan, tambahkan pilihannya satu per satu (mis. Small/Medium/Large).',
+    onSubmit: async () => { await post('merchant/options', { product_id: product.id, name: name.value(), selection_type: selectionType.value(), required: required.value() === 'true', choices: [] }); onSaved(); },
+  });
+}
+
+function renderVariantsBody(host: HTMLElement, product: Product, groups: Group[], onChanged: () => void): void {
+  mount(host,
+    groups.length ? groups.map((group) => card(
+      h('div', { class: 'ce-row-between' }, h('span', null, group.name + (group.required ? ' (wajib)' : '')), badge(group.selection_type === 'SINGLE' ? 'Pilih satu' : 'Pilih beberapa', 'info')),
+      h('div', { class: 'ce-list' }, [
+        ...group.choices.map((choice) => h('article', { class: 'ce-list-item' },
+          h('div', null, h('strong', null, choice.name), choice.price_delta > 0 ? h('small', null, '+' + rupiah(choice.price_delta)) : null),
+          h('div', { class: 'ce-row' }, choice.status === 'INACTIVE' ? badge('Nonaktif', 'neutral') : null,
+            button(choice.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { size: 'sm', onClick: () => { void patch('merchant/option-choices/' + choice.id, { status: choice.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }).then(onChanged); } })))),
+        button('+ Tambah pilihan', { size: 'sm', full: true, onClick: () => openAddChoice(group, onChanged) }),
+      ]),
+      { action: button('Hapus grup', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => { void del('merchant/options/' + group.id).then(onChanged); } }) },
+    )) : emptyState('sliders', 'Belum ada varian', 'Tambah grup pilihan seperti Ukuran atau Topping untuk produk ini.'),
+    button('+ Tambah grup pilihan', { variant: 'primary', full: true, onClick: () => openAddGroup(product, onChanged) }));
+}
+
+function openVariants(product: Product): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(2));
+  openDialog({ title: 'Varian · ' + product.name, body, variant: 'drawer' });
+  const load = () => {
+    void get<Group[]>('merchant/options?product_id=' + product.id).then(({ data }) => renderVariantsBody(body, product, data, load), (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Varian tidak dapat dimuat.', load)));
+  };
+  load();
+}
+
 export function renderMerchantProducts(host: HTMLElement, _app: AppContext): void {
   mount(host, h('div', { class: 'ce-stack' }, skeleton(3)));
   void load();
@@ -45,7 +94,8 @@ export function renderMerchantProducts(host: HTMLElement, _app: AppContext): voi
       const list = h('div', { class: 'ce-list' },
         products.length ? products.map((row) => h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, [showBranchName ? branchName.get(row.branch_id) : null, row.category].filter(Boolean).join(' · '))),
-          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.price)), row.status === 'INACTIVE' ? badge('Nonaktif', 'neutral') : null, button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openProduct(branches, row, load) })),
+          h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.price)), row.status === 'INACTIVE' ? badge('Nonaktif', 'neutral') : null,
+            button('Varian', { size: 'sm', icon: 'sliders', onClick: () => openVariants(row) }), button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openProduct(branches, row, load) })),
         )) : emptyState('package', 'Belum ada produk', 'Tambah produk supaya usaha Anda siap tampil di marketplace.'));
       mount(host, h('div', { class: 'ce-stack' },
         h('h1', { class: 'ce-page-title' }, 'Produk'),

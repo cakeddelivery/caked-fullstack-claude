@@ -24,7 +24,7 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
   let stranger: { userId: string; token: string };
   let ops: { userId: string; token: string };
 
-  const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string | null, payload?: unknown) =>
+  const call = (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, token: string | null, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
 
   beforeAll(async () => {
@@ -156,5 +156,45 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
     const cleared = await call('PATCH', '/merchant/branches/' + branchId, merchantA.token, { opens_at: null, closes_at: null });
     expect(cleared.statusCode).toBe(200);
     expect(cleared.json().data).toMatchObject({ opens_at: null, closes_at: null });
+  });
+
+  it('lets a Merchant manage size/topping option groups on their own product, isolated from other merchants', async () => {
+    const branches = await call('GET', '/merchant/branches', merchantA.token);
+    const branchId = branches.json().data[0].id as string;
+    const product = await call('POST', '/merchant/products', merchantA.token, { branch_id: branchId, name: 'Es Kopi Susu ' + Date.now(), price: 15000 });
+    const productId = product.json().data.id as string;
+
+    const size = await call('POST', '/merchant/options', merchantA.token, {
+      product_id: productId, name: 'Ukuran', selection_type: 'SINGLE', required: true,
+      choices: [{ name: 'Regular', price_delta: 0 }, { name: 'Large', price_delta: 5000 }],
+    });
+    expect(size.statusCode).toBe(200);
+    expect(size.json().data.choices).toHaveLength(2);
+    const groupId = size.json().data.id as string;
+    const largeChoiceId = size.json().data.choices.find((choice: { name: string }) => choice.name === 'Large').id as string;
+
+    const topping = await call('POST', '/merchant/options', merchantA.token, { product_id: productId, name: 'Topping', selection_type: 'MULTIPLE', choices: [{ name: 'Boba', price_delta: 3000 }] });
+    const toppingChoiceId = topping.json().data.choices[0].id as string;
+
+    const list = await call('GET', '/merchant/options?product_id=' + productId, merchantA.token);
+    expect(list.json().data).toHaveLength(2);
+
+    // Merchant B cannot manage Merchant A's product options.
+    expect((await call('POST', '/merchant/options', merchantB.token, { product_id: productId, name: 'Curi', selection_type: 'SINGLE', choices: [] })).statusCode).toBe(404);
+    expect((await call('PATCH', '/merchant/options/' + groupId, merchantB.token, { name: 'Curi' })).statusCode).toBe(404);
+    expect((await call('POST', '/merchant/options/' + groupId + '/choices', merchantB.token, { name: 'Curi' })).statusCode).toBe(404);
+    expect((await call('PATCH', '/merchant/option-choices/' + largeChoiceId, merchantB.token, { price_delta: 1 })).statusCode).toBe(404);
+
+    const renamed = await call('PATCH', '/merchant/options/' + groupId, merchantA.token, { name: 'Ukuran Gelas' });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json().data.name).toBe('Ukuran Gelas');
+
+    const deactivated = await call('PATCH', '/merchant/option-choices/' + toppingChoiceId, merchantA.token, { status: 'INACTIVE' });
+    expect(deactivated.json().data.status).toBe('INACTIVE');
+
+    const deleted = await call('DELETE', '/merchant/options/' + topping.json().data.id, merchantA.token);
+    expect(deleted.statusCode).toBe(200);
+    const afterDelete = await call('GET', '/merchant/options?product_id=' + productId, merchantA.token);
+    expect(afterDelete.json().data).toHaveLength(1);
   });
 });

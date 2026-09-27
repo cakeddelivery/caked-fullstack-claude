@@ -4,7 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantPromos, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -85,14 +85,34 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   /** Marketplace items are always priced from the merchant's own product row, never from the client. Unlike the
-   * driver catalog, every item must also belong to the one branch being ordered from — no mixing branches. */
-  async function priceMerchantItems(store: Store, branchId: string, items: { product_id: string; quantity: number }[]) {
+   * driver catalog, every item must also belong to the one branch being ordered from — no mixing branches.
+   * Chosen option choices (size, topping, add-on — AC-MER-002) adjust the unit price server-side; a required
+   * SINGLE group with no matching choice, or more than one choice picked from a SINGLE group, is rejected. */
+  async function priceMerchantItems(store: Store, branchId: string, items: { product_id: string; quantity: number; option_choice_ids?: string[] | undefined }[]) {
     const rows = await store.select().from(merchantProducts).where(and(inArray(merchantProducts.id, items.map((item) => item.product_id)), eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt)));
     const missing = items.filter((item) => !rows.some((row) => row.id === item.product_id));
     if (missing.length) throw new AppError(422, 'PRODUCT_NOT_FOUND', 'Sebagian produk tidak tersedia atau sudah nonaktif.', { product_ids: missing.map((item) => item.product_id) });
+
+    const productIds = rows.map((row) => row.id);
+    const groups = productIds.length ? await store.select().from(merchantProductOptionGroups).where(and(inArray(merchantProductOptionGroups.merchantProductId, productIds), isNull(merchantProductOptionGroups.deletedAt))) : [];
+    const groupIds = groups.map((group) => group.id);
+    const choices = groupIds.length ? await store.select().from(merchantProductOptionChoices).where(and(inArray(merchantProductOptionChoices.optionGroupId, groupIds), eq(merchantProductOptionChoices.status, 'ACTIVE'))) : [];
+
     return items.map((item) => {
       const product = rows.find((row) => row.id === item.product_id)!;
-      return { kind: 'PRODUCT' as const, code: 'PRODUCT', label: product.name + ' × ' + item.quantity, amount: product.price * item.quantity, product, quantity: item.quantity };
+      const productGroups = groups.filter((group) => group.merchantProductId === product.id);
+      const chosenIds = new Set(item.option_choice_ids ?? []);
+      const chosenChoices = choices.filter((choice) => chosenIds.has(choice.id) && productGroups.some((group) => group.id === choice.optionGroupId));
+      if (chosenChoices.length !== chosenIds.size) throw new AppError(422, 'OPTION_NOT_FOUND', 'Sebagian pilihan produk tidak tersedia atau sudah nonaktif.', { product_id: product.id });
+      for (const group of productGroups) {
+        const picked = chosenChoices.filter((choice) => choice.optionGroupId === group.id);
+        if (group.selectionType === 'SINGLE' && picked.length > 1) throw new AppError(422, 'OPTION_INVALID', 'Hanya boleh memilih satu pilihan dari "' + group.name + '".', { group_id: group.id });
+        if (group.required && picked.length === 0) throw new AppError(422, 'OPTION_REQUIRED', 'Pilihan "' + group.name + '" wajib diisi.', { group_id: group.id });
+      }
+      const optionsTotal = chosenChoices.reduce((sum, choice) => sum + choice.priceDelta, 0);
+      const unitPrice = product.price + optionsTotal;
+      const label = product.name + (chosenChoices.length ? ' (' + chosenChoices.map((choice) => choice.name).join(', ') + ')' : '') + ' × ' + item.quantity;
+      return { kind: 'PRODUCT' as const, code: 'PRODUCT', label, amount: unitPrice * item.quantity, product, quantity: item.quantity, unitPrice, chosenChoices };
     });
   }
 
@@ -369,7 +389,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
-        await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.product.name, productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.product.price, subtotal: line.amount })));
+        await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.label.replace(/ × \d+$/, ''), productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.unitPrice, subtotal: line.amount })));
         const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: 'Diskon ' + best!.promo.name, amount: promoDiscount }] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
 

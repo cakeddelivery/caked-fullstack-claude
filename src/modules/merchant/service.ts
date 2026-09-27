@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantPromos, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
+import { merchantBranches, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -39,6 +39,10 @@ const shapePromo = (row: typeof merchantPromos.$inferSelect) => ({
   id: row.id, branch_id: row.merchantBranchId, name: row.name, discount_type: row.discountType, discount_percent: row.discountPercent, discount_amount: row.discountAmount,
   max_discount_amount: row.maxDiscountAmount, min_subtotal_amount: row.minSubtotalAmount, product_ids: row.productIds as string[] | null,
   starts_at: row.startsAt, ends_at: row.endsAt, status: row.status,
+});
+const shapeChoice = (row: typeof merchantProductOptionChoices.$inferSelect) => ({ id: row.id, name: row.name, price_delta: row.priceDelta, status: row.status, sort_order: row.sortOrder });
+const shapeGroup = (row: typeof merchantProductOptionGroups.$inferSelect, choices: (typeof merchantProductOptionChoices.$inferSelect)[]) => ({
+  id: row.id, product_id: row.merchantProductId, name: row.name, selection_type: row.selectionType, required: row.required, sort_order: row.sortOrder, choices: choices.map(shapeChoice),
 });
 
 export function createMerchantService(db: Database) {
@@ -267,6 +271,85 @@ export function createMerchantService(db: Database) {
       }).where(eq(merchantPromos.id, promoId)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.promo.updated', entityType: 'merchant_promo', entityId: promoId, before, after: shapePromo(updated!) });
       return shapePromo(updated!);
+    },
+
+    // ---- Product options (AC-MER-002): size/topping/add-on groups, each choice adjusts price -----------
+    async createOptionGroup(principal: Principal, input: { product_id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required?: boolean | undefined; sort_order?: number | undefined; choices: { name: string; price_delta?: number | undefined }[] }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [product] = await db.select({ id: merchantProducts.id }).from(merchantProducts).innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantProducts.id, input.product_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantProducts.deletedAt)));
+      if (!product) throw new AppError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
+      return db.transaction(async (tx) => {
+        const [group] = await tx.insert(merchantProductOptionGroups).values({ merchantProductId: product.id, name: input.name, selectionType: input.selection_type, required: input.required ?? false, sortOrder: input.sort_order ?? 0 }).returning();
+        const choiceRows = input.choices.length ? await tx.insert(merchantProductOptionChoices).values(input.choices.map((choice, index) => ({ optionGroupId: group!.id, name: choice.name, priceDelta: choice.price_delta ?? 0, sortOrder: index }))).returning() : [];
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.option_group.created', entityType: 'merchant_product_option_group', entityId: group!.id, after: { name: input.name, choices: choiceRows.length } });
+        return shapeGroup(group!, choiceRows);
+      });
+    },
+
+    async listOptionGroups(principal: Principal, query: { product_id: string }) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [product] = await db.select({ id: merchantProducts.id }).from(merchantProducts).innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantProducts.id, query.product_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantProducts.deletedAt)));
+      if (!product) throw new AppError(404, 'NOT_FOUND', 'Produk tidak ditemukan.');
+      const groups = await db.select().from(merchantProductOptionGroups).where(and(eq(merchantProductOptionGroups.merchantProductId, product.id), isNull(merchantProductOptionGroups.deletedAt))).orderBy(asc(merchantProductOptionGroups.sortOrder));
+      const groupIds = groups.map((group) => group.id);
+      const choices = groupIds.length ? await db.select().from(merchantProductOptionChoices).where(inArray(merchantProductOptionChoices.optionGroupId, groupIds)).orderBy(asc(merchantProductOptionChoices.sortOrder)) : [];
+      return groups.map((group) => shapeGroup(group, choices.filter((choice) => choice.optionGroupId === group.id)));
+    },
+
+    async updateOptionGroup(principal: Principal, groupId: string, input: { name?: string | undefined; required?: boolean | undefined; sort_order?: number | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [existing] = await db.select({ group: merchantProductOptionGroups }).from(merchantProductOptionGroups)
+        .innerJoin(merchantProducts, eq(merchantProducts.id, merchantProductOptionGroups.merchantProductId)).innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantProductOptionGroups.id, groupId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantProductOptionGroups.deletedAt)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Grup pilihan tidak ditemukan.');
+      const [updated] = await db.update(merchantProductOptionGroups).set({
+        ...(input.name ? { name: input.name } : {}), ...(input.required !== undefined ? { required: input.required } : {}), ...(input.sort_order !== undefined ? { sortOrder: input.sort_order } : {}),
+        updatedAt: new Date(),
+      }).where(eq(merchantProductOptionGroups.id, groupId)).returning();
+      const choices = await db.select().from(merchantProductOptionChoices).where(eq(merchantProductOptionChoices.optionGroupId, groupId)).orderBy(asc(merchantProductOptionChoices.sortOrder));
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.option_group.updated', entityType: 'merchant_product_option_group', entityId: groupId, before: { name: existing.group.name }, after: { name: updated!.name } });
+      return shapeGroup(updated!, choices);
+    },
+
+    async deleteOptionGroup(principal: Principal, groupId: string, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [existing] = await db.select({ group: merchantProductOptionGroups }).from(merchantProductOptionGroups)
+        .innerJoin(merchantProducts, eq(merchantProducts.id, merchantProductOptionGroups.merchantProductId)).innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantProductOptionGroups.id, groupId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantProductOptionGroups.deletedAt)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Grup pilihan tidak ditemukan.');
+      await db.update(merchantProductOptionGroups).set({ deletedAt: new Date() }).where(eq(merchantProductOptionGroups.id, groupId));
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.option_group.deleted', entityType: 'merchant_product_option_group', entityId: groupId, before: { name: existing.group.name } });
+      return { id: groupId };
+    },
+
+    async createOptionChoice(principal: Principal, groupId: string, input: { name: string; price_delta?: number | undefined; sort_order?: number | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [existing] = await db.select({ group: merchantProductOptionGroups }).from(merchantProductOptionGroups)
+        .innerJoin(merchantProducts, eq(merchantProducts.id, merchantProductOptionGroups.merchantProductId)).innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantProductOptionGroups.id, groupId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantProductOptionGroups.deletedAt)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Grup pilihan tidak ditemukan.');
+      const [choice] = await db.insert(merchantProductOptionChoices).values({ optionGroupId: groupId, name: input.name, priceDelta: input.price_delta ?? 0, sortOrder: input.sort_order ?? 0 }).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.option_choice.created', entityType: 'merchant_product_option_choice', entityId: choice!.id, after: { name: input.name } });
+      return shapeChoice(choice!);
+    },
+
+    async updateOptionChoice(principal: Principal, choiceId: string, input: { name?: string | undefined; price_delta?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined; sort_order?: number | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [existing] = await db.select({ choice: merchantProductOptionChoices }).from(merchantProductOptionChoices)
+        .innerJoin(merchantProductOptionGroups, eq(merchantProductOptionGroups.id, merchantProductOptionChoices.optionGroupId))
+        .innerJoin(merchantProducts, eq(merchantProducts.id, merchantProductOptionGroups.merchantProductId)).innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
+        .where(and(eq(merchantProductOptionChoices.id, choiceId), eq(merchantBranches.merchantId, merchant.id)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Pilihan tidak ditemukan.');
+      const before = shapeChoice(existing.choice);
+      const [updated] = await db.update(merchantProductOptionChoices).set({
+        ...(input.name ? { name: input.name } : {}), ...(input.price_delta !== undefined ? { priceDelta: input.price_delta } : {}),
+        ...(input.status ? { status: input.status } : {}), ...(input.sort_order !== undefined ? { sortOrder: input.sort_order } : {}),
+        updatedAt: new Date(),
+      }).where(eq(merchantProductOptionChoices.id, choiceId)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.option_choice.updated', entityType: 'merchant_product_option_choice', entityId: choiceId, before, after: shapeChoice(updated!) });
+      return shapeChoice(updated!);
     },
   };
 }

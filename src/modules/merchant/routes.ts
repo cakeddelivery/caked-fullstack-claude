@@ -35,6 +35,12 @@ const updatePromoSchema = z.object({
   if (value.discount_type) discountShapeRefine({ discount_type: value.discount_type, discount_percent: value.discount_percent, discount_amount: value.discount_amount }, context);
 });
 const listPromosQuery = z.object({ branch_id: z.string().uuid().optional() }).strict();
+const optionChoiceInput = z.object({ name: z.string().trim().min(1).max(80), price_delta: z.number().int().min(0).optional() }).strict();
+const createOptionGroupSchema = z.object({ product_id: z.string().uuid(), name: z.string().trim().min(1).max(80), selection_type: z.enum(['SINGLE', 'MULTIPLE']), required: z.boolean().optional(), sort_order: z.number().int().min(0).optional(), choices: z.array(optionChoiceInput).max(50).default([]) }).strict();
+const updateOptionGroupSchema = z.object({ name: z.string().trim().min(1).max(80).optional(), required: z.boolean().optional(), sort_order: z.number().int().min(0).optional() }).strict();
+const listOptionGroupsQuery = z.object({ product_id: z.string().uuid() }).strict();
+const createOptionChoiceSchema = optionChoiceInput.extend({ sort_order: z.number().int().min(0).optional() });
+const updateOptionChoiceSchema = z.object({ name: z.string().trim().min(1).max(80).optional(), price_delta: z.number().int().min(0).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), sort_order: z.number().int().min(0).optional() }).strict();
 
 export function registerMerchantRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
   const service = createMerchantService(db);
@@ -44,6 +50,8 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, authe
   const productId = (params: unknown): string => z.object({ product_id: z.string().uuid() }).parse(params).product_id;
   const orderId = (params: unknown): string => z.object({ order_id: z.string().uuid() }).parse(params).order_id;
   const promoId = (params: unknown): string => z.object({ promo_id: z.string().uuid() }).parse(params).promo_id;
+  const groupId = (params: unknown): string => z.object({ group_id: z.string().uuid() }).parse(params).group_id;
+  const choiceId = (params: unknown): string => z.object({ choice_id: z.string().uuid() }).parse(params).choice_id;
 
   app.post('/api/v1/merchant/profile', async (request) => envelope(request, await service.createProfile(await authenticate(request), createProfileSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/profile', async (request) => envelope(request, await service.getProfile(await authenticate(request))));
@@ -67,6 +75,13 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, authe
   app.post('/api/v1/merchant/promos', async (request) => envelope(request, await service.createPromo(await authenticate(request), createPromoSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/promos', async (request) => envelope(request, await service.listPromos(await authenticate(request), listPromosQuery.parse(request.query))));
   app.patch('/api/v1/merchant/promos/:promo_id', async (request) => envelope(request, await service.updatePromo(await authenticate(request), promoId(request.params), updatePromoSchema.parse(request.body), request.id)));
+
+  app.post('/api/v1/merchant/options', async (request) => envelope(request, await service.createOptionGroup(await authenticate(request), createOptionGroupSchema.parse(request.body), request.id)));
+  app.get('/api/v1/merchant/options', async (request) => envelope(request, await service.listOptionGroups(await authenticate(request), listOptionGroupsQuery.parse(request.query))));
+  app.patch('/api/v1/merchant/options/:group_id', async (request) => envelope(request, await service.updateOptionGroup(await authenticate(request), groupId(request.params), updateOptionGroupSchema.parse(request.body), request.id)));
+  app.delete('/api/v1/merchant/options/:group_id', async (request) => envelope(request, await service.deleteOptionGroup(await authenticate(request), groupId(request.params), request.id)));
+  app.post('/api/v1/merchant/options/:group_id/choices', async (request) => envelope(request, await service.createOptionChoice(await authenticate(request), groupId(request.params), createOptionChoiceSchema.parse(request.body), request.id)));
+  app.patch('/api/v1/merchant/option-choices/:choice_id', async (request) => envelope(request, await service.updateOptionChoice(await authenticate(request), choiceId(request.params), updateOptionChoiceSchema.parse(request.body), request.id)));
 
   app.get('/api/v1/admin/merchant-branches', async (request) => envelope(request, await service.adminListBranches(await authenticate(request), adminListBranchesQuery.parse(request.query))));
   app.patch('/api/v1/admin/merchant-branches/:branch_id/region', async (request) => envelope(request, await service.adminSetBranchRegion(await authenticate(request), branchId(request.params), setBranchRegionSchema.parse(request.body), request.id)));

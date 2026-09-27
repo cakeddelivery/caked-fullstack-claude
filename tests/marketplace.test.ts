@@ -200,4 +200,33 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const scopedQuoteWithTea = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: otherProductId, quantity: 1 }], destination_region: 'Lamongan Kota' });
     expect(scopedQuoteWithTea.json().data).toMatchObject({ promo_name: 'Khusus Es Teh', promo_discount: 1000 });
   });
+
+  it('prices a Marketplace order using the chosen product options, enforcing a required single-choice group', async () => {
+    const product = await call('POST', '/merchant/products', merchant.token, { branch_id: branchId, name: 'Es Kopi Susu ' + Date.now(), price: 15000 });
+    const drinkId = product.json().data.id as string;
+    const size = await call('POST', '/merchant/options', merchant.token, { product_id: drinkId, name: 'Ukuran', selection_type: 'SINGLE', required: true, choices: [{ name: 'Regular', price_delta: 0 }, { name: 'Large', price_delta: 5000 }] });
+    const regularId = size.json().data.choices.find((choice: { name: string }) => choice.name === 'Regular').id as string;
+    const largeId = size.json().data.choices.find((choice: { name: string }) => choice.name === 'Large').id as string;
+    const topping = await call('POST', '/merchant/options', merchant.token, { product_id: drinkId, name: 'Topping', selection_type: 'MULTIPLE', choices: [{ name: 'Boba', price_delta: 3000 }] });
+    const bobaId = topping.json().data.choices[0].id as string;
+
+    const guest = await guestToken();
+    // Required "Ukuran" group missing entirely.
+    const missingRequired = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: drinkId, quantity: 1 }], destination_region: 'Lamongan Kota' });
+    expect(missingRequired.statusCode).toBe(422);
+    expect(missingRequired.json().error.code).toBe('OPTION_REQUIRED');
+
+    // Picking two choices from a SINGLE group is invalid.
+    const twoFromSingle = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: drinkId, quantity: 1, option_choice_ids: [regularId, largeId] }], destination_region: 'Lamongan Kota' });
+    expect(twoFromSingle.statusCode).toBe(422);
+    expect(twoFromSingle.json().error.code).toBe('OPTION_INVALID');
+
+    // Large (+5000) + Boba (+3000) on a 15000 base, quantity 2 => (15000+5000+3000)*2 = 46000.
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: drinkId, quantity: 2, option_choice_ids: [largeId, bobaId] }],
+      destination: { address: 'Jl. Varian No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(201);
+    expect(checkout.json().data.lines).toContainEqual(expect.objectContaining({ label: expect.stringContaining('Large, Boba'), amount: 46000 }));
+  });
 });

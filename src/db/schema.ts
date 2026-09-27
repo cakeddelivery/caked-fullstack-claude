@@ -1029,6 +1029,37 @@ export const merchantProducts = pgTable('merchant_products', {
   check('merchant_products_price_valid', sql`${t.price} >= 0`),
 ]);
 
+/** A product's option groups (e.g. "Ukuran", "Topping") — AC-MER-002. `selectionType` SINGLE means the Customer
+ * picks exactly one choice from the group (radio-like, e.g. size); MULTIPLE means zero-or-more (checkbox-like,
+ * e.g. toppings). `required` only applies to SINGLE groups — a required MULTIPLE group would just mean "pick at
+ * least one", which real menus rarely need, so it is left unenforced rather than adding a rule nobody asked for. */
+export const merchantProductOptionGroups = pgTable('merchant_product_option_groups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantProductId: uuid('merchant_product_id').notNull().references(() => merchantProducts.id),
+  name: text('name').notNull(),
+  selectionType: text('selection_type').notNull(),
+  required: boolean('required').notNull().default(false),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [
+  index('merchant_product_option_groups_product_index').on(t.merchantProductId),
+  check('merchant_product_option_groups_selection_type_valid', sql`${t.selectionType} in ('SINGLE', 'MULTIPLE')`),
+]);
+
+export const merchantProductOptionChoices = pgTable('merchant_product_option_choices', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  optionGroupId: uuid('option_group_id').notNull().references(() => merchantProductOptionGroups.id),
+  name: text('name').notNull(),
+  priceDelta: integer('price_delta').notNull().default(0),
+  status: text('status').notNull().default('ACTIVE'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [
+  index('merchant_product_option_choices_group_index').on(t.optionGroupId),
+  check('merchant_product_option_choices_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('merchant_product_option_choices_delta_valid', sql`${t.priceDelta} >= 0`),
+]);
+
 /** A Merchant's own promo (Owner decision, 27 Sep 2026: percent-or-fixed discount, no Admin approval — Merchant is
  * already trusted to self-manage products/branches at this stage). Automatic at checkout when a matching order
  * qualifies, never a code the Customer types in. Always product-or-branch scoped to one branch: a Marketplace order

@@ -1,5 +1,5 @@
 import { credentials, get, post } from './ui/api.js';
-import { badge, button, card, emptyState, errorState, field, keyValues, skeleton, toast, withBusy, type Field } from './ui/components.js';
+import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { compressImage } from './ui/files.js';
@@ -7,8 +7,10 @@ import { rupiah } from './ui/format.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
-type Product = { id: string; name: string; category: string | null; price: number; description: string | null };
-type CartLine = { product: Product; quantity: number };
+type OptionChoice = { id: string; name: string; price_delta: number };
+type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: OptionChoice[] };
+type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[] };
+type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number };
 type QuoteLine = { kind: string; label: string; amount: number };
 type Quote = { delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
 
@@ -19,9 +21,13 @@ if (!root) throw new Error('App container missing');
 // estimate; the real order only exists once checkout submits everything through the service layer in one call).
 let currentMerchant: Merchant | null = null;
 let currentBranch: Branch | null = null;
+// Keyed by product id + the sorted chosen choice ids, so "Es Kopi Susu (Large)" and "Es Kopi Susu (Regular)" are
+// separate lines — quantity alone cannot tell two different customizations of the same product apart.
 const cart = new Map<string, CartLine>();
+const cartKey = (productId: string, choiceIds: string[]): string => productId + '|' + [...choiceIds].sort().join(',');
 const cartCount = (): number => [...cart.values()].reduce((sum, line) => sum + line.quantity, 0);
-const cartSubtotal = (): number => [...cart.values()].reduce((sum, line) => sum + line.product.price * line.quantity, 0);
+const cartSubtotal = (): number => [...cart.values()].reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+const cartItemsPayload = () => [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity, ...(line.chosenChoices.length ? { option_choice_ids: line.chosenChoices.map((choice) => choice.id) } : {}) }));
 function resetCart(): void { cart.clear(); currentMerchant = null; currentBranch = null; }
 
 function header(title: string, onBack?: () => void): HTMLElement {
@@ -105,19 +111,74 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
   } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
 }
 
+/** A product with no option groups keeps the plain quantity stepper; one with groups (size, topping, add-on —
+ * AC-MER-002) opens a customize dialog instead, since quantity alone can no longer identify a single cart line. */
 function productRow(product: Product, onChange: () => void): HTMLElement {
-  const qty = h('strong', null, String(cart.get(product.id)?.quantity ?? 0));
+  if (product.option_groups.length) {
+    return h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openCustomize(product, onChange) },
+      h('div', null, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('small', null, 'Mulai dari ' + rupiah(product.price))),
+      button('Pilih', { size: 'sm', variant: 'primary', icon: 'plus', onClick: (event) => { event.stopPropagation(); openCustomize(product, onChange); } }));
+  }
+  const plainKey = cartKey(product.id, []);
+  const qty = h('strong', null, String(cart.get(plainKey)?.quantity ?? 0));
   const set = (next: number) => {
-    if (next <= 0) cart.delete(product.id); else cart.set(product.id, { product, quantity: next });
+    if (next <= 0) cart.delete(plainKey); else cart.set(plainKey, { product, quantity: next, chosenChoices: [], unitPrice: product.price });
     qty.textContent = String(next);
     onChange();
   };
   return h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('strong', { class: 'ce-money' }, rupiah(product.price))),
     h('div', { class: 'ce-qty-stepper' },
-      button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => set((cart.get(product.id)?.quantity ?? 0) - 1) }),
+      button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => set((cart.get(plainKey)?.quantity ?? 0) - 1) }),
       qty,
-      button(icon('plus', { size: 16 }), { size: 'sm', variant: 'primary', label: 'Tambah', onClick: () => set((cart.get(product.id)?.quantity ?? 0) + 1) })));
+      button(icon('plus', { size: 16 }), { size: 'sm', variant: 'primary', label: 'Tambah', onClick: () => set((cart.get(plainKey)?.quantity ?? 0) + 1) })));
+}
+
+/** Radio buttons for a SINGLE group (native <select> would hide the price delta per option), checkboxes for
+ * MULTIPLE — plain h() elements, not the field() helper, since neither shape fits a single labeled input. */
+function openCustomize(product: Product, onAdded: () => void): void {
+  const groupInputs = product.option_groups.map((group) => {
+    const name = 'group-' + group.id;
+    const rows = group.choices.map((choice, index) => {
+      const input = h('input', { type: group.selection_type === 'SINGLE' ? 'radio' : 'checkbox', name: group.selection_type === 'SINGLE' ? name : name + '-' + choice.id, checked: group.selection_type === 'SINGLE' && group.required && index === 0 });
+      return { choice, input };
+    });
+    return { group, rows };
+  });
+  const quantity = { value: 1 };
+  const qtyLabel = h('strong', null, '1');
+  const total = h('strong', { class: 'ce-money' });
+  const updateTotal = () => {
+    const chosen = groupInputs.flatMap((g) => g.rows.filter((row) => row.input.checked).map((row) => row.choice));
+    total.textContent = rupiah((product.price + chosen.reduce((sum, choice) => sum + choice.price_delta, 0)) * quantity.value);
+  };
+  const body = h('div', { class: 'ce-stack' },
+    product.description ? h('p', { class: 'ce-muted' }, product.description) : null,
+    ...groupInputs.map(({ group, rows }) => h('div', { class: 'ce-field' },
+      h('label', null, group.name, group.required ? h('span', { class: 'ce-required' }, ' *') : null),
+      h('div', { class: 'ce-list' }, rows.map(({ choice, input }) => {
+        input.addEventListener('change', updateTotal);
+        return h('label', { class: 'ce-qty-stepper' }, input, h('span', null, choice.name + (choice.price_delta > 0 ? ' (+' + rupiah(choice.price_delta) + ')' : '')));
+      })))),
+    h('div', { class: 'ce-qty-stepper' },
+      button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => { if (quantity.value > 1) { quantity.value -= 1; qtyLabel.textContent = String(quantity.value); updateTotal(); } } }),
+      qtyLabel,
+      button(icon('plus', { size: 16 }), { size: 'sm', label: 'Tambah', onClick: () => { quantity.value += 1; qtyLabel.textContent = String(quantity.value); updateTotal(); } })),
+    h('div', { class: 'ce-row-between' }, h('span', null, 'Total'), total));
+  const addBtn = button('Tambah ke Keranjang', { variant: 'primary', icon: 'check', full: true });
+  addBtn.addEventListener('click', () => {
+    const chosen = groupInputs.flatMap((g) => g.rows.filter((row) => row.input.checked).map((row) => row.choice));
+    const missingRequired = groupInputs.find((g) => g.group.required && !g.rows.some((row) => row.input.checked));
+    if (missingRequired) { toast('Pilih ' + missingRequired.group.name + ' terlebih dahulu.', 'error'); return; }
+    const key = cartKey(product.id, chosen.map((choice) => choice.id));
+    const existing = cart.get(key);
+    const unitPrice = product.price + chosen.reduce((sum, choice) => sum + choice.price_delta, 0);
+    cart.set(key, { product, quantity: (existing?.quantity ?? 0) + quantity.value, chosenChoices: chosen, unitPrice });
+    dialog.close();
+    onAdded();
+  });
+  const dialog = openDialog({ title: product.name, body, footer: addBtn });
+  updateTotal();
 }
 
 // ---- Cart review -----------------------------------------------------------------------------
@@ -126,8 +187,8 @@ async function showCart(): Promise<void> {
   if (!currentMerchant || !currentBranch) { void showBrowse(); return; }
   const merchant = currentMerchant;
   const list = h('div', { class: 'ce-list' }, [...cart.values()].map((line) => h('article', { class: 'ce-list-item' },
-    h('div', null, h('strong', null, line.product.name), h('small', null, line.quantity + ' × ' + rupiah(line.product.price))),
-    h('strong', { class: 'ce-money' }, rupiah(line.product.price * line.quantity)))));
+    h('div', null, h('strong', null, line.product.name + (line.chosenChoices.length ? ' (' + line.chosenChoices.map((choice) => choice.name).join(', ') + ')' : '')), h('small', null, line.quantity + ' × ' + rupiah(line.unitPrice))),
+    h('strong', { class: 'ce-money' }, rupiah(line.unitPrice * line.quantity)))));
   const footer = h('div', { class: 'ce-sticky-action' }, h('div', { class: 'ce-sticky-action-row' },
     h('div', { class: 'ce-stack' }, h('small', null, 'Subtotal produk'), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
     button('Checkout', { variant: 'primary', icon: 'check', onClick: () => { void showCheckout(); } })));
@@ -184,7 +245,7 @@ async function showCheckout(): Promise<void> {
   async function refreshQuote(): Promise<void> {
     if (!region.value()) return;
     try {
-      const { data } = await post<Quote>('marketplace/quote', { merchant_branch_id: branch.id, items: [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity })), destination_region: region.value() }, { anonymous: true });
+      const { data } = await post<Quote>('marketplace/quote', { merchant_branch_id: branch.id, items: cartItemsPayload(), destination_region: region.value() }, { anonymous: true });
       mount(quoteBox, keyValues([
         ['Subtotal produk', rupiah(data.product_subtotal)], ['Ongkos kirim', rupiah(data.delivery_fee)],
         ...(data.promo_discount > 0 ? [['Diskon' + (data.promo_name ? ' (' + data.promo_name + ')' : ''), '− ' + rupiah(data.promo_discount)] as const] : []),
@@ -198,7 +259,7 @@ async function showCheckout(): Promise<void> {
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
       const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }>('customer/orders', {
-        merchant_branch_id: branch.id, items: [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
+        merchant_branch_id: branch.id, items: cartItemsPayload(),
         destination: { address: address.value(), region_name: region.value(), ...(notes.value() ? { notes: notes.value() } : {}) },
         payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
       }, { idempotent: true });

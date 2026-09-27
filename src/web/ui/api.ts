@@ -170,6 +170,7 @@ export const get = <T>(path: string, options: Options = {}) => request<T>('GET',
 export const post = <T>(path: string, body: unknown = {}, options: Options = {}) => request<T>('POST', path, { ...options, body });
 export const patch = <T>(path: string, body: unknown = {}, options: Options = {}) => request<T>('PATCH', path, { ...options, body });
 export const put = <T>(path: string, body: unknown = {}, options: Options = {}) => request<T>('PUT', path, { ...options, body });
+export const del = <T>(path: string, options: Options = {}) => request<T>('DELETE', path, options);
 
 /** Authenticated binary download (private documents); the caller owns the returned object URL. */
 export async function getObjectUrl(path: string): Promise<string> {

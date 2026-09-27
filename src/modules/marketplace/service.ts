@@ -1,6 +1,6 @@
-import { and, asc, eq, ilike, isNull } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantProducts, merchants, setupCharges } from '../../db/schema.js';
+import { merchantBranches, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { isWithinHours } from '../../shared/time.js';
 
@@ -9,7 +9,11 @@ const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
   id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
   opens_at: row.opensAt, closes_at: row.closesAt, is_open_now: isWithinHours(row.opensAt, row.closesAt),
 });
-const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({ id: row.id, name: row.name, category: row.category, price: row.price, description: row.description });
+const shapeChoice = (row: typeof merchantProductOptionChoices.$inferSelect) => ({ id: row.id, name: row.name, price_delta: row.priceDelta });
+const shapeGroup = (row: typeof merchantProductOptionGroups.$inferSelect, choices: (typeof merchantProductOptionChoices.$inferSelect)[]) => ({
+  id: row.id, name: row.name, selection_type: row.selectionType, required: row.required, choices: choices.map(shapeChoice),
+});
+const shapeProduct = (row: typeof merchantProducts.$inferSelect, groups: ReturnType<typeof shapeGroup>[]) => ({ id: row.id, name: row.name, category: row.category, price: row.price, description: row.description, option_groups: groups });
 
 /** A branch only appears once an Admin has assigned its ongkir region (merchant/service.ts adminSetBranchRegion) —
  * that assignment is also this codebase's only sign-off that the branch is real and ready to take orders. */
@@ -38,7 +42,14 @@ export function createMarketplaceService(db: Database) {
       const [row] = await db.select({ branch: merchantBranches, merchant: merchants }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(and(eq(merchantBranches.id, branchId), branchReady));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan atau sedang tutup.');
       const products = await db.select().from(merchantProducts).where(and(eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt))).orderBy(asc(merchantProducts.sortOrder), asc(merchantProducts.createdAt)).limit(500);
-      return { merchant: shapeMerchant(row.merchant), branch: shapeBranch(row.branch), products: products.map(shapeProduct) };
+      const productIds = products.map((product) => product.id);
+      const groups = productIds.length ? await db.select().from(merchantProductOptionGroups).where(and(inArray(merchantProductOptionGroups.merchantProductId, productIds), isNull(merchantProductOptionGroups.deletedAt))).orderBy(asc(merchantProductOptionGroups.sortOrder)) : [];
+      const groupIds = groups.map((group) => group.id);
+      const choices = groupIds.length ? await db.select().from(merchantProductOptionChoices).where(and(inArray(merchantProductOptionChoices.optionGroupId, groupIds), eq(merchantProductOptionChoices.status, 'ACTIVE'))).orderBy(asc(merchantProductOptionChoices.sortOrder)) : [];
+      return {
+        merchant: shapeMerchant(row.merchant), branch: shapeBranch(row.branch),
+        products: products.map((product) => shapeProduct(product, groups.filter((group) => group.merchantProductId === product.id).map((group) => shapeGroup(group, choices.filter((choice) => choice.optionGroupId === group.id))))),
+      };
     },
 
     /** The destination-region picker for checkout (marketplaceComputeQuote in orders/service.ts prices purely from
