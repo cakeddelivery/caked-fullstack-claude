@@ -1109,3 +1109,47 @@ export const merchantPromos = pgTable('merchant_promos', {
   check('merchant_promos_min_subtotal_valid', sql`${t.minSubtotalAmount} >= 0`),
   check('merchant_promos_period_valid', sql`${t.startsAt} is null or ${t.endsAt} is null or ${t.startsAt} < ${t.endsAt}`),
 ]);
+
+// ---- Marketplace banner ads (Owner decision, 27 Sep 2026): Admin/Ops define paid placement options; a Merchant
+// picks one, pays outside the system, uploads proof, then confirms via a wa.me link — Admin verifies manually
+// before the banner goes live. Never versioned like commissionRules: multiple placement options coexist at once
+// (a catalog, not a single active rate), so price/duration are snapshotted onto each submission instead.
+export const merchantBannerPlacements = pgTable('merchant_banner_placements', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull(),
+  description: text('description'),
+  price: integer('price').notNull(),
+  durationDays: integer('duration_days').notNull(),
+  status: text('status').notNull().default('ACTIVE'),
+  createdBy: uuid('created_by').references(() => users.id),
+  ...timestamps(),
+}, (t) => [
+  check('merchant_banner_placements_price_valid', sql`${t.price} >= 0`),
+  check('merchant_banner_placements_duration_valid', sql`${t.durationDays} >= 1`),
+  check('merchant_banner_placements_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+export const merchantBannerSubmissions = pgTable('merchant_banner_submissions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantId: uuid('merchant_id').notNull().references(() => merchants.id),
+  placementId: uuid('placement_id').notNull().references(() => merchantBannerPlacements.id),
+  bannerImageAssetId: uuid('banner_image_asset_id').notNull().references(() => fileAssets.id),
+  paymentProofAssetId: uuid('payment_proof_asset_id').notNull().references(() => fileAssets.id),
+  // Snapshotted from the placement at submission time, same reasoning as commissionPercent/merchantFeeAmount on
+  // orders — a later price/duration change on the placement must never rewrite what this Merchant already agreed to.
+  priceAmount: integer('price_amount').notNull(),
+  durationDays: integer('duration_days').notNull(),
+  status: text('status').notNull().default('SUBMITTED'),
+  rejectionReason: text('rejection_reason'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  startsAt: time('starts_at'),
+  endsAt: time('ends_at'),
+  ...timestamps(),
+}, (t) => [
+  index('merchant_banner_submissions_merchant_index').on(t.merchantId, t.status),
+  index('merchant_banner_submissions_active_window_index').on(t.status, t.startsAt, t.endsAt),
+  check('merchant_banner_submissions_status_valid', sql`${t.status} in ('SUBMITTED', 'APPROVED', 'REJECTED')`),
+  check('merchant_banner_submissions_price_valid', sql`${t.priceAmount} >= 0`),
+  check('merchant_banner_submissions_duration_valid', sql`${t.durationDays} >= 1`),
+]);

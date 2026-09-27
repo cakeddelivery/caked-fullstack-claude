@@ -1,9 +1,11 @@
-import { and, asc, desc, eq, gte, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
-import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, or } from 'drizzle-orm';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { fileAssets, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import { dayRange } from '../finance/daily-close.js';
@@ -11,6 +13,8 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { TERMINAL } from '../orders/service.js';
 import { requireOwnMerchant } from './access.js';
+
+const CATALOG_PERMISSION = 'catalog.manage' as const;
 
 const PERMISSION = 'merchant.manage.own' as const;
 
@@ -46,8 +50,22 @@ const shapeChoice = (row: typeof merchantProductOptionChoices.$inferSelect) => (
 const shapeGroup = (row: typeof merchantProductOptionGroups.$inferSelect, choices: (typeof merchantProductOptionChoices.$inferSelect)[]) => ({
   id: row.id, product_id: row.merchantProductId, name: row.name, selection_type: row.selectionType, required: row.required, sort_order: row.sortOrder, choices: choices.map(shapeChoice),
 });
+const shapePlacement = (row: typeof merchantBannerPlacements.$inferSelect) => ({
+  id: row.id, name: row.name, description: row.description, price: row.price, duration_days: row.durationDays, status: row.status,
+});
+const shapeSubmission = (row: typeof merchantBannerSubmissions.$inferSelect, extra: { placement_name?: string; merchant_name?: string } = {}) => ({
+  id: row.id, merchant_id: row.merchantId, placement_id: row.placementId, ...extra,
+  price_amount: row.priceAmount, duration_days: row.durationDays, status: row.status, rejection_reason: row.rejectionReason,
+  starts_at: row.startsAt, ends_at: row.endsAt, banner_image_id: row.bannerImageAssetId, payment_proof_id: row.paymentProofAssetId, created_at: row.createdAt,
+});
 
-export function createMerchantService(db: Database) {
+export function createMerchantService(db: Database, storage: FileStorage) {
+  async function storeBannerImage(store: Database | Transaction, image: string, label: string, ownerType: string, ownerId: string | null, uploadedBy: string, visibility: 'PUBLIC' | 'PRIVATE'): Promise<string> {
+    const decoded = decodeImageDataUrl(image, label);
+    const stored = await storage.put(decoded.bytes, decoded.extension, 'banners');
+    const [asset] = await store.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType, ownerId, uploadedBy, visibility }).returning({ id: fileAssets.id });
+    return asset!.id;
+  }
   return {
     async createProfile(principal: Principal, input: { name: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; address: string; contact_reference?: string | undefined }, requestId: string) {
       const actor = await authorize(db, principal.userId, principal.sessionId, PERMISSION);
@@ -365,6 +383,140 @@ export function createMerchantService(db: Database) {
       const grossSales = rows.reduce((sum, row) => sum + row.order.subtotalAmount, 0);
       const adminFeeTotal = rows.reduce((sum, row) => sum + (row.order.merchantFeeAmount ?? 0), 0);
       return { days: query.days, order_count: rows.length, gross_sales: grossSales, admin_fee_total: adminFeeTotal, net_amount: grossSales - adminFeeTotal };
+    },
+
+    // ---- Marketplace banner ads (Owner decision, 27 Sep 2026) --------------------------------------------
+    // Placement catalog: Admin Operasional may manage it too (Owner explicitly widened this past the usual
+    // Owner-only pricing pattern), so this is gated by catalog.manage rather than masterdata.manage.
+    async createBannerPlacement(principal: Principal, input: { name: string; description?: string | undefined; price: number; duration_days: number }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      const [row] = await db.insert(merchantBannerPlacements).values({ name: input.name, description: input.description ?? null, price: input.price, durationDays: input.duration_days, createdBy: actor.user.id }).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_placement.created', entityType: 'merchant_banner_placement', entityId: row!.id, after: { name: input.name, price: input.price, duration_days: input.duration_days } });
+      return shapePlacement(row!);
+    },
+
+    async listBannerPlacements(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      const rows = await db.select().from(merchantBannerPlacements).where(isNull(merchantBannerPlacements.deletedAt)).orderBy(asc(merchantBannerPlacements.createdAt)).limit(200);
+      return rows.map(shapePlacement);
+    },
+
+    async updateBannerPlacement(principal: Principal, placementId: string, input: { name?: string | undefined; description?: string | null | undefined; price?: number | undefined; duration_days?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      const [existing] = await db.select().from(merchantBannerPlacements).where(and(eq(merchantBannerPlacements.id, placementId), isNull(merchantBannerPlacements.deletedAt)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Opsi penempatan tidak ditemukan.');
+      const before = shapePlacement(existing);
+      const [updated] = await db.update(merchantBannerPlacements).set({
+        ...(input.name ? { name: input.name } : {}), ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.price !== undefined ? { price: input.price } : {}), ...(input.duration_days !== undefined ? { durationDays: input.duration_days } : {}),
+        ...(input.status ? { status: input.status } : {}), updatedAt: new Date(),
+      }).where(eq(merchantBannerPlacements.id, placementId)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_placement.updated', entityType: 'merchant_banner_placement', entityId: placementId, before, after: shapePlacement(updated!) });
+      return shapePlacement(updated!);
+    },
+
+    // ---- Merchant side: pick a placement, upload artwork + transfer proof, then confirm via wa.me (client-side) ----
+    async listActiveBannerPlacements(principal: Principal) {
+      await requireOwnMerchant(db, principal, PERMISSION);
+      const rows = await db.select().from(merchantBannerPlacements).where(eq(merchantBannerPlacements.status, 'ACTIVE')).orderBy(asc(merchantBannerPlacements.price));
+      return rows.map(shapePlacement);
+    },
+
+    async createBannerSubmission(principal: Principal, input: { placement_id: string; banner_image: string; payment_proof: string }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [placement] = await db.select().from(merchantBannerPlacements).where(and(eq(merchantBannerPlacements.id, input.placement_id), eq(merchantBannerPlacements.status, 'ACTIVE')));
+      if (!placement) throw new AppError(404, 'NOT_FOUND', 'Opsi penempatan tidak ditemukan atau sudah tidak aktif.');
+      return db.transaction(async (tx) => {
+        const bannerImageId = await storeBannerImage(tx, input.banner_image, 'banner_image', 'MERCHANT_BANNER', merchant.id, actor.user.id, 'PUBLIC');
+        const proofId = await storeBannerImage(tx, input.payment_proof, 'payment_proof', 'MERCHANT_BANNER_PROOF', merchant.id, actor.user.id, 'PRIVATE');
+        const [row] = await tx.insert(merchantBannerSubmissions).values({
+          merchantId: merchant.id, placementId: placement.id, bannerImageAssetId: bannerImageId, paymentProofAssetId: proofId,
+          priceAmount: placement.price, durationDays: placement.durationDays,
+        }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_submission.created', entityType: 'merchant_banner_submission', entityId: row!.id, after: { placement_id: placement.id, price_amount: placement.price } });
+        return shapeSubmission(row!, { placement_name: placement.name });
+      });
+    },
+
+    async listOwnBannerSubmissions(principal: Principal) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const rows = await db.select({ submission: merchantBannerSubmissions, placementName: merchantBannerPlacements.name }).from(merchantBannerSubmissions)
+        .innerJoin(merchantBannerPlacements, eq(merchantBannerPlacements.id, merchantBannerSubmissions.placementId))
+        .where(and(eq(merchantBannerSubmissions.merchantId, merchant.id), isNull(merchantBannerSubmissions.deletedAt))).orderBy(desc(merchantBannerSubmissions.createdAt)).limit(100);
+      return rows.map((row) => shapeSubmission(row.submission, { placement_name: row.placementName }));
+    },
+
+    /** Only a REJECTED submission's own proof can be replaced — the Merchant does not re-pick a placement or price. */
+    async resubmitBannerProof(principal: Principal, submissionId: string, input: { payment_proof: string }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [existing] = await db.select().from(merchantBannerSubmissions).where(and(eq(merchantBannerSubmissions.id, submissionId), eq(merchantBannerSubmissions.merchantId, merchant.id), isNull(merchantBannerSubmissions.deletedAt)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Pengajuan banner tidak ditemukan.');
+      if (existing.status !== 'REJECTED') throw new AppError(422, 'SUBMISSION_INVALID_STATE', 'Hanya pengajuan yang ditolak yang bisa diunggah ulang.', { current_status: existing.status });
+      return db.transaction(async (tx) => {
+        const proofId = await storeBannerImage(tx, input.payment_proof, 'payment_proof', 'MERCHANT_BANNER_PROOF', merchant.id, actor.user.id, 'PRIVATE');
+        const [updated] = await tx.update(merchantBannerSubmissions).set({ paymentProofAssetId: proofId, status: 'SUBMITTED', rejectionReason: null, reviewedBy: null, reviewedAt: null, updatedAt: new Date() }).where(eq(merchantBannerSubmissions.id, submissionId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_submission.proof_resubmitted', entityType: 'merchant_banner_submission', entityId: submissionId, before: { status: existing.status }, after: { status: 'SUBMITTED' } });
+        return shapeSubmission(updated!);
+      });
+    },
+
+    // ---- Admin review queue -------------------------------------------------------------------------------
+    async listBannerSubmissions(principal: Principal, query: { status?: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      const rows = await db.select({ submission: merchantBannerSubmissions, placementName: merchantBannerPlacements.name, merchantName: merchants.name }).from(merchantBannerSubmissions)
+        .innerJoin(merchantBannerPlacements, eq(merchantBannerPlacements.id, merchantBannerSubmissions.placementId)).innerJoin(merchants, eq(merchants.id, merchantBannerSubmissions.merchantId))
+        .where(and(isNull(merchantBannerSubmissions.deletedAt), query.status ? eq(merchantBannerSubmissions.status, query.status) : undefined))
+        .orderBy(desc(merchantBannerSubmissions.createdAt)).limit(200);
+      return rows.map((row) => shapeSubmission(row.submission, { placement_name: row.placementName, merchant_name: row.merchantName }));
+    },
+
+    async approveBannerSubmission(principal: Principal, submissionId: string, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      return db.transaction(async (tx) => {
+        const [existing] = await tx.select().from(merchantBannerSubmissions).where(and(eq(merchantBannerSubmissions.id, submissionId), isNull(merchantBannerSubmissions.deletedAt))).for('update');
+        if (!existing) throw new AppError(404, 'NOT_FOUND', 'Pengajuan banner tidak ditemukan.');
+        if (existing.status !== 'SUBMITTED') throw new AppError(422, 'SUBMISSION_INVALID_STATE', 'Hanya pengajuan menunggu verifikasi yang bisa disetujui.', { current_status: existing.status });
+        const startsAt = new Date();
+        const endsAt = new Date(startsAt.getTime() + existing.durationDays * 24 * 60 * 60 * 1000);
+        const [updated] = await tx.update(merchantBannerSubmissions).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: new Date(), startsAt, endsAt, updatedAt: new Date() }).where(eq(merchantBannerSubmissions.id, submissionId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_submission.approved', entityType: 'merchant_banner_submission', entityId: submissionId, before: { status: existing.status }, after: { status: 'APPROVED', starts_at: startsAt, ends_at: endsAt } });
+        return shapeSubmission(updated!);
+      });
+    },
+
+    async rejectBannerSubmission(principal: Principal, submissionId: string, input: { reason: string }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, CATALOG_PERMISSION);
+      return db.transaction(async (tx) => {
+        const [existing] = await tx.select().from(merchantBannerSubmissions).where(and(eq(merchantBannerSubmissions.id, submissionId), isNull(merchantBannerSubmissions.deletedAt))).for('update');
+        if (!existing) throw new AppError(404, 'NOT_FOUND', 'Pengajuan banner tidak ditemukan.');
+        if (existing.status !== 'SUBMITTED') throw new AppError(422, 'SUBMISSION_INVALID_STATE', 'Hanya pengajuan menunggu verifikasi yang bisa ditolak.', { current_status: existing.status });
+        const [updated] = await tx.update(merchantBannerSubmissions).set({ status: 'REJECTED', rejectionReason: input.reason, reviewedBy: actor.user.id, reviewedAt: new Date(), updatedAt: new Date() }).where(eq(merchantBannerSubmissions.id, submissionId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_submission.rejected', entityType: 'merchant_banner_submission', entityId: submissionId, before: { status: existing.status }, after: { status: 'REJECTED', reason: input.reason } });
+        return shapeSubmission(updated!);
+      });
+    },
+
+    // ---- Public: currently displayable banners on the Marketplace home, no auth ------------------------------
+    async listPublicBanners() {
+      const now = new Date();
+      const rows = await db.select({ submission: merchantBannerSubmissions, merchant: merchants }).from(merchantBannerSubmissions)
+        .innerJoin(merchants, eq(merchants.id, merchantBannerSubmissions.merchantId))
+        .where(and(eq(merchantBannerSubmissions.status, 'APPROVED'), lte(merchantBannerSubmissions.startsAt, now), gt(merchantBannerSubmissions.endsAt, now)))
+        .orderBy(asc(merchantBannerSubmissions.startsAt)).limit(20);
+      return rows.map((row) => ({
+        id: row.submission.id, image_url: '/api/v1/public/marketplace/banners/' + row.submission.id + '/image',
+        merchant: { id: row.merchant.id, name: row.merchant.name, slug: row.merchant.slug, merchant_type: row.merchant.merchantType, area_id: row.merchant.areaId },
+      }));
+    },
+
+    async publicBannerImage(submissionId: string) {
+      const now = new Date();
+      const [row] = await db.select({ assetId: merchantBannerSubmissions.bannerImageAssetId }).from(merchantBannerSubmissions)
+        .where(and(eq(merchantBannerSubmissions.id, submissionId), eq(merchantBannerSubmissions.status, 'APPROVED'), lte(merchantBannerSubmissions.startsAt, now), gt(merchantBannerSubmissions.endsAt, now)));
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Banner tidak ditemukan.');
+      const [asset] = await db.select().from(fileAssets).where(eq(fileAssets.id, row.assetId));
+      if (!asset) throw new AppError(404, 'NOT_FOUND', 'Banner tidak ditemukan.');
+      return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };
     },
   };
 }

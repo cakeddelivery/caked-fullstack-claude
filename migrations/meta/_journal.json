@@ -232,6 +232,13 @@
       "when": 1790493230522,
       "tag": "0032_strong_azazel",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1790496851680,
+      "tag": "0033_mean_pride",
+      "breakpoints": true
     }
   ]
 }

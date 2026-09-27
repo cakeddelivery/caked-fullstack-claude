@@ -7,6 +7,7 @@ import { renderMerchantBranches } from '../views/merchant-branches.js';
 import { renderMerchantProducts } from '../views/merchant-products.js';
 import { renderMerchantOrders } from '../views/merchant-orders.js';
 import { renderMerchantPromos } from '../views/merchant-promos.js';
+import { renderMerchantBanners } from '../views/merchant-banners.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
 // "Cabang" is back on the nav (27 Sep 2026): it now also holds jam operasional, not just multi-location management,
@@ -15,6 +16,7 @@ const ITEMS: NavItem[] = [
   { path: '/order', label: 'Order', icon: 'bell' },
   { path: '/produk', label: 'Produk', icon: 'package' },
   { path: '/promo', label: 'Promo', icon: 'star' },
+  { path: '/banner', label: 'Banner', icon: 'camera' },
   { path: '/cabang', label: 'Cabang', icon: 'pin' },
   { path: '/profil', label: 'Profil', icon: 'user' },
 ];
@@ -46,6 +48,7 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/cabang': (_route, host) => { setActive('/cabang'); renderMerchantBranches(host, app); },
       '/produk': (_route, host) => { setActive('/produk'); renderMerchantProducts(host, app); },
       '/promo': (_route, host) => { setActive('/promo'); renderMerchantPromos(host, app); },
+      '/banner': (_route, host) => { setActive('/banner'); renderMerchantBanners(host, app); },
     },
     '/profil',
   );

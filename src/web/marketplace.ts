@@ -13,6 +13,7 @@ type Product = { id: string; name: string; category: string | null; price: numbe
 type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number };
 type QuoteLine = { kind: string; label: string; amount: number };
 type Quote = { delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
+type Banner = { id: string; image_url: string; merchant: Merchant };
 
 const root = document.getElementById('app');
 if (!root) throw new Error('App container missing');
@@ -48,6 +49,19 @@ function cartBar(onOpen: () => void): HTMLElement | null {
 
 // ---- Browse: merchant list -----------------------------------------------------------------
 
+/** Paid placements Admin has approved (Owner decision, 27 Sep 2026) — silently empty when there are none, since
+ * this is promotional, not a core browsing function. */
+function bannerStrip(): HTMLElement {
+  const strip = h('div', { class: 'ce-banner-strip', hidden: true });
+  void get<Banner[]>('public/marketplace/banners', { anonymous: true }).then(({ data }) => {
+    if (!data.length) return;
+    strip.hidden = false;
+    mount(strip, data.map((row) => h('button', { type: 'button', class: 'ce-banner-item', onClick: () => { void showMerchant(row.merchant); } },
+      h('img', { src: row.image_url, alt: row.merchant.name, loading: 'lazy' }))));
+  }, () => {});
+  return strip;
+}
+
 async function showBrowse(): Promise<void> {
   resetCart();
   let type: 'FOOD' | 'SHOP' = 'FOOD';
@@ -66,7 +80,7 @@ async function showBrowse(): Promise<void> {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
 
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed'), tabs, list));
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed'), bannerStrip(), tabs, list));
   drawTabs();
   void load();
 }

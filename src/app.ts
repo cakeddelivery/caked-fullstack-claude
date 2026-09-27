@@ -238,7 +238,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   registerAnnouncementRoutes(app, resources.db, authenticate);
-  registerMerchantRoutes(app, resources.db, authenticate);
+  registerMerchantRoutes(app, resources.db, storage, authenticate);
   registerMarketplaceRoutes(app, resources.db);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
   // AI extraction is better when it works, but must never be the only way to fill the form: any failure (bad key,

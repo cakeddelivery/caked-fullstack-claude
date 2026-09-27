@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, ilike, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims } from '../../db/schema.js';
+import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -219,6 +219,11 @@ export function createDriverService(db: Database, storage: FileStorage) {
       } else if (asset.ownerType === 'DRIVER_DEPOSIT' && asset.ownerId) {
         const [owner] = await db.select({ userId: drivers.userId }).from(driverDeposits).innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).where(eq(driverDeposits.id, asset.ownerId));
         allowed = has('settlements.read.all') || owner?.userId === userId;
+      } else if ((asset.ownerType === 'MERCHANT_BANNER' || asset.ownerType === 'MERCHANT_BANNER_PROOF') && asset.ownerId) {
+        // ownerId here is the merchant's own id (set at upload time), not a submission id — both the banner
+        // artwork and the payment proof are gated to catalog.manage (Admin review) or the owning Merchant.
+        const [owner] = await db.select({ userId: merchants.ownerId }).from(merchants).where(eq(merchants.id, asset.ownerId));
+        allowed = has('catalog.manage') || owner?.userId === userId;
       }
       if (!allowed) throw new AppError(404, 'NOT_FOUND', 'File tidak ditemukan.');
       return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };

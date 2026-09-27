@@ -1,11 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import type { FileStorage } from '../../adapters/storage.js';
 import type { Database } from '../../db/client.js';
 import type { Principal } from '../auth/service.js';
 import { createMerchantService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
+const photo = z.string().min(64).max(700_000);
 const timeField = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'Format jam harus HH:MM');
 const createProfileSchema = z.object({ name: z.string().trim().min(1).max(120), merchant_type: z.enum(['FOOD', 'SHOP']), area_id: z.string().uuid(), address: z.string().trim().min(1).max(500), contact_reference: z.string().trim().max(160).optional() }).strict();
 const updateProfileSchema = z.object({ name: z.string().trim().min(1).max(120).optional(), contact_reference: z.string().trim().max(160).optional(), area_id: z.string().uuid().optional() }).strict();
@@ -42,9 +44,15 @@ const updateOptionGroupSchema = z.object({ name: z.string().trim().min(1).max(80
 const listOptionGroupsQuery = z.object({ product_id: z.string().uuid() }).strict();
 const createOptionChoiceSchema = optionChoiceInput.extend({ sort_order: z.number().int().min(0).optional() });
 const updateOptionChoiceSchema = z.object({ name: z.string().trim().min(1).max(80).optional(), price_delta: z.number().int().min(0).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), sort_order: z.number().int().min(0).optional() }).strict();
+const createPlacementSchema = z.object({ name: z.string().trim().min(1).max(120), description: z.string().trim().max(500).optional(), price: z.number().int().min(0), duration_days: z.number().int().min(1).max(365) }).strict();
+const updatePlacementSchema = z.object({ name: z.string().trim().min(1).max(120).optional(), description: z.string().trim().max(500).nullable().optional(), price: z.number().int().min(0).optional(), duration_days: z.number().int().min(1).max(365).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
+const createSubmissionSchema = z.object({ placement_id: z.string().uuid(), banner_image: photo, payment_proof: photo }).strict();
+const resubmitProofSchema = z.object({ payment_proof: photo }).strict();
+const rejectSubmissionSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
+const listSubmissionsQuery = z.object({ status: z.enum(['SUBMITTED', 'APPROVED', 'REJECTED']).optional() }).strict();
 
-export function registerMerchantRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
-  const service = createMerchantService(db);
+export function registerMerchantRoutes(app: FastifyInstance, db: Database, storage: FileStorage, authenticate: Authenticate) {
+  const service = createMerchantService(db, storage);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
   const branchId = (params: unknown): string => z.object({ branch_id: z.string().uuid() }).parse(params).branch_id;
@@ -88,4 +96,29 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, authe
 
   app.get('/api/v1/admin/merchant-branches', async (request) => envelope(request, await service.adminListBranches(await authenticate(request), adminListBranchesQuery.parse(request.query))));
   app.patch('/api/v1/admin/merchant-branches/:branch_id/region', async (request) => envelope(request, await service.adminSetBranchRegion(await authenticate(request), branchId(request.params), setBranchRegionSchema.parse(request.body), request.id)));
+
+  // ---- Marketplace banner ads (Owner decision, 27 Sep 2026) -------------------------------------------
+  const placementId = (params: unknown): string => z.object({ placement_id: z.string().uuid() }).parse(params).placement_id;
+  const submissionId = (params: unknown): string => z.object({ submission_id: z.string().uuid() }).parse(params).submission_id;
+
+  app.post('/api/v1/admin/banner-placements', async (request) => envelope(request, await service.createBannerPlacement(await authenticate(request), createPlacementSchema.parse(request.body), request.id)));
+  app.get('/api/v1/admin/banner-placements', async (request) => envelope(request, await service.listBannerPlacements(await authenticate(request))));
+  app.patch('/api/v1/admin/banner-placements/:placement_id', async (request) => envelope(request, await service.updateBannerPlacement(await authenticate(request), placementId(request.params), updatePlacementSchema.parse(request.body), request.id)));
+  app.get('/api/v1/admin/banner-submissions', async (request) => envelope(request, await service.listBannerSubmissions(await authenticate(request), listSubmissionsQuery.parse(request.query))));
+  app.post('/api/v1/admin/banner-submissions/:submission_id/approve', async (request) => {
+    z.object({}).strict().parse(request.body ?? {});
+    return envelope(request, await service.approveBannerSubmission(await authenticate(request), submissionId(request.params), request.id));
+  });
+  app.post('/api/v1/admin/banner-submissions/:submission_id/reject', async (request) => envelope(request, await service.rejectBannerSubmission(await authenticate(request), submissionId(request.params), rejectSubmissionSchema.parse(request.body), request.id)));
+
+  app.get('/api/v1/merchant/banner-placements', async (request) => envelope(request, await service.listActiveBannerPlacements(await authenticate(request))));
+  app.post('/api/v1/merchant/banner-submissions', { bodyLimit: 1_600_000 }, async (request) => envelope(request, await service.createBannerSubmission(await authenticate(request), createSubmissionSchema.parse(request.body), request.id)));
+  app.get('/api/v1/merchant/banner-submissions', async (request) => envelope(request, await service.listOwnBannerSubmissions(await authenticate(request))));
+  app.post('/api/v1/merchant/banner-submissions/:submission_id/resubmit-proof', { bodyLimit: 800_000 }, async (request) => envelope(request, await service.resubmitBannerProof(await authenticate(request), submissionId(request.params), resubmitProofSchema.parse(request.body), request.id)));
+
+  app.get('/api/v1/public/marketplace/banners', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => reply.header('cache-control', 'public, max-age=60').send(envelope(request, await service.listPublicBanners())));
+  app.get('/api/v1/public/marketplace/banners/:submission_id/image', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const file = await service.publicBannerImage(submissionId(request.params));
+    return reply.header('cache-control', 'public, max-age=120').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
+  });
 }

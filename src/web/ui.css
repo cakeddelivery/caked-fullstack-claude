@@ -313,6 +313,10 @@ img.ce-camera { transform: none; }
 .ce-shell-driver.is-nav-hidden .ce-driver-content { padding-bottom: var(--space-6); }
 /* The Marketplace page has no bottom nav at all, so its sticky cart bar always sits at the true bottom. */
 .ce-marketplace .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
+/* Paid banner ads (Owner decision, 27 Sep 2026): a horizontal-scroll strip, hidden entirely when there are none. */
+.ce-banner-strip { display: flex; gap: var(--space-2); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: var(--space-1); }
+.ce-banner-item { flex: 0 0 auto; scroll-snap-align: start; width: min(280px, 80vw); padding: 0; border: none; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-section); cursor: pointer; }
+.ce-banner-item img { display: block; width: 100%; height: 120px; object-fit: cover; }
 .ce-btn-danger-solid { color: var(--brand-on-primary); border-color: transparent; background: var(--status-danger); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }
