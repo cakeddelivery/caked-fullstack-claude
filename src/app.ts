@@ -73,7 +73,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // Only the configured tile server is added, and only for images and tile requests: no script from any third party is ever allowed.
   const tileOrigin = config.map ? new URL(config.map.tileUrl.replace(/\{[^}]+\}/g, '0')).origin : null;
   await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(tileOrigin ? [tileOrigin] : [])], connectSrc: ["'self'", ...(tileOrigin ? [tileOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
-  await app.register(cors, { origin: config.allowedOrigin });
+  await app.register(cors, { origin: config.corsOrigins ?? [config.allowedOrigin] });
   // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
   // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid
   // spurious 429s that have nothing to do with the behavior under test.

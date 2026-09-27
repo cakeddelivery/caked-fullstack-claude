@@ -61,6 +61,11 @@ services:
       # Public company-profile site (deploy/Caddyfile). Defaults to a harmless placeholder
       # host so Caddy always has a value to bind even before DNS/COMPANY_DOMAIN is set.
       COMPANY_DOMAIN: ${COMPANY_DOMAIN:-company.localhost}
+      # Tahap 5 subdomain rollout (deploy/Caddyfile) — each defaults to its own harmless placeholder host
+      # until the Owner creates the real DNS record and sets the matching *_DOMAIN in .env.production.
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:-admin.localhost}
+      DRIVER_DOMAIN: ${DRIVER_DOMAIN:-driver.localhost}
+      MERCHANT_DOMAIN: ${MERCHANT_DOMAIN:-merchant.localhost}
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./company-site:/srv/company-site:ro

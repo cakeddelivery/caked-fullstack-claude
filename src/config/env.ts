@@ -6,6 +6,12 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.string().url(),
   ALLOWED_ORIGIN: z.string().url().default('http://localhost:3000'),
+  /** Extra CORS origins for the Admin/Driver/Merchant subdomains (Tahap 5 rollout). Each is optional and additive:
+   * leaving all three unset reproduces today's exact single-origin behavior, so this is safe to deploy before the
+   * corresponding DNS records and Caddy host blocks exist. */
+  ADMIN_ORIGIN: z.string().url().optional(),
+  DRIVER_ORIGIN: z.string().url().optional(),
+  MERCHANT_ORIGIN: z.string().url().optional(),
   TOKEN_SECRET: z.string().min(32),
   OTP_TTL_SECONDS: z.coerce.number().int().min(60).max(600).default(300),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(300).max(86400).default(1800),
@@ -45,7 +51,15 @@ export interface Config {
   host: string;
   port: number;
   nodeEnv: 'development' | 'test' | 'production';
+  /** The Customer identity's own origin (app.caked.id) — used both as the primary CORS origin and to build
+   * customer-facing links (the /portal/:token invoice link sent over WhatsApp). */
   allowedOrigin: string;
+  /** Every origin CORS accepts: allowedOrigin plus whichever of ADMIN_ORIGIN/DRIVER_ORIGIN/MERCHANT_ORIGIN are set.
+   * Defaults to [allowedOrigin] when unset (tests, and any Config built without loadConfig()). */
+  corsOrigins?: string[];
+  /** Base URL for Driver-facing deep links (push notification "#/order/:id"). Falls back to allowedOrigin when unset
+   * (tests), matching today's single-domain behavior exactly until DRIVER_ORIGIN (driver.caked.id) is configured. */
+  driverBaseUrl?: string;
   tokenSecret: string;
   otpTtlSeconds: number;
   sessionTtlSeconds: number;
@@ -108,6 +122,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: value.PORT,
     nodeEnv: value.NODE_ENV,
     allowedOrigin: value.ALLOWED_ORIGIN,
+    corsOrigins: [value.ALLOWED_ORIGIN, value.ADMIN_ORIGIN, value.DRIVER_ORIGIN, value.MERCHANT_ORIGIN].filter((origin): origin is string => Boolean(origin)),
+    driverBaseUrl: value.DRIVER_ORIGIN ?? value.ALLOWED_ORIGIN,
     tokenSecret: value.TOKEN_SECRET,
     otpTtlSeconds: value.OTP_TTL_SECONDS,
     sessionTtlSeconds: value.SESSION_TTL_SECONDS,

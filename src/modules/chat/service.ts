@@ -56,7 +56,7 @@ export function createChatService(db: Database, config: Config) {
     await notify(db, { type: 'USER', id: row.id, phone: row.phone }, {
       kind: 'CHAT_MESSAGE', dedupeKey,
       whatsappBody: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '. Buka aplikasi Cak Ed untuk membalas.',
-      pushTitle: 'Pesan Baru', pushBody: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '.', pushUrl: config.allowedOrigin.replace(/\/+$/, '') + '/#/order/' + order.id,
+      pushTitle: 'Pesan Baru', pushBody: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '.', pushUrl: (config.driverBaseUrl ?? config.allowedOrigin).replace(/\/+$/, '') + '/#/order/' + order.id,
       entityType: 'order', entityId: order.id, ttlHours: 24,
     });
   }

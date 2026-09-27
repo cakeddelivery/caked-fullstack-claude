@@ -24,6 +24,56 @@
 	}
 }
 
+# Tahap 5 subdomain rollout: Admin/Driver/Merchant each get their own host, reverse-proxied to the
+# SAME app:3000 process as {$DOMAIN} (still one Fastify process and one Postgres per the plan — Caddy
+# does the "separation" purely through Host routing). Each falls back to a harmless placeholder host
+# (docker-compose.prod.yml) until its real DNS record and *_ORIGIN env var are set, exactly like
+# {$COMPANY_DOMAIN} above — safe to deploy before the Owner has created the new DNS records.
+{$ADMIN_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy app:3000 {
+		health_uri /health/ready
+		health_interval 30s
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$DRIVER_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy app:3000 {
+		health_uri /health/ready
+		health_interval 30s
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+{$MERCHANT_DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 8MB
+	}
+	reverse_proxy app:3000 {
+		health_uri /health/ready
+		health_interval 30s
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
 # Public company-profile site: pure static files, served directly by Caddy with zero
 # dependency on the app container or database — a problem in the main app must never
 # take this page down. Set COMPANY_DOMAIN in .env.production once DNS is ready; until
