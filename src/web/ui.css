@@ -317,6 +317,24 @@ img.ce-camera { transform: none; }
 .ce-banner-strip { display: flex; gap: var(--space-2); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: var(--space-1); }
 .ce-banner-item { flex: 0 0 auto; scroll-snap-align: start; width: min(280px, 80vw); padding: 0; border: none; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-section); cursor: pointer; }
 .ce-banner-item img { display: block; width: 100%; height: 120px; object-fit: cover; }
+
+/* Beranda service grid (Owner decision, 27 Sep 2026: all Cak Ed services in one grid, ala Gojek). */
+.ce-service-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-3); padding: var(--space-2) 0; }
+.ce-service-tile { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); border: none; background: none; padding: 0; font: inherit; color: var(--text-primary); cursor: pointer; }
+.ce-service-icon { width: 48px; height: 48px; border-radius: var(--radius-card); display: grid; place-items: center; background: var(--brand-primary-soft); color: var(--brand-primary); }
+.ce-service-icon[data-service="food"] { background: #fdecd8; color: #b5651d; }
+.ce-service-icon[data-service="bike"] { background: #e1f2e7; color: #2f7a4f; }
+.ce-service-icon[data-service="send"] { background: var(--brand-primary-soft); color: var(--brand-primary); }
+.ce-service-icon[data-service="shop"] { background: #fdf6da; color: #96751a; }
+.ce-service-icon[data-service="car"] { background: #e6eef2; color: #4a6a76; }
+.ce-service-tile span:last-child { font-size: var(--text-small); font-weight: 600; text-align: center; }
+
+.ce-rating-badge { color: var(--text-secondary); }
+
+/* Horizontal-scroll teaser row (Resto Top Rating on Beranda). */
+.ce-list-row { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-1); }
+.ce-card-row { flex: 0 0 148px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border-default); border-radius: var(--radius-card); padding: var(--space-2); }
+.ce-card-row-thumb { width: 100%; height: 84px; border-radius: var(--radius-control); background: var(--surface-section); }
 .ce-btn-danger-solid { color: var(--brand-on-primary); border-color: transparent; background: var(--status-danger); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }

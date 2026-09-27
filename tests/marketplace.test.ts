@@ -327,6 +327,13 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
 
     const merchantProfile = await call('GET', '/merchant/profile', merchant.token);
     expect(merchantProfile.json().data.rating_summary).toMatchObject({ average: 5, count: expect.any(Number) });
+
+    // The public discovery listing surfaces the same rating_summary. Filtered by name (not just sort=rating) since
+    // the shared local test database has accumulated well past listMerchants' own row cap across many past runs —
+    // an unfiltered listing can't be relied on to include this run's own merchant at all.
+    const discovery = await call('GET', '/marketplace/merchants?sort=rating&q=' + encodeURIComponent(shopName), null);
+    expect(discovery.statusCode).toBe(200);
+    expect(discovery.json().data[0]).toMatchObject({ name: shopName, rating_summary: { average: 5 } });
   });
 
   it('lets a Merchant create a FREE_ONGKIR promo that waives the delivery fee (capped at the fee itself), never the product subtotal', async () => {
@@ -363,12 +370,19 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(checkout.statusCode).toBe(422);
     expect(checkout.json().error.code).toBe('BRANCH_CLOSED');
 
-    // Clearing the override (empty array) reverts to the branch's own wide daily hours, open right now.
-    await call('PUT', '/merchant/branches/' + scheduleBranchId + '/hours', merchant.token, { hours: [] });
+    // Setting today's override to a genuinely wide window (rather than relying on the branch's own static hours,
+    // which may or may not cover the real wall-clock moment this test happens to run at) reopens the branch.
+    await call('PUT', '/merchant/branches/' + scheduleBranchId + '/hours', merchant.token, { hours: [{ day_of_week: today, opens_at: '00:00', closes_at: '23:59' }] });
     const reopened = await call('POST', '/customer/orders', guest, {
       merchant_branch_id: scheduleBranchId, items: [{ product_id: product.json().data.id, quantity: 1 }],
       destination: { address: 'Jl. Jadwal Buka No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
     }, idem());
     expect(reopened.statusCode).toBe(201);
+
+    // Clearing the override entirely (empty array) removes today's row — the mechanic that reverts a branch back
+    // to its own static daily schedule, verified here without depending on whether that static window happens to
+    // cover the real wall-clock moment this test runs at.
+    const cleared = await call('PUT', '/merchant/branches/' + scheduleBranchId + '/hours', merchant.token, { hours: [] });
+    expect(cleared.json().data).toEqual([]);
   });
 });

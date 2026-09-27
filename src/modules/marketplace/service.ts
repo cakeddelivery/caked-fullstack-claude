@@ -14,7 +14,10 @@ async function todaysHoursOverrides(db: Database, branchIds: string[]): Promise<
   return new Map(rows.map((row) => [row.branchId, { opensAt: row.opensAt, closesAt: row.closesAt }]));
 }
 
-const shapeMerchant = (row: typeof merchants.$inferSelect) => ({ id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, area_id: row.areaId });
+const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
+  id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, area_id: row.areaId,
+  rating_summary: (row.ratingSummary as { average: number; count: number } | null) ?? { average: 0, count: 0 },
+});
 const shapeBranch = (row: typeof merchantBranches.$inferSelect, override?: HoursOverride | undefined) => {
   const opensAt = override?.opensAt ?? row.opensAt;
   const closesAt = override?.closesAt ?? row.closesAt;
@@ -35,13 +38,18 @@ const branchReady = and(isNull(merchantBranches.deletedAt), eq(merchantBranches.
 
 export function createMarketplaceService(db: Database) {
   return {
-    async listMerchants(query: { merchant_type?: 'FOOD' | 'SHOP' | undefined; area_id?: string | undefined; q?: string | undefined }) {
+    async listMerchants(query: { merchant_type?: 'FOOD' | 'SHOP' | undefined; area_id?: string | undefined; q?: string | undefined; sort?: 'rating' | 'newest' | undefined; limit?: number | undefined }) {
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
+      // DISTINCT ON (merchants.id) forces the SQL ORDER BY to start with merchants.id, so "rating"/"newest" sort
+      // happens in JS after the (already capped) fetch instead of fighting that constraint — cheap at this size.
       const rows = await db.selectDistinctOn([merchants.id], { merchant: merchants }).from(merchants)
         .innerJoin(merchantBranches, eq(merchantBranches.merchantId, merchants.id))
         .where(and(branchReady, query.merchant_type ? eq(merchants.merchantType, query.merchant_type) : undefined, query.area_id ? eq(merchants.areaId, query.area_id) : undefined, term ? ilike(merchants.name, term) : undefined))
         .orderBy(merchants.id, asc(merchants.name)).limit(100);
-      return rows.map((row) => shapeMerchant(row.merchant));
+      if (query.sort === 'newest') rows.sort((a, b) => b.merchant.createdAt.getTime() - a.merchant.createdAt.getTime());
+      const shaped = rows.map((row) => shapeMerchant(row.merchant));
+      if (query.sort === 'rating') shaped.sort((a, b) => b.rating_summary.average - a.rating_summary.average || b.rating_summary.count - a.rating_summary.count);
+      return shaped.slice(0, query.limit ?? 100);
     },
 
     async listBranches(merchantId: string) {

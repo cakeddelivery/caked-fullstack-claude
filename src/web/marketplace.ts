@@ -5,7 +5,7 @@ import { icon } from './ui/icons.js';
 import { compressImage } from './ui/files.js';
 import { rupiah } from './ui/format.js';
 
-type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string };
+type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number } };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
 type OptionChoice = { id: string; name: string; price_delta: number };
 type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: OptionChoice[] };
@@ -47,7 +47,13 @@ function cartBar(onOpen: () => void): HTMLElement | null {
     button('Lihat Keranjang', { variant: 'primary', icon: 'package', onClick: onOpen })));
 }
 
-// ---- Browse: merchant list -----------------------------------------------------------------
+// ---- Beranda: all Cak Ed services, ala Gojek ------------------------------------------------
+
+const STARS = (average: number): string => '★'.repeat(Math.round(average)) + '☆'.repeat(5 - Math.round(average));
+function ratingBadge(summary: Merchant['rating_summary']): HTMLElement | null {
+  if (!summary.count) return null;
+  return h('small', { class: 'ce-rating-badge' }, STARS(summary.average) + ' ' + summary.average.toFixed(1) + ' (' + summary.count + ')');
+}
 
 /** Paid placements Admin has approved (Owner decision, 27 Sep 2026) — silently empty when there are none, since
  * this is promotional, not a core browsing function. */
@@ -62,26 +68,78 @@ function bannerStrip(): HTMLElement {
   return strip;
 }
 
-async function showBrowse(): Promise<void> {
+/** Ed Bike/Send/Car have no Customer self-service booking flow yet (only Admin/Driver-pasted WhatsApp orders) — the
+ * tile is shown for parity with the full Cak Ed service lineup, but stays a placeholder until that flow exists. */
+const SERVICES = [
+  { code: 'FOOD' as const, label: 'Ed Food', icon: 'coffee' as const, available: true },
+  { code: 'BIKE' as const, label: 'Ed Bike', icon: 'bike' as const, available: false },
+  { code: 'SEND' as const, label: 'Ed Send', icon: 'package' as const, available: false },
+  { code: 'SHOP' as const, label: 'Ed Shop', icon: 'shop' as const, available: true },
+  { code: 'CAR' as const, label: 'Ed Car', icon: 'car' as const, available: false },
+];
+
+function serviceGrid(): HTMLElement {
+  return h('div', { class: 'ce-service-grid' }, SERVICES.map((service) => h('button', {
+    type: 'button', class: 'ce-service-tile', onClick: () => {
+      if (!service.available) { toast(service.label + ' segera hadir. Hubungi Admin lewat WhatsApp untuk order saat ini.', 'info'); return; }
+      void showBrowse(service.code as 'FOOD' | 'SHOP');
+    },
+  }, h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, icon(service.icon, { size: 26 })), h('span', null, service.label))));
+}
+
+function topRatedSection(): HTMLElement {
+  const list = h('div', { class: 'ce-list ce-list-row' }, skeleton(3));
+  void get<Merchant[]>('marketplace/merchants?sort=rating&limit=5', { anonymous: true }).then(({ data }) => {
+    const rated = data.filter((merchant) => merchant.rating_summary.count > 0);
+    if (!rated.length) { mount(list); return; }
+    mount(list, rated.map((merchant) => h('article', { class: 'ce-card-row ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
+      h('div', { class: 'ce-card-row-thumb' }), h('strong', null, merchant.name), ratingBadge(merchant.rating_summary))));
+  }, () => mount(list));
+  return h('div', { class: 'ce-stack' },
+    h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title' }, 'Resto Top Rating'), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showBrowse('FOOD'); } }, 'Lihat semua')),
+    list);
+}
+
+async function showBeranda(): Promise<void> {
   resetCart();
-  let type: 'FOOD' | 'SHOP' = 'FOOD';
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+    h('h1', { class: 'ce-page-title' }, 'Mau pesan apa hari ini?'),
+    serviceGrid(),
+    bannerStrip(),
+    topRatedSection()));
+}
+
+// ---- Browse: merchant list -----------------------------------------------------------------
+
+async function showBrowse(initialType: 'FOOD' | 'SHOP' = 'FOOD'): Promise<void> {
+  resetCart();
+  let type: 'FOOD' | 'SHOP' = initialType;
+  let sort: 'rating' | 'newest' | undefined;
+  let term = '';
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Jenis marketplace' });
+  const shortcuts = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Urutkan' });
+  const search = field({ name: 'q', label: 'Cari resto atau toko', type: 'search' });
   const list = h('div', { class: 'ce-list' });
   const drawTabs = () => mount(tabs, (['FOOD', 'SHOP'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(type === value), onClick: () => { type = value; drawTabs(); void load(); } }, value === 'FOOD' ? 'Ed Food' : 'Ed Shop')));
+  const drawShortcuts = () => mount(shortcuts, ([['rating', 'Rating Tertinggi'], ['newest', 'Baru Buka']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(sort === value), onClick: () => { sort = sort === value ? undefined : value; drawShortcuts(); void load(); } }, label)));
+  let searchTimer = 0;
+  search.input.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { term = search.value(); void load(); }, 300); });
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
-      const { data } = await get<Merchant[]>('marketplace/merchants?merchant_type=' + type, { anonymous: true });
+      const query = 'marketplace/merchants?merchant_type=' + type + (sort ? '&sort=' + sort : '') + (term ? '&q=' + encodeURIComponent(term) : '');
+      const { data } = await get<Merchant[]>(query, { anonymous: true });
       mount(list);
       if (!data.length) list.append(emptyState('package', 'Belum ada Merchant', type === 'FOOD' ? 'Belum ada resto/warung yang siap menerima order di sini.' : 'Belum ada toko yang siap menerima order di sini.'));
       for (const merchant of data) list.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
-        h('div', null, h('strong', null, merchant.name)), icon('chevron', { size: 18 })));
+        h('div', null, h('strong', null, merchant.name), ratingBadge(merchant.rating_summary)), icon('chevron', { size: 18 })));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
 
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed'), bannerStrip(), tabs, list));
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed', () => { void showBeranda(); }), search.root, tabs, shortcuts, list));
   drawTabs();
+  drawShortcuts();
   void load();
 }
 
@@ -90,7 +148,7 @@ async function showBrowse(): Promise<void> {
 async function showMerchant(merchant: Merchant): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   const bar = h('div');
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' }, header(merchant.name, () => { void showBrowse(); }), body, bar));
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' }, header(merchant.name, () => { void showBrowse(merchant.merchant_type); }), body, bar));
   try {
     const { data } = await get<{ merchant: Merchant; branches: Branch[] }>('marketplace/merchants/' + merchant.id + '/branches', { anonymous: true });
     if (!data.branches.length) { mount(body, emptyState('pin', 'Belum siap menerima order', 'Merchant ini belum memiliki cabang yang siap menerima order Marketplace.')); return; }
@@ -198,7 +256,7 @@ function openCustomize(product: Product, onAdded: () => void): void {
 // ---- Cart review -----------------------------------------------------------------------------
 
 async function showCart(): Promise<void> {
-  if (!currentMerchant || !currentBranch) { void showBrowse(); return; }
+  if (!currentMerchant || !currentBranch) { void showBeranda(); return; }
   const merchant = currentMerchant;
   const list = h('div', { class: 'ce-list' }, [...cart.values()].map((line) => h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, line.product.name + (line.chosenChoices.length ? ' (' + line.chosenChoices.map((choice) => choice.name).join(', ') + ')' : '')), h('small', null, line.quantity + ' × ' + rupiah(line.unitPrice))),
@@ -220,7 +278,7 @@ async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
 }
 
 async function showCheckout(): Promise<void> {
-  if (!currentMerchant || !currentBranch || !cart.size) { void showBrowse(); return; }
+  if (!currentMerchant || !currentBranch || !cart.size) { void showBeranda(); return; }
   const merchant = currentMerchant;
   const branch = currentBranch;
   const needsIdentity = !credentials.token;
@@ -303,7 +361,7 @@ function showSuccess(order: { order_code: string; total_amount: number; delivery
     ])),
     h('p', { class: 'ce-muted' }, 'Admin kami akan meninjau dan menugaskan driver untuk pesanan Anda.'),
     button('Lihat Detail Pesanan', { variant: 'primary', icon: 'file', full: true, onClick: () => { window.location.href = order.portal_url; } }),
-    button('Belanja Lagi', { icon: 'package', full: true, onClick: () => { void showBrowse(); } })));
+    button('Belanja Lagi', { icon: 'package', full: true, onClick: () => { void showBeranda(); } })));
 }
 
-void showBrowse();
+void showBeranda();
