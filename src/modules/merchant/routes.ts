@@ -19,6 +19,22 @@ const listProductsQuery = z.object({ branch_id: z.string().uuid().optional() }).
 const adminListBranchesQuery = z.object({ needs_region: z.coerce.boolean().optional() }).strict();
 const setBranchRegionSchema = z.object({ region_name: z.string().trim().min(1).max(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']) }).strict();
 const listOrdersQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
+const promoBase = { name: z.string().trim().min(1).max(120), discount_type: z.enum(['PERCENT', 'FIXED']), discount_percent: z.number().int().min(1).max(100).optional(), discount_amount: z.number().int().min(1).optional(), max_discount_amount: z.number().int().min(1).optional(), min_subtotal_amount: z.number().int().min(0).optional(), product_ids: z.array(z.string().uuid()).max(200).optional(), starts_at: z.string().datetime().optional(), ends_at: z.string().datetime().optional() };
+const discountShapeRefine = (value: { discount_type: 'PERCENT' | 'FIXED'; discount_percent?: number | undefined; discount_amount?: number | undefined }, context: z.RefinementCtx) => {
+  if (value.discount_type === 'PERCENT' && value.discount_percent === undefined) context.addIssue({ code: 'custom', path: ['discount_percent'], message: 'Wajib diisi untuk diskon persen.' });
+  if (value.discount_type === 'FIXED' && value.discount_amount === undefined) context.addIssue({ code: 'custom', path: ['discount_amount'], message: 'Wajib diisi untuk diskon nominal.' });
+};
+const createPromoSchema = z.object({ branch_id: z.string().uuid(), ...promoBase }).strict().superRefine(discountShapeRefine);
+const updatePromoSchema = z.object({
+  name: promoBase.name.optional(), discount_type: promoBase.discount_type.optional(), discount_percent: promoBase.discount_percent, discount_amount: promoBase.discount_amount,
+  max_discount_amount: promoBase.max_discount_amount.nullable(), min_subtotal_amount: promoBase.min_subtotal_amount, product_ids: promoBase.product_ids.nullable(),
+  starts_at: promoBase.starts_at.nullable(), ends_at: promoBase.ends_at.nullable(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+}).strict().superRefine((value, context) => {
+  // Only checked when discount_type is actually changing — the matching amount must come along with it, since the
+  // service layer nulls out the other field and an existing promo being switched will otherwise fail the DB check.
+  if (value.discount_type) discountShapeRefine({ discount_type: value.discount_type, discount_percent: value.discount_percent, discount_amount: value.discount_amount }, context);
+});
+const listPromosQuery = z.object({ branch_id: z.string().uuid().optional() }).strict();
 
 export function registerMerchantRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
   const service = createMerchantService(db);
@@ -27,6 +43,7 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, authe
   const branchId = (params: unknown): string => z.object({ branch_id: z.string().uuid() }).parse(params).branch_id;
   const productId = (params: unknown): string => z.object({ product_id: z.string().uuid() }).parse(params).product_id;
   const orderId = (params: unknown): string => z.object({ order_id: z.string().uuid() }).parse(params).order_id;
+  const promoId = (params: unknown): string => z.object({ promo_id: z.string().uuid() }).parse(params).promo_id;
 
   app.post('/api/v1/merchant/profile', async (request) => envelope(request, await service.createProfile(await authenticate(request), createProfileSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/profile', async (request) => envelope(request, await service.getProfile(await authenticate(request))));
@@ -46,6 +63,10 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, authe
     z.object({}).strict().parse(request.body ?? {});
     return envelope(request, await service.advancePrepStatus(await authenticate(request), orderId(request.params), request.id));
   });
+
+  app.post('/api/v1/merchant/promos', async (request) => envelope(request, await service.createPromo(await authenticate(request), createPromoSchema.parse(request.body), request.id)));
+  app.get('/api/v1/merchant/promos', async (request) => envelope(request, await service.listPromos(await authenticate(request), listPromosQuery.parse(request.query))));
+  app.patch('/api/v1/merchant/promos/:promo_id', async (request) => envelope(request, await service.updatePromo(await authenticate(request), promoId(request.params), updatePromoSchema.parse(request.body), request.id)));
 
   app.get('/api/v1/admin/merchant-branches', async (request) => envelope(request, await service.adminListBranches(await authenticate(request), adminListBranchesQuery.parse(request.query))));
   app.patch('/api/v1/admin/merchant-branches/:branch_id/region', async (request) => envelope(request, await service.adminSetBranchRegion(await authenticate(request), branchId(request.params), setBranchRegionSchema.parse(request.body), request.id)));

@@ -4,7 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantPromos, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -96,6 +96,28 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     });
   }
 
+  /** Automatic promo, never a code the Customer types in (Owner decision, 27 Sep 2026). When several active promos
+   * qualify, the one giving the biggest discount wins — no priority field to configure, kept deliberately simple.
+   * A promo scoped to specific products only discounts the subtotal of the matching lines, never the whole cart. */
+  async function findBestPromo(store: Store, branchId: string, productLines: { product: { id: string }; amount: number }[]) {
+    const now = new Date();
+    const candidates = await store.select().from(merchantPromos).where(and(eq(merchantPromos.merchantBranchId, branchId), eq(merchantPromos.status, 'ACTIVE'), isNull(merchantPromos.deletedAt)));
+    let best: { promo: typeof merchantPromos.$inferSelect; discount: number } | null = null;
+    for (const promo of candidates) {
+      if (promo.startsAt && promo.startsAt > now) continue;
+      if (promo.endsAt && promo.endsAt < now) continue;
+      const productIds = promo.productIds as string[] | null;
+      const qualifyingLines = productIds && productIds.length ? productLines.filter((line) => productIds.includes(line.product.id)) : productLines;
+      const qualifyingSubtotal = qualifyingLines.reduce((sum, line) => sum + line.amount, 0);
+      if (qualifyingSubtotal <= 0 || qualifyingSubtotal < promo.minSubtotalAmount) continue;
+      const discount = promo.discountType === 'PERCENT'
+        ? Math.min(promo.maxDiscountAmount ?? Infinity, Math.round(qualifyingSubtotal * (promo.discountPercent! / 100)))
+        : Math.min(promo.discountAmount!, qualifyingSubtotal);
+      if (discount > 0 && (!best || discount > best.discount)) best = { promo, discount };
+    }
+    return best;
+  }
+
   /** A branch only becomes orderable once an Admin has assigned its ongkir region (§8.1 access control note in
    * merchant/service.ts) — that assignment doubles as the Admin's sign-off that the branch is real and live. */
   async function loadMarketplaceBranch(store: Store, branchId: string) {
@@ -172,7 +194,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
     pickup: row.pickupSnapshot, destination: row.destinationSnapshot, item_description: row.itemDescription, notes: row.notes,
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
-    delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
+    delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
     cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
     invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, cancelled_at: row.cancelledAt,
@@ -304,7 +326,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const productLines = await priceMerchantItems(db, branch.id, input.items);
       const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
       const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal, lines: [...quote.lines, ...productLines] };
+      const best = await findBestPromo(db, branch.id, productLines);
+      const promoDiscount = best?.discount ?? 0;
+      const lines = [...quote.lines, ...productLines, ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: 'Diskon ' + best!.promo.name, amount: promoDiscount }] : [])];
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines };
     },
 
     /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2) — no driver yet; an Admin assigns one
@@ -319,7 +344,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const productLines = await priceMerchantItems(tx, branch.id, input.items);
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);
         const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
-        const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal;
+        const best = await findBestPromo(tx, branch.id, productLines);
+        const promoDiscount = best?.discount ?? 0;
+        const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount;
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
         if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
 
@@ -331,9 +358,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
-          notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, totalAmount,
+          notes: input.notes ?? null, deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productSubtotal, promoDiscountAmount: promoDiscount, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
-          pricingSnapshot: quote.snapshot,
+          pricingSnapshot: { ...quote.snapshot, promo: best ? { id: best.promo.id, name: best.promo.name, discount: promoDiscount } : null },
         }).returning();
 
         // A Guest checkout session has no userId (only customerId) — uploadedBy is nullable on file_assets for
@@ -343,7 +370,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
         await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: null, nameSnapshot: line.product.name, productType: 'MERCHANT_PRODUCT', quantity: line.quantity, unitPrice: line.product.price, subtotal: line.amount })));
-        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount }))];
+        const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...(promoDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'PROMO', label: 'Diskon ' + best!.promo.name, amount: promoDiscount }] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: branch.id } });

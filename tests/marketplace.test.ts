@@ -162,4 +162,42 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(checkout.statusCode).toBe(422);
     expect(checkout.json().error.code).toBe('BRANCH_CLOSED');
   });
+
+  it('applies the best automatic Merchant promo at quote and checkout, respecting the discount cap, minimum spend, and product scope', async () => {
+    // Rejected: FIXED type sent without discount_amount (server-side shape validation, not a client-only check).
+    expect((await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Salah', discount_type: 'FIXED' })).statusCode).toBe(400);
+
+    // Merchant cannot manage promos for a branch that is not their own.
+    const stranger = await createActor(resources.db, 'MERCHANT', 'Merchant Promo Lain');
+    await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Promo Lain ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Promo Lain No. 1' });
+    expect((await call('POST', '/merchant/promos', stranger.token, { branch_id: branchId, name: 'Curi Cabang', discount_type: 'PERCENT', discount_percent: 50 })).statusCode).toBe(404);
+
+    const tenPercentOff = await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Diskon 10%', discount_type: 'PERCENT', discount_percent: 10, max_discount_amount: 3000 });
+    expect(tenPercentOff.statusCode).toBe(200);
+    // Requires more spend than a single item reaches — should never apply on its own.
+    await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Belanja Rp100rb', discount_type: 'FIXED', discount_amount: 15000, min_subtotal_amount: 100000 });
+
+    const guest = await guestToken();
+    // Product price 20000 x 1 = subtotal 20000; 10% = 2000, under the 3000 cap, so 2000 wins over the unreachable promo.
+    const quote = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }], destination_region: 'Lamongan Kota' });
+    expect(quote.json().data).toMatchObject({ product_subtotal: 20000, delivery_fee: 8000, promo_discount: 2000, promo_name: 'Diskon 10%', total_amount: 26000 });
+
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Promo No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(201);
+    expect(checkout.json().data).toMatchObject({ promo_discount: 2000, total_amount: 26000 });
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, checkout.json().data.id));
+    expect(stored).toMatchObject({ promoDiscountAmount: 2000, totalAmount: 26000 });
+
+    // A product-scoped promo only applies when the order actually includes that product.
+    const otherProduct = await call('POST', '/merchant/products', merchant.token, { branch_id: branchId, name: 'Es Teh Promo', price: 5000 });
+    const otherProductId = otherProduct.json().data.id as string;
+    await call('POST', '/merchant/promos', merchant.token, { branch_id: branchId, name: 'Khusus Es Teh', discount_type: 'FIXED', discount_amount: 1000, product_ids: [otherProductId] });
+    const scopedQuote = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }], destination_region: 'Lamongan Kota' });
+    expect(scopedQuote.json().data.promo_name).toBe('Diskon 10%');
+    const scopedQuoteWithTea = await call('POST', '/marketplace/quote', guest, { merchant_branch_id: branchId, items: [{ product_id: otherProductId, quantity: 1 }], destination_region: 'Lamongan Kota' });
+    expect(scopedQuoteWithTea.json().data).toMatchObject({ promo_name: 'Khusus Es Teh', promo_discount: 1000 });
+  });
 });

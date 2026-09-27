@@ -6,6 +6,7 @@ import { renderMerchantProfile } from '../views/merchant-profile.js';
 import { renderMerchantBranches } from '../views/merchant-branches.js';
 import { renderMerchantProducts } from '../views/merchant-products.js';
 import { renderMerchantOrders } from '../views/merchant-orders.js';
+import { renderMerchantPromos } from '../views/merchant-promos.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
 // "Cabang" is back on the nav (27 Sep 2026): it now also holds jam operasional, not just multi-location management,
@@ -13,12 +14,13 @@ type NavItem = { path: string; label: string; icon: IconName };
 const ITEMS: NavItem[] = [
   { path: '/order', label: 'Order', icon: 'bell' },
   { path: '/produk', label: 'Produk', icon: 'package' },
+  { path: '/promo', label: 'Promo', icon: 'star' },
   { path: '/cabang', label: 'Cabang', icon: 'pin' },
   { path: '/profil', label: 'Profil', icon: 'user' },
 ];
 
-/** Mobile-first shell for the Merchant portal, matching the Driver shell's bottom-navigation pattern. Promo/
- * Performance/Finance from SITEMAP_FINAL.md follow once their own backend exists. */
+/** Mobile-first shell for the Merchant portal, matching the Driver shell's bottom-navigation pattern. Performance/
+ * Finance from SITEMAP_FINAL.md follow once their own backend exists. */
 export function mountMerchantShell(root: HTMLElement, app: AppContext): () => void {
   const content = h('div', { class: 'ce-driver-content', id: 'main', tabindex: -1 });
   const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });
@@ -43,6 +45,7 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/profil': (_route, host) => { setActive('/profil'); renderMerchantProfile(host, app); },
       '/cabang': (_route, host) => { setActive('/cabang'); renderMerchantBranches(host, app); },
       '/produk': (_route, host) => { setActive('/produk'); renderMerchantProducts(host, app); },
+      '/promo': (_route, host) => { setActive('/promo'); renderMerchantPromos(host, app); },
     },
     '/profil',
   );

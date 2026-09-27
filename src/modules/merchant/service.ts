@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lt, notInArray, or } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
+import { merchantBranches, merchantPromos, merchantProducts, merchants, orderItems, orders } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -34,6 +34,11 @@ const shapeMerchantOrder = (row: typeof orders.$inferSelect, items: (typeof orde
 const NEXT_PREP_STATUS: Record<string, string | undefined> = { NEW: 'PREPARING', PREPARING: 'READY' };
 const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({
   id: row.id, branch_id: row.merchantBranchId, name: row.name, category: row.category, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder,
+});
+const shapePromo = (row: typeof merchantPromos.$inferSelect) => ({
+  id: row.id, branch_id: row.merchantBranchId, name: row.name, discount_type: row.discountType, discount_percent: row.discountPercent, discount_amount: row.discountAmount,
+  max_discount_amount: row.maxDiscountAmount, min_subtotal_amount: row.minSubtotalAmount, product_ids: row.productIds as string[] | null,
+  starts_at: row.startsAt, ends_at: row.endsAt, status: row.status,
 });
 
 export function createMerchantService(db: Database) {
@@ -214,6 +219,54 @@ export function createMerchantService(db: Database) {
       }).where(eq(merchantProducts.id, productId)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.product.updated', entityType: 'merchant_product', entityId: productId, before, after: shapeProduct(updated!) });
       return shapeProduct(updated!);
+    },
+
+    // ---- Promo (AC-MER-006): automatic at checkout, no code, no Admin approval (Owner decision, 27 Sep 2026) ----
+    async createPromo(principal: Principal, input: { branch_id: string; name: string; discount_type: 'PERCENT' | 'FIXED'; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | undefined; starts_at?: string | undefined; ends_at?: string | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [branch] = await db.select({ id: merchantBranches.id }).from(merchantBranches).where(and(eq(merchantBranches.id, input.branch_id), eq(merchantBranches.merchantId, merchant.id), isNull(merchantBranches.deletedAt)));
+      if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
+      const [row] = await db.insert(merchantPromos).values({
+        merchantBranchId: branch.id, name: input.name, discountType: input.discount_type,
+        discountPercent: input.discount_type === 'PERCENT' ? input.discount_percent : null, discountAmount: input.discount_type === 'FIXED' ? input.discount_amount : null,
+        maxDiscountAmount: input.max_discount_amount ?? null, minSubtotalAmount: input.min_subtotal_amount ?? 0, productIds: input.product_ids && input.product_ids.length ? input.product_ids : null,
+        startsAt: input.starts_at ? new Date(input.starts_at) : null, endsAt: input.ends_at ? new Date(input.ends_at) : null,
+      }).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.promo.created', entityType: 'merchant_promo', entityId: row!.id, after: { name: input.name, discount_type: input.discount_type } });
+      return shapePromo(row!);
+    },
+
+    async listPromos(principal: Principal, query: { branch_id?: string | undefined }) {
+      const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const rows = await db.select({ promo: merchantPromos }).from(merchantPromos)
+        .innerJoin(merchantBranches, eq(merchantBranches.id, merchantPromos.merchantBranchId))
+        .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(merchantPromos.deletedAt), query.branch_id ? eq(merchantPromos.merchantBranchId, query.branch_id) : undefined))
+        .orderBy(desc(merchantPromos.createdAt)).limit(200);
+      return rows.map((row) => shapePromo(row.promo));
+    },
+
+    async updatePromo(principal: Principal, promoId: string, input: { name?: string | undefined; discount_type?: 'PERCENT' | 'FIXED' | undefined; discount_percent?: number | undefined; discount_amount?: number | undefined; max_discount_amount?: number | null | undefined; min_subtotal_amount?: number | undefined; product_ids?: string[] | null | undefined; starts_at?: string | null | undefined; ends_at?: string | null | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const [existing] = await db.select({ promo: merchantPromos }).from(merchantPromos)
+        .innerJoin(merchantBranches, eq(merchantBranches.id, merchantPromos.merchantBranchId))
+        .where(and(eq(merchantPromos.id, promoId), eq(merchantBranches.merchantId, merchant.id), isNull(merchantPromos.deletedAt)));
+      if (!existing) throw new AppError(404, 'NOT_FOUND', 'Promo tidak ditemukan.');
+      const before = shapePromo(existing.promo);
+      const discountType = input.discount_type ?? existing.promo.discountType;
+      const [updated] = await db.update(merchantPromos).set({
+        ...(input.name ? { name: input.name } : {}), ...(input.discount_type ? { discountType: input.discount_type } : {}),
+        ...(input.discount_percent !== undefined || input.discount_type ? { discountPercent: discountType === 'PERCENT' ? (input.discount_percent ?? existing.promo.discountPercent) : null } : {}),
+        ...(input.discount_amount !== undefined || input.discount_type ? { discountAmount: discountType === 'FIXED' ? (input.discount_amount ?? existing.promo.discountAmount) : null } : {}),
+        ...(input.max_discount_amount !== undefined ? { maxDiscountAmount: input.max_discount_amount } : {}),
+        ...(input.min_subtotal_amount !== undefined ? { minSubtotalAmount: input.min_subtotal_amount } : {}),
+        ...(input.product_ids !== undefined ? { productIds: input.product_ids && input.product_ids.length ? input.product_ids : null } : {}),
+        ...(input.starts_at !== undefined ? { startsAt: input.starts_at ? new Date(input.starts_at) : null } : {}),
+        ...(input.ends_at !== undefined ? { endsAt: input.ends_at ? new Date(input.ends_at) : null } : {}),
+        ...(input.status ? { status: input.status } : {}),
+        updatedAt: new Date(),
+      }).where(eq(merchantPromos.id, promoId)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.promo.updated', entityType: 'merchant_promo', entityId: promoId, before, after: shapePromo(updated!) });
+      return shapePromo(updated!);
     },
   };
 }

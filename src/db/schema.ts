@@ -1028,3 +1028,32 @@ export const merchantProducts = pgTable('merchant_products', {
   check('merchant_products_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('merchant_products_price_valid', sql`${t.price} >= 0`),
 ]);
+
+/** A Merchant's own promo (Owner decision, 27 Sep 2026: percent-or-fixed discount, no Admin approval — Merchant is
+ * already trusted to self-manage products/branches at this stage). Automatic at checkout when a matching order
+ * qualifies, never a code the Customer types in. Always product-or-branch scoped to one branch: a Marketplace order
+ * only ever comes from one branch, so there is no case for a promo spanning several. `productIds` null means the
+ * promo applies to the whole branch; a non-empty array narrows it to specific products, matching AC-MER-006. */
+export const merchantPromos = pgTable('merchant_promos', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantBranchId: uuid('merchant_branch_id').notNull().references(() => merchantBranches.id),
+  name: text('name').notNull(),
+  discountType: text('discount_type').notNull(),
+  discountPercent: integer('discount_percent'),
+  discountAmount: integer('discount_amount'),
+  maxDiscountAmount: integer('max_discount_amount'),
+  minSubtotalAmount: integer('min_subtotal_amount').notNull().default(0),
+  productIds: jsonb('product_ids'),
+  startsAt: time('starts_at'),
+  endsAt: time('ends_at'),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  index('merchant_promos_branch_status_index').on(t.merchantBranchId, t.status),
+  check('merchant_promos_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('merchant_promos_discount_type_valid', sql`${t.discountType} in ('PERCENT', 'FIXED')`),
+  check('merchant_promos_discount_shape_valid', sql`(${t.discountType} = 'PERCENT' and ${t.discountPercent} between 1 and 100 and ${t.discountAmount} is null) or (${t.discountType} = 'FIXED' and ${t.discountAmount} > 0 and ${t.discountPercent} is null)`),
+  check('merchant_promos_max_discount_valid', sql`${t.maxDiscountAmount} is null or ${t.maxDiscountAmount} > 0`),
+  check('merchant_promos_min_subtotal_valid', sql`${t.minSubtotalAmount} >= 0`),
+  check('merchant_promos_period_valid', sql`${t.startsAt} is null or ${t.endsAt} is null or ${t.startsAt} < ${t.endsAt}`),
+]);

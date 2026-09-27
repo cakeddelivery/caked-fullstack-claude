@@ -10,7 +10,7 @@ type Branch = { id: string; name: string; address: string; opens_at: string | nu
 type Product = { id: string; name: string; category: string | null; price: number; description: string | null };
 type CartLine = { product: Product; quantity: number };
 type QuoteLine = { kind: string; label: string; amount: number };
-type Quote = { delivery_fee: number; product_subtotal: number; total_amount: number; lines: QuoteLine[] };
+type Quote = { delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
 
 const root = document.getElementById('app');
 if (!root) throw new Error('App container missing');
@@ -185,7 +185,11 @@ async function showCheckout(): Promise<void> {
     if (!region.value()) return;
     try {
       const { data } = await post<Quote>('marketplace/quote', { merchant_branch_id: branch.id, items: [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity })), destination_region: region.value() }, { anonymous: true });
-      mount(quoteBox, keyValues([['Subtotal produk', rupiah(data.product_subtotal)], ['Ongkos kirim', rupiah(data.delivery_fee)], ['Total', rupiah(data.total_amount)]]));
+      mount(quoteBox, keyValues([
+        ['Subtotal produk', rupiah(data.product_subtotal)], ['Ongkos kirim', rupiah(data.delivery_fee)],
+        ...(data.promo_discount > 0 ? [['Diskon' + (data.promo_name ? ' (' + data.promo_name + ')' : ''), '− ' + rupiah(data.promo_discount)] as const] : []),
+        ['Total', rupiah(data.total_amount)],
+      ]));
     } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi ongkir tidak dapat dimuat.'); }
   }
   region.input.addEventListener('change', () => { void refreshQuote(); });
@@ -193,7 +197,7 @@ async function showCheckout(): Promise<void> {
   submit.addEventListener('click', () => {
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
-      const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; portal_url: string }>('customer/orders', {
+      const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }>('customer/orders', {
         merchant_branch_id: branch.id, items: [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
         destination: { address: address.value(), region_name: region.value(), ...(notes.value() ? { notes: notes.value() } : {}) },
         payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
@@ -214,10 +218,14 @@ async function showCheckout(): Promise<void> {
 
 // ---- Success -----------------------------------------------------------------------------
 
-function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; portal_url: string }): void {
+function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }): void {
   mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
     header('Pesanan Diterima'),
-    card('Pesanan ' + order.order_code, keyValues([['Total', rupiah(order.total_amount)], ['Ongkos kirim', rupiah(order.delivery_fee)], ['Status', badge('Menunggu admin', 'info', 'bell')]])),
+    card('Pesanan ' + order.order_code, keyValues([
+      ['Total', rupiah(order.total_amount)], ['Ongkos kirim', rupiah(order.delivery_fee)],
+      ...(order.promo_discount > 0 ? [['Diskon promo', '− ' + rupiah(order.promo_discount)] as const] : []),
+      ['Status', badge('Menunggu admin', 'info', 'bell')],
+    ])),
     h('p', { class: 'ce-muted' }, 'Admin kami akan meninjau dan menugaskan driver untuk pesanan Anda.'),
     button('Lihat Detail Pesanan', { variant: 'primary', icon: 'file', full: true, onClick: () => { window.location.href = order.portal_url; } }),
     button('Belanja Lagi', { icon: 'package', full: true, onClick: () => { void showBrowse(); } })));
