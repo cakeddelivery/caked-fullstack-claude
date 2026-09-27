@@ -21,7 +21,7 @@ const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
 });
 const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
   id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
-  operating_status: row.operatingStatus, verification_status: row.verificationStatus,
+  operating_status: row.operatingStatus, verification_status: row.verificationStatus, region_name: row.regionName, tariff_type: row.tariffType,
 });
 const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({
   id: row.id, branch_id: row.merchantBranchId, name: row.name, category: row.category, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder,
@@ -101,6 +101,28 @@ export function createMerchantService(db: Database) {
         updatedAt: new Date(),
       }).where(eq(merchantBranches.id, branchId)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.updated', entityType: 'merchant_branch', entityId: branchId, before, after: shapeBranch(updated!) });
+      return shapeBranch(updated!);
+    },
+
+    // ---- Admin: ongkir region assignment (Owner decision, 27 Sep 2026) --------------------------------
+    // A Merchant never sets their own branch's ongkir region/tariff — only an Admin, from Master Ongkir,
+    // exactly like outlets.regionName for the Driver self-input catalog. This unblocks Marketplace pricing.
+    async adminListBranches(principal: Principal, query: { needs_region?: boolean | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const rows = await db.select({ branch: merchantBranches, merchantName: merchants.name }).from(merchantBranches)
+        .innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId))
+        .where(and(isNull(merchantBranches.deletedAt), query.needs_region ? isNull(merchantBranches.regionName) : undefined))
+        .orderBy(asc(merchantBranches.createdAt)).limit(200);
+      return rows.map((row) => ({ ...shapeBranch(row.branch), merchant_name: row.merchantName }));
+    },
+
+    async adminSetBranchRegion(principal: Principal, branchId: string, input: { region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const [branch] = await db.select().from(merchantBranches).where(and(eq(merchantBranches.id, branchId), isNull(merchantBranches.deletedAt)));
+      if (!branch) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan.');
+      const before = shapeBranch(branch);
+      const [updated] = await db.update(merchantBranches).set({ regionName: input.region_name, tariffType: input.tariff_type, updatedAt: new Date() }).where(eq(merchantBranches.id, branchId)).returning();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.region_set', entityType: 'merchant_branch', entityId: branchId, before, after: shapeBranch(updated!) });
       return shapeBranch(updated!);
     },
 

@@ -8,6 +8,7 @@ import { pageSize } from '../ui/paging.js';
 type Area = { id: string; name: string; status: string };
 type Outlet = { id: string; area_id: string; name: string; service_family: string | null; address: string; region_name: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; status: 'ACTIVE' | 'INACTIVE' };
 type Product = { id: string; name: string; product_type: string; category: string | null; sku: string | null; unit: string; price: number; description: string | null; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
+type MerchantBranch = { id: string; name: string; address: string; merchant_name: string; region_name: string | null; tariff_type: 'LAMKOT' | 'NO_LAMKOT' | null };
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
 const TYPE_OPTIONS = [{ value: 'FOOD', label: 'Makanan' }, { value: 'DRINK', label: 'Minuman' }, { value: 'GOODS', label: 'Barang' }, { value: 'SERVICE', label: 'Jasa' }] as const;
@@ -137,15 +138,53 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
   void load(false);
 }
 
+// ---- Merchant branches: ongkir region assignment (Owner decision, 27 Sep 2026) -----------------
+// A Merchant never sets their own branch's region/tariff (they could pick a cheaper one to undercut
+// their customers' ongkir) — only an Admin, from Master Ongkir, exactly like an outlet's region_name.
+
+function openBranchRegion(branch: MerchantBranch, onSaved: () => void): void {
+  const region = field({ name: 'region_name', label: 'Region ongkir', required: true, maxlength: 120, value: branch.region_name ?? '', hint: 'Dipakai sebagai region asal saat menghitung ongkir order Marketplace dari cabang ini.', capitalize: true });
+  const tariff = withValue(field({ name: 'tariff_type', label: 'Jenis tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT (dalam kota)' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT (luar kota)' }] }), branch.tariff_type ?? 'LAMKOT');
+  formDialog({
+    title: 'Region ongkir · ' + branch.name, fields: [region, tariff], submitLabel: 'Simpan', successMessage: 'Region cabang tersimpan.',
+    intro: 'Cabang ini milik ' + branch.merchant_name + '. Region dan tarif menentukan ongkir order Marketplace yang berasal dari sini.',
+    onSubmit: async () => { await patch('admin/merchant-branches/' + branch.id + '/region', { region_name: region.value(), tariff_type: tariff.value() }); onSaved(); },
+  });
+}
+
+function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
+  let onlyNeedsRegion = true;
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter cabang merchant' });
+  const list = h('div', { class: 'ce-list' });
+  const drawTabs = () => mount(tabs, [[true, 'Perlu region'], [false, 'Semua cabang']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(onlyNeedsRegion === value), onClick: () => { onlyNeedsRegion = value as boolean; drawTabs(); void load(); } }, label as string)));
+
+  async function load(): Promise<void> {
+    mount(list, skeleton(3));
+    try {
+      const { data } = await get<MerchantBranch[]>('admin/merchant-branches' + (onlyNeedsRegion ? '?needs_region=true' : ''));
+      mount(list);
+      if (!data.length) list.append(emptyState('pin', onlyNeedsRegion ? 'Semua cabang sudah punya region' : 'Belum ada cabang Merchant', onlyNeedsRegion ? 'Tidak ada cabang Merchant yang menunggu region ongkir.' : 'Cabang muncul di sini setelah pemilik Merchant membuat profil.'));
+      for (const row of data) {
+        list.append(h('article', { class: 'ce-list-item' },
+          h('div', null, h('strong', null, row.name), h('small', null, row.merchant_name), h('small', null, row.address), h('small', null, row.region_name ? row.region_name + ' · ' + (row.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') : 'Belum ada region')),
+          canWrite ? button(row.region_name ? 'Ubah' : 'Atur region', { size: 'sm', icon: 'sliders', onClick: () => openBranchRegion(row, () => { void load(); }) }) : null));
+      }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
+  }
+  mount(host, h('div', { class: 'ce-stack' }, tabs, list));
+  drawTabs();
+  void load();
+}
+
 export function renderAdminCatalog(host: HTMLElement, app: AppContext): void {
   const canWrite = app.identity.permissions.includes('catalog.manage');
-  let tab: 'outlets' | 'products' = 'outlets';
+  let tab: 'outlets' | 'products' | 'merchant-branches' = 'outlets';
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Katalog' });
   const panel = h('div', { class: 'ce-stack' });
   const draw = () => {
-    mount(tabs, (['outlets', 'products'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; draw(); } }, value === 'outlets' ? 'Outlet dan toko' : 'Produk')));
+    mount(tabs, (['outlets', 'products', 'merchant-branches'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; draw(); } }, value === 'outlets' ? 'Outlet dan toko' : value === 'products' ? 'Produk' : 'Cabang Merchant')));
     mount(panel);
-    if (tab === 'outlets') outletsTab(panel, canWrite); else productsTab(panel, canWrite);
+    if (tab === 'outlets') outletsTab(panel, canWrite); else if (tab === 'products') productsTab(panel, canWrite); else merchantBranchesTab(panel, canWrite);
   };
   mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Outlet dan Produk'), tabs, panel));
   draw();

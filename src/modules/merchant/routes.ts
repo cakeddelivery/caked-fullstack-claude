@@ -13,6 +13,8 @@ const updateBranchSchema = z.object({ name: z.string().trim().min(1).max(120).op
 const createProductSchema = z.object({ branch_id: z.string().uuid(), name: z.string().trim().min(1).max(160), price: z.number().int().min(0), category: z.string().trim().max(80).optional(), description: z.string().trim().max(1000).optional(), sort_order: z.number().int().min(0).optional() }).strict();
 const updateProductSchema = z.object({ name: z.string().trim().min(1).max(160).optional(), price: z.number().int().min(0).optional(), category: z.string().trim().max(80).optional(), description: z.string().trim().max(1000).optional(), sort_order: z.number().int().min(0).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
 const listProductsQuery = z.object({ branch_id: z.string().uuid().optional() }).strict();
+const adminListBranchesQuery = z.object({ needs_region: z.coerce.boolean().optional() }).strict();
+const setBranchRegionSchema = z.object({ region_name: z.string().trim().min(1).max(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']) }).strict();
 
 export function registerMerchantRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
   const service = createMerchantService(db);
@@ -31,4 +33,7 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, authe
   app.post('/api/v1/merchant/products', async (request) => envelope(request, await service.createProduct(await authenticate(request), createProductSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/products', async (request) => envelope(request, await service.listProducts(await authenticate(request), listProductsQuery.parse(request.query))));
   app.patch('/api/v1/merchant/products/:product_id', async (request) => envelope(request, await service.updateProduct(await authenticate(request), productId(request.params), updateProductSchema.parse(request.body), request.id)));
+
+  app.get('/api/v1/admin/merchant-branches', async (request) => envelope(request, await service.adminListBranches(await authenticate(request), adminListBranchesQuery.parse(request.query))));
+  app.patch('/api/v1/admin/merchant-branches/:branch_id/region', async (request) => envelope(request, await service.adminSetBranchRegion(await authenticate(request), branchId(request.params), setBranchRegionSchema.parse(request.body), request.id)));
 }

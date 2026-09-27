@@ -22,6 +22,7 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
   let merchantA: { userId: string; token: string };
   let merchantB: { userId: string; token: string };
   let stranger: { userId: string; token: string };
+  let ops: { userId: string; token: string };
 
   const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string | null, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
@@ -32,6 +33,7 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
     merchantA = await createActor(resources.db, 'MERCHANT', 'Pemilik Warung A');
     merchantB = await createActor(resources.db, 'MERCHANT', 'Pemilik Warung B');
     stranger = await createActor(resources.db, 'CUSTOMER', 'Bukan Merchant');
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Admin');
   });
   afterAll(async () => {
     await app?.close();
@@ -116,5 +118,28 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
     expect(productsA.json().data).toHaveLength(1);
     const productsB = await call('GET', '/merchant/products', merchantB.token);
     expect(productsB.json().data).toHaveLength(0);
+  });
+
+  it('lets only an Admin assign ongkir region/tariff to a branch, never the Merchant themselves', async () => {
+    const branches = await call('GET', '/merchant/branches', merchantA.token);
+    const branchId = branches.json().data[0].id as string;
+    expect(branches.json().data[0]).toMatchObject({ region_name: null, tariff_type: null });
+
+    // Merchant cannot self-assign their own region (Owner decision, 27 Sep 2026: only Admin, from Master Ongkir).
+    expect((await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', merchantA.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' })).statusCode).toBe(403);
+
+    const needsRegion = await call('GET', '/admin/merchant-branches?needs_region=true', ops.token);
+    expect(needsRegion.json().data.map((row: { id: string }) => row.id)).toContain(branchId);
+
+    const set = await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    expect(set.statusCode).toBe(200);
+    expect(set.json().data).toMatchObject({ region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+
+    // The Merchant sees the assigned region read-only through their own listing.
+    const after = await call('GET', '/merchant/branches', merchantA.token);
+    expect(after.json().data.find((row: { id: string }) => row.id === branchId)).toMatchObject({ region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+
+    const stillNeeding = await call('GET', '/admin/merchant-branches?needs_region=true', ops.token);
+    expect(stillNeeding.json().data.map((row: { id: string }) => row.id)).not.toContain(branchId);
   });
 });

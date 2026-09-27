@@ -197,6 +197,13 @@
       "when": 1790351267905,
       "tag": "0027_secret_havok",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1790471037267,
+      "tag": "0028_smooth_sasquatch",
+      "breakpoints": true
     }
   ]
 }

@@ -965,11 +965,17 @@ export const merchantBranches = pgTable('merchant_branches', {
   longitude: numeric('longitude', { precision: 9, scale: 6 }),
   operatingStatus: text('operating_status').notNull().default('OPEN'),
   verificationStatus: text('verification_status').notNull().default('VERIFIED'),
+  /** Ongkir origin for Marketplace orders (Owner decision, 27 Sep 2026): an Admin assigns these from Master Ongkir
+   * when reviewing the branch, mirroring outlets.regionName — never Merchant self-declared, so a Merchant can never
+   * pick a cheaper region to undercut their own customers' delivery fee. Null until an Admin sets it. */
+  regionName: text('region_name'),
+  tariffType: text('tariff_type'),
   ...timestamps(),
 }, (t) => [
   index('merchant_branches_merchant_index').on(t.merchantId),
   check('merchant_branches_operating_valid', sql`${t.operatingStatus} in ('OPEN', 'CLOSED')`),
   check('merchant_branches_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
+  check('merchant_branches_tariff_valid', sql`${t.tariffType} is null or ${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
 ]);
 
 /** No self-service invite flow yet (Phase 1 is single-owner) — this exists so adding one later needs no migration. */
