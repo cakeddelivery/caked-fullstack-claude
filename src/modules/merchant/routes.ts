@@ -6,7 +6,7 @@ import { createMerchantService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
-const createProfileSchema = z.object({ name: z.string().trim().min(1).max(120), merchant_type: z.enum(['FOOD', 'SHOP']), area_id: z.string().uuid(), contact_reference: z.string().trim().max(160).optional() }).strict();
+const createProfileSchema = z.object({ name: z.string().trim().min(1).max(120), merchant_type: z.enum(['FOOD', 'SHOP']), area_id: z.string().uuid(), address: z.string().trim().min(1).max(500), contact_reference: z.string().trim().max(160).optional() }).strict();
 const updateProfileSchema = z.object({ name: z.string().trim().min(1).max(120).optional(), contact_reference: z.string().trim().max(160).optional(), area_id: z.string().uuid().optional() }).strict();
 const createBranchSchema = z.object({ name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional() }).strict();
 const updateBranchSchema = z.object({ name: z.string().trim().min(1).max(120).optional(), address: z.string().trim().min(1).max(500).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), operating_status: z.enum(['OPEN', 'CLOSED']).optional() }).strict();

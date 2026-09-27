@@ -7,11 +7,14 @@ import { renderMerchantBranches } from '../views/merchant-branches.js';
 import { renderMerchantProducts } from '../views/merchant-products.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
-const ITEMS: NavItem[] = [{ path: '/profil', label: 'Profil', icon: 'user' }, { path: '/cabang', label: 'Cabang', icon: 'pin' }, { path: '/produk', label: 'Produk', icon: 'package' }];
+// "Cabang" is deliberately off the nav (Owner decision, 25 Sep 2026): most Merchants have one location, which
+// createProfile already gives them automatically, so multi-branch management is postponed rather than shown as
+// a required step. The route/view/backend stay in place for whenever it's needed — nothing here was thrown away.
+const ITEMS: NavItem[] = [{ path: '/profil', label: 'Profil', icon: 'user' }, { path: '/produk', label: 'Produk', icon: 'package' }];
 
 /** Mobile-first shell for the Merchant portal, matching the Driver shell's bottom-navigation pattern. Only the
- * three pages backed by a real API today (profile, branches, products) — Orders/Promo/Performance/Finance from
- * SITEMAP_FINAL.md follow once their own backend exists (Orders in particular needs the Marketplace to create any). */
+ * pages backed by a real API today (profile, products) — Orders/Promo/Performance/Finance from SITEMAP_FINAL.md
+ * follow once their own backend exists (Orders in particular needs the Marketplace to create any). */
 export function mountMerchantShell(root: HTMLElement, app: AppContext): () => void {
   const content = h('div', { class: 'ce-driver-content', id: 'main', tabindex: -1 });
   const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });

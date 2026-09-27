@@ -39,12 +39,13 @@ function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): v
   const name = field({ name: 'name', label: 'Nama usaha', required: true, maxlength: 120, capitalize: true, placeholder: 'Mis. Warung Bu Ani' });
   const type = field({ name: 'merchant_type', label: 'Jenis usaha', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Resto / Warung' }, { value: 'SHOP', label: 'Toko' }], value: 'FOOD' });
   const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
+  const address = field({ name: 'address', label: 'Alamat usaha', required: true, multiline: true, maxlength: 500, capitalize: true, hint: 'Lokasi utama usaha Anda. Kalau punya lebih dari satu lokasi, cabang tambahan bisa diatur belakangan.' });
   const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp usaha', maxlength: 160, hint: 'Untuk koordinasi dengan tim Cak Ed.' });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
-  const fields: Field[] = [name, type, area, contact];
+  const fields: Field[] = [name, type, area, address, contact];
   const submit = button('Buat Profil Usaha', { variant: 'primary', large: true, icon: 'check' });
   submit.type = 'submit';
-  const form = h('form', { class: 'ce-form', novalidate: true }, summary, name.root, type.root, area.root, contact.root, submit);
+  const form = h('form', { class: 'ce-form', novalidate: true }, summary, name.root, type.root, area.root, address.root, contact.root, submit);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     for (const item of fields) item.setError(null);
@@ -52,13 +53,13 @@ function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): v
     const missing = fields.filter((item) => item.input.required && item.value() === '');
     if (missing.length) { for (const item of missing) item.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi isian wajib.'; return; }
     void withBusy(submit, async () => {
-      await post('merchant/profile', { name: name.value(), merchant_type: type.value(), area_id: area.value(), contact_reference: contact.value() || undefined });
+      await post('merchant/profile', { name: name.value(), merchant_type: type.value(), area_id: area.value(), address: address.value(), contact_reference: contact.value() || undefined });
       reload();
     }, (error) => { summary.hidden = false; summary.textContent = error.message; });
   });
   mount(host, h('div', { class: 'ce-stack' },
     h('h1', { class: 'ce-page-title' }, 'Lengkapi Profil Usaha'),
-    card('Profil belum dibuat', [h('p', { class: 'ce-muted' }, 'Isi profil usaha Anda dulu sebelum mengelola cabang dan produk.'), form]),
+    card('Profil belum dibuat', [h('p', { class: 'ce-muted' }, 'Isi profil usaha Anda dulu sebelum mengelola produk.'), form]),
   ));
 }
 

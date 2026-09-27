@@ -29,7 +29,7 @@ const shapeProduct = (row: typeof merchantProducts.$inferSelect) => ({
 
 export function createMerchantService(db: Database) {
   return {
-    async createProfile(principal: Principal, input: { name: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; contact_reference?: string | undefined }, requestId: string) {
+    async createProfile(principal: Principal, input: { name: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; address: string; contact_reference?: string | undefined }, requestId: string) {
       const actor = await authorize(db, principal.userId, principal.sessionId, PERMISSION);
       const [existing] = await db.select({ id: merchants.id }).from(merchants).where(and(eq(merchants.ownerId, actor.user.id), isNull(merchants.deletedAt)));
       if (existing) throw new AppError(409, 'ALREADY_EXISTS', 'Akun ini sudah memiliki profil merchant.');
@@ -45,7 +45,12 @@ export function createMerchantService(db: Database) {
           ownerId: actor.user.id, name: input.name, nameNormalized, slug, merchantType: input.merchant_type,
           contactReference: input.contact_reference ?? null, areaId: input.area_id,
         }).returning();
+        // Cabang itu opsional bagi Merchant (kebanyakan cuma punya satu lokasi) — dibuatkan satu cabang utama
+        // otomatis di sini supaya pemilik bisa langsung isi produk tanpa harus mikirin konsep "cabang" dulu.
+        // Menu Cabang tetap ada di backend untuk yang benar-benar punya lebih dari satu lokasi nanti.
+        const [branch] = await tx.insert(merchantBranches).values({ merchantId: row!.id, name: input.name, address: input.address }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.created', entityType: 'merchant', entityId: row!.id, after: { name: input.name, merchant_type: input.merchant_type } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.created', entityType: 'merchant_branch', entityId: branch!.id, after: { name: input.name, address: input.address }, metadata: { auto_created: true } });
         return shapeMerchant(row!);
       });
     },

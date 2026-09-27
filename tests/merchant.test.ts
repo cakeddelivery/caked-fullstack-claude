@@ -40,20 +40,26 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
   });
 
   it('rejects every merchant action for an account without the MERCHANT role', async () => {
-    expect((await call('POST', '/merchant/profile', stranger.token, { name: 'Toko X', merchant_type: 'SHOP', area_id: areaId })).statusCode).toBe(403);
+    expect((await call('POST', '/merchant/profile', stranger.token, { name: 'Toko X', merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Uji Coba No. 1' })).statusCode).toBe(403);
     expect((await call('GET', '/merchant/profile', stranger.token)).statusCode).toBe(403);
     expect((await call('GET', '/merchant/branches', stranger.token)).statusCode).toBe(403);
   });
 
-  it('rejects reading or editing a profile before one is created, then creates it exactly once', async () => {
+  it('rejects reading or editing a profile before one is created, then creates it exactly once with an automatic main branch', async () => {
     expect((await call('GET', '/merchant/profile', merchantA.token)).statusCode).toBe(403);
 
-    const created = await call('POST', '/merchant/profile', merchantA.token, { name: shopName, merchant_type: 'FOOD', area_id: areaId, contact_reference: '+6281300000001' });
+    const created = await call('POST', '/merchant/profile', merchantA.token, { name: shopName, merchant_type: 'FOOD', area_id: areaId, address: 'Jl. Melati No. 1', contact_reference: '+6281300000001' });
     expect(created.statusCode).toBe(200);
     const body = created.json().data;
     expect(body).toMatchObject({ name: shopName, slug: shopSlug, merchant_type: 'FOOD', status: 'ACTIVE', verification_status: 'PENDING' });
 
-    const again = await call('POST', '/merchant/profile', merchantA.token, { name: shopName + ' Dua', merchant_type: 'FOOD', area_id: areaId });
+    // Cabang is optional for a Merchant (most only have one location) — createProfile gives them a main branch
+    // automatically, using the profile's own name and address, so they never have to think about "cabang" at all.
+    const branches = await call('GET', '/merchant/branches', merchantA.token);
+    expect(branches.json().data).toHaveLength(1);
+    expect(branches.json().data[0]).toMatchObject({ name: shopName, address: 'Jl. Melati No. 1' });
+
+    const again = await call('POST', '/merchant/profile', merchantA.token, { name: shopName + ' Dua', merchant_type: 'FOOD', area_id: areaId, address: 'Jl. Melati No. 1' });
     expect(again.statusCode).toBe(409);
     expect(again.json().error.code).toBe('ALREADY_EXISTS');
 
@@ -62,7 +68,7 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
   });
 
   it('gives two merchants of the same name different slugs, and lets each read and update only their own profile', async () => {
-    const createdB = await call('POST', '/merchant/profile', merchantB.token, { name: shopName, merchant_type: 'SHOP', area_id: areaId });
+    const createdB = await call('POST', '/merchant/profile', merchantB.token, { name: shopName, merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Kenanga No. 2' });
     expect(createdB.statusCode).toBe(200);
     expect(createdB.json().data.slug).toBe(shopSlug + '-2');
 
@@ -75,16 +81,17 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
   });
 
   it('keeps each merchant inside their own branches and products, rejecting cross-merchant branch_id', async () => {
-    const branchA = await call('POST', '/merchant/branches', merchantA.token, { name: 'Cabang Pusat', address: 'Jl. Melati No. 1' });
+    // Both merchants already have one automatic branch each from profile creation; add a second (optional) one.
+    const branchA = await call('POST', '/merchant/branches', merchantA.token, { name: 'Cabang Kedua', address: 'Jl. Anggrek No. 3' });
     expect(branchA.statusCode).toBe(200);
     const branchIdA = branchA.json().data.id as string;
 
-    const branchB = await call('POST', '/merchant/branches', merchantB.token, { name: 'Cabang Toko B', address: 'Jl. Kenanga No. 2' });
+    const branchB = await call('POST', '/merchant/branches', merchantB.token, { name: 'Cabang Toko B', address: 'Jl. Dahlia No. 4' });
     const branchIdB = branchB.json().data.id as string;
 
     const listA = await call('GET', '/merchant/branches', merchantA.token);
-    expect(listA.json().data).toHaveLength(1);
-    expect(listA.json().data[0].id).toBe(branchIdA);
+    expect(listA.json().data).toHaveLength(2);
+    expect(listA.json().data.map((row: { id: string }) => row.id)).toContain(branchIdA);
 
     // Merchant A cannot create a product under Merchant B's branch, nor update B's branch.
     const crossProduct = await call('POST', '/merchant/products', merchantA.token, { branch_id: branchIdB, name: 'Nasi Goreng', price: 15000 });
