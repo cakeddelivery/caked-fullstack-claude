@@ -1,6 +1,6 @@
 import { and, asc, eq, ilike, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantProducts, merchants } from '../../db/schema.js';
+import { merchantBranches, merchantProducts, merchants, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 
 const shapeMerchant = (row: typeof merchants.$inferSelect) => ({ id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, area_id: row.areaId });
@@ -35,6 +35,15 @@ export function createMarketplaceService(db: Database) {
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan atau sedang tutup.');
       const products = await db.select().from(merchantProducts).where(and(eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt))).orderBy(asc(merchantProducts.sortOrder), asc(merchantProducts.createdAt)).limit(500);
       return { merchant: shapeMerchant(row.merchant), branch: shapeBranch(row.branch), products: products.map(shapeProduct) };
+    },
+
+    /** The destination-region picker for checkout (marketplaceComputeQuote in orders/service.ts prices purely from
+     * this region) — scoped to the branch's own area, same master data an Admin manages under Master Ongkir. */
+    async listRegions(branchId: string) {
+      const [row] = await db.select({ merchant: merchants }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(and(eq(merchantBranches.id, branchId), branchReady));
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan atau sedang tutup.');
+      const rows = await db.selectDistinct({ name: setupCharges.regionName }).from(setupCharges).where(and(eq(setupCharges.areaId, row.merchant.areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(asc(setupCharges.regionName));
+      return rows.map((entry) => entry.name);
     },
   };
 }

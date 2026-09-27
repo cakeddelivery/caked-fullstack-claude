@@ -6,6 +6,9 @@
 .ce-stack { display: grid; gap: var(--space-4); min-width: 0; }
 .ce-row { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-row > * { flex: 1 1 140px; }
+/* A compact, centered row for a quantity stepper (Marketplace product cards): no per-child growth, unlike .ce-row. */
+.ce-qty-stepper { display: flex; align-items: center; gap: var(--space-2); flex: none; }
+.ce-qty-stepper strong { min-width: 1.5em; text-align: center; }
 .ce-inline-notice { margin-bottom: var(--space-3); padding: var(--space-3); color: var(--status-info); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--status-info-soft); font-size: var(--text-small); }
 .ce-inline-notice[hidden] { display: none; }
 /* Global correctness net: any author rule that sets `display` on an element beats the UA [hidden] rule at equal
@@ -308,6 +311,8 @@ img.ce-camera { transform: none; }
  * leaving the space the (now invisible) nav would have occupied. */
 .ce-shell-driver.is-nav-hidden .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
 .ce-shell-driver.is-nav-hidden .ce-driver-content { padding-bottom: var(--space-6); }
+/* The Marketplace page has no bottom nav at all, so its sticky cart bar always sits at the true bottom. */
+.ce-marketplace .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
 .ce-btn-danger-solid { color: var(--brand-on-primary); border-color: transparent; background: var(--status-danger); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }

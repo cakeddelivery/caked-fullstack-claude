@@ -1,0 +1,195 @@
+import { credentials, get, post } from './ui/api.js';
+import { badge, button, card, emptyState, errorState, field, keyValues, skeleton, toast, withBusy, type Field } from './ui/components.js';
+import { h, mount } from './ui/dom.js';
+import { icon } from './ui/icons.js';
+import { rupiah } from './ui/format.js';
+
+type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string };
+type Branch = { id: string; name: string; address: string };
+type Product = { id: string; name: string; category: string | null; price: number; description: string | null };
+type CartLine = { product: Product; quantity: number };
+type QuoteLine = { kind: string; label: string; amount: number };
+type Quote = { delivery_fee: number; product_subtotal: number; total_amount: number; lines: QuoteLine[] };
+
+const root = document.getElementById('app');
+if (!root) throw new Error('App container missing');
+
+// The cart is deliberately client-side only and never persisted (AGENTS.md AC-CUS-004: a cart is always an
+// estimate; the real order only exists once checkout submits everything through the service layer in one call).
+let currentMerchant: Merchant | null = null;
+let currentBranch: Branch | null = null;
+const cart = new Map<string, CartLine>();
+const cartCount = (): number => [...cart.values()].reduce((sum, line) => sum + line.quantity, 0);
+const cartSubtotal = (): number => [...cart.values()].reduce((sum, line) => sum + line.product.price * line.quantity, 0);
+function resetCart(): void { cart.clear(); currentMerchant = null; currentBranch = null; }
+
+function header(title: string, onBack?: () => void): HTMLElement {
+  return h('div', { class: 'ce-row-between' }, h('div', { class: 'ce-row' }, onBack ? button(icon('chevron', { size: 18 }), { variant: 'ghost', label: 'Kembali', onClick: onBack }) : null, h('h1', { class: 'ce-page-title' }, title)));
+}
+
+function cartBar(onOpen: () => void): HTMLElement | null {
+  if (!cart.size) return null;
+  return h('div', { class: 'ce-sticky-action' }, h('div', { class: 'ce-sticky-action-row' },
+    h('div', { class: 'ce-stack' }, h('small', null, cartCount() + ' item'), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
+    button('Lihat Keranjang', { variant: 'primary', icon: 'package', onClick: onOpen })));
+}
+
+// ---- Browse: merchant list -----------------------------------------------------------------
+
+async function showBrowse(): Promise<void> {
+  resetCart();
+  let type: 'FOOD' | 'SHOP' = 'FOOD';
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Jenis marketplace' });
+  const list = h('div', { class: 'ce-list' });
+  const drawTabs = () => mount(tabs, (['FOOD', 'SHOP'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(type === value), onClick: () => { type = value; drawTabs(); void load(); } }, value === 'FOOD' ? 'Ed Food' : 'Ed Shop')));
+
+  async function load(): Promise<void> {
+    mount(list, skeleton(3));
+    try {
+      const { data } = await get<Merchant[]>('marketplace/merchants?merchant_type=' + type, { anonymous: true });
+      mount(list);
+      if (!data.length) list.append(emptyState('package', 'Belum ada Merchant', type === 'FOOD' ? 'Belum ada resto/warung yang siap menerima order di sini.' : 'Belum ada toko yang siap menerima order di sini.'));
+      for (const merchant of data) list.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
+        h('div', null, h('strong', null, merchant.name)), icon('chevron', { size: 18 })));
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
+  }
+
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed'), tabs, list));
+  drawTabs();
+  void load();
+}
+
+// ---- Merchant: branch + products + cart ------------------------------------------------------
+
+async function showMerchant(merchant: Merchant): Promise<void> {
+  const body = h('div', { class: 'ce-stack' }, skeleton(4));
+  const bar = h('div');
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' }, header(merchant.name, () => { void showBrowse(); }), body, bar));
+  try {
+    const { data } = await get<{ merchant: Merchant; branches: Branch[] }>('marketplace/merchants/' + merchant.id + '/branches', { anonymous: true });
+    if (!data.branches.length) { mount(body, emptyState('pin', 'Belum siap menerima order', 'Merchant ini belum memiliki cabang yang siap menerima order Marketplace.')); return; }
+    currentMerchant = merchant;
+    if (data.branches.length === 1) { await loadProducts(data.branches[0]!, body, bar); return; }
+    const branchList = h('div', { class: 'ce-list' }, data.branches.map((branch) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void loadProducts(branch, body, bar); } },
+      h('div', null, h('strong', null, branch.name), h('small', null, branch.address)), icon('chevron', { size: 18 }))));
+    mount(body, h('p', { class: 'ce-muted' }, 'Pilih cabang:'), branchList);
+  } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
+}
+
+async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement): Promise<void> {
+  currentBranch = branch;
+  mount(body, skeleton(4));
+  try {
+    const { data } = await get<{ products: Product[] }>('marketplace/branches/' + branch.id + '/products', { anonymous: true });
+    const list = h('div', { class: 'ce-list' });
+    if (!data.products.length) list.append(emptyState('package', 'Belum ada produk', 'Cabang ini belum menambahkan produk.'));
+    for (const product of data.products) list.append(productRow(product, () => mount(bar, cartBar(() => void showCart()))));
+    mount(body, h('p', { class: 'ce-muted' }, branch.address), list);
+    mount(bar, cartBar(() => void showCart()));
+  } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
+}
+
+function productRow(product: Product, onChange: () => void): HTMLElement {
+  const qty = h('strong', null, String(cart.get(product.id)?.quantity ?? 0));
+  const set = (next: number) => {
+    if (next <= 0) cart.delete(product.id); else cart.set(product.id, { product, quantity: next });
+    qty.textContent = String(next);
+    onChange();
+  };
+  return h('article', { class: 'ce-list-item' },
+    h('div', null, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('strong', { class: 'ce-money' }, rupiah(product.price))),
+    h('div', { class: 'ce-qty-stepper' },
+      button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => set((cart.get(product.id)?.quantity ?? 0) - 1) }),
+      qty,
+      button(icon('plus', { size: 16 }), { size: 'sm', variant: 'primary', label: 'Tambah', onClick: () => set((cart.get(product.id)?.quantity ?? 0) + 1) })));
+}
+
+// ---- Cart review -----------------------------------------------------------------------------
+
+async function showCart(): Promise<void> {
+  if (!currentMerchant || !currentBranch) { void showBrowse(); return; }
+  const merchant = currentMerchant;
+  const list = h('div', { class: 'ce-list' }, [...cart.values()].map((line) => h('article', { class: 'ce-list-item' },
+    h('div', null, h('strong', null, line.product.name), h('small', null, line.quantity + ' × ' + rupiah(line.product.price))),
+    h('strong', { class: 'ce-money' }, rupiah(line.product.price * line.quantity)))));
+  const footer = h('div', { class: 'ce-sticky-action' }, h('div', { class: 'ce-sticky-action-row' },
+    h('div', { class: 'ce-stack' }, h('small', null, 'Subtotal produk'), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
+    button('Checkout', { variant: 'primary', icon: 'check', onClick: () => { void showCheckout(); } })));
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' },
+    header('Keranjang', () => { void showMerchant(merchant); }),
+    !cart.size ? emptyState('package', 'Keranjang kosong', 'Tambahkan produk terlebih dahulu.') : list, footer));
+}
+
+// ---- Checkout --------------------------------------------------------------------------------
+
+async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
+  if (credentials.token) return;
+  const { data } = await post<{ session: { access_token: string; expires_at: string } }>('auth/guest', { whatsapp_number: phone.value(), name: name.value() }, { anonymous: true });
+  credentials.set(data.session.access_token, data.session.expires_at);
+}
+
+async function showCheckout(): Promise<void> {
+  if (!currentMerchant || !currentBranch || !cart.size) { void showBrowse(); return; }
+  const merchant = currentMerchant;
+  const branch = currentBranch;
+  const needsIdentity = !credentials.token;
+  const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
+  const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
+  const address = field({ name: 'address', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true });
+  const regionOptions: { value: string; label: string }[] = [];
+  const region = field({ name: 'region', label: 'Wilayah', required: true, options: regionOptions });
+  const notes = field({ name: 'notes', label: 'Catatan (opsional)', maxlength: 1000, capitalize: true });
+  const payment = field({ name: 'payment', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Bayar di tempat' }, { value: 'BANK_TRANSFER', label: 'Transfer bank' }] });
+  const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Pilih wilayah untuk melihat estimasi ongkir.');
+  const submit = button('Buat Pesanan', { variant: 'primary', icon: 'check', full: true });
+
+  async function loadRegions(): Promise<void> {
+    try {
+      const { data } = await get<string[]>('marketplace/branches/' + branch.id + '/regions', { anonymous: true });
+      for (const name of data) region.input.append(h('option', { value: name }, name));
+    } catch { /* the region select just stays empty; submitting without one is caught by validation */ }
+  }
+
+  async function refreshQuote(): Promise<void> {
+    if (!region.value()) return;
+    try {
+      const { data } = await post<Quote>('marketplace/quote', { merchant_branch_id: branch.id, items: [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity })), destination_region: region.value() }, { anonymous: true });
+      mount(quoteBox, keyValues([['Subtotal produk', rupiah(data.product_subtotal)], ['Ongkos kirim', rupiah(data.delivery_fee)], ['Total', rupiah(data.total_amount)]]));
+    } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi ongkir tidak dapat dimuat.'); }
+  }
+  region.input.addEventListener('change', () => { void refreshQuote(); });
+
+  submit.addEventListener('click', () => {
+    void withBusy(submit, async () => {
+      if (needsIdentity) await ensureCustomerSession(name, phone);
+      const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; portal_url: string }>('customer/orders', {
+        merchant_branch_id: branch.id, items: [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity })),
+        destination: { address: address.value(), region_name: region.value(), ...(notes.value() ? { notes: notes.value() } : {}) },
+        payment_method: payment.value(),
+      }, { idempotent: true });
+      showSuccess(data);
+    }, (error) => { toast(error.message, 'error'); });
+  });
+
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+    header('Checkout', () => { void showCart(); }),
+    card(merchant.name, h('p', { class: 'ce-muted' }, branch.address)),
+    h('form', { class: 'ce-form', novalidate: true },
+      needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
+      address.root, region.root, notes.root, payment.root,
+      card('Estimasi', quoteBox), submit)));
+  void loadRegions();
+}
+
+// ---- Success -----------------------------------------------------------------------------
+
+function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; portal_url: string }): void {
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+    header('Pesanan Diterima'),
+    card('Pesanan ' + order.order_code, keyValues([['Total', rupiah(order.total_amount)], ['Ongkos kirim', rupiah(order.delivery_fee)], ['Status', badge('Menunggu admin', 'info', 'bell')]])),
+    h('p', { class: 'ce-muted' }, 'Admin kami akan meninjau dan menugaskan driver untuk pesanan Anda.'),
+    button('Lihat Detail Pesanan', { variant: 'primary', icon: 'file', full: true, onClick: () => { window.location.href = order.portal_url; } }),
+    button('Belanja Lagi', { icon: 'package', full: true, onClick: () => { void showBrowse(); } })));
+}
+
+void showBrowse();

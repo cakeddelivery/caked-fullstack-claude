@@ -297,8 +297,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Marketplace (Customer checkout) -------------------------------------------------------------
-    async marketplaceQuote(principal: Principal, input: MarketplaceQuoteRequest) {
-      requireCustomerIdentity(principal);
+    /** Public, like Marketplace discovery: a price preview needs no identity (it never touches customerId), so a
+     * first-time Guest can see the ongkir estimate before ever creating a session — only createMarketplaceOrder does. */
+    async marketplaceQuote(input: MarketplaceQuoteRequest) {
       const { branch, merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
       const productLines = await priceMerchantItems(db, branch.id, input.items);
       const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0);

@@ -260,6 +260,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return reply.sendFile('portal.html');
   });
   app.get('/riwayat', async (_request, reply) => reply.sendFile('riwayat.html'));
+  app.get('/marketplace', async (_request, reply) => reply.sendFile('marketplace.html'));
   app.addHook('onClose', async () => { await resources.client.end({ timeout: 5 }); });
   return app;
 }
