@@ -566,10 +566,12 @@ Current implementation:
 - Migrasi PostgreSQL terverifikasi pada Postgres produksi dan pada database uji lokal; production API assembly: RUNNING.
 - Gate Phase 1: ACCEPTED — acceptance record AC-PLAT-001..007 direkam 25 Sep 2026 (lihat ACCEPTANCE_CRITERIA.md §21), semua PASS.
 - Gate Phase 2: dibuka secara retroaktif atas persetujuan eksplisit Owner, 25 Sep 2026 — implementasi domain Phase 2 (chat, dispatch, profil driver, broadcast, dll.) yang sudah berjalan di produksi sejak sebelum gate ini formal kini dianggap sah dilanjutkan.
+- Phase 4 (Marketplace/Merchant) dimulai 26-27 Sep 2026: Portal Merchant (profil, cabang opsional, produk), region ongkir cabang (ditetapkan Admin), dispatch manual (Admin assign driver ke order tanpa driver, dispatch offer/broadcast otomatis tetap ditahan), dan Marketplace Customer penuh (discovery publik, quote, checkout, keranjang, filter kategori, upload bukti transfer) — semua PASS, lihat ACCEPTANCE_CRITERIA.md §21 batch 6.
+- Kode Tahap 5 (Caddy host block + CORS untuk subdomain admin/driver/merchant.caked.id) sudah siap, backward-compatible penuh — menunggu Owner membuat 3 DNS record baru di Cloudflare sebelum live di production.
 
 Next:
 - Acceptance ID Phase 2 individual (lihat ACCEPTANCE_CRITERIA.md bagian Customer/Driver/Admin/dst.) tetap harus dijalankan dan dicatat statusnya satu per satu — dibukanya gate tidak membuat kriteria itu otomatis PASS.
-- Lanjutkan pekerjaan domain Phase 2 yang belum selesai/diverifikasi sesuai daftar 24 poin revisi dan kebutuhan berikutnya.
+- Gap Merchant terbesar yang tersisa (lihat ACCEPTANCE_CRITERIA.md §21 batch 6): AC-MER-005 (Merchant belum bisa melihat order masuk sama sekali — order Marketplace tidak punya relasi kolom ke Merchant, cuma snapshot JSON), AC-MER-003 (jam operasional belum terjadwal, cuma toggle buka/tutup manual), AC-MER-006 (promo Merchant belum ada), AC-MER-007 (ringkasan finance Merchant belum ada).
 ```
 
 Owner telah menyetujui pembukaan gate Phase 2 (25 Sep 2026); pekerjaan domain Phase 2 dapat dilanjutkan, dengan acceptance ID-nya tetap direkam satu per satu.
