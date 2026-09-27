@@ -1139,3 +1139,13 @@ Owner menyetujui tiga keputusan yang membuka batch ini: (1) bangun kapabilitas m
 
 Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/merchant.test.ts tests/admin-ops.test.ts tests/marketplace.test.ts` — hasil: 3 file test, 12 test, semua PASS.
 Limitation: AC-E2E-001 evidence gabungan dari beberapa test terpisah, bukan satu trace test end-to-end; AC-MER-002/004 PASS untuk cakupan yang sudah dibangun, bukan cakupan penuh dokumen (variant/addon, multi-staff cabang). AC-MER-003/005/006/007 tetap terbuka — target kerja berikutnya.
+
+### AC-MER-003 / AC-MER-005 acceptance record (batch 7) — 27 Sep 2026
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| AC-MER-003 Availability and hours | PASS (cakupan: jadwal harian tunggal, bukan per-hari-dalam-minggu) | 2026-09-27 | Local Postgres 16, Vitest (`tests/time.test.ts`, `tests/merchant.test.ts`, `tests/marketplace.test.ts`) | `merchant_branches.opens_at`/`closes_at` (HH:MM, independen dari toggle `operating_status` manual). `isWithinHours()` diuji murni deterministik (jendela sehari + jendela lewat tengah malam) di `tests/time.test.ts`; checkout Marketplace menolak (`BRANCH_CLOSED`) di luar jam ini (`tests/marketplace.test.ts`); validasi keduanya harus diisi/dikosongkan bersamaan (`tests/merchant.test.ts`). Customer discovery menampilkan badge Buka/Tutup live (`is_open_now`) |
+| AC-MER-005 Merchant order | PASS (cakupan: baca + status persiapan sendiri, bukan state machine penuh) | 2026-09-27 | Local Postgres 16, Vitest | `orders.merchant_branch_id` kini kolom relasional nyata (bukan cuma snapshot JSON), dipakai `GET /merchant/orders` (scope aktif/riwayat) dan `GET /merchant/orders/:id`, keduanya diverifikasi terisolasi ketat antar-merchant (404 lintas merchant) di `tests/marketplace.test.ts`. Merchant punya `merchant_prep_status` sendiri (Baru → Diproses → Siap Diambil, forward-only mirip progress Driver, `POST /merchant/orders/:id/advance`) yang sama sekali terpisah dari `orders.status` milik Admin/Driver — Merchant tidak bisa mengubah field lain apa pun pada order |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/time.test.ts tests/merchant.test.ts tests/marketplace.test.ts` — hasil: 3 file test, 19 test, semua PASS.
+Limitation: AC-MER-003 baru jadwal harian tunggal (sama tiap hari), belum per-hari-dalam-minggu; AC-MER-005 baru baca + 1 field status milik Merchant sendiri, belum ada aksi lain (mis. tolak order, catatan ke Admin) — cukup untuk visibilitas dasar, bukan state machine Merchant penuh seperti dibayangkan dokumen asli (Incoming/Processing/Ready/Completed/Cancelled terpisah).
