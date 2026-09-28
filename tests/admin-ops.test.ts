@@ -108,6 +108,9 @@ describe.skipIf(!databaseUrl)('Admin operations: order cancel/correct, dashboard
     const opsView = (await call('GET', '/admin/dashboard?days=7', ops.token)).json().data;
     expect(opsView.today).toMatchObject({ orders_created: expect.any(Number), active: expect.any(Number) });
     expect(opsView.today.commission).toBeUndefined();
+    expect(opsView.today).toMatchObject({ waiting_admin: expect.any(Number) });
+    expect(opsView.services.some((row: { total: number }) => row.total > 0)).toBe(true);
+    expect(opsView.queues.low_balances).toBeUndefined();
     expect(opsView.trend).toHaveLength(7);
     expect(opsView.drivers.total).toBeGreaterThan(0);
     expect(opsView.queues).toHaveProperty('driver_applications');
@@ -117,6 +120,7 @@ describe.skipIf(!databaseUrl)('Admin operations: order cancel/correct, dashboard
     expect(financeView.today.commission).toEqual(expect.any(Number));
     expect(financeView.queues).toHaveProperty('deposits');
     expect(financeView.queues).toHaveProperty('claims');
+    expect(financeView.queues.low_balances).toEqual(expect.any(Number));
     expect((await call('GET', '/admin/dashboard', driver.token)).statusCode).toBe(403);
     expect((await call('GET', '/admin/dashboard?days=90', ops.token)).statusCode).toBe(400);
   });

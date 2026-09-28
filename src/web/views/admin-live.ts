@@ -8,13 +8,13 @@ import { createLiveMap, type LiveMap, type MapConfig, type MapPin } from '../ui/
 import { STATUS_LABEL } from './order-meta.js';
 
 type Location = { latitude: number; longitude: number; accuracy_m: number | null; recorded_at: string; age_seconds: number | null; stale: boolean };
-type LiveDriver = {
+export type LiveDriver = {
   id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; bid_status: 'ON_BID' | 'BREAK'; operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null;
   queue_position: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null;
   order: { order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null } | null;
   location: Location | null;
 };
-type Live = {
+export type Live = {
   generated_at: string; refresh_seconds: number; stale_after_seconds: number; areas: { id: string; name: string; code: string }[];
   center: { name: string; latitude: number; longitude: number; radius_m: number } | null; map: MapConfig | null;
   counts: { on_bid: number; stay: number; on_progress: number; on_break: number; with_location: number }; stages: Record<string, number>; drivers: LiveDriver[];
@@ -39,11 +39,21 @@ const ageText = (location: Location | null): string => {
 const mapsLink = (location: Location): string => 'https://www.google.com/maps?q=' + location.latitude.toFixed(6) + ',' + location.longitude.toFixed(6);
 const stateBadge = (driver: LiveDriver): HTMLElement => driver.bid_status === 'BREAK' ? badge('BREAK', 'warning', 'coffee') : driver.operational_state === 'ON_PROGRESS' ? badge('ON PROGRESS', 'info', 'progress') : badge('STAY', 'success', 'stay');
 
+/** One pin per driver that has a position; shared by Live Tracking and the dashboard's live map. */
+export function livePins(data: Live): MapPin[] {
+  return data.drivers.filter((driver) => driver.location).map((driver) => ({
+    id: driver.id, kind: driver.bid_status === 'BREAK' ? 'break' : driver.operational_state === 'ON_PROGRESS' ? 'progress' : 'stay',
+    text: driver.queue_position ? String(driver.queue_position) : driver.bid_status === 'BREAK' ? 'B' : 'P', title: driver.full_name + ' (' + driver.driver_code + ')',
+    detail: (driver.bid_status === 'BREAK' ? 'BREAK' : driver.operational_state === 'ON_PROGRESS' ? 'ON PROGRESS' : 'STAY') + ' · ' + ageText(driver.location),
+    latitude: driver.location!.latitude, longitude: driver.location!.longitude, stale: driver.location!.stale, link: mapsLink(driver.location!),
+  }));
+}
+
 /**
  * A plot of the drivers around the area centre, drawn locally: no map tiles and no third-party requests.
  * Distances are true (metres), so rings and the geofence read correctly; roads and names of places arrive when a map provider is chosen.
  */
-function plot(data: Live): SVGSVGElement {
+export function plot(data: Live): SVGSVGElement {
   const located = data.drivers.filter((driver) => driver.location);
   const centre = data.center ?? (located.length ? { latitude: located.reduce((sum, d) => sum + d.location!.latitude, 0) / located.length, longitude: located.reduce((sum, d) => sum + d.location!.longitude, 0) / located.length, radius_m: 0, name: 'Pusat' } : null);
   const chart = svg('svg', { viewBox: '0 0 ' + VIEW_W + ' ' + VIEW_H, class: 'ce-map', role: 'img', 'aria-label': 'Denah posisi ' + located.length + ' driver terhadap titik pusat area' });
@@ -136,12 +146,7 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
 
     mount(statsHost, h('div', { class: 'ce-stat-grid' }, stat('Total driver ON', String(data.counts.on_bid), 'STAY + ON PROGRESS'), stat('STAY', String(data.counts.stay), 'Antrean'), stat('ON PROGRESS', String(data.counts.on_progress), 'Mengantar'), stat('BREAK', String(data.counts.on_break), 'Istirahat'), stat('Posisi terbaru', String(data.counts.with_location), 'dari ' + data.drivers.length + ' driver')));
 
-    const pins: MapPin[] = data.drivers.filter((driver) => driver.location).map((driver) => ({
-      id: driver.id, kind: driver.bid_status === 'BREAK' ? 'break' : driver.operational_state === 'ON_PROGRESS' ? 'progress' : 'stay',
-      text: driver.queue_position ? String(driver.queue_position) : driver.bid_status === 'BREAK' ? 'B' : 'P', title: driver.full_name + ' (' + driver.driver_code + ')',
-      detail: (driver.bid_status === 'BREAK' ? 'BREAK' : driver.operational_state === 'ON_PROGRESS' ? 'ON PROGRESS' : 'STAY') + ' · ' + ageText(driver.location),
-      latitude: driver.location!.latitude, longitude: driver.location!.longitude, stale: driver.location!.stale, link: mapsLink(driver.location!),
-    }));
+    const pins = livePins(data);
     if (controller) controller.update(pins, data.center);
     else mount(fallback, plot(data));
 

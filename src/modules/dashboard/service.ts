@@ -2,12 +2,13 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { notificationOutbox, dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, drivers, orders, transferClaims, users } from '../../db/schema.js';
+import { notificationOutbox, dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, drivers, orders, serviceTypes, transferClaims, users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext } from '../rbac/policy.js';
 import { dayRange } from '../finance/daily-close.js';
+import { LOW_BALANCE_BLOCK } from '../finance/ledger.js';
 
 const querySchema = z.object({ days: z.coerce.number().int().min(1).max(31).default(7) }).strict();
 
@@ -32,7 +33,11 @@ export function createDashboardService(db: Database) {
           .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end)));
         const [cancelled] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.status, 'CANCELLED'), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end)));
         const active = await count(db.select({ total: sql<number>`count(*)::int` }).from(orders).where(sql`${orders.status} not in ('COMPLETED', 'CANCELLED', 'FAILED')`));
-        result.today = { orders_created: created?.total ?? 0, completed: done?.total ?? 0, cancelled: cancelled?.total ?? 0, active, omset: done?.omset ?? 0, ...(canFinance ? { commission: done?.commission ?? 0 } : {}) };
+        const [waiting] = await db.select({ total: sql<number>`count(*)::int`, oldest: sql<Date | null>`min(${orders.createdAt})` }).from(orders).where(and(eq(orders.status, 'WAITING_ADMIN'), isNull(orders.deletedAt)));
+        const oldestWaitingMinutes = waiting?.oldest ? Math.max(0, Math.floor((Date.now() - new Date(waiting.oldest).getTime()) / 60_000)) : null;
+        result.services = await db.select({ code: serviceTypes.code, name: serviceTypes.name, total: sql<number>`count(*)::int` }).from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId))
+          .where(and(gte(orders.createdAt, start), lt(orders.createdAt, end))).groupBy(serviceTypes.code, serviceTypes.name, serviceTypes.sortOrder).orderBy(serviceTypes.sortOrder);
+        result.today = { orders_created: created?.total ?? 0, completed: done?.total ?? 0, cancelled: cancelled?.total ?? 0, active, waiting_admin: waiting?.total ?? 0, oldest_waiting_minutes: oldestWaitingMinutes, omset: done?.omset ?? 0, ...(canFinance ? { commission: done?.commission ?? 0 } : {}) };
 
         const trend = await db.select({
           day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`,
@@ -63,7 +68,7 @@ export function createDashboardService(db: Database) {
       if (canFinance) {
         queues.deposits = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')));
         queues.claims = await count(db.select({ total: sql<number>`count(*)::int` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED')));
-        queues.negative_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`)));
+        queues.low_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), sql`${drivers.balanceAmount} <= ${LOW_BALANCE_BLOCK}`)));
         const [run] = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(1);
         result.last_close = run ? { business_date: run.businessDate, status: run.status, trigger: run.trigger, finished_at: run.finishedAt } : null;
       }
