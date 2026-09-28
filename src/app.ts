@@ -3,7 +3,7 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import { join } from 'node:path';
 import { z, ZodError } from 'zod';
 import type { Config } from './config/env.js';
@@ -107,6 +107,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   for (const path of ['/health', '/health/live', '/api/v1/health/live']) app.get(path, live);
   // Backlogs beyond these counts point to a stuck outbox worker or a dead notification provider, not normal traffic noise.
   const OUTBOX_FAILED_THRESHOLD = 5;
+  // Only recent failures count: old ones that were never retried say nothing about whether delivery works today, and counting them forever kept the check red for good.
+  const OUTBOX_FAILED_WINDOW_MS = 24 * 60 * 60_000;
   const OUTBOX_STUCK_PENDING_THRESHOLD = 20;
   const OUTBOX_STUCK_AGE_MS = 10 * 60_000;
   const DISK_FREE_RATIO_MIN = 0.1;
@@ -123,7 +125,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       checks.db = { status: 'ok' };
     } catch { checks.db = { status: 'fail' }; }
     try {
-      const [failed] = await resources.db.select({ count: sql<number>`count(*)::int` }).from(notificationOutbox).where(eq(notificationOutbox.status, 'FAILED'));
+      const [failed] = await resources.db.select({ count: sql<number>`count(*)::int` }).from(notificationOutbox).where(and(eq(notificationOutbox.status, 'FAILED'), gte(notificationOutbox.createdAt, new Date(Date.now() - OUTBOX_FAILED_WINDOW_MS))));
       const [stuck] = await resources.db.select({ count: sql<number>`count(*)::int` }).from(notificationOutbox).where(and(eq(notificationOutbox.status, 'PENDING'), lt(notificationOutbox.createdAt, new Date(Date.now() - OUTBOX_STUCK_AGE_MS))));
       const failedCount = failed?.count ?? 0; const stuckCount = stuck?.count ?? 0;
       checks.outbox = { status: failedCount > OUTBOX_FAILED_THRESHOLD || stuckCount > OUTBOX_STUCK_PENDING_THRESHOLD ? 'fail' : 'ok', detail: { failed: failedCount, stuck_pending: stuckCount } };

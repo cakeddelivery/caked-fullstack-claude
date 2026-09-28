@@ -45,6 +45,13 @@ describe.skipIf(!databaseUrl)('/health/ready: outbox backlog and daily-close sta
     expect(response.json().checks.outbox).toMatchObject({ status: 'fail', detail: { failed: 6 } });
   });
 
+  it('ignores permanently failed messages older than a day', async () => {
+    for (let i = 0; i < 6; i++) await outboxRow({ status: 'FAILED', createdAt: new Date(Date.now() - 3 * 24 * 60 * 60_000) });
+    const response = await app.inject('/api/v1/health/ready');
+    expect(response.statusCode).toBe(200);
+    expect(response.json().checks.outbox).toMatchObject({ status: 'ok', detail: { failed: 0 } });
+  });
+
   it('fails once too many pending messages are stuck (old, not just queued)', async () => {
     for (let i = 0; i < 21; i++) await outboxRow({ status: 'PENDING', createdAt: new Date(Date.now() - 20 * 60_000) });
     const response = await app.inject('/api/v1/health/ready');
