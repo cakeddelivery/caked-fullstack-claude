@@ -118,6 +118,19 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
     finally { await fallback.close(); }
   });
 
+  it('sends Google back to the portal host the person started on, and never to an unlisted host', async () => {
+    const multi = await buildApp({ ...googleOnly, corsOrigins: [googleOnly.allowedOrigin, 'https://admin.example.test', 'https://merchant.example.test'] }, { googleFetcher: fetcher, emailFetcher: fetcher });
+    try {
+      const redirectUriFor = async (host: string) => {
+        const res = await multi.inject({ url: '/api/v1/auth/google/login/start', headers: { host }, remoteAddress: '127.0.6.' + (++clientNumber % 250) });
+        return new URL(res.headers.location as string).searchParams.get('redirect_uri');
+      };
+      expect(await redirectUriFor('merchant.example.test')).toBe('https://merchant.example.test/api/v1/auth/google/callback');
+      expect(await redirectUriFor('admin.example.test')).toBe('https://admin.example.test/api/v1/auth/google/callback');
+      expect(await redirectUriFor('evil.example.test')).toBe(google.redirectUri);
+    } finally { await multi.close(); }
+  });
+
   it('elevates the session after a forced Google re-login by the linked account', async () => {
     const email = 'stepup-' + randomUUID() + '@example.com';
     const actor = await actorWithEmail('FINANCE_ADMIN', email);

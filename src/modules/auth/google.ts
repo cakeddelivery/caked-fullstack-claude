@@ -15,6 +15,7 @@ import { clearHintCookie, clearRefreshCookie, hintCookie, refreshCookie } from '
 import type { createAuthService, Principal } from './service.js';
 
 const STATE_PURPOSE = 'google-oauth-state';
+const CALLBACK_PATH = '/api/v1/auth/google/callback';
 const STATE_TTL_MS = 10 * 60 * 1000;
 const STEP_UP_TTL_MS = 5 * 60 * 1000;
 const RETURN_TO = /^#\/[A-Za-z0-9/_\-?=&.%]{0,200}$/;
@@ -52,7 +53,11 @@ type AuthService = ReturnType<typeof createAuthService>;
  * (the first such login links it). The same Google login, forced to re-authenticate, also replaces the emailed step-up code.
  */
 export function createGoogleAuthService(db: Database, config: Config, authService: AuthService, options: { fetcher?: typeof fetch } = {}) {
-  const requireEnabled = () => { if (!config.google) throw new AppError(503, 'GOOGLE_DISABLED', 'Login Google belum diaktifkan di server ini.'); return config.google; };
+  const requireEnabled = (origin?: string) => {
+    if (!config.google) throw new AppError(503, 'GOOGLE_DISABLED', 'Login Google belum diaktifkan di server ini.');
+    // The cookie a sign-in sets is host-only, so Google must send the person back to the same portal host they started on.
+    return origin ? { ...config.google, redirectUri: origin + CALLBACK_PATH } : config.google;
+  };
 
   /** Stores the Google identity for an account resolved by its registered email; a different earlier Google account on the same account is replaced. */
   async function linkByEmail(userId: string, identity: { sub: string; email: string }, requestId: string): Promise<void> {
@@ -76,8 +81,8 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
     },
 
     /** Authenticated: starts a forced Google re-login that elevates the caller's own session when it succeeds. */
-    async stepUpStart(p: Principal, returnTo: string | undefined) {
-      const cfg = requireEnabled();
+    async stepUpStart(p: Principal, returnTo: string | undefined, origin?: string) {
+      const cfg = requireEnabled(origin);
       if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
       await accessContext(db, p.userId, p.sessionId);
       const target = returnTo && RETURN_TO.test(returnTo) ? returnTo : '';
@@ -91,21 +96,21 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
     },
 
     /** Public: starts the "sign in with Google" flow from the login screen. */
-    loginStart() {
-      const cfg = requireEnabled();
+    loginStart(origin?: string) {
+      const cfg = requireEnabled(origin);
       return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'login', nonce: randomUUID(), iat: Date.now() })) };
     },
 
     /** Requires an elevated session (self step-up): starts the "link my Google account" flow from Profil. */
-    async linkStart(p: Principal) {
-      const cfg = requireEnabled();
+    async linkStart(p: Principal, origin?: string) {
+      const cfg = requireEnabled(origin);
       const userId = await requireElevatedSelf(db, p);
       return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'link', userId, nonce: randomUUID(), iat: Date.now() })) };
     },
 
     /** Handles Google's redirect back. `link` upserts the identity; `login` issues a session for an already-linked account, or fails clearly without creating one. */
-    async callback(code: string, rawState: string, requestId: string) {
-      const cfg = requireEnabled();
+    async callback(code: string, rawState: string, requestId: string, origin?: string) {
+      const cfg = requireEnabled(origin);
       const state = readState(config, rawState);
       let identity;
       try { identity = await exchangeCodeForIdentity(cfg, code, options.fetcher ? { fetcher: options.fetcher } : {}); }
@@ -165,19 +170,25 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const limit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   const secureCookie = config.nodeEnv === 'production';
+  const portalOrigins = (config.corsOrigins?.length ? config.corsOrigins : [config.allowedOrigin]).map((origin) => origin.replace(/\/+$/, ''));
+  /** The configured portal origin this request came in on, or undefined (falls back to GOOGLE_REDIRECT_URI). Host only, never a client-supplied URL. */
+  const originOf = (request: FastifyRequest): string | undefined => {
+    const host = (request.headers.host ?? '').toLowerCase();
+    return portalOrigins.find((origin) => new URL(origin).host.toLowerCase() === host);
+  };
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
 
   app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config) }));
 
-  app.get('/api/v1/auth/google/login/start', limit, async (_request, reply) => reply.redirect(service.loginStart().url));
+  app.get('/api/v1/auth/google/login/start', limit, async (request, reply) => reply.redirect(service.loginStart(originOf(request)).url));
 
   // A plain link click cannot carry the Bearer access token, so linking (unlike the public login/start) is a normal
   // authenticated JSON call: the page fetches the URL first, then navigates itself to Google with window.location.
-  app.get('/api/v1/auth/google/link/start', limit, async (request) => envelope(request, await service.linkStart(await authenticate(request))));
+  app.get('/api/v1/auth/google/link/start', limit, async (request) => envelope(request, await service.linkStart(await authenticate(request), originOf(request))));
 
   app.get('/api/v1/auth/google/step-up/start', limit, async (request) => {
     const q = z.object({ return_to: z.string().max(220).optional() }).parse(request.query);
-    return envelope(request, await service.stepUpStart(await authenticate(request), q.return_to));
+    return envelope(request, await service.stepUpStart(await authenticate(request), q.return_to, originOf(request)));
   });
 
   app.get('/api/v1/auth/google/callback', limit, async (request, reply) => {
@@ -186,7 +197,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
     const isStepUp = service.peekPurpose(q.state) === 'stepup';
     if (q.error || !q.code) return reply.redirect(isStepUp ? '/?stepup_error=google_denied' : '/login?error=google_denied');
     try {
-      const outcome = await service.callback(q.code, q.state, request.id);
+      const outcome = await service.callback(q.code, q.state, request.id, originOf(request));
       if (outcome.outcome === 'stepup') return reply.redirect('/' + outcome.returnTo);
       if (outcome.outcome === 'linked') return reply.redirect('/');
       const { refresh } = outcome.result;

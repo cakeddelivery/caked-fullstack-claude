@@ -124,23 +124,37 @@ Dibangun setelah nomor WhatsApp/Fonnte kehilangan SIM card dan mengunci Owner da
    - Kalau seseorang benar-benar terkunci total (tidak ada jalur masuk sama sekali), hubungi saya untuk akses pemulihan manual — persis yang dilakukan untuk pemulihan Owner.
 7. Verifikasi tambahan (Owner maupun peran lain) sekarang juga terkirim lewat email, bukan WhatsApp — pastikan akun yang butuh menyetujui perubahan akses (Owner) sudah punya email tercatat.
 
-## 5g. Login Google (opsional, tambahan di atas login email)
+## 5g. Login Google (jalur masuk utama Driver, Admin, dan Merchant)
 
-Nomor HP tetap identitas utama akun. Login Google **tidak pernah membuat akun baru** — ia hanya jadi jalur masuk tambahan untuk akun (Owner/Ops/Finance/Driver) yang sudah menghubungkannya sendiri dari halaman **Profil**. Tanpa `GOOGLE_*` di `.env.production`, fitur ini otomatis tidak aktif dan tombolnya tidak muncul di layar login — aman untuk dilewati.
+Keputusan Owner 28 Sep 2026: Driver, Admin (Owner/Ops/Finance), dan Merchant masuk **hanya dengan Google**. OTP email/WhatsApp untuk mereka disembunyikan, marketplace dan invoice pelanggan tetap tanpa login. Login Google **tidak pernah membuat akun baru**: emailnya harus sama dengan email yang sudah terdaftar di akun Cak Ed, dan tautan Google dibuat otomatis saat masuk pertama kali (tidak perlu lagi menghubungkan dari Profil).
+
+**Aman untuk dilewati sementara:** selama `GOOGLE_*` belum terisi, server otomatis tetap menyalakan OTP lama sehingga tidak ada yang terkunci.
 
 1. Buka `console.cloud.google.com`, buat project baru (atau pakai yang sudah ada).
-2. **APIs & Services → OAuth consent screen**: pilih tipe **External**, isi nama aplikasi ("Cak Ed"), email dukungan, dan email developer. Status boleh tetap **Testing** untuk penggunaan internal (Owner/Ops/Finance/Driver saja) — tambahkan email mereka di **Test users** bila masih Testing.
+2. **APIs & Services → OAuth consent screen**: tipe **External**, isi nama aplikasi ("Cak Ed"), email dukungan, dan email developer. Lalu klik **Publish app** sehingga status menjadi **In production**. Mode *Testing* hanya mengizinkan sampai 100 pengguna uji yang didaftarkan satu per satu, sedangkan Driver dan Merchant akan terus bertambah. Aplikasi ini hanya meminta izin `openid email` (tidak sensitif), jadi publikasi tidak memerlukan peninjauan Google.
 3. **APIs & Services → Credentials → Create Credentials → OAuth client ID**, tipe **Web application**.
-4. Isi **Authorized redirect URIs** dengan persis: `https://app.domainanda.id/api/v1/auth/google/callback` (ganti domain sesuai punya Anda).
-5. Setelah dibuat, salin **Client ID** dan **Client secret**, isi tiga variabel di `.env.production`:
+4. Isi **Authorized redirect URIs** dengan **semua host portal yang dipakai**, persis, satu baris per host (server mengirim pengguna kembali ke host tempat ia mulai masuk, karena cookie sesi hanya berlaku di host itu):
+   ```
+   https://app.domainanda.id/api/v1/auth/google/callback
+   https://admin.domainanda.id/api/v1/auth/google/callback
+   https://driver.domainanda.id/api/v1/auth/google/callback
+   https://merchant.domainanda.id/api/v1/auth/google/callback
+   ```
+   Hanya host yang tercantum di `ALLOWED_ORIGIN`, `ADMIN_ORIGIN`, `DRIVER_ORIGIN`, dan `MERCHANT_ORIGIN` yang dipakai; host lain jatuh ke `GOOGLE_REDIRECT_URI`.
+5. Salin **Client ID** dan **Client secret**, isi di `.env.production`:
    ```
    GOOGLE_CLIENT_ID=...
    GOOGLE_CLIENT_SECRET=...
    GOOGLE_REDIRECT_URI=https://app.domainanda.id/api/v1/auth/google/callback
    ```
-6. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d` untuk memuat ulang konfigurasi.
-7. Setiap pengguna (Owner/Ops/Finance/Driver) yang mau memakainya: masuk seperti biasa dengan kode email (atau WhatsApp bila email belum aktif) → buka **Profil** → kirim dan verifikasi **OTP verifikasi tambahan** → **Hubungkan akun Google**. Setelah tertaut, tombol **Masuk dengan Google** muncul di layar login untuk akun itu.
-8. Akun Google yang belum pernah dihubungkan akan ditolak dengan pesan jelas saat mencoba masuk, tidak membuat akun baru diam-diam. **Putuskan tautan** di Profil kapan saja (butuh verifikasi tambahan yang sama) untuk mencabut akses Google tanpa memengaruhi login email.
+   Opsional (bawaan sudah sesuai keputusan Owner): `STAFF_OTP_LOGIN_ENABLED=false` (OTP staf mati; `true` untuk menghidupkan lagi bila Google bermasalah panjang) dan `PASSWORD_LOGIN_ENABLED=true` (kata sandi cadangan).
+6. `docker compose -f docker-compose.prod.yml --env-file .env.production up -d --build` untuk memuat ulang konfigurasi.
+7. **Pastikan setiap akun aktif punya email Google di datanya** (Owner, Ops, Finance, Driver, Merchant). Akun tanpa email tidak bisa masuk. Cek dengan:
+   ```
+   docker compose -f docker-compose.prod.yml --env-file .env.production exec db psql -U cak_ed -d cak_ed -c "select u.display_name, u.user_type, u.whatsapp_number from users u where u.deleted_at is null and u.status = 'ACTIVE' and u.user_type <> 'CUSTOMER' and (u.email is null or u.email = '');"
+   ```
+   Email diisi lewat Profil akun itu sendiri (Pengaturan → Email Login) atau, untuk yang sudah tidak bisa masuk, oleh Owner lewat database.
+8. **Kata sandi cadangan:** tiap pengguna mengatur kata sandinya sendiri setelah masuk dengan Google (Profil → Pengaturan → Kata Sandi). Yang belum mengaturnya tidak bisa memakai jalur ini saat Google mati, jadi minta Owner dan Admin mengaturnya lebih dulu.
 
 ## 5h. WhatsApp API resmi (Meta Cloud API) sebagai provider notifikasi kedua
 
