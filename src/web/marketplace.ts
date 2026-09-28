@@ -68,21 +68,19 @@ function bannerStrip(): HTMLElement {
   return strip;
 }
 
-/** Ed Bike/Send/Car have no Customer self-service booking flow yet (only Admin/Driver-pasted WhatsApp orders) — the
- * tile is shown for parity with the full Cak Ed service lineup, but stays a placeholder until that flow exists. */
 const SERVICES = [
-  { code: 'FOOD' as const, label: 'Ed Food', icon: 'coffee' as const, available: true },
-  { code: 'BIKE' as const, label: 'Ed Bike', icon: 'bike' as const, available: false },
-  { code: 'SEND' as const, label: 'Ed Send', icon: 'package' as const, available: false },
-  { code: 'SHOP' as const, label: 'Ed Shop', icon: 'shop' as const, available: true },
-  { code: 'CAR' as const, label: 'Ed Car', icon: 'car' as const, available: false },
+  { code: 'FOOD' as const, label: 'Ed Food', icon: 'coffee' as const },
+  { code: 'BIKE' as const, label: 'Ed Bike', icon: 'bike' as const },
+  { code: 'SEND' as const, label: 'Ed Send', icon: 'package' as const },
+  { code: 'SHOP' as const, label: 'Ed Shop', icon: 'shop' as const },
+  { code: 'CAR' as const, label: 'Ed Car', icon: 'car' as const },
 ];
 
 function serviceGrid(): HTMLElement {
   return h('div', { class: 'ce-service-grid' }, SERVICES.map((service) => h('button', {
     type: 'button', class: 'ce-service-tile', onClick: () => {
-      if (!service.available) { toast(service.label + ' segera hadir. Hubungi Admin lewat WhatsApp untuk order saat ini.', 'info'); return; }
-      void showBrowse(service.code as 'FOOD' | 'SHOP');
+      if (service.code === 'FOOD' || service.code === 'SHOP') void showBrowse(service.code);
+      else showServiceOrder(service.code);
     },
   }, h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, icon(service.icon, { size: 26 })), h('span', null, service.label))));
 }
@@ -349,19 +347,97 @@ async function showCheckout(): Promise<void> {
   void loadRegions();
 }
 
+// ---- Ed Bike / Ed Send / Ed Car order form (WIREFRAMES_FINAL.md §9.5) ------------------------------
+
+const SERVICE_ORDER = {
+  BIKE: { code: 'ED_BIKE', label: 'Ed Bike', intro: 'Antar jemput naik motor.' },
+  SEND: { code: 'ED_SEND', label: 'Ed Send', intro: 'Kirim barang ke penerima.' },
+  CAR: { code: 'ED_CAR', label: 'Ed Car', intro: 'Booking mobil, bisa dijadwalkan.' },
+} as const;
+
+function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
+  const service = SERVICE_ORDER[kind];
+  const needsIdentity = !credentials.token;
+  const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
+  const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
+  const pickupAddress = field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat pengirim / jemput barang' : 'Alamat jemput', required: true, multiline: true, maxlength: 500, capitalize: true });
+  const destAddress = field({ name: 'dest_address', label: kind === 'SEND' ? 'Alamat penerima' : 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true });
+  const region = field({ name: 'region', label: 'Wilayah tujuan', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true, hint: 'Ongkir dihitung dari wilayah tujuan.' });
+  region.input.setAttribute('list', 'service-region-options');
+  region.input.setAttribute('autocomplete', 'off');
+  const regionList = h('datalist', { id: 'service-region-options' });
+  const recipientName = field({ name: 'recipient_name', label: 'Nama penerima', required: true, maxlength: 120, capitalize: true });
+  const recipientPhone = field({ name: 'recipient_whatsapp', label: 'WhatsApp penerima', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
+  const itemDescription = field({ name: 'item_description', label: 'Detail barang', required: true, multiline: true, maxlength: 1000, capitalize: true, hint: 'Jenis, ukuran, dan berat perkiraan barang.' });
+  const passengers = field({ name: 'passenger_count', label: 'Jumlah penumpang', required: true, options: [1, 2, 3, 4, 5, 6].map((count) => ({ value: String(count), label: count + ' orang' })) });
+  const schedule = field({ name: 'scheduled_pickup_at', label: 'Jadwal jemput (opsional)', type: 'datetime-local', hint: 'Kosongkan bila ingin dijemput secepatnya. Admin akan menyesuaikan penugasan driver dengan jadwal ini.' });
+  const notes = field({ name: 'notes', label: 'Catatan (opsional)', maxlength: 1000, capitalize: true });
+  const payment = field({ name: 'payment', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Bayar di tempat' }, { value: 'BANK_TRANSFER', label: 'Transfer bank' }] });
+  let paymentProof = '';
+  const proofPreview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau bukti transfer', hidden: true });
+  const proofInput = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'service-proof-input' });
+  const proofField = h('div', { class: 'ce-field', hidden: true }, h('label', { for: 'service-proof-input' }, 'Bukti transfer', h('span', { class: 'ce-required' }, ' *')), proofInput, proofPreview, h('small', { class: 'ce-hint' }, 'Foto bukti transfer (JPG/PNG).'));
+  proofInput.addEventListener('change', () => {
+    const file = proofInput.files?.[0];
+    paymentProof = ''; proofPreview.hidden = true;
+    if (!file) return;
+    void compressImage(file, 1280, 420_000).then((dataUrl) => { paymentProof = dataUrl; proofPreview.src = dataUrl; proofPreview.hidden = false; }, (error: unknown) => { proofInput.value = ''; toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'); });
+  });
+  payment.input.addEventListener('change', () => { proofField.hidden = payment.value() !== 'BANK_TRANSFER'; });
+  const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Pilih wilayah tujuan untuk melihat estimasi ongkir.');
+  const submit = button('Buat Pesanan', { variant: 'primary', icon: 'check', full: true });
+
+  async function refreshQuote(): Promise<void> {
+    if (!region.value()) return;
+    try {
+      const { data } = await post<{ delivery_fee: number; additional_charge: number; total_amount: number }>('marketplace/service-quote', { service_code: service.code, destination_region: region.value() }, { anonymous: true });
+      mount(quoteBox, keyValues([['Ongkos', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya tambahan', rupiah(data.additional_charge)] as const] : []), ['Total', rupiah(data.total_amount)]]));
+    } catch (error) { mount(quoteBox, error instanceof Error ? error.message : 'Estimasi ongkir tidak dapat dimuat.'); }
+  }
+  region.input.addEventListener('change', () => { void refreshQuote(); });
+
+  submit.addEventListener('click', () => {
+    void withBusy(submit, async () => {
+      if (needsIdentity) await ensureCustomerSession(name, phone);
+      const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
+        service_code: service.code,
+        pickup: { address: pickupAddress.value() },
+        destination: { address: destAddress.value(), region_name: region.value() },
+        ...(kind === 'SEND' ? { recipient: { name: recipientName.value(), whatsapp: recipientPhone.value() }, item_description: itemDescription.value() } : {}),
+        ...(kind === 'CAR' ? { passenger_count: Number(passengers.value()) || undefined, ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
+        ...(notes.value() ? { notes: notes.value() } : {}),
+        payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
+      }, { idempotent: true });
+      showSuccess({ ...data, promo_discount: 0 }, data.scheduled_pickup_at);
+    }, (error) => { toast(error.message, 'error'); });
+  });
+
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+    header(service.label, () => { void showBeranda(); }),
+    h('p', { class: 'ce-muted' }, service.intro),
+    h('form', { class: 'ce-form', novalidate: true },
+      needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
+      pickupAddress.root, destAddress.root, region.root, regionList,
+      ...(kind === 'SEND' ? [recipientName.root, recipientPhone.root, itemDescription.root] : []),
+      ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
+      notes.root, payment.root, proofField, card('Estimasi', quoteBox), submit)));
+  void get<string[]>('marketplace/service-regions', { anonymous: true }).then(({ data }) => { mount(regionList, data.map((regionName) => h('option', { value: regionName }))); }, () => { /* suggestion list stays empty; validation still catches a bad region */ });
+}
+
 // ---- Success -----------------------------------------------------------------------------
 
-function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }): void {
+function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }, scheduledPickupAt: string | null = null): void {
   mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
     header('Pesanan Diterima'),
     card('Pesanan ' + order.order_code, keyValues([
       ['Total', rupiah(order.total_amount)], ['Ongkos kirim', rupiah(order.delivery_fee)],
       ...(order.promo_discount > 0 ? [['Diskon promo', '− ' + rupiah(order.promo_discount)] as const] : []),
+      ...(scheduledPickupAt ? [['Jadwal jemput', new Date(scheduledPickupAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })] as const] : []),
       ['Status', badge('Menunggu admin', 'info', 'bell')],
     ])),
     h('p', { class: 'ce-muted' }, 'Admin kami akan meninjau dan menugaskan driver untuk pesanan Anda.'),
     button('Lihat Detail Pesanan', { variant: 'primary', icon: 'file', full: true, onClick: () => { window.location.href = order.portal_url; } }),
-    button('Belanja Lagi', { icon: 'package', full: true, onClick: () => { void showBeranda(); } })));
+    button('Kembali ke Beranda', { icon: 'package', full: true, onClick: () => { void showBeranda(); } })));
 }
 
 void showBeranda();

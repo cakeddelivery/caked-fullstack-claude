@@ -4,7 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  areas, cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -24,7 +24,7 @@ import { postEntry } from '../finance/ledger.js';
 import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeQuote, type QuoteInput } from '../pricing/quote.js';
-import type { MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest } from './contracts.js';
+import type { MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 
 type Store = Database | Transaction;
 export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
@@ -202,6 +202,21 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return quote;
   }
 
+  /** Ed Bike/Send/Car have no Merchant to carry an area, so the order takes the operating area itself — currently the
+   * single active area (first by code). If a second active area is ever added, the request will need an explicit
+   * area_id and this resolver must be replaced. */
+  async function loadServiceArea(store: Store) {
+    const [area] = await store.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(areas.code).limit(1);
+    if (!area) throw new AppError(422, 'AREA_NOT_READY', 'Belum ada area layanan yang aktif.');
+    return area;
+  }
+
+  /** Same destination-only pricing as marketplaceComputeQuote — a Customer-facing service order has no driver yet to
+   * judge SEARAH/SEJALAN/BEDA_ARAH, so the fare comes from the destination region's LAMKOT rate alone. */
+  async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string) {
+    const context = await loadPricingContext(store, areaId, serviceCode);
+    return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, context.rates, context.rules);
+  }
 
   const ownOrder = async (store: Store, orderId: string, driverId: string, lock = false) => {
     const query = store.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.assignedDriverId, driverId), isNull(orders.deletedAt)));
@@ -232,7 +247,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
     delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
-    cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
+    scheduled_pickup_at: row.scheduledPickupAt, cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
     invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, cancelled_at: row.cancelledAt,
   });
 
@@ -416,6 +431,60 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: branch.id } });
         const link = await issuePortalLink(tx, order!.id);
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL' } });
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
+      });
+    },
+
+    // ---- Customer service orders (Ed Bike / Ed Send / Ed Car) ----------------------------------------
+    async serviceRegions() {
+      const area = await loadServiceArea(db);
+      const rows = await db.selectDistinct({ name: setupCharges.regionName }).from(setupCharges).where(and(eq(setupCharges.areaId, area.id), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(setupCharges.regionName);
+      return rows.map((row) => row.name);
+    },
+
+    async serviceQuote(input: ServiceQuoteRequest) {
+      const area = await loadServiceArea(db);
+      const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region);
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge, lines: quote.lines };
+    },
+
+    /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2). Ed Car's scheduled_pickup_at is informational
+     * only (Owner decision, 28 Sep 2026) — no new status; Admin decides when to assign the driver. */
+    async createServiceOrder(principal: Principal, input: ServiceOrderRequest, requestId: string) {
+      const customerId = requireCustomerIdentity(principal);
+      return db.transaction(async (tx) => {
+        const area = await loadServiceArea(tx);
+        const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name);
+        const totalAmount = quote.deliveryFee + quote.additionalCharge;
+        const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
+        if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
+        const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
+        const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
+        const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
+        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+
+        const orderCode = await nextCode(tx, 'CED');
+        const [order] = await tx.insert(orders).values({
+          orderCode, serviceTypeId: service!.id, customerId, areaId: area.id, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
+          customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
+          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null },
+          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
+          itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
+          deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: 0, totalAmount,
+          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount,
+          pricingSnapshot: quote.snapshot,
+        }).returning();
+
+        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, principal.userId) : null;
+        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        const invoiceNumber = await nextCode(tx, 'INV');
+        const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
+        const invoiceLines = quote.lines;
+        await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
+
+        await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, service_code: input.service_code } });
+        const link = await issuePortalLink(tx, order!.id);
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL', service_code: input.service_code } });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
       });
     },

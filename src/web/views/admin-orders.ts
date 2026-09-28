@@ -12,7 +12,7 @@ type Row = {
   created_at: string; driver_name: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
 type Detail = Row & {
-  customer_whatsapp: string; pickup: { address: string; region_name: string | null }; item_description: string | null; notes: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
+  customer_whatsapp: string; pickup: { address: string; region_name: string | null }; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
@@ -93,7 +93,7 @@ function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
         card('Ringkasan', keyValues([
           ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
           ['Jemput', data.pickup.address], ['Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')],
-          ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ['Dibuat', dateTime(data.created_at)],
+          ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
         card('Tagihan', keyValues([
           ...data.lines.map((line) => [line.label, rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total', rupiah(data.total_amount)],

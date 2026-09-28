@@ -79,7 +79,42 @@ export const marketplaceOrderSchema = z.object({
   if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
 });
 export type MarketplaceOrderRequest = z.infer<typeof marketplaceOrderSchema>;
-export const orderListQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
+export const CUSTOMER_SERVICE_CODES = ['ED_BIKE', 'ED_SEND', 'ED_CAR'] as const;
+export const serviceQuoteSchema = z.object({ service_code: z.enum(CUSTOMER_SERVICE_CODES), destination_region: text(120, 2) }).strict();
+export type ServiceQuoteRequest = z.infer<typeof serviceQuoteSchema>;
+const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 3_600_000;
+export const serviceOrderSchema = z.object({
+  service_code: z.enum(CUSTOMER_SERVICE_CODES),
+  pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
+  destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
+  recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
+  item_description: text(1000, 3).optional(),
+  passenger_count: z.number().int().min(1).max(6).optional(),
+  scheduled_pickup_at: z.string().datetime({ offset: true }).optional(),
+  payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
+}).strict().superRefine((value, context) => {
+  if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
+  if (value.service_code === 'ED_SEND') {
+    if (!value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Data penerima wajib untuk Ed Send.' });
+    if (!value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
+  } else {
+    if (value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Data penerima hanya untuk Ed Send.' });
+    if (value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang hanya untuk Ed Send.' });
+  }
+  if (value.service_code === 'ED_CAR') {
+    if (!value.passenger_count) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang wajib untuk Ed Car.' });
+  } else if (value.passenger_count) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang hanya untuk Ed Car.' });
+  if (value.scheduled_pickup_at) {
+    if (value.service_code !== 'ED_CAR') context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput hanya untuk Ed Car.' });
+    else {
+      const at = new Date(value.scheduled_pickup_at).getTime();
+      if (at <= Date.now()) context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput harus di masa depan.' });
+      else if (at > Date.now() + SCHEDULE_MAX_AHEAD_MS) context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput maksimal 30 hari ke depan.' });
+    }
+  }
+});
+export type ServiceOrderRequest = z.infer<typeof serviceOrderSchema>;
+export const orderListQuery =z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
 export const adminOrderListQuery = z
   .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(), driver_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
   .strict();

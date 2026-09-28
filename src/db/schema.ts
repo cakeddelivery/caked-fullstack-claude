@@ -457,6 +457,9 @@ export const orders = pgTable('orders', {
   customerSharedLat: numeric('customer_shared_lat', { precision: 9, scale: 6 }),
   customerSharedLng: numeric('customer_shared_lng', { precision: 9, scale: 6 }),
   customerSharedAt: time('customer_shared_at'),
+  /** Optional requested pickup time (Ed Car booking, Owner decision 28 Sep 2026): informational only — the order still
+   * starts at WAITING_ADMIN and flows through the normal lifecycle, Admin times the driver assignment by hand. */
+  scheduledPickupAt: time('scheduled_pickup_at'),
   ...timestamps(),
 }, (t) => [
   index('orders_status_created_index').on(t.status, t.createdAt),

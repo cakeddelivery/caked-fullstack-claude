@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "scheduled_pickup_at" timestamp with time zone;

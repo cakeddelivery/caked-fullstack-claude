@@ -11,7 +11,7 @@ import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, 
 type Line = { kind: string; label: string; amount: number };
 type View = {
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string;
-  pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null;
+  pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null; scheduled_pickup_at: string | null;
   driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
   events: { status: string | null; occurred_at: string }[];
@@ -247,7 +247,7 @@ function render(view: View): void {
       h('small', null, 'Order ' + view.order_code + ' · atas nama ' + view.customer_name),
       h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[view.status] ?? view.status, statusTone(view.status), STATUS_ICON[view.status] ?? 'package'), invoice ? badge(invoice.status === 'FINAL' ? 'Invoice final' : invoice.status === 'VOID' ? 'Invoice dibatalkan' : 'Invoice sementara', 'brand', 'file') : null),
       h('details', { class: 'ce-fold ce-hero-fold' }, h('summary', null, 'Rincian pengiriman'),
-        keyValues([['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—']]))),
+        keyValues([['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—'], ...(view.scheduled_pickup_at ? [['Jadwal jemput', dateTime(view.scheduled_pickup_at)] as const] : [])]))),
     card('Status pengiriman', [
       cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
       timeline(view),

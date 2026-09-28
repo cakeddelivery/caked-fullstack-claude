@@ -1,0 +1,126 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { areas, orders, setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+const regionName = 'Wilayah Layanan ' + Date.now();
+
+describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let ops: { userId: string; token: string };
+  let guest = '';
+
+  const call = (method: 'GET' | 'POST', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const bike = (extra: Record<string, unknown> = {}) => ({
+    service_code: 'ED_BIKE', pickup: { address: 'Jl. Jemput No. 1 Lamongan' }, destination: { address: 'Jl. Tujuan No. 9 Lamongan', region_name: regionName }, payment_method: 'CASH_COD', ...extra,
+  });
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    // The service-order area is "the first active area by code" (no Merchant to carry one), and the shared local test
+    // database accumulates areas across runs — so price the region on whichever area the resolver will actually pick.
+    const [area] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
+    await resources.db.insert(setupCharges).values({ areaId: area!.id, regionName, regionKey: regionKey(regionName), tariffType: 'LAMKOT', amount: 12000 });
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3019));
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Admin Service Order');
+    // /auth/guest is rate-limited to 10/min in every environment, so one shared token serves the whole file.
+    guest = (await call('POST', '/auth/guest', null, { whatsapp_number: uniquePhone(), name: 'Pelanggan Layanan' })).json().data.session.access_token as string;
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('lists priced regions and quotes each service publicly from the destination region alone', async () => {
+    const regions = await call('GET', '/marketplace/service-regions', null);
+    expect(regions.statusCode).toBe(200);
+    expect(regions.json().data).toContain(regionName);
+
+    for (const service_code of ['ED_BIKE', 'ED_SEND', 'ED_CAR']) {
+      const quote = await call('POST', '/marketplace/service-quote', null, { service_code, destination_region: regionName });
+      expect(quote.statusCode).toBe(200);
+      const data = quote.json().data as { delivery_fee: number; additional_charge: number; total_amount: number };
+      expect(data.delivery_fee).toBeGreaterThan(0);
+      expect(data.total_amount).toBe(data.delivery_fee + data.additional_charge);
+    }
+    expect((await call('POST', '/marketplace/service-quote', null, { service_code: 'ED_BIKE', destination_region: 'Wilayah Tidak Ada ' + Date.now() })).statusCode).toBe(422);
+    expect((await call('POST', '/marketplace/service-quote', null, { service_code: 'ED_FOOD', destination_region: regionName })).statusCode).toBe(400);
+  });
+
+  it('creates an Ed Bike order at WAITING_ADMIN with no driver, priced to match its quote', async () => {
+    const quote = (await call('POST', '/marketplace/service-quote', null, { service_code: 'ED_BIKE', destination_region: regionName })).json().data as { total_amount: number; delivery_fee: number };
+    const created = await call('POST', '/customer/service-orders', guest, bike({ notes: 'Tunggu di depan gerbang' }), idem());
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data).toMatchObject({ status: 'WAITING_ADMIN', total_amount: quote.total_amount, delivery_fee: quote.delivery_fee, scheduled_pickup_at: null });
+    expect(created.json().data.portal_url).toMatch(/^\/portal\//);
+
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, created.json().data.id));
+    expect(stored).toMatchObject({ source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', assignedDriverId: null, merchantBranchId: null, itemDescription: null, subtotalAmount: 0 });
+
+    // No session at all is refused like every other customer write.
+    expect((await call('POST', '/customer/service-orders', null, bike(), idem())).statusCode).toBe(401);
+    // Bank transfer needs a proof photo, same as Marketplace checkout.
+    expect((await call('POST', '/customer/service-orders', guest, bike({ payment_method: 'BANK_TRANSFER' }), idem())).statusCode).toBe(400);
+    const transfer = await call('POST', '/customer/service-orders', guest, bike({ payment_method: 'BANK_TRANSFER', payment_proof: tinyJpeg() }), idem());
+    expect(transfer.statusCode).toBe(201);
+  });
+
+  it('requires recipient and item detail for Ed Send, and stores them on the order', async () => {
+    const base = bike({ service_code: 'ED_SEND' });
+    expect((await call('POST', '/customer/service-orders', guest, base, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/customer/service-orders', guest, { ...base, item_description: 'Paket dokumen A4' }, idem())).statusCode).toBe(400);
+
+    const created = await call('POST', '/customer/service-orders', guest, { ...base, item_description: 'Paket dokumen A4, ringan', recipient: { name: 'Bu Sari', whatsapp: '081234567890' } }, idem());
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data).toMatchObject({ item_description: 'Paket dokumen A4, ringan' });
+    const [stored] = await resources.db.select().from(orders).where(eq(orders.id, created.json().data.id));
+    expect(stored!.destinationSnapshot).toMatchObject({ recipient_name: 'Bu Sari', recipient_whatsapp: '+6281234567890' });
+    expect(stored!.notes).toContain('Bu Sari');
+
+    // Recipient / item detail belong to Ed Send only.
+    expect((await call('POST', '/customer/service-orders', guest, bike({ item_description: 'Tidak boleh' }), idem())).statusCode).toBe(400);
+  });
+
+  it('books Ed Car with a passenger count and an optional future pickup time that never changes the lifecycle', async () => {
+    const base = bike({ service_code: 'ED_CAR' });
+    expect((await call('POST', '/customer/service-orders', guest, base, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/customer/service-orders', guest, { ...base, passenger_count: 7 }, idem())).statusCode).toBe(400);
+
+    const past = new Date(Date.now() - 3_600_000).toISOString();
+    expect((await call('POST', '/customer/service-orders', guest, { ...base, passenger_count: 2, scheduled_pickup_at: past }, idem())).statusCode).toBe(400);
+    const tooFar = new Date(Date.now() + 40 * 24 * 3_600_000).toISOString();
+    expect((await call('POST', '/customer/service-orders', guest, { ...base, passenger_count: 2, scheduled_pickup_at: tooFar }, idem())).statusCode).toBe(400);
+
+    const scheduledAt = new Date(Date.now() + 26 * 3_600_000).toISOString();
+    const booked = await call('POST', '/customer/service-orders', guest, { ...base, passenger_count: 3, scheduled_pickup_at: scheduledAt }, idem());
+    expect(booked.statusCode).toBe(201);
+    expect(booked.json().data.status).toBe('WAITING_ADMIN');
+    expect(new Date(booked.json().data.scheduled_pickup_at).toISOString()).toBe(scheduledAt);
+    expect(booked.json().data.item_description).toBe('3 penumpang');
+
+    // Admin sees the requested time on the order detail and the order remains an ordinary assignable one.
+    const detail = await call('GET', '/admin/orders/' + booked.json().data.id, ops.token);
+    expect(detail.statusCode).toBe(200);
+    expect(new Date(detail.json().data.scheduled_pickup_at).toISOString()).toBe(scheduledAt);
+
+    const portal = await call('GET', '/public/orders/' + (booked.json().data.portal_url as string).replace('/portal/', ''), null);
+    expect(portal.statusCode).toBe(200);
+    expect(new Date(portal.json().data.scheduled_pickup_at).toISOString()).toBe(scheduledAt);
+
+    // Without a schedule the field stays null; on another service it is refused.
+    const asap = await call('POST', '/customer/service-orders', guest, { ...base, passenger_count: 1 }, idem());
+    expect(asap.json().data.scheduled_pickup_at).toBeNull();
+    expect((await call('POST', '/customer/service-orders', guest, bike({ scheduled_pickup_at: scheduledAt }), idem())).statusCode).toBe(400);
+  });
+});
