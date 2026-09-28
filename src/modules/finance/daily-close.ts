@@ -13,7 +13,7 @@ export const dayRange = (date: string) => {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 };
 
-export type CloseSummary = { business_date: string; drivers_processed: number; drivers_off_bid: number; dues: number; penalties: number; bpjstk: number; rewards: number; skipped_active_orders: number };
+export type CloseSummary = { business_date: string; drivers_processed: number; drivers_off_bid: number; dues: number; penalties: number; bpjstk: number; rewards: number; forced_off_active_orders: number };
 
 /**
  * Nightly close (23:59 WIB). Only drivers who were ON that day are charged. Every posting is idempotent per
@@ -45,7 +45,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       const started = await tx.selectDistinct({ id: driverStatusEvents.driverId }).from(driverStatusEvents).where(and(eq(driverStatusEvents.toState, 'ON_BID'), gte(driverStatusEvents.occurredAt, start), lt(driverStatusEvents.occurredAt, end)));
       const stillOn = isToday ? await tx.select({ id: drivers.id }).from(drivers).where(ne(drivers.bidStatus, 'OFF_BID')) : [];
       const driverIds = [...new Set([...started.map((row) => row.id), ...stillOn.map((row) => row.id)])];
-      const summary: CloseSummary = { business_date: date, drivers_processed: 0, drivers_off_bid: 0, dues: 0, penalties: 0, bpjstk: 0, rewards: 0, skipped_active_orders: 0 };
+      const summary: CloseSummary = { business_date: date, drivers_processed: 0, drivers_off_bid: 0, dues: 0, penalties: 0, bpjstk: 0, rewards: 0, forced_off_active_orders: 0 };
       if (driverIds.length === 0) return summary;
 
       const stats = await tx.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
@@ -92,10 +92,12 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
         }
         if (reward > 0 && await postEntry(tx, { ...common, type: 'DAILY_REWARD', amount: reward, description: 'Reward ' + levelName + ' ' + date, metadata: { ...common.metadata, level: levelName } })) summary.rewards += reward;
 
-        // Shift ends at close. A driver with a live order keeps the shift until that order is done.
+        // Shift ends at close for everyone (Owner decision, 28 Sep 2026: every day needs a fresh ON BID). A driver with
+        // a live order goes OFF BID too; the order stays assigned and its progress can still be updated.
         if (driver.bidStatus !== 'OFF_BID' && (isToday || input.trigger === 'SCHEDULE')) {
-          if (driver.currentActiveOrderCount > 0) summary.skipped_active_orders += 1;
-          else { await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'SYSTEM', actorId: null, requestId: input.requestId, reason: 'Tutup hari otomatis ' + date }); summary.drivers_off_bid += 1; }
+          if (driver.currentActiveOrderCount > 0) summary.forced_off_active_orders += 1;
+          await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'SYSTEM', actorId: null, requestId: input.requestId, reason: 'Tutup hari otomatis ' + date });
+          summary.drivers_off_bid += 1;
         }
       }
       await writeAudit(tx, { correlationId: input.requestId, actorId: input.runBy, source: input.trigger === 'SCHEDULE' ? 'system' : 'human', action: 'finance.daily_close', entityType: 'daily_close', entityId: null, after: summary });

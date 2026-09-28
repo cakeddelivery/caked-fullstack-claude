@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { extraPlaceRows, itemCheckCard, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
 
 type Row = {
@@ -12,7 +13,7 @@ type Row = {
   created_at: string; driver_name: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
 type Detail = Row & {
-  customer_whatsapp: string; pickup: { address: string; region_name: string | null }; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
+  customer_whatsapp: string; pickup: { address: string; region_name: string | null; additional?: ExtraPlace[] }; item_check?: ItemCheckView | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
@@ -92,9 +93,10 @@ function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
         h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[data.status] ?? data.status, statusTone(data.status), STATUS_ICON[data.status] ?? 'package'), data.invoice ? badge(data.invoice.number + ' · ' + data.invoice.status, 'brand', 'file') : null),
         card('Ringkasan', keyValues([
           ['Driver', (data.driver_name ?? '—') + (data.driver_code ? ' (' + data.driver_code + ')' : '')], ['Pelanggan', data.customer_name + ' · ' + data.customer_whatsapp],
-          ['Jemput', data.pickup.address], ['Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')],
+          ['Jemput', data.pickup.address], ...extraPlaceRows(data.pickup), ['Tujuan', data.destination.address + (data.destination.region_name ? ' (' + data.destination.region_name + ')' : '')],
           ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
+        itemCheckCard(data.item_check),
         card('Tagihan', keyValues([
           ...data.lines.map((line) => [line.label, rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total', rupiah(data.total_amount)],
           ...(data.commission_amount === undefined ? [] : [['Komisi driver (' + data.commission_percent + '%)', rupiah(data.commission_amount)] as const]),

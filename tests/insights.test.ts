@@ -10,6 +10,8 @@ import { authHeader, createActor, createArea, createDriver, idem, prepareDatabas
 
 const databaseUrl = requireTestDatabase();
 
+const round1 = (value: number) => Math.round(value * 10) / 10;
+
 describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and loyalty settings', () => {
   const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
   const resources = createDatabase(databaseUrl!);
@@ -54,8 +56,25 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     ]);
     const own = (await call('GET', '/driver/rating', driver.token)).json().data;
     expect(own.counts).toMatchObject({ on_bid_days: 1, attendance_days: 1, attendance_complete_days: 1, completed_orders: 0 });
-    expect(own.professional).toBe(3.8); // 0.5 * 5 (complete attendance) + 0.5 * 2.5 (no orders)
+    // Dresscode is half of Profesionalitas and is neutral (2.5) with no measured photo:
+    // 0.5 * 2.5 (dresscode) + 0.25 * 5 (complete attendance) + 0.25 * 2.5 (no orders) = 3.125
+    expect(own.professional).toBe(3.1);
+    expect(own.counts.dresscode_measured_days).toBe(0);
     expect((await call('GET', '/driver/rating', ops.token)).statusCode).toBe(403);
+  });
+
+  it('scores the dresscode from the purple share of the check-in photo: full marks at 40%, proportional below', async () => {
+    const full = await createDriver(resources.db, areaId);
+    const partial = await createDriver(resources.db, areaId);
+    for (const [driver, percent] of [[full, 40], [partial, 20]] as const) {
+      await resources.db.insert(driverAttendance).values({ driverId: driver.driverId, attendanceType: 'CHECK_IN', businessDate: today(), geofenceStatus: 'DISABLED', dresscodeStatus: 'MEASURED', dresscodePurplePercent: percent });
+    }
+    // attendance_days 1 / complete 0 -> attendanceScore 0; no orders -> completion 2.5
+    const fullRating = (await call('GET', '/driver/rating', full.token)).json().data;
+    const partialRating = (await call('GET', '/driver/rating', partial.token)).json().data;
+    expect(fullRating.counts.dresscode_measured_days).toBe(1);
+    expect(fullRating.professional).toBe(round1(0.5 * 5 + 0.25 * 0 + 0.25 * 2.5));
+    expect(partialRating.professional).toBe(round1(0.5 * 2.5 + 0.25 * 0 + 0.25 * 2.5));
   });
 
   it('lists driver scores and customer reviews for admins only', async () => {

@@ -224,6 +224,10 @@ export function createDriverService(db: Database, storage: FileStorage) {
         // artwork and the payment proof are gated to catalog.manage (Admin review) or the owning Merchant.
         const [owner] = await db.select({ userId: merchants.ownerId }).from(merchants).where(eq(merchants.id, asset.ownerId));
         allowed = has('catalog.manage') || owner?.userId === userId;
+      } else if (asset.ownerType === 'ANNOUNCEMENT') {
+        // A broadcast picture is meant for every driver, so any driver account may read it (plus its Admin authors).
+        const [ownDriver] = await db.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt)));
+        allowed = has('notifications.manage') || Boolean(ownDriver);
       }
       if (!allowed) throw new AppError(404, 'NOT_FOUND', 'File tidak ditemukan.');
       return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };

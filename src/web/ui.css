@@ -200,7 +200,7 @@
 .ce-menu-card:hover { border-color: var(--brand-primary); color: var(--brand-primary); }
 
 /* Driver Beranda: hero with the BID switch */
-.ce-hero { display: grid; gap: var(--space-4); padding: var(--space-4); color: var(--text-inverse); border-radius: var(--radius-container); background: linear-gradient(160deg, var(--brand-primary), var(--surface-inverse)); box-shadow: var(--shadow-subtle); }
+.ce-hero { display: grid; gap: var(--space-4); padding: var(--space-4); color: var(--text-inverse); border-radius: var(--radius-container); background: var(--brand-hero); box-shadow: var(--shadow-subtle); }
 .ce-hero-top { display: flex; align-items: center; gap: var(--space-3); }
 .ce-hero-name { margin: 0; font-size: var(--heading-card); letter-spacing: -.02em; }
 .ce-hero-code { display: inline-block; flex: none; margin-left: var(--space-2); padding: var(--space-1) var(--space-2); color: var(--brand-on-accent); border-radius: var(--radius-pill); background: var(--brand-accent); font-size: var(--text-caption); font-weight: 800; white-space: nowrap; }
@@ -259,7 +259,7 @@
 .ce-summary-order { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-control); background: var(--surface-section); color: inherit; font: inherit; text-align: left; }
 .ce-summary-order span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-small); }
 .ce-summary-divider { height: 1px; background: var(--border-default); }
-.ce-camera-frame { display: grid; place-items: center; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-control); background: var(--surface-inverse); }
+.ce-camera-frame { display: grid; place-items: center; width: 100%; align-self: start; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-control); background: var(--surface-inverse); }
 .ce-camera { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 img.ce-camera { transform: none; }
 .ce-location { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; color: var(--text-secondary); font-size: var(--text-small); }
@@ -399,6 +399,10 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-balance-plain { display: block; margin-bottom: var(--space-3); color: var(--text-primary); }
 .ce-amount-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-amount-chips .ce-btn { min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-small); white-space: nowrap; }
+.ce-amount-chips .ce-btn:hover, .ce-amount-chips .ce-btn:focus-visible, .ce-amount-chips .ce-btn[aria-pressed="true"] { color: var(--brand-on-primary); border-color: var(--brand-primary); background: var(--brand-primary); }
+.ce-qris { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); text-align: center; }
+.ce-qris[hidden] { display: none; }
+.ce-qris-image { width: min(240px, 100%); height: auto; border-radius: var(--radius-control); }
 .ce-ledger-row { align-items: center; }
 .ce-ledger-amount { display: grid; gap: 4px; justify-items: end; text-align: right; }
 .ce-money-in { color: var(--status-success); }
@@ -436,7 +440,7 @@ small { font-size: var(--text-small); }
 .ce-import-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-import-summary { margin: 0; font-weight: 700; }
 .ce-import-error { color: var(--status-danger); }
-.ce-inline-notice-danger { color: var(--status-danger); background: var(--status-danger-soft); }
+.ce-inline-notice-danger { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); color: var(--status-danger); background: var(--status-danger-soft); }
 .ce-dialog-wide { width: min(94vw, 760px); }
 @media (max-width: 767px) { .ce-import-actions { width: 100%; } .ce-import-actions .ce-btn { flex: 1 1 140px; } }
 
@@ -469,6 +473,8 @@ a.ce-btn { text-decoration: none; }
 .ce-queue-list li.is-first { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
 .ce-queue-no { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: var(--radius-pill); background: var(--surface-section); font-weight: 800; }
 .is-first .ce-queue-no { color: var(--brand-on-primary); background: var(--brand-primary); }
+.ce-queue-list li.is-blocked { border-color: var(--status-danger); background: var(--status-danger-soft); color: var(--status-danger); }
+.is-blocked .ce-queue-no { color: var(--status-danger); background: transparent; border: 1px solid var(--status-danger); }
 .ce-queue-who { display: grid; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ce-queue-who span { color: var(--text-secondary); font-size: var(--text-small); }
 @media (max-width: 1023px) { .ce-split { grid-template-columns: minmax(0, 1fr); } }
@@ -535,3 +541,31 @@ a.ce-btn { text-decoration: none; }
 .ce-import-body p { margin: 0; font-size: var(--text-small); }
 .ce-map-pin { position: relative; }
 .ce-map-pin::after { position: absolute; inset: -6px; content: ''; }
+
+/* ---- Order form revision, 28 Sep 2026 ------------------------------------------------------------ */
+.ce-hint-warning { color: var(--status-warning); font-weight: 600; }
+.ce-combo-detail { display: block; color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-stop { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-section); }
+.ce-stop-title { font-size: var(--text-small); }
+.ce-purchase-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); align-items: start; gap: var(--space-3); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-default); }
+.ce-purchase-total { padding-top: var(--space-2); font-size: var(--text-body); }
+.ce-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.ce-tabs-six, .ce-tabs.ce-tabs-six { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); overflow: visible; }
+.ce-tabs-six .ce-tab { padding-inline: 2px; text-align: center; font-size: var(--text-caption); white-space: nowrap; }
+.ce-switch-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-items: center; justify-content: center; max-width: 420px; margin-inline: auto; row-gap: var(--space-4); column-gap: var(--space-4); }
+.ce-switch-grid .ce-switch-item { min-width: 0; width: 100%; }
+
+/* ---- Horizontal overflow guard (Owner request, 28 Sep 2026) ------------------------------------------
+ * Grid and flex children default to min-width:auto, so one long unbroken line (an address, an order code) stretched
+ * the whole card wider than the screen. Letting them shrink, and wrapping long words, keeps every page inside the viewport. */
+.ce-stack, .ce-card, .ce-card-body, .ce-list, .ce-list-item, .ce-kv, .ce-hero, .ce-fold, .ce-field, .ce-form, .ce-summary-order { min-width: 0; }
+.ce-stack > *, .ce-card-body > *, .ce-form > * { min-width: 0; }
+.ce-summary-order > span:first-child { flex: 1 1 0; min-width: 0; }
+.ce-summary-order > .ce-badge { flex: none; }
+.ce-list-item > div:first-child, .ce-kv dd, .ce-kv dt { min-width: 0; overflow-wrap: anywhere; }
+.ce-card h3, .ce-hero-name, .ce-page-title { overflow-wrap: anywhere; }
+.ce-form .ce-tabs:not(.ce-tabs-six) { flex-wrap: wrap; overflow: visible; }
+.ce-form .ce-tabs:not(.ce-tabs-six) .ce-tab { flex: 1 1 auto; white-space: normal; }
+.ce-list-item.ce-tappable-row { text-align: left; }
+.ce-summary-order > span:first-child { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ce-inline-notice-warning > span, .ce-inline-notice-danger > span { flex: 1 1 200px; }

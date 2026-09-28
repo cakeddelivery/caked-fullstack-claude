@@ -1,0 +1,1 @@
+ALTER TABLE "driver_attendance" ADD COLUMN "dresscode_purple_percent" integer;

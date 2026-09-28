@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { computeItemSize, type SizeTier } from '../src/modules/pricing/item-size.js';
+
+const tiers: SizeTier[] = (['DIMENSION', 'WEIGHT'] as const).flatMap((kind) => [
+  { kind, minValue: 10, maxValue: 20, amount: 5000 },
+  { kind, minValue: 20, maxValue: 30, amount: 10000 },
+]);
+const cube = (side: number, weight: number) => computeItemSize(tiers, { length_cm: side, width_cm: side, height_cm: side, weight_kg: weight });
+
+describe('Ed Send item size charge (Owner tiers, 28 Sep 2026)', () => {
+  it('is free below 10, Rp5.000 for 10-19.99 and Rp10.000 for 20-30, by weight', () => {
+    expect(cube(10, 9.9).weight_charge).toBe(0);
+    expect(cube(10, 10).weight_charge).toBe(5000);
+    expect(cube(10, 19.9).weight_charge).toBe(5000);
+    expect(cube(10, 20).weight_charge).toBe(10000);
+    expect(cube(10, 30).weight_charge).toBe(10000);
+  });
+
+  it('divides length x width x height by 6000 for the dimension tier', () => {
+    // 40 x 30 x 60 = 72000 / 6000 = 12 kg volumetric.
+    expect(computeItemSize(tiers, { length_cm: 40, width_cm: 30, height_cm: 60, weight_kg: 1 })).toMatchObject({ volumetric_kg: 12, dimension_charge: 5000, charge: 5000, basis: 'DIMENSION' });
+    // 60 x 50 x 40 = 120000 / 6000 = 20 kg volumetric -> the second tier starts exactly at 20.
+    expect(computeItemSize(tiers, { length_cm: 60, width_cm: 50, height_cm: 40, weight_kg: 1 }).dimension_charge).toBe(10000);
+  });
+
+  it('takes the larger of the dimension and weight charge', () => {
+    expect(computeItemSize(tiers, { length_cm: 40, width_cm: 30, height_cm: 60, weight_kg: 25 })).toMatchObject({ dimension_charge: 5000, weight_charge: 10000, charge: 10000, basis: 'WEIGHT' });
+    expect(computeItemSize(tiers, { length_cm: 20, width_cm: 20, height_cm: 20, weight_kg: 1 })).toMatchObject({ charge: 0, basis: 'NONE' });
+  });
+
+  it('refuses anything above the highest tier', () => {
+    expect(() => cube(10, 30.01)).toThrow(/melebihi batas/);
+    expect(() => computeItemSize(tiers, { length_cm: 60, width_cm: 60, height_cm: 60, weight_kg: 1 })).toThrow(/melebihi batas/);
+  });
+
+  it('charges nothing and refuses nothing when no tiers are configured', () => {
+    expect(computeItemSize([], { length_cm: 200, width_cm: 200, height_cm: 200, weight_kg: 200 }).charge).toBe(0);
+  });
+});

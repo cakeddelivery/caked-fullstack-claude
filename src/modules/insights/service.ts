@@ -15,6 +15,8 @@ import { customerRewardSummary } from '../rewards/service.js';
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const round1 = (value: number) => Math.round(value * 10) / 10;
+/** Purple share of the check-in photo that earns the full dresscode score (Owner decision, 28 Sep 2026). */
+export const DRESSCODE_FULL_PERCENT = 40;
 
 export const ratingConfigSchema = z.object({
   period_days: z.number().int().min(7).max(365), weight_customer: z.number().int().min(0).max(100), weight_performance: z.number().int().min(0).max(100), weight_professional: z.number().int().min(0).max(100),
@@ -58,7 +60,7 @@ export function createInsightService(db: Database) {
     const [done] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since)));
     const [driverCancelled] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since)));
     const [rewardDays] = await db.select({ total: sql<number>`count(distinct ${driverBalanceEntries.businessDate})::int` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driverId), eq(driverBalanceEntries.entryType, 'DAILY_REWARD'), gte(driverBalanceEntries.businessDate, sinceDate)));
-    const attendance = await db.select({ date: driverAttendance.businessDate, type: driverAttendance.attendanceType }).from(driverAttendance).where(and(eq(driverAttendance.driverId, driverId), gte(driverAttendance.businessDate, sinceDate)));
+    const attendance = await db.select({ date: driverAttendance.businessDate, type: driverAttendance.attendanceType, purple: driverAttendance.dresscodePurplePercent }).from(driverAttendance).where(and(eq(driverAttendance.driverId, driverId), gte(driverAttendance.businessDate, sinceDate)));
     const byDay = new Map<string, Set<string>>();
     for (const row of attendance) byDay.set(row.date, (byDay.get(row.date) ?? new Set()).add(row.type));
     const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
@@ -73,12 +75,16 @@ export function createInsightService(db: Database) {
     const attendanceScore = checkedIn > 0 ? (complete / checkedIn) * 5 : 2.5;
     const cancelled = driverCancelled?.total ?? 0;
     const completionScore = orderCount + cancelled > 0 ? (orderCount / (orderCount + cancelled)) * 5 : 2.5;
-    const professional = 0.5 * attendanceScore + 0.5 * completionScore;
+    // Dresscode (Owner decision, 28 Sep 2026): half of Profesionalitas, from the purple share of each check-in photo
+    // (full marks at DRESSCODE_FULL_PERCENT); days without a measurement are ignored, and no data at all is neutral.
+    const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
+    const dresscodeScore = measured.length ? (measured.reduce((sum, percent) => sum + clamp(percent / DRESSCODE_FULL_PERCENT, 0, 1), 0) / measured.length) * 5 : 2.5;
+    const professional = 0.5 * dresscodeScore + 0.25 * attendanceScore + 0.25 * completionScore;
     const weights = cfg.weightCustomer + cfg.weightPerformance + cfg.weightProfessional;
     const score = weights > 0 ? clamp((cfg.weightCustomer * customer + cfg.weightPerformance * performance + cfg.weightProfessional * professional) / weights, 0, 5) : 0;
     return {
       score: round1(score), customer: round1(customer), performance: round1(performance), professional: round1(professional), period_days: cfg.periodDays,
-      counts: { rating_count: rated?.total ?? 0, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDays?.total ?? 0, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete },
+      counts: { rating_count: rated?.total ?? 0, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDays?.total ?? 0, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete, dresscode_measured_days: measured.length },
     };
   }
 

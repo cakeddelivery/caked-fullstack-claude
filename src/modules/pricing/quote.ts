@@ -19,6 +19,9 @@ export type QuoteInput = {
   rain: boolean;
   out_of_operation: boolean;
   round_trip: boolean;
+  /** Ed Send validated item charge, computed by the server from item_size_tiers before pricing (never a client amount). */
+  item_size_charge?: number | undefined;
+  item_size_label?: string | undefined;
 };
 
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
@@ -129,7 +132,10 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     if (quantityChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order', amount: quantityChargeAmount });
   }
 
-  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount;
+  const itemSizeAmount = Math.max(0, input.item_size_charge ?? 0);
+  if (itemSizeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_SIZE', label: input.item_size_label ?? 'Charge ukuran/berat barang', amount: itemSizeAmount });
+
+  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemSizeAmount;
   const commissionAmount = Math.round(deliveryFee * (rules.commission.percent / 100));
   return {
     deliveryFee, additionalCharge, lines, commissionPercent: rules.commission.percent, commissionAmount,

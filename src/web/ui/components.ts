@@ -1,4 +1,5 @@
 import { ApiError } from './api.js';
+import { applyValues, clearDraft, collectValues, isDirty, loadDraft, saveDraft } from './drafts.js';
 import { h, type Child } from './dom.js';
 import { icon, type IconName } from './icons.js';
 
@@ -70,7 +71,15 @@ export function errorState(message: string, retry?: () => void): HTMLElement {
 
 // ---- Overlays ---------------------------------------------------------------------------
 
-type DialogOptions = { title: string; body: Child; footer?: Child; variant?: 'modal' | 'sheet' | 'drawer'; dismissible?: boolean; onClose?: () => void };
+type DialogOptions = {
+  title: string; body: Child; footer?: Child; variant?: 'modal' | 'sheet' | 'drawer'; dismissible?: boolean; onClose?: () => void;
+  /** Persist typed values under this key so they survive leaving the app or a reload; cleared on save or an explicit discard. */
+  draftKey?: string;
+  /** Extra "has unsaved work" signal for state that is not a form control (e.g. a captured photo). */
+  dirty?: () => boolean;
+  /** Set false for dialogs whose fields are only filters, so closing them never asks for confirmation. */
+  guard?: boolean;
+};
 export type DialogHandle = { root: HTMLDialogElement; close: () => void };
 
 /** Native dialog: focus is trapped and Esc closes while the page behind stays inert. */
@@ -78,15 +87,42 @@ export function openDialog(options: DialogOptions): DialogHandle {
   const titleId = 'dlg-' + crypto.randomUUID();
   const dismissible = options.dismissible ?? true;
   const root = h('dialog', { class: 'ce-dialog ce-dialog-' + (options.variant ?? 'modal'), 'aria-labelledby': titleId });
-  const closeButton = dismissible ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => close() }) : null;
+  const closeButton = dismissible ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => requestClose() }) : null;
   root.append(h('header', { class: 'ce-dialog-head' }, h('h2', { id: titleId }, options.title), closeButton), h('div', { class: 'ce-dialog-body' }, options.body));
   if (options.footer) root.append(h('footer', { class: 'ce-dialog-foot' }, options.footer));
-  function close(): void { if (root.open) root.close(); }
+  // close() is the programmatic path (a successful save, a chosen action) and never asks; the X button, a tap on
+  // the backdrop and Esc go through requestClose(), which confirms first when the form holds unsaved input.
+  function close(): void {
+    if (options.draftKey) clearDraft(options.draftKey);
+    if (root.open) root.close();
+  }
+  let baseline: Record<string, string> = {};
+  const unsaved = (): boolean => options.guard !== false && (isDirty(root, baseline) || (options.dirty?.() ?? false));
+  let asking = false;
+  function requestClose(): void {
+    if (!unsaved()) { close(); return; }
+    if (asking) return;
+    asking = true;
+    void confirmDialog('Tutup form ini?', 'Data yang sudah Anda isi belum tersimpan dan akan hilang jika form ditutup.', 'Ya, tutup form', true).then((discard) => { asking = false; if (discard) close(); });
+  }
   root.addEventListener('close', () => { root.remove(); options.onClose?.(); });
-  root.addEventListener('cancel', (event) => { if (!dismissible) event.preventDefault(); });
-  root.addEventListener('click', (event) => { if (dismissible && event.target === root) close(); });
+  root.addEventListener('cancel', (event) => {
+    if (!dismissible) { event.preventDefault(); return; }
+    if (unsaved()) { event.preventDefault(); requestClose(); } else if (options.draftKey) clearDraft(options.draftKey);
+  });
+  root.addEventListener('click', (event) => { if (dismissible && event.target === root) requestClose(); });
   document.body.appendChild(root);
   root.showModal();
+  baseline = collectValues(root);
+  if (options.draftKey) {
+    const key = options.draftKey;
+    const saved = loadDraft(key);
+    if (saved && applyValues(root, saved)) toast('Draf sebelumnya dipulihkan.', 'info');
+    const persist = () => saveDraft(key, collectValues(root), true);
+    root.addEventListener('input', persist);
+    root.addEventListener('change', persist);
+    persist();
+  }
   return { root, close };
 }
 
@@ -250,11 +286,11 @@ export function friendlyError(error: ApiError): string {
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */
-export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string }): DialogHandle {
+export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string; draftKey?: string }): DialogHandle {
   const submit = button(options.submitLabel, { variant: 'primary', type: 'submit', icon: 'check' });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const form = h('form', { class: 'ce-form', novalidate: true }, options.intro ? h('p', { class: 'ce-muted' }, options.intro) : null, summary, options.fields.map((item) => item.root), h('div', { class: 'ce-dialog-foot' }, submit));
-  const dialog = openDialog({ title: options.title, body: form });
+  const dialog = openDialog({ title: options.title, body: form, ...(options.draftKey ? { draftKey: options.draftKey } : {}) });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     clearIssues(options.fields);

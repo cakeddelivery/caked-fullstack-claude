@@ -67,6 +67,7 @@ export const attendanceSchema = z
     longitude: coordinate(-180, 180).optional(),
     accuracy_m: z.number().int().min(0).max(100_000).optional(),
     location_note: text(300).optional(),
+    dresscode_purple_percent: z.number().int().min(0).max(100).optional(),
   })
   .strict()
   .superRefine((value, context) => {

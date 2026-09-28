@@ -1,0 +1,2 @@
+ALTER TABLE "driver_announcements" ADD COLUMN "image_asset_id" uuid;--> statement-breakpoint
+ALTER TABLE "driver_announcements" ADD CONSTRAINT "driver_announcements_image_asset_id_file_assets_id_fk" FOREIGN KEY ("image_asset_id") REFERENCES "public"."file_assets"("id") ON DELETE no action ON UPDATE no action;

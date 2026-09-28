@@ -13,7 +13,7 @@ import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
 import { messages, queueDriverNotice } from '../notifications/triggers.js';
-import { postEntry } from './ledger.js';
+import { LOW_BALANCE_BLOCK, postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
 type Page = { limit: number; cursor?: string | undefined };
@@ -83,7 +83,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         bestReward = Math.max(bestReward, hit ? Math.round(today.omset * (Number(level.rewardPercent) / 100)) : 0);
       }
       return {
-        balance: fresh?.balance ?? 0, blocked: (fresh?.balance ?? 0) < 0, business_date: date, bid_status: driver.bidStatus,
+        balance: fresh?.balance ?? 0, blocked: (fresh?.balance ?? 0) <= LOW_BALANCE_BLOCK, business_date: date, bid_status: driver.bidStatus,
         today: { completed_orders: today.orders, omset: today.omset, commission: today.commission },
         // Estimate of what 23:59 will post if the driver stays ON today.
         close_preview: { dues, bpjstk: bpjs, penalty: willBePenalised ? penalty!.amount : 0, reward: bestReward, net: bestReward - dues - bpjs - (willBePenalised ? penalty!.amount : 0) },

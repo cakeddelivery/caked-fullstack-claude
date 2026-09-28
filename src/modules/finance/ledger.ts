@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { driverBalanceEntries, drivers } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
+import { applyBidStatus } from '../drivers/operations.js';
 
 export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'DEPOSIT' | 'ADJUSTMENT';
 
@@ -42,11 +43,20 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
     description: post.description, metadata: post.metadata ?? {}, createdBy: post.createdBy ?? null,
   }).returning();
   await tx.update(drivers).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(drivers.id, post.driverId));
+  // A posting that drops the balance to the block threshold takes an ON BID driver off the road immediately.
+  if (post.amount < 0 && balanceAfter <= LOW_BALANCE_BLOCK) {
+    const [current] = await tx.select({ bid: drivers.bidStatus }).from(drivers).where(eq(drivers.id, post.driverId));
+    if (current?.bid === 'ON_BID') await applyBidStatus(tx, post.driverId, 'BREAK', { source: 'SYSTEM', actorId: null, requestId: 'ledger-low-balance', reason: 'Saldo Rp' + balanceAfter.toLocaleString('id-ID') + ' mencapai batas minimal' });
+  }
   return entry!;
 }
 
-/** Negative balance blocks new work until the driver tops up (Rule agreed for M6). */
+/** Owner decision, 28 Sep 2026: a warning at or below Rp10.000, and a hard stop (no ON BID, forced BREAK) at or below Rp7.000. */
+export const LOW_BALANCE_WARNING = 10_000;
+export const LOW_BALANCE_BLOCK = 7_000;
+
+/** A balance at or below the block threshold stops new work until the driver tops up and Admin Keuangan verifies it. */
 export async function assertBalanceAllowsWork(tx: Transaction | Database, driverId: string): Promise<void> {
   const [driver] = await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driverId));
-  if (driver && driver.balance < 0) throw new AppError(422, 'BALANCE_NEGATIVE', 'Saldo Anda minus. Lakukan top-up saldo dan tunggu verifikasi Admin Keuangan sebelum melanjutkan.', { balance: driver.balance });
+  if (driver && driver.balance <= LOW_BALANCE_BLOCK) throw new AppError(422, 'BALANCE_TOO_LOW', 'Saldo Anda Rp' + driver.balance.toLocaleString('id-ID') + ' (batas minimal ON BID Rp' + (LOW_BALANCE_BLOCK + 1).toLocaleString('id-ID') + '). Lakukan top-up saldo dan tunggu verifikasi Admin Keuangan sebelum melanjutkan.', { balance: driver.balance, block_at: LOW_BALANCE_BLOCK });
 }

@@ -237,7 +237,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerAccountRoutes(app, resources.db, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
-  registerAnnouncementRoutes(app, resources.db, authenticate);
+  registerAnnouncementRoutes(app, resources.db, storage, authenticate);
   registerMerchantRoutes(app, resources.db, storage, authenticate);
   registerMarketplaceRoutes(app, resources.db);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.

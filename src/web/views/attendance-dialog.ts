@@ -1,11 +1,14 @@
 import { post } from '../ui/api.js';
 import { button, field, openDialog, toast, withBusy } from '../ui/components.js';
 import { h } from '../ui/dom.js';
-import { compressImage, frameToDataUrl } from '../ui/files.js';
+import { compressImage, frameToDataUrl, purpleShare } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
 
 export type Geofence = { name: string; latitude: string; longitude: string; radius_m: number; enforced: boolean } | null;
 export type Position = { latitude: number; longitude: number; accuracy_m: number };
+
+/** Mirrors DRESSCODE_FULL_PERCENT in src/modules/insights/service.ts (Owner decision, 28 Sep 2026). */
+const DRESSCODE_FULL_PERCENT = 40;
 
 /** Straight-line distance for display only; the server decides whether the attendance is accepted. */
 export function distanceMeters(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
@@ -39,12 +42,14 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   const isIn = options.type === 'CHECK_IN';
   const idempotencyKey = crypto.randomUUID();
   let photo = '';
+  let purplePercent: number | null = null;
   let position: Position | null = null;
   let stream: MediaStream | null = null;
 
   const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
   const preview = h('img', { class: 'ce-camera', alt: 'Hasil foto absensi', hidden: true });
   const cameraNote = h('small', { class: 'ce-hint' }, 'Menyalakan kamera…');
+  const dresscodeNote = h('p', { class: 'ce-inline-notice', role: 'status', hidden: true });
   const locationNote = h('p', { class: 'ce-location', role: 'status' }, icon('pin', { size: 16 }), h('span', null, 'Mengambil lokasi…'));
   const note = field({ name: 'location_note', label: 'Catatan lokasi (opsional)', maxlength: 300, capitalize: true });
   const capture = button('Ambil foto', { icon: 'camera', variant: 'primary', full: true });
@@ -61,13 +66,23 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   };
   const showPhoto = (dataUrl: string) => {
     photo = dataUrl; preview.src = dataUrl; preview.hidden = false; video.hidden = true; capture.hidden = true; retake.hidden = false; refresh();
+    if (!isIn) return;
+    purplePercent = null; dresscodeNote.hidden = true;
+    void purpleShare(dataUrl).then((percent) => {
+      if (photo !== dataUrl) return;
+      purplePercent = percent;
+      dresscodeNote.hidden = false;
+      dresscodeNote.textContent = percent >= DRESSCODE_FULL_PERCENT
+        ? 'Dresscode ungu terdeteksi ' + percent + '% — sesuai target ' + DRESSCODE_FULL_PERCENT + '%.'
+        : 'Warna ungu baru ' + percent + '% (target ' + DRESSCODE_FULL_PERCENT + '%). Pakai jaket/seragam Cak Ed dan pastikan terlihat jelas di foto agar nilai Profesionalitas Anda penuh.';
+    }, () => undefined);
   };
 
   const dialog = openDialog({
-    title: isIn ? 'Absen masuk' : 'Absen pulang', variant: 'sheet', onClose: stop,
+    title: isIn ? 'Absen masuk' : 'Absen pulang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo),
     body: [
       h('div', { class: 'ce-camera-frame' }, video, preview),
-      cameraNote, capture, retake, picker,
+      cameraNote, capture, retake, picker, dresscodeNote,
       locationNote, note.root,
     ],
     footer: submit,
@@ -101,12 +116,12 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
     void compressImage(file, 960, 300_000).then(showPhoto, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'));
   });
   retake.addEventListener('click', () => {
-    photo = ''; preview.hidden = true; retake.hidden = true; capture.hidden = false; refresh();
+    photo = ''; purplePercent = null; dresscodeNote.hidden = true; preview.hidden = true; retake.hidden = true; capture.hidden = false; refresh();
     if (capture.dataset.fallback !== 'true') void startCamera();
   });
   submit.addEventListener('click', () => {
     void withBusy(submit, async () => {
-      await post('driver/attendance', { type: options.type, photo, ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(note.value() ? { location_note: note.value() } : {}) }, { idempotencyKey, timeoutMs: 45_000 });
+      await post('driver/attendance', { type: options.type, photo, ...(isIn && purplePercent !== null ? { dresscode_purple_percent: purplePercent } : {}), ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(note.value() ? { location_note: note.value() } : {}) }, { idempotencyKey, timeoutMs: 45_000 });
       toast(isIn ? 'Absen masuk tercatat.' : 'Absen pulang tercatat.', 'success');
       dialog.close();
       options.onDone();

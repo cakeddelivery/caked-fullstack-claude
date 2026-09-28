@@ -1,3 +1,5 @@
+import { confirmDialog } from './components.js';
+
 export type Route = { path: string; params: Record<string, string>; query: URLSearchParams };
 type Handler = (route: Route, host: HTMLElement) => void | Promise<void>;
 
@@ -15,6 +17,29 @@ export function createRouter(container: HTMLElement, routes: Record<string, Hand
     return { regex: new RegExp('^' + source + '$'), names, handler };
   });
   let current = '';
+  let dirty = false;
+  let currentHash = window.location.hash;
+
+  // Generic unsaved-form guard for page forms (Owner request, 28 Sep 2026): any edit inside a <form> of the current
+  // view marks it dirty, submitting clears the mark, and leaving the view then asks first. Search/filter fields sit
+  // outside forms or under [data-guard="off"], so they never trigger it.
+  const markDirty = (event: Event) => {
+    const target = event.target as HTMLElement | null;
+    if (!target || !target.closest('form') || target.closest('[data-guard="off"]') || target.closest('dialog')) return;
+    dirty = true;
+  };
+  container.addEventListener('input', markDirty);
+  container.addEventListener('change', markDirty);
+  container.addEventListener('submit', () => { dirty = false; });
+  const beforeUnload = (event: BeforeUnloadEvent) => { if (dirty) { event.preventDefault(); event.returnValue = ''; } };
+  window.addEventListener('beforeunload', beforeUnload);
+
+  async function mayLeave(): Promise<boolean> {
+    if (!dirty) return true;
+    const leave = await confirmDialog('Tinggalkan halaman ini?', 'Data yang sudah Anda isi belum tersimpan dan akan hilang jika Anda pindah halaman.', 'Ya, tinggalkan', true);
+    if (leave) dirty = false;
+    return leave;
+  }
 
   function resolve(): Route {
     const raw = window.location.hash.replace(/^#/, '') || fallback;
@@ -24,6 +49,8 @@ export function createRouter(container: HTMLElement, routes: Record<string, Hand
 
   async function run(): Promise<void> {
     const route = resolve();
+    currentHash = window.location.hash;
+    dirty = false;
     for (const entry of compiled) {
       const match = entry.regex.exec(route.path);
       if (!match) continue;
@@ -38,14 +65,24 @@ export function createRouter(container: HTMLElement, routes: Record<string, Hand
   }
 
   function navigate(path: string): void {
-    if (window.location.hash === '#' + path) void run();
+    if (window.location.hash === '#' + path) void mayLeave().then((ok) => { if (ok) void run(); });
     else window.location.hash = path;
   }
 
-  const listener = () => { void run(); };
+  const listener = () => {
+    const target = window.location.hash;
+    if (!dirty) { void run(); return; }
+    // The hash already moved; put the old one back silently (replaceState never fires hashchange) while asking.
+    window.history.replaceState(null, '', currentHash || '#');
+    void mayLeave().then((ok) => {
+      if (!ok) return;
+      window.history.replaceState(null, '', target);
+      void run();
+    });
+  };
   return {
     start(): void { window.addEventListener('hashchange', listener); void run(); },
-    stop(): void { window.removeEventListener('hashchange', listener); },
+    stop(): void { window.removeEventListener('hashchange', listener); window.removeEventListener('beforeunload', beforeUnload); },
     navigate,
     refresh(): void { void run(); },
     get path(): string { return current; },

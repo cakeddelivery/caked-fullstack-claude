@@ -1,5 +1,6 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
+import { wasOpen } from '../ui/drafts.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -36,9 +37,24 @@ function openTopUp(onDone: () => void): void {
   const amount = field({ name: 'amount', label: 'Nominal top-up (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 10000, max: 50000000, hint: 'Minimal Rp 10.000. Transfer sesuai nominal lalu unggah bukti.' });
   const note = field({ name: 'note', label: 'Catatan (opsional)', maxlength: 300, placeholder: 'Mis. transfer BCA a.n. Anda', capitalize: true });
   const proof = photoField('proof', 'Bukti transfer', { required: true, hint: 'Foto atau tangkapan layar bukti transfer.' });
-  const chips = h('div', { class: 'ce-amount-chips' }, [50000, 100000, 200000, 500000].map((value) => button(rupiah(value), { onClick: () => { amount.input.value = String(value); } })));
+  const chipButtons = [50000, 100000, 200000, 500000].map((value) => button(rupiah(value), { onClick: () => {
+    amount.input.value = String(value);
+    amount.input.dispatchEvent(new Event('input', { bubbles: true }));
+  } }));
+  const chips = h('div', { class: 'ce-amount-chips', role: 'group', 'aria-label': 'Nominal top-up cepat' }, chipButtons);
+  // The chip matching the typed amount stays purple, so the current choice is always visible (also after a restored draft).
+  const paintChips = () => chipButtons.forEach((chip, index) => chip.setAttribute('aria-pressed', String(amount.input.value === String([50000, 100000, 200000, 500000][index]))));
+  amount.input.addEventListener('input', paintChips);
+  const qris = h('div', { class: 'ce-qris', hidden: true });
+  void get<{ qris_url: string | null }>('public/branding', { anonymous: true }).then(({ data }) => {
+    if (!data.qris_url) return;
+    qris.hidden = false;
+    mount(qris, h('strong', null, 'QRIS CAK ED DELIVERY'), h('img', { class: 'ce-qris-image', src: data.qris_url, alt: 'QRIS CAK ED DELIVERY' }),
+      h('a', { class: 'ce-btn ce-btn-secondary', href: data.qris_url, download: 'QRIS-CAK-ED-DELIVERY.png' }, icon('upload', { size: 18 }), 'Unduh QRIS'),
+      h('small', { class: 'ce-hint' }, 'Scan atau unduh QRIS ini, bayar sesuai nominal, lalu unggah bukti transfer di bawah.'));
+  }, () => undefined);
   const key = crypto.randomUUID();
-  formDialog({
+  const dialog = formDialog({ draftKey: 'driver-topup',
     title: 'Top-up saldo', fields: [amount, proof, note], submitLabel: 'Kirim untuk diverifikasi', successMessage: 'Top-up terkirim. Saldo bertambah setelah Admin Keuangan memverifikasi.',
     intro: 'Saldo dipakai untuk komisi order dan potongan harian. Top-up dicatat setelah diverifikasi Admin Keuangan.',
     onSubmit: async () => {
@@ -48,7 +64,11 @@ function openTopUp(onDone: () => void): void {
       await post('driver/deposits', { amount: value, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
       onDone();
     },
-  }).root.querySelector('.ce-form')?.insertBefore(chips, amount.root.nextSibling);
+  });
+  const formNode = dialog.root.querySelector('.ce-form');
+  formNode?.insertBefore(qris, amount.root.nextSibling);
+  formNode?.insertBefore(chips, amount.root.nextSibling);
+  paintChips();
 }
 
 export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
@@ -107,12 +127,12 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         h('section', { class: 'ce-hero ce-balance' },
           h('span', { class: 'ce-hero-label' }, 'SALDO SAYA'),
           h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)),
-          data.blocked ? badge('Saldo minus — top-up diperlukan', 'danger', 'alert') : data.balance === 0 ? badge('Saldo kosong — top-up untuk membuat order', 'warning', 'alert') : badge('Saldo aktif', 'success'),
+          data.blocked ? badge('Saldo minim — top-up diperlukan', 'danger', 'alert') : data.balance <= 10_000 ? badge('Saldo hampir habis — segera top-up', 'warning', 'alert') : badge('Saldo aktif', 'success'),
           h('small', null, 'Komisi tiap order dan potongan harian diambil dari saldo ini.'),
           button('Top-up saldo', { variant: 'primary', icon: 'upload', full: true, onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
         data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' top-up (' + rupiah(data.pending_deposits.amount) + ') menunggu verifikasi Admin Keuangan.')) : null,
         claimsSection(() => { if (tab === 'claims') void loadList(false); }),
-        data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo minus. Anda tidak dapat ON BID atau membuat order sampai top-up terverifikasi.')) : null,
+        data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Rp7.000 atau kurang. Anda tidak dapat ON BID sampai top-up terverifikasi.')) : null,
         card('Hari ini', [
           h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (ongkir + charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
           keyValues([['Komisi hari ini', rupiah(data.today.commission)]]),
@@ -133,4 +153,6 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
   drawTabs();
   void loadSummary();
   void loadList(false);
+  // A top-up form that was still open when the page was reloaded or killed comes back with its typed values.
+  if (wasOpen('driver-topup')) openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); });
 }

@@ -57,6 +57,13 @@ export const unitUpdateSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
 
+export const itemSizeTierCreateSchema = z.object({ kind: z.enum(['DIMENSION', 'WEIGHT']), min_value: z.number().min(0).max(1000), max_value: z.number().min(0).max(1000), amount: z.number().int().min(0).max(10_000_000) }).strict()
+  .refine((v) => v.max_value > v.min_value, { message: 'Batas atas harus lebih besar dari batas bawah.', path: ['max_value'] });
+export const itemSizeTierUpdateSchema = z
+  .object({ min_value: z.number().min(0).max(1000).optional(), max_value: z.number().min(0).max(1000).optional(), amount: z.number().int().min(0).max(10_000_000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
+
 export const quantityTierCreateSchema = z.object({ service_code: text(30, 2), min_qty: z.number().int().min(0).max(100_000), max_qty: z.number().int().min(0).max(100_000).nullable(), ratio_percent: z.number().min(0).max(1000) }).strict();
 export const quantityTierUpdateSchema = z
   .object({ min_qty: z.number().int().min(0).max(100_000).optional(), max_qty: z.number().int().min(0).max(100_000).nullable().optional(), ratio_percent: z.number().min(0).max(1000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })

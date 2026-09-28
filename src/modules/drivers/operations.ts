@@ -93,7 +93,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
 
   const attendanceView = (row: typeof driverAttendance.$inferSelect) => ({
     id: row.id, type: row.attendanceType, business_date: row.businessDate, occurred_at: row.occurredAt, photo_file_id: row.photoAssetId, latitude: row.latitude, longitude: row.longitude,
-    accuracy_m: row.accuracyM, location_note: row.locationNote, geofence_status: row.geofenceStatus, distance_m: row.distanceM,
+    accuracy_m: row.accuracyM, location_note: row.locationNote, geofence_status: row.geofenceStatus, distance_m: row.distanceM, dresscode_purple_percent: row.dresscodePurplePercent,
   });
 
   return {
@@ -130,7 +130,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
       });
     },
 
-    async submitAttendance(principal: Principal, input: { type: 'CHECK_IN' | 'CHECK_OUT'; photo: string; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; location_note?: string | undefined }, requestId: string) {
+    async submitAttendance(principal: Principal, input: { type: 'CHECK_IN' | 'CHECK_OUT'; photo: string; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; location_note?: string | undefined; dresscode_purple_percent?: number | undefined }, requestId: string) {
       const { actor, driver } = await requireOwn(principal, 'drivers.attendance.submit.own');
       const image = decodeImageDataUrl(input.photo, 'photo');
       const today = businessDate();
@@ -156,6 +156,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
           id: attendanceId, driverId: driver.id, attendanceType: input.type, businessDate: today, photoAssetId: asset!.id,
           latitude: input.latitude === undefined ? null : input.latitude.toFixed(6), longitude: input.longitude === undefined ? null : input.longitude.toFixed(6),
           accuracyM: input.accuracy_m ?? null, locationNote: input.location_note ?? null, geofenceStatus: geo.status, distanceM: geo.distance,
+          ...(input.type === 'CHECK_IN' && input.dresscode_purple_percent !== undefined ? { dresscodePurplePercent: input.dresscode_purple_percent, dresscodeStatus: 'MEASURED' } : {}),
         }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.type === 'CHECK_IN' ? 'driver.checked_in' : 'driver.checked_out', entityType: 'driver_attendance', entityId: attendanceId, after: { geofence_status: geo.status, distance_m: geo.distance } });
         // Going home ends the shift; the status writer records the event.
@@ -169,7 +170,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({
         id: driverAttendance.id, type: driverAttendance.attendanceType, business_date: driverAttendance.businessDate, occurred_at: driverAttendance.occurredAt, photo_file_id: driverAttendance.photoAssetId,
-        geofence_status: driverAttendance.geofenceStatus, distance_m: driverAttendance.distanceM, location_note: driverAttendance.locationNote, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName,
+        geofence_status: driverAttendance.geofenceStatus, distance_m: driverAttendance.distanceM, dresscode_purple_percent: driverAttendance.dresscodePurplePercent, location_note: driverAttendance.locationNote, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName,
       }).from(driverAttendance).innerJoin(drivers, eq(drivers.id, driverAttendance.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(driverAttendance.businessDate, query.date ?? businessDate()), query.driver_id ? eq(driverAttendance.driverId, query.driver_id) : undefined,
           cursor ? or(lt(driverAttendance.occurredAt, new Date(cursor.t)), and(eq(driverAttendance.occurredAt, new Date(cursor.t)), lt(driverAttendance.id, cursor.id))) : undefined))

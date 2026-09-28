@@ -4,7 +4,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import type { Principal } from '../auth/service.js';
 import {
-  areaCreateSchema, areaUpdateSchema, chargeUpdateSchema, commissionSetSchema, geofenceSchema, merchantFeeSetSchema, operatingHoursSchema, quantityTierCreateSchema, quantityTierUpdateSchema, serviceUpdateSchema, setupChargeCreateSchema,
+  areaCreateSchema, areaUpdateSchema, chargeUpdateSchema, commissionSetSchema, geofenceSchema, itemSizeTierCreateSchema, itemSizeTierUpdateSchema, merchantFeeSetSchema, operatingHoursSchema, quantityTierCreateSchema, quantityTierUpdateSchema, serviceUpdateSchema, setupChargeCreateSchema,
   setupChargeListQuery, setupChargeUpdateSchema, unitCreateSchema, unitUpdateSchema,
 } from './contracts.js';
 import { createMasterService } from './service.js';
@@ -101,6 +101,17 @@ export function registerMasterRoutes(app: FastifyInstance, db: Database, authent
   app.patch('/api/v1/admin/master/quantity-tiers/:tier_id', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.updateQuantityTier(principal, id(request.params, 'tier_id'), quantityTierUpdateSchema.parse(request.body), request.id));
+  });
+
+  app.get('/api/v1/admin/master/item-size-tiers', async (request) => envelope(request, await service.listItemSizeTiers(await authenticate(request))));
+  app.post('/api/v1/admin/master/item-size-tiers', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = itemSizeTierCreateSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/admin/master/item-size-tiers', input, 201, () => service.createItemSizeTier(principal, input, request.id));
+  });
+  app.patch('/api/v1/admin/master/item-size-tiers/:tier_id', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.updateItemSizeTier(principal, id(request.params, 'tier_id'), itemSizeTierUpdateSchema.parse(request.body), request.id));
   });
 
   return service;

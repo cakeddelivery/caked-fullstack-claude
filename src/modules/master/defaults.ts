@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, cancelReasons, commissionRules, merchantFeeRules, operatingHours, rewardRules, serviceTypes, serviceUnits } from '../../db/schema.js';
+import { additionalCharges, areas, cancelReasons, commissionRules, itemSizeTiers, merchantFeeRules, operatingHours, rewardRules, serviceTypes, serviceUnits } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 
 type Store = Database | Transaction;
@@ -57,6 +57,12 @@ export const CANCEL_REASON_DEFAULTS = [
 ] as const;
 
 /** Idempotent: creates whatever is missing and never overwrites what an admin has edited. */
+/** Owner decision, 28 Sep 2026: volumetric kg and real kg 10-19 cost Rp5.000, 20-30 cost Rp10.000; editable in Master Data. */
+const ITEM_SIZE_DEFAULTS = (['DIMENSION', 'WEIGHT'] as const).flatMap((kind) => [
+  { kind, minValue: '10', maxValue: '20', amount: 5000 },
+  { kind, minValue: '20', maxValue: '30', amount: 10000 },
+]);
+
 export async function ensureMasterDefaults(store: Store): Promise<void> {
   for (const item of SERVICE_DEFAULTS) {
     await store.insert(serviceTypes).values({ code: item.code, name: item.name, serviceFamily: item.family, sameDirectionSurcharge: item.sameDirectionSurcharge, sortOrder: item.sortOrder }).onConflictDoNothing({ target: serviceTypes.code });
@@ -77,6 +83,8 @@ export async function ensureMasterDefaults(store: Store): Promise<void> {
   for (const area of await store.select({ id: areas.id }).from(areas).where(isNull(areas.deletedAt))) {
     await store.insert(operatingHours).values({ areaId: area.id }).onConflictDoNothing({ target: operatingHours.areaId });
   }
+  const [anySizeTier] = await store.select({ id: itemSizeTiers.id }).from(itemSizeTiers).limit(1);
+  if (!anySizeTier) await store.insert(itemSizeTiers).values(ITEM_SIZE_DEFAULTS);
   const [activeFee] = await store.select({ id: merchantFeeRules.id }).from(merchantFeeRules).where(eq(merchantFeeRules.status, 'ACTIVE'));
   if (!activeFee) await store.insert(merchantFeeRules).values({ amount: DEFAULT_MERCHANT_FEE_AMOUNT });
 }

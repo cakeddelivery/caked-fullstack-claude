@@ -53,3 +53,33 @@ export function frameToDataUrl(video: HTMLVideoElement, maxSide = 960, quality =
   canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', quality);
 }
+
+/**
+ * Dresscode advisor: the share (0-100) of pixels close to the Cak Ed purple (#51159B, hue ~268 deg) in a photo.
+ * Runs on a 96px-wide copy so it stays instant on a phone; it is advice for the Admin, not a security control.
+ */
+export async function purpleShare(dataUrl: string): Promise<number> {
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const element = new Image();
+    element.onload = () => resolve(element);
+    element.onerror = () => reject(new Error('Foto tidak dapat dianalisis.'));
+    element.src = dataUrl;
+  });
+  const width = 96;
+  const height = Math.max(1, Math.round((image.naturalHeight / image.naturalWidth) * width));
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) throw new Error('Peramban tidak dapat menganalisis foto.');
+  context.drawImage(image, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  let purple = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    const r = data[index]! / 255; const g = data[index + 1]! / 255; const b = data[index + 2]! / 255;
+    const max = Math.max(r, g, b); const min = Math.min(r, g, b); const delta = max - min;
+    if (max < 0.15 || delta / max < 0.25) continue;
+    const hue = max === r ? ((g - b) / delta + 6) % 6 * 60 : max === g ? ((b - r) / delta + 2) * 60 : ((r - g) / delta + 4) * 60;
+    if (hue >= 250 && hue <= 300) purple += 1;
+  }
+  return Math.round((purple / (width * height)) * 100);
+}

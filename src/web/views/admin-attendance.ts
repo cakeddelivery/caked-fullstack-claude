@@ -7,7 +7,7 @@ import { clock } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 
 type Row = {
-  id: string; type: 'CHECK_IN' | 'CHECK_OUT'; business_date: string; occurred_at: string; photo_file_id: string | null; geofence_status: string; distance_m: number | null;
+  id: string; type: 'CHECK_IN' | 'CHECK_OUT'; business_date: string; occurred_at: string; photo_file_id: string | null; geofence_status: string; distance_m: number | null; dresscode_purple_percent: number | null;
   location_note: string | null; driver_id: string; driver_code: string; full_name: string;
 };
 const GEOFENCE: Record<string, { label: string; tone: Tone }> = {
@@ -36,7 +36,8 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
           h('div', null,
             h('strong', null, row.full_name),
             h('small', null, row.driver_code + ' · ' + (row.type === 'CHECK_IN' ? 'Masuk' : 'Pulang') + ' ' + clock(row.occurred_at)),
-            h('div', { class: 'ce-badges' }, badge(geo.label, geo.tone, 'pin'), row.distance_m !== null ? badge(row.distance_m + ' m dari titik', 'info', 'route') : null),
+            h('div', { class: 'ce-badges' }, badge(geo.label, geo.tone, 'pin'), row.distance_m !== null ? badge(row.distance_m + ' m dari titik', 'info', 'route') : null,
+              row.type === 'CHECK_IN' && row.dresscode_purple_percent !== null ? badge('Ungu ' + row.dresscode_purple_percent + '%', row.dresscode_purple_percent >= 40 ? 'success' : 'warning', 'shield') : null),
             row.location_note ? h('small', null, row.location_note) : null),
           row.photo_file_id ? h('div', { class: 'ce-thumb' }, authImage(row.photo_file_id, 'Selfie absensi')) : null));
       }

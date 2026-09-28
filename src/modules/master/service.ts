@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, commissionRules, geofenceConfigs, merchantFeeRules, operatingHours, serviceQuantityTiers, serviceTypes, serviceUnits, setupCharges } from '../../db/schema.js';
+import { additionalCharges, areas, commissionRules, geofenceConfigs, itemSizeTiers, merchantFeeRules, operatingHours, serviceQuantityTiers, serviceTypes, serviceUnits, setupCharges } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -15,6 +15,8 @@ const changed = <T extends object>(before: T, after: T): { before: Partial<T>; a
   for (const key of Object.keys(after) as (keyof T)[]) if (before[key] !== after[key]) { from[key] = before[key]; to[key] = after[key]; }
   return { before: from, after: to };
 };
+
+const shapeSizeTier = (row: typeof itemSizeTiers.$inferSelect) => ({ id: row.id, kind: row.kind as 'DIMENSION' | 'WEIGHT', min_value: Number(row.minValue), max_value: Number(row.maxValue), amount: row.amount, status: row.status });
 
 export function createMasterService(db: Database) {
   const read = (principal: Principal) => authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
@@ -256,6 +258,33 @@ export function createMasterService(db: Database) {
         const [updated] = await tx.update(serviceQuantityTiers).set({ ...next, updatedAt: new Date() }).where(eq(serviceQuantityTiers.id, tierId)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.updated', entityType: 'service_quantity_tier', entityId: tierId, ...changed({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: row.ratioPercent, status: row.status }, next) });
         return { id: updated!.id, service_code: updated!.serviceCode, min_qty: updated!.minQty, max_qty: updated!.maxQty, ratio_percent: Number(updated!.ratioPercent), status: updated!.status };
+      });
+    },
+
+    // ---- Ed Send item validation tiers (volumetric kg / real kg -> charge) ---------------------
+    async listItemSizeTiers(principal: Principal) {
+      await read(principal);
+      const rows = await db.select().from(itemSizeTiers).where(isNull(itemSizeTiers.deletedAt)).orderBy(asc(itemSizeTiers.kind), asc(itemSizeTiers.minValue));
+      return rows.map(shapeSizeTier);
+    },
+    async createItemSizeTier(principal: Principal, input: { kind: 'DIMENSION' | 'WEIGHT'; min_value: number; max_value: number; amount: number }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await write(tx, principal);
+        const [created] = await tx.insert(itemSizeTiers).values({ kind: input.kind, minValue: String(input.min_value), maxValue: String(input.max_value), amount: input.amount }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.item_size_tier.created', entityType: 'item_size_tier', entityId: created!.id, after: input });
+        return shapeSizeTier(created!);
+      });
+    },
+    async updateItemSizeTier(principal: Principal, tierId: string, input: { min_value?: number | undefined; max_value?: number | undefined; amount?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await write(tx, principal);
+        const [row] = await tx.select().from(itemSizeTiers).where(and(eq(itemSizeTiers.id, tierId), isNull(itemSizeTiers.deletedAt))).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Tingkatan tidak ditemukan.');
+        const next = { minValue: input.min_value === undefined ? row.minValue : String(input.min_value), maxValue: input.max_value === undefined ? row.maxValue : String(input.max_value), amount: input.amount ?? row.amount, status: input.status ?? row.status };
+        if (Number(next.maxValue) <= Number(next.minValue)) throw new AppError(422, 'VALIDATION_ERROR', 'Batas atas harus lebih besar dari batas bawah.');
+        const [updated] = await tx.update(itemSizeTiers).set({ ...next, updatedAt: new Date() }).where(eq(itemSizeTiers.id, tierId)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.item_size_tier.updated', entityType: 'item_size_tier', entityId: tierId, ...changed({ minValue: row.minValue, maxValue: row.maxValue, amount: row.amount, status: row.status }, next) });
+        return shapeSizeTier(updated!);
       });
     },
 

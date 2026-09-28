@@ -10,7 +10,7 @@ import { STATUS_LABEL } from './order-meta.js';
 type Location = { latitude: number; longitude: number; accuracy_m: number | null; recorded_at: string; age_seconds: number | null; stale: boolean };
 type LiveDriver = {
   id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; bid_status: 'ON_BID' | 'BREAK'; operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null;
-  queue_position: number | null; stay_minutes: number | null; break_minutes: number | null;
+  queue_position: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null;
   order: { order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null } | null;
   location: Location | null;
 };
@@ -127,6 +127,8 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
     const queue = data.drivers.filter((driver) => driver.operational_state === 'STAY');
     const working = data.drivers.filter((driver) => driver.operational_state === 'ON_PROGRESS');
     const resting = data.drivers.filter((driver) => driver.bid_status === 'BREAK');
+    // Saldo at or below the block threshold pushes the driver to the bottom of the queue, red with an X, until top-up.
+    const blocked = data.drivers.filter((driver) => driver.low_balance && driver.bid_status === 'BREAK');
     const driverLine = (driver: LiveDriver) => h('article', { class: 'ce-list-item' },
       h('div', null, h('strong', null, driver.full_name), h('small', null, driver.driver_code + ' · ' + ageText(driver.location))),
       h('div', { class: 'ce-badges' }, stateBadge(driver), driver.location?.stale ? badge('Belum diperbarui', 'warning') : null,
@@ -144,8 +146,12 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
     else mount(fallback, plot(data));
 
     mount(queueHost, card('Antrean STAY (siapa duluan)', queue.length
-      ? h('ol', { class: 'ce-queue-list' }, queue.map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
-        h('span', { class: 'ce-queue-no' }, String(driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.queue_position === 1 ? badge('Berikutnya', 'brand') : null)))
+      ? h('ol', { class: 'ce-queue-list' }, [...queue.map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
+        h('span', { class: 'ce-queue-no' }, String(driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.queue_position === 1 ? badge('Berikutnya', 'brand') : null)),
+        ...blocked.map((driver) => h('li', { class: 'is-blocked' },
+          h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · saldo minim, top-up dulu'))))])
+      : blocked.length ? h('ol', { class: 'ce-queue-list' }, blocked.map((driver) => h('li', { class: 'is-blocked' },
+          h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · saldo minim, top-up dulu')))))
       : emptyState('stay', 'Tidak ada driver STAY', 'Driver yang ON BID dan tidak sedang mengantar muncul di sini; yang paling lama menunggu di urutan pertama.')));
 
     mount(restHost,

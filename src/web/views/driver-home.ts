@@ -2,15 +2,20 @@ import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { badge, button, card, errorState, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { authImage } from '../ui/files.js';
 import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { locationReporter } from '../ui/location-reporter.js';
-import { describeDistance, openAttendanceDialog, readPosition, type Geofence, type Position } from './attendance-dialog.js';
+import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
 import type { OrderRow } from './driver-orders.js';
 import { openRatingDialog } from './driver-profile.js';
 import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 
-type Announcement = { id: string; title: string; body: string; created_at: string; read: boolean };
+// Mirrors LOW_BALANCE_WARNING / LOW_BALANCE_BLOCK in src/modules/finance/ledger.ts (Owner decision, 28 Sep 2026).
+const LOW_BALANCE_WARNING = 10_000;
+const LOW_BALANCE_BLOCK = 7_000;
+
+type Announcement = { id: string; title: string; body: string; image_file_id: string | null; created_at: string; read: boolean };
 
 type Home = {
   driver: {
@@ -32,7 +37,6 @@ function statusBadge(home: Home['driver']): { label: string; tone: Tone; icon: I
 
 export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
-  let position: Position | null = null;
 
   async function load(): Promise<void> {
     try {
@@ -56,7 +60,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     if (!items.length) return card('Informasi', h('p', { class: 'ce-muted' }, 'Belum ada informasi dari admin.'));
     return card('Informasi', h('div', { class: 'ce-list' }, items.map((item) =>
       h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => {
-        openDialog({ title: item.title, body: [h('p', null, item.body), h('small', { class: 'ce-hint' }, dateTime(item.created_at))] });
+        openDialog({ title: item.title, body: [h('p', null, item.body), item.image_file_id ? authImage(item.image_file_id, 'Gambar informasi') : null, h('small', { class: 'ce-hint' }, dateTime(item.created_at))] });
         if (!item.read) markRead(item.id);
       } },
         h('div', null, h('strong', null, item.title), h('small', null, dateTime(item.created_at))),
@@ -90,12 +94,15 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const { driver, attendance, geofence } = data;
     locationReporter.sync(driver.bid_status);
     const state = statusBadge(driver);
-    const online = driver.bid_status !== 'OFF_BID';
 
     const toggle = h('button', {
       type: 'button', role: 'switch', class: 'ce-switch', 'aria-checked': String(driver.bid_status === 'ON_BID'), 'aria-label': 'Status ON BID',
       onClick: (event: MouseEvent) => {
         const control = event.currentTarget as HTMLButtonElement;
+        if (driver.bid_status !== 'ON_BID' && driver.balance <= LOW_BALANCE_BLOCK) {
+          toast('Saldo Anda Rp' + driver.balance.toLocaleString('id-ID') + ' — ON BID nonaktif sampai top-up diverifikasi.', 'error');
+          return;
+        }
         if (driver.bid_status === 'OFF_BID') {
           // Legacy rule: no check-in, no ON BID. The attendance sheet opens first and ON BID follows it.
           if (!attendance.checked_in) { openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void setStatus('ON_BID', null); } }); return; }
@@ -104,14 +111,6 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
         else openOffBreakSheet();
       },
     }, h('span', { class: 'ce-switch-knob' }));
-
-    const locationLine = h('p', { class: 'ce-hero-note' }, icon('pin', { size: 14 }), h('span', null, 'Lokasi dibagikan · ' + describeDistance(geofence, position).text));
-    if (geofence && !position) {
-      void readPosition().then(
-        (result) => { position = result; locationLine.lastElementChild!.textContent = 'Lokasi dibagikan · ' + describeDistance(geofence, position).text; },
-        (error: unknown) => { locationLine.lastElementChild!.textContent = 'Lokasi dibagikan · ' + (error instanceof Error ? error.message : 'Lokasi tidak tersedia.'); },
-      );
-    }
 
     const hero = h('section', { class: 'ce-hero' },
       h('div', { class: 'ce-hero-top' },
@@ -124,16 +123,21 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       // Merged status card (DESIGN_SYSTEM feedback, 23 Sep 2026): toggle + location note + badge in one compact block, replacing four separate rows.
       h('div', { class: 'ce-hero-panel' },
         h('div', { class: 'ce-hero-switch' },
-          h('div', { class: 'ce-hero-status' }, h('span', { class: 'ce-hero-label' }, 'STATUS ON/OFF BID'), h('strong', null, state.label)),
-          toggle),
-        online ? locationLine : null,
-        h('div', null, badge(state.label, state.tone, state.icon), driver.active_order_count > 0 ? h('small', { class: 'ce-hero-orders' }, driver.active_order_count + ' order aktif') : null)),
+          h('div', { class: 'ce-hero-status' }, h('span', { class: 'ce-hero-label' }, 'STATUS ON/OFF BID'), badge(state.label + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count : ''), state.tone, state.icon)),
+          toggle)),
     );
 
     const walletCard = h('button', { type: 'button', class: 'ce-wallet-strip' + (driver.balance <= 0 ? ' is-low' : ''), onClick: () => navigate('/saldo') },
       icon('wallet', { size: 22 }),
       h('span', { class: 'ce-wallet-info' }, h('small', null, 'Saldo saya'), h('strong', null, rupiah(driver.balance))),
       driver.balance < 0 ? badge('Minus — top-up', 'danger', 'alert') : driver.balance === 0 ? badge('Top-up dulu', 'warning', 'alert') : icon('chevron', { size: 18 }));
+
+    const lowBalanceWarning = driver.balance > LOW_BALANCE_WARNING ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance <= LOW_BALANCE_BLOCK ? 'danger' : 'warning'), role: 'alert' },
+      icon('alert', { size: 18 }),
+      h('span', null, driver.balance <= LOW_BALANCE_BLOCK
+        ? 'Saldo Anda Rp' + driver.balance.toLocaleString('id-ID') + ' — ON BID dinonaktifkan sampai top-up diverifikasi. Segera top-up saldo.'
+        : 'Saldo Anda tinggal Rp' + driver.balance.toLocaleString('id-ID') + '. Segera top-up; saat saldo Rp7.000 atau kurang, ON BID otomatis berhenti (BREAK).'),
+      button('Top-up', { variant: 'primary', onClick: () => navigate('/saldo') }));
 
     const firstOrder = activeOrders[0];
     const summary = card('Ringkasan hari ini', [
@@ -147,12 +151,10 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       h('div', { class: 'ce-row-between' },
         h('span', null, 'Absen: ' + (attendance.checked_in ? 'sudah masuk ' + clock(attendance.check_in_at) : 'belum absen ' + dateOnly(data.business_date))),
         attendance.checked_in ? badge(attendance.checked_out ? 'Sudah pulang' : 'Sudah masuk', 'success') : badge('Belum absen', 'neutral', 'alert')),
-      !attendance.checked_in
-        ? button('Absen masuk', { variant: 'primary', icon: 'camera', full: true, onClick: () => openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void load(); } }) })
-        : null,
+      attendance.checked_in ? null : h('small', { class: 'ce-hint' }, 'Absen masuk otomatis dengan foto saat Anda menyalakan ON BID.'),
     ]);
 
-    mount(host, h('div', { class: 'ce-stack' }, hero, walletCard, summary, informationCard(announcements)));
+    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, walletCard, summary, informationCard(announcements)));
   }
 
   void load();

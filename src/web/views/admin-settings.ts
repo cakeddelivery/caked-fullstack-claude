@@ -74,7 +74,7 @@ async function ratingTab(host: HTMLElement, canWrite: boolean): Promise<void> {
 
 type Branding = {
   business_name: string; tagline: string | null; footer_note: string | null; company_address: string | null; company_phone: string | null;
-  transfer_accounts: { bank: string; account_number: string; holder: string }[]; logo_url: string | null;
+  transfer_accounts: { bank: string; account_number: string; holder: string }[]; logo_url: string | null; qris_url: string | null;
 };
 
 async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> {
@@ -94,6 +94,9 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   const logo = photoField('logo', 'Logo (JPG/PNG)', { hint: 'Tampil di halaman invoice pelanggan. Gunakan gambar persegi atau lebar, maks. beberapa ratus KB.' });
   const logoPreview = data.logo_url ? h('img', { class: 'ce-photo-preview', src: data.logo_url, alt: 'Logo saat ini' }) : h('p', { class: 'ce-muted' }, 'Belum ada logo. Halaman invoice memakai tanda "ce" bawaan.');
   const logoNotice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const qris = photoField('qris', 'Gambar QRIS (JPG/PNG)', { hint: 'Tampil di form top-up saldo Driver dan bisa diunduh Driver. Pakai gambar QRIS statis CAK ED DELIVERY.' });
+  const qrisPreview = data.qris_url ? h('img', { class: 'ce-photo-preview', src: data.qris_url, alt: 'QRIS saat ini' }) : h('p', { class: 'ce-muted' }, 'Belum ada QRIS. Driver hanya melihat unggah bukti transfer.');
+  const qrisNotice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
 
   mount(host,
     card('Logo', h('div', { class: 'ce-form' }, logoPreview, canWrite ? [logo.root, logoNotice, button('Unggah logo', { icon: 'upload', full: true, onClick: (_event, target) => {
@@ -101,6 +104,12 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
       if (!logo.value()) { logo.setError('Pilih gambar logo.'); return; }
       logo.setError(null);
       void withBusy(target, async () => { await post('admin/settings/logo', { image: logo.value() }, { timeoutMs: 45_000 }); toast('Logo diperbarui.', 'success'); void show(); }, (error) => { logoNotice.hidden = false; logoNotice.textContent = friendlyError(error); });
+    } })] : null)),
+    card('QRIS CAK ED DELIVERY (top-up Driver)', h('div', { class: 'ce-form' }, qrisPreview, canWrite ? [qris.root, qrisNotice, button('Unggah QRIS', { icon: 'upload', full: true, onClick: (_event, target) => {
+      qrisNotice.hidden = true;
+      if (!qris.value()) { qris.setError('Pilih gambar QRIS.'); return; }
+      qris.setError(null);
+      void withBusy(target, async () => { await post('admin/settings/qris', { image: qris.value() }, { timeoutMs: 45_000 }); toast('QRIS diperbarui.', 'success'); void show(); }, (error) => { qrisNotice.hidden = false; qrisNotice.textContent = friendlyError(error); });
     } })] : null)),
     card('Invoice dan pembayaran transfer', h('div', { class: 'ce-form' },
       businessName.root, tagline.root, companyAddress.root, companyPhone.root, footer.root,

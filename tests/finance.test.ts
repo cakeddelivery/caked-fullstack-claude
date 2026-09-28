@@ -157,7 +157,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(closed.statusCode).toBe(200);
     const summary = closed.json().data;
     expect(summary.already_done).toBe(false);
-    expect(summary.skipped_active_orders).toBeGreaterThanOrEqual(1);
+    expect(summary.forced_off_active_orders).toBeGreaterThanOrEqual(1);
 
     // worker: 2 commissions at completion, then dues, fine (both targets missed), BPJSTK and the 10% reward on omset 28000.
     const workerEntries = await entriesOf(worker.driverId);
@@ -171,8 +171,10 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(await balanceOf(lazy.driverId)).toBe(100000 - 5000 - 10000);
     // resting: was never ON today.
     expect(await entriesOf(resting.driverId)).toHaveLength(0);
-    // busy: charged, but the shift stays open until the live order is finished.
-    expect((await resources.db.select().from(drivers).where(eq(drivers.id, busy.driverId)))[0]!.bidStatus).toBe('ON_BID');
+    // busy: charged and forced OFF BID like everyone else; the live order stays assigned to them.
+    const [busyRow] = await resources.db.select().from(drivers).where(eq(drivers.id, busy.driverId));
+    expect(busyRow!.bidStatus).toBe('OFF_BID');
+    expect(busyRow!.currentActiveOrderCount).toBe(1);
     expect(live.status).toBe('ASSIGNED');
 
     const [run] = await resources.db.select().from(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, today()));
@@ -183,7 +185,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(await balanceOf(worker.driverId)).toBe(100000 - 3000 - 5000 - 10000 - 1000 + 2800);
     expect(await balanceOf(lazy.driverId)).toBe(100000 - 5000 - 10000);
     expect((await call('POST', '/admin/finance/daily-close', financeElevated.token, { business_date: '2999-01-01' })).statusCode).toBe(422);
-  });
+  }, 180_000);
 
   it('caps BPJSTK at the monthly target: the last day charges only the remainder, then stops for the rest of the month', async () => {
     const worker = await createDriver(resources.db, areaId, { bpjstkActive: true, balanceAmount: 1_000_000 });

@@ -10,6 +10,7 @@ type Tariff = { id: string; area_id: string; region_name: string; tariff_type: '
 type Service = { id: string; code: string; name: string; service_family: string; fare_ratio: number; minimum_fare: number; same_direction_surcharge: number; status: string; commission_percent: number | null };
 type Charge = { id: string; code: string; name: string; calculation: 'RATIO' | 'FIXED'; ratio_percent: number | null; minimum_amount: number; fixed_amount: number | null; threshold_amount: number | null; status: string };
 type Unit = { id: string; service_family: string; name: string; sort_order: number; status: string };
+type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT'; min_value: number; max_value: number; amount: number; status: string };
 type QuantityTier = { id: string; service_code: string; min_qty: number; max_qty: number | null; ratio_percent: number; status: string };
 const FAMILY_LABEL: Record<string, string> = { MARKETPLACE: 'Food & Shop', DELIVERY: 'Send', RIDE: 'Bike & Car' };
 type Settings = {
@@ -174,8 +175,8 @@ async function renderCharges(host: HTMLElement, canWrite: boolean): Promise<void
 // ---- Satuan per layanan dan tarif berdasar jumlah order --------------------------------------
 
 async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promise<void> {
-  const [{ data: units }, { data: tiers }, { data: services }] = await Promise.all([
-    get<Unit[]>('admin/master/units'), get<QuantityTier[]>('admin/master/quantity-tiers'), get<Service[]>('admin/service-types'),
+  const [{ data: units }, { data: tiers }, { data: services }, { data: sizeTiers }] = await Promise.all([
+    get<Unit[]>('admin/master/units'), get<QuantityTier[]>('admin/master/quantity-tiers'), get<Service[]>('admin/service-types'), get<SizeTier[]>('admin/master/item-size-tiers'),
   ]);
   const reload = () => { void renderUnitsAndTiers(host, canWrite); };
   const serviceName = (code: string) => services.find((item) => item.code === code)?.name ?? code;
@@ -211,6 +212,24 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
       onSubmit: async () => { await patch('admin/master/quantity-tiers/' + row.id, { min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()), status: status.value() }); reload(); } });
   }
 
+  const SIZE_KIND_LABEL = { DIMENSION: 'Dimensi (P × L × T ÷ 6000, dalam kg volumetrik)', WEIGHT: 'Berat aktual (kg)' } as const;
+  function addSizeTier(): void {
+    const kind = field({ name: 'kind', label: 'Jenis', required: true, buttons: true, options: [{ value: 'DIMENSION', label: 'Dimensi' }, { value: 'WEIGHT', label: 'Berat' }], value: 'DIMENSION' });
+    const min = field({ name: 'min_value', label: 'Dari (kg, termasuk)', type: 'number', required: true, min: 0, value: '10' });
+    const max = field({ name: 'max_value', label: 'Sampai (kg, tidak termasuk)', type: 'number', required: true, min: 0, value: '20', hint: 'Tingkatan tertinggi juga menerima nilai persis di batas atasnya; di atas itu order Ed Send ditolak.' });
+    const amount = field({ name: 'amount', label: 'Charge (Rp)', type: 'number', required: true, min: 0, value: '5000' });
+    formDialog({ title: 'Tambah tingkatan validasi barang', fields: [kind, min, max, amount], submitLabel: 'Tambah', successMessage: 'Tingkatan ditambahkan.',
+      onSubmit: async () => { await post('admin/master/item-size-tiers', { kind: kind.value(), min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()) }, { idempotent: true }); reload(); } });
+  }
+  function editSizeTier(row: SizeTier): void {
+    const min = field({ name: 'min_value', label: 'Dari (kg, termasuk)', type: 'number', required: true, min: 0, value: String(row.min_value) });
+    const max = field({ name: 'max_value', label: 'Sampai (kg, tidak termasuk)', type: 'number', required: true, min: 0, value: String(row.max_value) });
+    const amount = field({ name: 'amount', label: 'Charge (Rp)', type: 'number', required: true, min: 0, value: String(row.amount) });
+    const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
+    formDialog({ title: 'Ubah tingkatan · ' + (row.kind === 'DIMENSION' ? 'Dimensi' : 'Berat'), fields: [min, max, amount, status], submitLabel: 'Simpan', successMessage: 'Tingkatan diperbarui.',
+      onSubmit: async () => { await patch('admin/master/item-size-tiers/' + row.id, { min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()), status: status.value() }); reload(); } });
+  }
+
   const byFamily = new Map<string, Unit[]>();
   for (const row of units) byFamily.set(row.service_family, [...(byFamily.get(row.service_family) ?? []), row]);
   const byService = new Map<string, QuantityTier[]>();
@@ -233,7 +252,18 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
             canWrite ? button('Ubah', { size: 'sm', onClick: () => editTier(row) }) : null)))
             : h('p', { class: 'ce-muted' }, 'Belum ada tingkatan untuk layanan ini.'));
       }) : [h('p', { class: 'ce-muted' }, 'Belum ada layanan.')]),
-      canWrite ? button('Tambah tingkatan', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addTier }) : null))));
+      canWrite ? button('Tambah tingkatan', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addTier }) : null)),
+    card('Validasi barang Ed Send (dimensi dan berat)', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Driver mengisi panjang, lebar, tinggi, dan berat di "Validasi Barang". Charge diambil dari tingkatan di bawah; bila dimensi dan berat sama-sama kena, yang terbesar berlaku. Nilai di atas batas tertinggi ditolak.'),
+      ...(['DIMENSION', 'WEIGHT'] as const).map((kind) => {
+        const rows = sizeTiers.filter((row) => row.kind === kind);
+        return h('div', null, h('div', { class: 'ce-section-title' }, SIZE_KIND_LABEL[kind]),
+          rows.length ? h('div', { class: 'ce-list' }, rows.map((row) => h('div', { class: 'ce-row-between' },
+            h('span', null, row.min_value + '–' + row.max_value + ' kg · ' + rupiah(row.amount) + (row.status === 'INACTIVE' ? ' (nonaktif)' : '')),
+            canWrite ? button('Ubah', { size: 'sm', onClick: () => editSizeTier(row) }) : null)))
+            : h('p', { class: 'ce-muted' }, 'Belum ada tingkatan: tidak ada charge dan tidak ada batas.'));
+      }),
+      canWrite ? button('Tambah tingkatan validasi', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addSizeTier }) : null))));
 }
 
 // ---- Jam operasional dan geofence -----------------------------------------------------------

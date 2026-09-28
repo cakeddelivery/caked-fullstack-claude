@@ -24,7 +24,14 @@ const pricingFields = {
 
 const itemsField = z.array(z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(999) }).strict()).max(50).default([]);
 
-export const quoteSchema = z.object({ ...pricingFields, destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField }).strict();
+const sizeNumber = (max: number) => z.number().min(0.1).max(max);
+const itemCheckNumbers = { length_cm: sizeNumber(1000), width_cm: sizeNumber(1000), height_cm: sizeNumber(1000), weight_kg: sizeNumber(1000) };
+export const itemCheckSchema = z.object({ photo, size_class: z.enum(['KECIL', 'SEDANG', 'BESAR']), ...itemCheckNumbers }).strict();
+const itemCheckQuote = z.object(itemCheckNumbers).strict();
+const purchaseAmount = z.number().int().min(0).max(100_000_000);
+const pickupStop = z.object({ outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional() }).strict();
+
+export const quoteSchema = z.object({ ...pricingFields, destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField, purchase_amount: purchaseAmount.optional(), item_check: itemCheckQuote.optional() }).strict();
 export type QuoteRequest = z.infer<typeof quoteSchema>;
 
 export const orderSchema = z
@@ -32,7 +39,9 @@ export const orderSchema = z
     ...pricingFields,
     customer_name: text(120),
     customer_whatsapp: phone,
-    pickup: z.object({ outlet_id: z.string().uuid().optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
+    pickup: z.object({ outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional() }).strict(),
+    extra_pickups: z.array(pickupStop).max(9).default([]),
+    item_check: itemCheckSchema.optional(),
     items: itemsField,
     destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
     order_unit: text(40).default('Pcs'),
@@ -44,6 +53,7 @@ export const orderSchema = z
   .strict()
   .superRefine((value, context) => {
     if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
+    if (value.item_check && value.service_code !== 'ED_SEND') context.addIssue({ code: 'custom', path: ['item_check'], message: 'Validasi barang hanya untuk Ed Send.' });
     if (!value.pickup.address && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput atau outlet wajib diisi.' });
     if (value.tariff_type === 'NO_LAMKOT' && !value.pickup.region_name && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'region_name'], message: 'Region asal wajib untuk tarif NO LAMKOT.' });
   });

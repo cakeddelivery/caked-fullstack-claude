@@ -212,6 +212,8 @@ export const driverAnnouncements = pgTable('driver_announcements', {
   id: uuid('id').primaryKey().defaultRandom(),
   title: text('title').notNull(),
   body: text('body').notNull(),
+  /** Optional picture shown with the message; owner type ANNOUNCEMENT in file_assets, readable by every driver and by notification managers. */
+  imageAssetId: uuid('image_asset_id').references(() => fileAssets.id),
   createdBy: uuid('created_by').notNull().references(() => users.id),
   ...timestamps(),
 }, (t) => [index('driver_announcements_created_index').on(t.createdAt)]);
@@ -236,6 +238,8 @@ export const driverAttendance = pgTable('driver_attendance', {
   geofenceStatus: text('geofence_status').notNull(),
   distanceM: integer('distance_m'),
   dresscodeStatus: text('dresscode_status').notNull().default('UNCHECKED'),
+  /** Share of Cak Ed purple in the check-in photo, measured on the driver's device (advisory, see purpleShare in web/ui/files.ts). */
+  dresscodePurplePercent: integer('dresscode_purple_percent'),
 }, (t) => [
   index('driver_attendance_driver_date_index').on(t.driverId, t.businessDate),
   uniqueIndex('driver_attendance_once_per_type_day').on(t.driverId, t.businessDate, t.attendanceType),
@@ -349,6 +353,24 @@ export const serviceQuantityTiers = pgTable('service_quantity_tiers', {
   check('service_quantity_tiers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('service_quantity_tiers_range_valid', sql`${t.minQty} >= 0 and (${t.maxQty} is null or ${t.maxQty} >= ${t.minQty})`),
   check('service_quantity_tiers_ratio_valid', sql`${t.ratioPercent} >= 0 and ${t.ratioPercent} <= 1000`),
+]);
+
+/** Ed Send item validation tiers (Owner decision, 28 Sep 2026): a DIMENSION tier is matched against volumetric kg
+ * (L x W x H / 6000), a WEIGHT tier against real kg. A tier covers [min_value, max_value); the very top tier also
+ * accepts its own max_value, and anything above the highest max_value is refused by the order form. */
+export const itemSizeTiers = pgTable('item_size_tiers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(),
+  minValue: numeric('min_value', { precision: 8, scale: 2 }).notNull(),
+  maxValue: numeric('max_value', { precision: 8, scale: 2 }).notNull(),
+  amount: integer('amount').notNull(),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  index('item_size_tiers_kind_index').on(t.kind, t.status),
+  check('item_size_tiers_kind_valid', sql`${t.kind} in ('DIMENSION', 'WEIGHT')`),
+  check('item_size_tiers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('item_size_tiers_range_valid', sql`${t.minValue} >= 0 and ${t.maxValue} > ${t.minValue} and ${t.amount} >= 0`),
 ]);
 
 export const commissionRules = pgTable('commission_rules', {
@@ -878,6 +900,26 @@ export const orderItems = pgTable('order_items', {
   unitPrice: integer('unit_price').notNull(),
   subtotal: integer('subtotal').notNull(),
 }, (t) => [index('order_items_order_index').on(t.orderId), check('order_items_qty_valid', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`)]);
+
+/** The driver's Ed Send "Validasi Barang" record: camera photo beside the motorbike, size class, dimensions and weight. */
+export const orderItemChecks = pgTable('order_item_checks', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  photoAssetId: uuid('photo_asset_id').notNull().references(() => fileAssets.id),
+  sizeClass: text('size_class').notNull(),
+  lengthCm: numeric('length_cm', { precision: 6, scale: 1 }).notNull(),
+  widthCm: numeric('width_cm', { precision: 6, scale: 1 }).notNull(),
+  heightCm: numeric('height_cm', { precision: 6, scale: 1 }).notNull(),
+  weightKg: numeric('weight_kg', { precision: 6, scale: 1 }).notNull(),
+  volumetricKg: numeric('volumetric_kg', { precision: 8, scale: 2 }).notNull(),
+  dimensionCharge: integer('dimension_charge').notNull(),
+  weightCharge: integer('weight_charge').notNull(),
+  chargeAmount: integer('charge_amount').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('order_item_checks_order_unique').on(t.orderId),
+  check('order_item_checks_size_valid', sql`${t.sizeClass} in ('KECIL', 'SEDANG', 'BESAR')`),
+]);
 
 export const ratingConfigs = pgTable('rating_configs', {
   id: uuid('id').primaryKey().defaultRandom(),
