@@ -1440,3 +1440,14 @@ Limitation: `/health/ready`, API, dan berkas aset tetap dapat diakses dari host 
 
 Tambahan batch 23: daftar banner iklan publik di marketplace kini menampilkan banner yang paling baru disetujui lebih dulu (sebelumnya yang tertua lebih dulu, sehingga banner yang baru disetujui tidak tampil bila sudah ada lebih dari 20 banner aktif). Tes `tests/banners.test.ts` yang gagal karena data uji menumpuk kini lulus.
 Tambahan batch 23: saran pelanggan di form order Driver kini mengurutkan nomor yang diawali angka yang diketik lebih dulu, lalu pelanggan terbaru, sehingga potongan 4 digit tetap memunculkan pelanggan yang dimaksud (sebelumnya diurutkan menurut nomor sehingga bisa tidak muncul dalam 5 saran).
+
+### Website tidak lagi mati total saat pemeriksaan latar belakang gagal (batch 24) — 28 Sep 2026
+
+Owner melaporkan `app.caked.id` dan `merchant.caked.id` kosong, dan tautan pendaftaran mengunduh berkas `driver.txt`/`merchant.txt` kosong. Log VPS menunjukkan migrasi selesai dan server berjalan, tetapi container `app` berstatus *unhealthy*.
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| Caddy memakai `/health/live`, bukan `/health/ready` | **PASS (konfigurasi tervalidasi)** | 2026-09-28 | `caddy validate` di image `caddy:2-alpine` | Akar masalah: pemeriksaan aktif Caddy memakai `/health/ready`, yang ikut melaporkan hal-hal latar belakang (notifikasi gagal lebih dari 5, antrean tertahan, penutupan harian gagal, disk di bawah 10%). Bila salah satu gagal, Caddy menganggap aplikasi mati dan menjawab 503 tanpa isi untuk semua pengunjung, yang tampil sebagai layar putih atau berkas unduhan kosong di ponsel. Kini Caddy memeriksa `/health/live` (proses hidup); `/health/ready` tetap ada untuk pemantauan dan status container. |
+| Halaman pemulihan yang terbaca | **PASS (konfigurasi tervalidasi)** | 2026-09-28 | `caddy validate` | Bila aplikasi benar-benar tak terjangkau (502/503/504), Caddy menjawab halaman HTML "Cak Ed sedang dipulihkan" dengan tipe `text/html`, bukan respons kosong. Berlaku untuk semua host (`app`, `admin`, `driver`, `merchant`, dan domain utama) lewat satu potongan konfigurasi bersama. |
+
+Limitation: penyebab tepat status *unhealthy* di VPS belum diketahui; perlu output `/health/ready` dari container `app` untuk melihat pemeriksaan mana yang gagal (perintah ada di laporan sesi). Perubahan ini hanya konfigurasi Caddy, tanpa perubahan kode aplikasi.

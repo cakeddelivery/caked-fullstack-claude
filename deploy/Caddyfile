@@ -6,22 +6,39 @@
 	acme_ca https://acme-v02.api.letsencrypt.org/directory
 }
 
-# Caddy obtains and renews the HTTPS certificate automatically for {$DOMAIN}.
-# For a local trial use DOMAIN=:80 (plain HTTP, no certificate).
-{$DOMAIN} {
+# Shared by every host that fronts the app. The active health check uses /health/live (the process is up), NOT
+# /health/ready: ready also reports degraded background work (failed notifications, a late daily close, low disk),
+# and treating any of those as "down" turned a side problem into a blank website for everyone.
+(app_proxy) {
 	encode zstd gzip
 	# Photos are uploaded as compressed data URLs (a few MB at most).
 	request_body {
 		max_size 8MB
 	}
 	reverse_proxy app:3000 {
-		health_uri /health/ready
+		health_uri /health/live
 		health_interval 30s
 	}
 	log {
 		output stdout
 		format json
 	}
+	# When the app really is unreachable, say so in a readable page instead of an empty response
+	# (an empty 503 shows up as a blank screen or a downloaded file on phones).
+	handle_errors {
+		@unavailable expression {http.error.status_code} in [502, 503, 504]
+		handle @unavailable {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control "no-store"
+			respond `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cak Ed sedang dipulihkan</title></head><body style="font-family:system-ui,sans-serif;margin:0;display:grid;min-height:100vh;place-items:center;background:#faf8ff;color:#262237"><main style="max-width:26rem;padding:1.5rem;text-align:center"><h1 style="color:#6834a6">Cak Ed sedang dipulihkan</h1><p>Layanan belum dapat dijangkau. Coba muat ulang dalam beberapa menit.</p></main></body></html>` 503
+		}
+	}
+}
+
+# Caddy obtains and renews the HTTPS certificate automatically for {$DOMAIN}.
+# For a local trial use DOMAIN=:80 (plain HTTP, no certificate).
+{$DOMAIN} {
+	import app_proxy
 }
 
 # Tahap 5 subdomain rollout: Admin/Driver/Merchant each get their own host, reverse-proxied to the
@@ -30,48 +47,15 @@
 # (docker-compose.prod.yml) until its real DNS record and *_ORIGIN env var are set, exactly like
 # {$COMPANY_DOMAIN} above — safe to deploy before the Owner has created the new DNS records.
 {$ADMIN_DOMAIN} {
-	encode zstd gzip
-	request_body {
-		max_size 8MB
-	}
-	reverse_proxy app:3000 {
-		health_uri /health/ready
-		health_interval 30s
-	}
-	log {
-		output stdout
-		format json
-	}
+	import app_proxy
 }
 
 {$DRIVER_DOMAIN} {
-	encode zstd gzip
-	request_body {
-		max_size 8MB
-	}
-	reverse_proxy app:3000 {
-		health_uri /health/ready
-		health_interval 30s
-	}
-	log {
-		output stdout
-		format json
-	}
+	import app_proxy
 }
 
 {$MERCHANT_DOMAIN} {
-	encode zstd gzip
-	request_body {
-		max_size 8MB
-	}
-	reverse_proxy app:3000 {
-		health_uri /health/ready
-		health_interval 30s
-	}
-	log {
-		output stdout
-		format json
-	}
+	import app_proxy
 }
 
 # Public company-profile site: pure static files, served directly by Caddy with zero
