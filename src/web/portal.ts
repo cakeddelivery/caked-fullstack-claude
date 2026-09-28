@@ -1,5 +1,5 @@
-import { get, post, type ApiError } from './ui/api.js';
-import { badge, button, capitalizeWords, card, confirmDialog, errorState, keyValues, progressBar, skeleton, toast, withBusy } from './ui/components.js';
+import { get, post, type ApiError, type PageInfo } from './ui/api.js';
+import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
@@ -235,6 +235,62 @@ function shareLocation(target: HTMLButtonElement, onDone: () => void): void {
   }));
 }
 
+// ---- Order history, reached from this invoice link (the link itself proves whose history it is) -------------------
+
+type HistoryRow = { id: string; order_code: string; status: string; created_at: string; payment_method: string; total_amount: number; region_name: string | null };
+type HistoryDetail = {
+  order_code: string; status: string; created_at: string; completed_at: string | null; region_name: string | null; item_description: string | null; driver_name: string | null; merchant_name: string | null;
+  payment: { method: string; status: string }; invoice: { number: string; status: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null; events: { status: string | null; occurred_at: string }[];
+};
+let historyCurrentId = '';
+let historyCursor: string | null = null;
+let historyLoaded = false;
+const historyList = h('div', { class: 'ce-list' });
+const historyMore = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadHistory(true)); } });
+historyMore.hidden = true;
+const historyBody = h('div', { class: 'ce-stack', hidden: true }, historyList, historyMore);
+
+function openHistoryOrder(row: HistoryRow): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  openDialog({ title: 'Pesanan ' + row.order_code, body, variant: 'drawer' });
+  void get<HistoryDetail>(api('/history/' + encodeURIComponent(row.id)), { anonymous: true }).then(({ data }) => {
+    mount(body,
+      h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[data.status] ?? data.status, statusTone(data.status), STATUS_ICON[data.status] ?? 'package')),
+      keyValues([
+        ['Tanggal', dateTime(data.created_at)], ['Wilayah', data.region_name ?? '—'], ['Barang', data.item_description ?? '—'], ['Merchant', data.merchant_name ?? '—'], ['Driver', data.driver_name ?? '—'],
+        ['Pembayaran', (PAYMENT_LABEL[data.payment.method] ?? data.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[data.payment.status] ?? data.payment.status)],
+      ]),
+      data.cancellation ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (data.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(data.cancellation.fee) + '.' : '')) : null,
+      data.invoice ? invoiceTable(data.invoice.lines, data.invoice.total_amount) : null,
+      data.events.length ? h('ol', { class: 'ce-list' }, data.events.map((event) => h('li', { class: 'ce-list-item' }, h('span', null, STATUS_LABEL[event.status ?? ''] ?? event.status ?? '—'), h('small', null, dateTime(event.occurred_at))))) : null);
+  }, (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Pesanan tidak dapat dimuat.')));
+}
+
+async function loadHistory(append: boolean): Promise<void> {
+  if (!append) mount(historyList, skeleton(2));
+  try {
+    const { data, page } = await get<{ current_order_id: string; orders: HistoryRow[] }>(api('/history?limit=10' + (append && historyCursor ? '&cursor=' + encodeURIComponent(historyCursor) : '')), { anonymous: true });
+    if (!append) mount(historyList);
+    historyCurrentId = data.current_order_id;
+    if (!data.orders.length && !append) historyList.append(emptyState('package', 'Belum ada pesanan', 'Pesanan Anda akan tampil di sini.'));
+    for (const row of data.orders) {
+      historyList.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openHistoryOrder(row), onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openHistoryOrder(row); } } },
+        h('div', null,
+          h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package')),
+          h('small', null, dateTime(row.created_at) + (row.region_name ? ' · ' + row.region_name : '') + (row.id === historyCurrentId ? ' · pesanan ini' : ''))),
+        h('strong', { class: 'ce-money' }, rupiah(row.total_amount))));
+    }
+    const info: PageInfo | null = page;
+    historyCursor = info?.next_cursor ?? null;
+    historyMore.hidden = !info?.has_more || !historyCursor;
+  } catch (error) { mount(historyList, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void loadHistory(false); })); }
+}
+
+/** Kept as one persistent element so the 30-second refresh of the invoice does not close or reset an open history. */
+const historyCard = h('div', { class: 'ce-stack' },
+  button('Lihat riwayat pesanan saya', { icon: 'history', full: true, onClick: () => { historyBody.hidden = !historyBody.hidden; if (!historyLoaded) { historyLoaded = true; void loadHistory(false); } } }),
+  historyBody);
+
 function render(view: View): void {
   const invoice = view.invoice;
   const cancelled = view.status === 'CANCELLED';
@@ -262,7 +318,7 @@ function render(view: View): void {
     rewardCard(view),
     ratingCard(view),
     merchantRatingCard(view),
-    h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/riwayat' }, 'Lihat Riwayat Pesanan Saya'),
+    historyCard,
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);
   if (!TERMINAL.includes(view.status)) timer = window.setInterval(() => { void load(true); }, 30_000);

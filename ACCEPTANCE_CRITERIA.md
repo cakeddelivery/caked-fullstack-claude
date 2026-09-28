@@ -1471,3 +1471,20 @@ Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (l
 Limitation: bila Google belum dikonfigurasi dan email login belum aktif, halaman login portal tidak punya jalur OTP lagi (hanya kata sandi yang sudah diatur); hidupkan kembali dengan `WHATSAPP_OTP_ENABLED=true`.
 
 Tambahan batch 25: daftar Merchant di marketplace kini diurutkan dan dibatasi di SQL (Rating Tertinggi, Baru Buka, atau abjad) alih-alih mengambil 100 baris acak lalu mengurutkannya di JS, sehingga Merchant tidak lagi tersembunyi dan pengurutan tetap benar saat lebih dari 100 Merchant terbuka. Dua tes yang gagal karena data uji menumpuk kini mencari secara tepat (nama Merchant, dan nomor WhatsApp lengkap).
+
+### Riwayat pesanan Customer lewat link invoice (batch 26) — 28 Sep 2026
+
+Keputusan Owner: karena OTP WhatsApp dibekukan, Customer melihat riwayat pesanannya dari link invoice yang dikirim ke nomornya; link invoice lama yang masih berlaku ikut bisa membuka riwayat.
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| Riwayat hanya milik pemilik link | **PASS** | 2026-09-28 | Vitest + live browser check | `GET /public/orders/:token/history` dan `/history/:order_id`. Semua data diambil menurut pelanggan yang memiliki pesanan pada link itu, tidak pernah menurut nomor yang diketik. Diuji di `tests/portal-history.test.ts`: link pelanggan A menampilkan hanya pesanan A (terbaru dulu) dan tidak pernah pesanan pelanggan B; membuka pesanan pelanggan lain lewat link A menjawab 404; link tak dikenal atau dicabut 404, bentuk link salah 400. Link lama dan link terbaru dari pelanggan yang sama sama-sama membuka seluruh riwayat. |
+| Data seminimal mungkin | **PASS** | 2026-09-28 | Vitest | Daftar hanya memuat kode, status, tanggal, total, metode bayar, dan wilayah; tidak ada alamat jalan, nama, atau nomor WhatsApp. Rincian pesanan lain memuat tagihan, status, dan riwayat status, tanpa alamat, tanpa nomor driver, dan tanpa tombol aksi (rating, klaim, bukti transfer tetap hanya untuk pesanan pada link itu). |
+| Perlindungan penyalahgunaan | **PASS** | 2026-09-28 | Vitest | Batas laju 20 permintaan per menit per alamat untuk kedua endpoint di atas batas global; halaman bercursor (maksimal 50 per permintaan, bawaan 20); setiap pembukaan riwayat pertama dan setiap pembukaan rincian pesanan dicatat di audit (`portal.history.viewed`, `portal.history.order_viewed`). |
+| Tampilan | **PASS** | 2026-09-28 | live browser check | Halaman invoice punya tombol "Lihat riwayat pesanan saya" (menggantikan tautan ke halaman OTP) yang membuka daftar dengan "Muat berikutnya"; menekan satu baris membuka rincian di panel samping. Bagian ini dibuat persisten agar penyegaran otomatis invoice tiap 30 detik tidak menutupnya. Halaman Riwayat Order lama menjelaskan cara memakainya. |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (lihat ringkasan hasil di laporan sesi); `npm run typecheck`, `npm run lint`, `npm run build` bersih. Tidak ada migrasi.
+
+**Keputusan yang saya ambil sendiri (mohon ditinjau):** (a) alamat jalan tidak ditampilkan di riwayat, sengaja lebih ketat daripada invoice, supaya link yang diteruskan ke orang lain membuka sesedikit mungkin; (b) satu link tetap membuka seluruh riwayat pelanggannya, jadi siapa pun yang memegang link itu melihat riwayat tersebut (batasannya: tanpa alamat, jumlah per halaman, dan audit); (c) masa berlaku link tidak diubah, link yang sudah kedaluwarsa atau dicabut tidak bisa membuka riwayat.
+
+Limitation: keamanannya bertumpu pada kerahasiaan link invoice (43 karakter acak) yang hanya dikirim ke nomor pelanggan; bila link bocor, riwayatnya ikut terlihat. Untuk bukti kepemilikan nomor yang lebih kuat, aktifkan kembali OTP WhatsApp setelah penyedia stabil.

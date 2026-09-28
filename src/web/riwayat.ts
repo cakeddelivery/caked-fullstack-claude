@@ -31,7 +31,7 @@ function showFrozen(): void {
     h('section', { class: 'ce-auth-card' },
       brandHeader('RIWAYAT ORDER CAK ED', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'),
       h('div', { class: 'ce-auth-body' },
-        h('p', { class: 'ce-muted' }, 'Untuk melihat pesanan Anda, buka link invoice yang dikirim admin atau driver, atau hubungi Cak Ed.'),
+        h('p', { class: 'ce-muted' }, 'Untuk melihat pesanan Anda, buka link invoice yang dikirim admin atau driver, lalu tekan Lihat riwayat pesanan saya di bagian bawah invoice. Atau hubungi Cak Ed.'),
         h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/' }, 'Kembali ke Marketplace'),
         company ? h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: company }, 'Hubungi Cak Ed') : null))));
 }

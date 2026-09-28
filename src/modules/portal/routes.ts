@@ -16,6 +16,17 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
 
   app.get('/api/v1/public/orders/:token', limit, async (request) => envelope(request, await service.view(token.parse(request.params).token)));
+  // Order history reached from an invoice link: scoped to that link's customer, with its own tighter limit.
+  const historyLimit = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
+  const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), cursor: z.string().max(400).optional() }).strict();
+  app.get('/api/v1/public/orders/:token/history', historyLimit, async (request) => {
+    const result = await service.history(token.parse(request.params).token, historyQuery.parse(request.query), request.id);
+    return { data: { current_order_id: result.current_order_id, orders: result.orders }, meta: { request_id: request.id, page: result.page } };
+  });
+  app.get('/api/v1/public/orders/:token/history/:order_id', historyLimit, async (request) => {
+    const params = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/), order_id: z.string().uuid() }).parse(request.params);
+    return envelope(request, await service.historyOrder(params.token, params.order_id, request.id));
+  });
   app.get('/api/v1/public/orders/:token/payment-proof', limit, async (request, reply) => {
     const file = await service.paymentProof(token.parse(request.params).token);
     return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);

@@ -1,10 +1,11 @@
-import { and, avg, count, eq, gt, isNull } from 'drizzle-orm';
+import { and, avg, count, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { drivers, driverVehicles, fileAssets, invoiceItems, invoices, merchantBranches, merchants, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
+import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import { hashToken } from '../../shared/security.js';
 import { TERMINAL } from '../orders/service.js';
 import { claimReward, customerRewardSummary } from '../rewards/service.js';
@@ -24,7 +25,58 @@ export function createPortalService(db: Database, config: Config, storage: FileS
     return row.order;
   }
 
+  const notFound = () => new AppError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
+
   return {
+    /**
+     * The customer's own order history, opened from any valid invoice link (Owner decision, 28 Sep 2026: the WhatsApp
+     * OTP login is frozen, and the invoice link, which only the customer's own number ever received, is the proof).
+     * Everything is scoped to the customer that the link's order belongs to; the list carries no street addresses,
+     * so a link that was forwarded reveals as little as possible. Old links that still work also work here.
+     */
+    async history(token: string, query: { limit: number; cursor?: string | undefined }, requestId: string) {
+      const base = await resolve(token);
+      const cursor = decodeCursor(query.cursor);
+      // The cursor carries milliseconds while the column holds microseconds, so both sides are compared at millisecond precision.
+      const createdMs = sql`date_trunc('milliseconds', ${orders.createdAt})`;
+      const rows = await db.select({ id: orders.id, code: orders.orderCode, status: orders.status, createdAt: orders.createdAt, total: orders.totalAmount, fee: orders.cancellationFeeAmount, method: orders.paymentMethod, destination: orders.destinationSnapshot }).from(orders)
+        .where(and(eq(orders.customerId, base.customerId), isNull(orders.deletedAt),
+          cursor ? or(sql`${createdMs} < ${cursor.t}::timestamptz`, and(sql`${createdMs} = ${cursor.t}::timestamptz`, lt(orders.id, cursor.id))) : undefined))
+        .orderBy(desc(createdMs), desc(orders.id)).limit(query.limit + 1);
+      const page = pageOf(rows, query.limit, (row) => ({ t: row.createdAt.toISOString(), id: row.id }));
+      if (!cursor) await writeAudit(db, { correlationId: requestId, actorId: null, action: 'portal.history.viewed', entityType: 'customer', entityId: base.customerId, metadata: { via_order_id: base.id } });
+      return {
+        current_order_id: base.id,
+        orders: page.data.map((row) => ({
+          id: row.id, order_code: row.code, status: row.status, created_at: row.createdAt, payment_method: row.method,
+          total_amount: row.status === 'CANCELLED' ? row.fee : row.total, region_name: (row.destination as { region_name?: string | null } | null)?.region_name ?? null,
+        })),
+        page: page.page,
+      };
+    },
+
+    /** One of the same customer's orders, in a reduced form (no street addresses, no driver phone number, no actions). An order of anyone else is simply not found. */
+    async historyOrder(token: string, orderId: string, requestId: string) {
+      const base = await resolve(token);
+      const [order] = await db.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.customerId, base.customerId), isNull(orders.deletedAt)));
+      if (!order) throw notFound();
+      const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
+      const lines = invoice ? await db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
+      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
+      const [payment] = await db.select({ status: payments.status, method: payments.method }).from(payments).where(eq(payments.orderId, order.id));
+      const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
+      const [merchant] = order.merchantBranchId ? await db.select({ name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId)) : [];
+      const destination = order.destinationSnapshot as { region_name?: string | null } | null;
+      await writeAudit(db, { correlationId: requestId, actorId: null, action: 'portal.history.order_viewed', entityType: 'order', entityId: order.id, metadata: { via_order_id: base.id } });
+      return {
+        order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, region_name: destination?.region_name ?? null, item_description: order.itemDescription,
+        driver_name: driver?.name ?? null, merchant_name: merchant?.name ?? null,
+        payment: payment ? { method: payment.method, status: payment.status } : { method: order.paymentMethod, status: order.paymentStatus },
+        invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
+        cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null, events,
+      };
+    },
+
     async view(token: string) {
       const order = await resolve(token);
       const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
