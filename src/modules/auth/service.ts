@@ -25,6 +25,12 @@ export type Principal = { sessionId: string; deviceId: string; userId: string | 
 export const audit = (tx: Transaction, requestId: string, action: string, entityType: string, entityId: string | null, actorId: string | null, afterData: unknown = null, beforeData: unknown = null) => tx.insert(auditLogs).values({ actorType: actorId ? 'USER' : 'ANONYMOUS', actorId, source: 'human', action, entityType, entityId, correlationId: requestId, afterData, beforeData });
 const unauthorized = () => new AppError(401, 'UNAUTHENTICATED', 'Sesi tidak valid atau telah berakhir.');
 const invalidOtp = () => new AppError(422, 'OTP_INVALID', 'Kode verifikasi tidak valid atau telah berakhir.');
+/** A portal host only accepts its own roles. Customers (no portal role) are never affected; `allowed` null means no restriction. */
+function assertPortalAccess(roles: readonly { role: string }[], allowed: readonly string[] | null | undefined): void {
+  if (!allowed) return;
+  const own = roles.filter((grant) => PORTAL_ROLES.includes(grant.role));
+  if (own.length && !own.some((grant) => allowed.includes(grant.role))) throw new AppError(403, 'PORTAL_NOT_ALLOWED', 'Akun ini tidak dapat masuk di portal ini. Gunakan portal yang sesuai dengan peran Anda.');
+}
 const staffOtpDisabled = () => new AppError(403, 'STAFF_OTP_DISABLED', 'Driver dan Admin masuk memakai akun Google.');
 /** Escalating lockout: repeated OTP requests for the same phone/email within an hour wait longer each tier, so a slow multi-IP brute force still gets throttled per identity (per-IP limit alone cannot catch that). */
 const OTP_COOLDOWN_TIERS: [minCount: number, ms: number][] = [[6, 30 * 60_000], [3, 5 * 60_000], [0, 60_000]];
@@ -110,7 +116,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       await db.transaction(async tx => { await tx.update(emailOtpChallenges).set({ deliveryStatus: 'SENT' }).where(eq(emailOtpChallenges.id, id)); await audit(tx, requestId, 'email_otp.sent', 'email_otp_challenge', id, user.id, { status: 'SENT' }); });
       return { challenge_id: id, expires_at: expiresAt };
     },
-    async verifyEmailOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string) {
+    async verifyEmailOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, allowedRoles?: readonly string[] | null) {
       if (!staffOtpAllowed(config)) throw staffOtpDisabled();
       const result = await db.transaction(async tx => {
         const [challenge] = await tx.select().from(emailOtpChallenges).where(eq(emailOtpChallenges.id, id)).for('update');
@@ -121,8 +127,10 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         if (!valid) { await audit(tx, requestId, 'email_otp.rejected', 'email_otp_challenge', id, null, { attempts }); return { error: invalidOtp() }; }
         const [user] = await tx.select().from(users).where(and(eq(users.email, challenge.email), isNull(users.deletedAt))).for('update');
         if (!user || user.status !== 'ACTIVE') { if (user) await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
+        const userGrants = await grants(user.id);
+        assertPortalAccess(userGrants, allowedRoles);
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
-        const staff = (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role));
+        const staff = userGrants.some((grant) => STAFF_ROLES.includes(grant.role));
         const { session, refresh } = await createSession(tx, { userId: user.id, customerId: null }, device, requestId, staff ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
         await audit(tx, requestId, 'email_otp.verified', 'email_otp_challenge', id, user.id);
         return { data: { user_id: user.id, customer_id: null, guest: false as const, session }, refresh };
@@ -130,7 +138,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (result.error) throw result.error;
       return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
-    async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string) {
+    async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null) {
       const result = await db.transaction(async tx => {
         const [challenge] = await tx.select().from(otpChallenges).where(eq(otpChallenges.id, id)).for('update');
         if (!challenge || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
@@ -146,6 +154,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         if (user && user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
         // Customer phone OTP stays open; a phone that belongs to a Driver/Admin account must use Google instead.
         if (user && !staffOtpAllowed(config) && (await grants(user.id)).some((grant) => PORTAL_ROLES.includes(grant.role))) return { error: staffOtpDisabled() };
+        if (user) assertPortalAccess(await grants(user.id), allowedRoles);
         if (!user) {
           [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: challenge.whatsappNumber }).returning();
           if (customer) {
@@ -178,12 +187,14 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
      * this `userId` by the caller. Never creates an account — the caller is responsible for confirming the identity
      * is already linked. Customers/guests are out of scope: only `users` rows (Owner/Ops/Finance/Driver) sign in here.
      */
-    async loginAsUser(userId: string, device: { name: string; platform: string }, requestId: string) {
+    async loginAsUser(userId: string, device: { name: string; platform: string }, requestId: string, allowedRoles?: readonly string[] | null) {
       const result = await db.transaction(async tx => {
         const [user] = await tx.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt))).for('update');
         if (!user || user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', userId, userId); return { error: unauthorized() }; }
+        const userGrants = await grants(user.id);
+        assertPortalAccess(userGrants, allowedRoles);
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
-        const staff = (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role));
+        const staff = userGrants.some((grant) => STAFF_ROLES.includes(grant.role));
         const { session, refresh } = await createSession(tx, { userId: user.id, customerId: null }, device, requestId, staff ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
         return { data: { user_id: user.id, customer_id: null, guest: false as const, session }, refresh };
       });

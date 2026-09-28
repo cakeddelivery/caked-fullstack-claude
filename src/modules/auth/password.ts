@@ -8,6 +8,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, verifySecret } from '../../shared/security.js';
 import { accessContext } from '../rbac/policy.js';
+import { portalKindOf, signInRoles } from '../../shared/portal-host.js';
 import { clearRefreshCookie, hintCookie, refreshCookie } from './cookies.js';
 import type { createAuthService, Principal } from './service.js';
 
@@ -66,12 +67,12 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
       return { has_password: Boolean(row), username: context.user.email };
     },
 
-    async login(email: string, password: string, device: { name: string; platform: string }, requestId: string) {
+    async login(email: string, password: string, device: { name: string; platform: string }, requestId: string, allowedRoles?: readonly string[] | null) {
       requireEnabled();
       const userId = await authService.findRegisteredUserByEmail(email);
       if (!userId) { await verifySecret(password, DECOY); throw invalidCredentials(); }
       await check(userId, password, requestId);
-      const result = await authService.loginAsUser(userId, device, requestId);
+      const result = await authService.loginAsUser(userId, device, requestId, allowedRoles);
       await writeAudit(db, { correlationId: requestId, actorId: userId, action: 'auth.password.login', entityType: 'user', entityId: userId });
       return result;
     },
@@ -126,7 +127,7 @@ export function registerPasswordRoutes(app: FastifyInstance, service: ReturnType
   app.post('/api/v1/auth/password/login', limit, async (request, reply) => {
     const input = z.object({ email: z.string().trim().toLowerCase().email().max(200), password, device }).strict().parse(request.body);
     try {
-      const { refresh, ...data } = await service.login(input.email, input.password, input.device, request.id);
+      const { refresh, ...data } = await service.login(input.email, input.password, input.device, request.id, signInRoles(config, portalKindOf(config, request.headers.host)));
       if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
       return envelope(request, data);
     } catch (error) {

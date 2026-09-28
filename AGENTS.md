@@ -360,6 +360,7 @@ Every AI action and decision must be auditable as source `AI`, including the act
 - WhatsApp is the primary Customer identity signal.
 - System creates internal `customer_id`.
 - Customer login is optional.
+- Each portal host takes only its own roles: `admin.` Owner/Ops/Finance, `driver.` Driver, `merchant.` Merchant. The customer host (`app.`) serves the marketplace and the public registration forms and offers no portal sign-in (Owner decision, 28 Sep 2026).
 - Driver, Admin (Owner, Ops, Finance) and Merchant sign in with Google, using the email already registered to their account; Google never creates an account. Their OTP sign-in stays switched off behind `STAFF_OTP_LOGIN_ENABLED` and sensitive actions use a fresh Google login. When Google is unavailable, any portal user may sign in with username (registered email) and a password they set themselves; failures lock the account for a while (Owner decisions, 28 Sep 2026).
 - Merchant registration is public and approved by Admin. One login is one Merchant: WhatsApp number, email and outlet name may not belong to any existing account, pending application or outlet, so a Driver registers as a Merchant with different contact data. One NIK registers as a Driver only once.
 - Sessions are long-lived where appropriate.
@@ -583,6 +584,7 @@ Current implementation:
 - 28 Sep 2026 (lanjutan): Merchant ikut masuk dengan Google; form pendaftaran Merchant publik dengan persetujuan Admin (satu login = satu Merchant; WhatsApp, email, dan nama outlet tidak boleh dipakai akun atau outlet lain; Driver boleh mendaftar Merchant dengan data berbeda); NIK driver hanya sekali (yang ditolak boleh mendaftar ulang); kata sandi cadangan (username = email terdaftar) bila Google bermasalah; nama halaman login per portal (Portal Admin/Driver/Merchant Cak Ed). Lihat ACCEPTANCE_CRITERIA.md §21 batch 20.
 - 28 Sep 2026 (lanjutan): kolom wilayah menjadi dropdown bercari "Desa/Kelurahan" dari Master Ongkir (LAMKOT paling atas, daftar menyatu dengan kolom) pada pendaftaran driver dan merchant serta form order (Driver, Order manual Admin, Marketplace, Ed Bike/Send/Car). Lihat ACCEPTANCE_CRITERIA.md §21 batch 21.
 - 28 Sep 2026 (lanjutan): galat `RATE_LIMITED` saat segarkan halaman diperbaiki (berkas statis tidak lagi dihitung dalam batas laju global), daftar cabang Merchant untuk Admin kini berhalaman dan bisa dicari, dan parser AI memilih katalog yang relevan dengan chat; dua kegagalan tes lama tuntas. Lihat ACCEPTANCE_CRITERIA.md §21 batch 22.
+- 28 Sep 2026 (lanjutan): batasan per subdomain — driver./merchant./admin.caked.id masing-masing hanya menyajikan dan menerima masuk perannya sendiri, app.caked.id untuk marketplace serta pendaftaran driver/merchant (`/daftar/driver`, `/daftar/merchant`) dengan tautan ke caked.id, dan caked.id (profil publik) menuju semua pendaftaran; ditambah jaring pengaman halaman kosong. Lihat ACCEPTANCE_CRITERIA.md §21 batch 23.
 
 Next:
 - Acceptance ID Phase 2 individual (lihat ACCEPTANCE_CRITERIA.md bagian Customer/Driver/Admin/dst.) tetap harus dijalankan dan dicatat statusnya satu per satu — dibukanya gate tidak membuat kriteria itu otomatis PASS.

@@ -13,6 +13,7 @@ import { createAuthService } from './modules/auth/service.js';
 import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
+import { portalKindOf, signInRoles } from './shared/portal-host.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
@@ -81,13 +82,14 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // spurious 429s that have nothing to do with the behavior under test.
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
-  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/'];
-  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/favicon.ico', '/marketplace', '/riwayat']);
+  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/'];
+  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk']);
   await app.register(rateLimit, {
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
     allowList: (request) => { const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
   });
-  await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false });
+  // `/` is routed by host below (marketplace on the customer host, the portal app on the portal hosts), so the static plugin must not claim it.
+  await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false, index: false });
   app.addHook('onRequest', async (request, reply) => { reply.header('x-request-id', request.id); if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store'); });
   app.setErrorHandler((error, request, reply) => {
     let status = 500; let code = 'INTERNAL_ERROR'; let message = 'Terjadi kesalahan internal.'; let details: unknown = null;
@@ -154,12 +156,13 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   };
   const result = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+  const allowedRolesFor = (request: FastifyRequest) => signInRoles(config, portalKindOf(config, request.headers.host));
   app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
   app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id))); });
   const secureCookie = config.nodeEnv === 'production';
   app.post('/api/v1/auth/otp/verify', authLimit, async (request, reply) => {
     const input = otpVerifySchema.parse(request.body);
-    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id);
+    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request));
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
     return result(request, data);
   });
@@ -167,7 +170,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   app.post('/api/v1/auth/email-otp/request', authLimit, async (request, reply) => { const input = emailOtpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestEmailOtp(input.email, request.id))); });
   app.post('/api/v1/auth/email-otp/verify', authLimit, async (request, reply) => {
     const input = emailOtpVerifySchema.parse(request.body);
-    const { refresh, ...data } = await service.verifyEmailOtp(input.challenge_id, input.otp, input.device, request.id);
+    const { refresh, ...data } = await service.verifyEmailOtp(input.challenge_id, input.otp, input.device, request.id, allowedRolesFor(request));
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
     return result(request, data);
   });
@@ -266,12 +269,27 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerPortalRoutes(app, resources.db, config, storage);
   registerChatRoutes(app, resources.db, config, authenticate);
   registerPushRoutes(app, resources.db, config, authenticate);
+  // Each host shows only its own face: the customer host (app.) has the marketplace and the registration forms, every
+  // dedicated portal host (admin./driver./merchant.) has only the portal app. A page that belongs to another host is sent there.
+  const isPortalHost = (request: FastifyRequest) => ['admin', 'driver', 'merchant'].includes(portalKindOf(config, request.headers.host));
+  const appOrigin = config.allowedOrigin.replace(/\/+$/, '');
+  app.get('/', async (request, reply) => reply.sendFile(portalKindOf(config, request.headers.host) === 'app' ? 'marketplace.html' : 'index.html'));
   app.get('/portal/:token', async (request, reply) => {
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
-    return reply.sendFile('portal.html');
+    return isPortalHost(request) ? reply.redirect(appOrigin + request.url) : reply.sendFile('portal.html');
   });
-  app.get('/riwayat', async (_request, reply) => reply.sendFile('riwayat.html'));
-  app.get('/marketplace', async (_request, reply) => reply.sendFile('marketplace.html'));
+  app.get('/riwayat', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/riwayat') : reply.sendFile('riwayat.html')));
+  app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : reply.sendFile('marketplace.html')));
+  app.get('/daftar/:kind', async (request, reply) => {
+    const { kind } = z.object({ kind: z.enum(['driver', 'merchant']) }).parse(request.params);
+    return isPortalHost(request) ? reply.redirect(appOrigin + '/daftar/' + kind) : reply.sendFile('index.html');
+  });
+  // Portal sign-in on the customer host exists only while some portal has no host of its own yet (see signInRoles).
+  app.get('/masuk', async (request, reply) => {
+    const kind = portalKindOf(config, request.headers.host);
+    const open = kind === 'other' || (kind === 'app' && (signInRoles(config, kind)?.length ?? 0) > 0);
+    return open ? reply.sendFile('index.html') : reply.redirect('/');
+  });
   app.addHook('onClose', async () => { await resources.client.end({ timeout: 5 }); });
   return app;
 }

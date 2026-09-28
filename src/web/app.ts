@@ -10,7 +10,7 @@ import { discard, list, retry, startAutoFlush, subscribe, type QueuedAction } fr
 import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
 import { renderRegisterMerchant } from './views/register-merchant.js';
-import { portalName } from './ui/portal.js';
+import { portalKind, portalName, registrationRoute } from './ui/portal.js';
 
 document.title = portalName();
 const root = document.getElementById('app');
@@ -29,6 +29,7 @@ const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   STAFF_OTP_DISABLED: 'Driver dan Admin masuk memakai akun Google.',
   GOOGLE_DISABLED: 'Masuk dengan Google belum diaktifkan di server ini.',
   GOOGLE_ALREADY_LINKED: 'Akun Google ini sudah tertaut ke akun Cak Ed lain.',
+  PORTAL_NOT_ALLOWED: 'Akun ini tidak dapat masuk di portal ini. Gunakan portal yang sesuai dengan peran Anda.',
   GOOGLE_MISMATCH: 'Akun Google ini berbeda dari akun Google yang terdaftar untuk akun Cak Ed Anda.',
   INVALID_STATE: 'Tautan masuk Google tidak valid. Coba lagi.',
   STATE_EXPIRED: 'Tautan masuk Google sudah kedaluwarsa. Coba lagi.',
@@ -56,6 +57,10 @@ function showLogin(notice?: string): void {
   window.history.replaceState(null, '', window.location.pathname);
   renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: (kind) => showRegister(kind) });
 }
+
+/** On the customer host the registration pages are entered from the marketplace and lead back to it; elsewhere back means the login page. */
+const backFromRegister = (): void => { if (portalKind() === 'app') window.location.href = '/'; else showLogin(); };
+const backLabelOption = portalKind() === 'app' ? { backLabel: 'Kembali ke Marketplace' } : {};
 
 function showRegister(kind: 'driver' | 'merchant' = 'driver'): void {
   reset();
@@ -101,8 +106,9 @@ function showUnreachable(): void {
 
 /** Reopening the app, or reloading it, restores the session from the refresh cookie instead of asking for a new OTP. */
 async function boot(): Promise<void> {
-  if (window.location.hash.startsWith('#/daftar-merchant')) { renderRegisterMerchant(root!, { onBack: () => showLogin() }); return; }
-  if (window.location.hash.startsWith('#/daftar')) { renderRegister(root!, { onBack: () => showLogin() }); return; }
+  const registering = registrationRoute();
+  if (registering === 'merchant') { renderRegisterMerchant(root!, { onBack: backFromRegister, ...backLabelOption }); return; }
+  if (registering === 'driver') { renderRegister(root!, { onBack: backFromRegister, ...backLabelOption }); return; }
   const googleNotice = googleErrorNotice();
   const stepUpNotice = takeStepUpError();
   showLoading();

@@ -61,6 +61,10 @@ export interface Config {
   /** Every origin CORS accepts: allowedOrigin plus whichever of ADMIN_ORIGIN/DRIVER_ORIGIN/MERCHANT_ORIGIN are set.
    * Defaults to [allowedOrigin] when unset (tests, and any Config built without loadConfig()). */
   corsOrigins?: string[];
+  /** Dedicated portal origins (admin./driver./merchant.). When set, that portal only takes its own roles and the customer host stops offering its login. */
+  adminOrigin?: string;
+  driverOrigin?: string;
+  merchantOrigin?: string;
   /** Base URL for Driver-facing deep links (push notification "#/order/:id"). Falls back to allowedOrigin when unset
    * (tests), matching today's single-domain behavior exactly until DRIVER_ORIGIN (driver.caked.id) is configured. */
   driverBaseUrl?: string;
@@ -132,6 +136,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowedOrigin: value.ALLOWED_ORIGIN,
     corsOrigins: [value.ALLOWED_ORIGIN, value.ADMIN_ORIGIN, value.DRIVER_ORIGIN, value.MERCHANT_ORIGIN].filter((origin): origin is string => Boolean(origin)),
     driverBaseUrl: value.DRIVER_ORIGIN ?? value.ALLOWED_ORIGIN,
+    ...(value.ADMIN_ORIGIN ? { adminOrigin: value.ADMIN_ORIGIN } : {}),
+    ...(value.DRIVER_ORIGIN ? { driverOrigin: value.DRIVER_ORIGIN } : {}),
+    ...(value.MERCHANT_ORIGIN ? { merchantOrigin: value.MERCHANT_ORIGIN } : {}),
     tokenSecret: value.TOKEN_SECRET,
     otpTtlSeconds: value.OTP_TTL_SECONDS,
     sessionTtlSeconds: value.SESSION_TTL_SECONDS,

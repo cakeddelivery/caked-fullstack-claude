@@ -10,6 +10,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { openValue, sealValue } from '../../shared/security.js';
 import { accessContext } from '../rbac/policy.js';
+import { originForPortal, PORTAL_ROLE_CODES, portalKindOf, signInRoles } from '../../shared/portal-host.js';
 import { passwordEnabled } from './password.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, refreshCookie } from './cookies.js';
 import type { createAuthService, Principal } from './service.js';
@@ -109,7 +110,7 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
     },
 
     /** Handles Google's redirect back. `link` upserts the identity; `login` issues a session for an already-linked account, or fails clearly without creating one. */
-    async callback(code: string, rawState: string, requestId: string, origin?: string) {
+    async callback(code: string, rawState: string, requestId: string, origin?: string, allowedRoles?: readonly string[] | null) {
       const cfg = requireEnabled(origin);
       const state = readState(config, rawState);
       let identity;
@@ -147,7 +148,7 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
         await linkByEmail(registered, identity, requestId);
         userId = registered;
       }
-      const result = await authService.loginAsUser(userId, { name: 'Google sign-in', platform: 'web' }, requestId);
+      const result = await authService.loginAsUser(userId, { name: 'Google sign-in', platform: 'web' }, requestId, allowedRoles);
       return { outcome: 'login' as const, result };
     },
 
@@ -176,9 +177,17 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
     const host = (request.headers.host ?? '').toLowerCase();
     return portalOrigins.find((origin) => new URL(origin).host.toLowerCase() === host);
   };
+  const portalInfo = (request: FastifyRequest) => {
+    const kind = portalKindOf(config, request.headers.host);
+    return {
+      kind, sign_in_roles: signInRoles(config, kind) ?? PORTAL_ROLE_CODES,
+      app_origin: originForPortal(config, 'app') ?? null, admin_origin: originForPortal(config, 'admin') ?? null,
+      driver_origin: originForPortal(config, 'driver') ?? null, merchant_origin: originForPortal(config, 'merchant') ?? null,
+    };
+  };
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
 
-  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config) }));
+  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config), portal: portalInfo(request) }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (request, reply) => reply.redirect(service.loginStart(originOf(request)).url));
 
@@ -197,7 +206,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
     const isStepUp = service.peekPurpose(q.state) === 'stepup';
     if (q.error || !q.code) return reply.redirect(isStepUp ? '/?stepup_error=google_denied' : '/login?error=google_denied');
     try {
-      const outcome = await service.callback(q.code, q.state, request.id, originOf(request));
+      const outcome = await service.callback(q.code, q.state, request.id, originOf(request), signInRoles(config, portalKindOf(config, request.headers.host)));
       if (outcome.outcome === 'stepup') return reply.redirect('/' + outcome.returnTo);
       if (outcome.outcome === 'linked') return reply.redirect('/');
       const { refresh } = outcome.result;

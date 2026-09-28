@@ -156,6 +156,20 @@ Keputusan Owner 28 Sep 2026: Driver, Admin (Owner/Ops/Finance), dan Merchant mas
    Email diisi lewat Profil akun itu sendiri (Pengaturan → Email Login) atau, untuk yang sudah tidak bisa masuk, oleh Owner lewat database.
 8. **Kata sandi cadangan:** tiap pengguna mengatur kata sandinya sendiri setelah masuk dengan Google (Profil → Pengaturan → Kata Sandi). Yang belum mengaturnya tidak bisa memakai jalur ini saat Google mati, jadi minta Owner dan Admin mengaturnya lebih dulu.
 
+## 5g-2. Pembagian subdomain (keputusan Owner 28 Sep 2026)
+
+| Alamat | Isi | Siapa yang bisa masuk |
+|---|---|---|
+| `caked.id` | Profil perusahaan publik (statis, dilayani Caddy langsung) dengan tombol ke semua pendaftaran | tidak ada login |
+| `app.caked.id` | Marketplace, riwayat pesanan, invoice, dan formulir pendaftaran `/daftar/driver` serta `/daftar/merchant` | Customer (OTP WhatsApp, opsional); tanpa login portal |
+| `driver.caked.id` | Portal Driver Cak Ed | hanya Driver |
+| `merchant.caked.id` | Portal Merchant Cak Ed | hanya Merchant |
+| `admin.caked.id` | Portal Admin Cak Ed | Owner, Ops, Finance |
+
+Syarat agar pembatasan berlaku: isi `ADMIN_DOMAIN` + `ADMIN_ORIGIN`, `DRIVER_DOMAIN` + `DRIVER_ORIGIN`, dan `MERCHANT_DOMAIN` + `MERCHANT_ORIGIN` di `.env.production` (dan buat DNS-nya di Cloudflare). **Portal yang host-nya belum diatur tetap boleh masuk lewat `app.caked.id/masuk`**, jadi peluncuran bertahap tidak mengunci siapa pun; setelah semua host diatur, `/masuk` di app.caked.id ditutup otomatis.
+
+Catatan: driver yang sudah memasang aplikasi dari `app.caked.id` akan melihat marketplace. Minta mereka membuka `driver.caked.id` lalu memasang ulang (Tambahkan ke Layar Utama).
+
 ## 5h. WhatsApp API resmi (Meta Cloud API) sebagai provider notifikasi kedua
 
 Ini murni kanal **notifikasi** (invoice pelanggan, hasil top-up, klaim TF, perubahan profil driver) — bukan untuk login (itu sudah lewat Email/Google). Dipilih langsung di **Pengaturan → WhatsApp**, tidak perlu ganti kode maupun `.env`; Fonnte tetap jalan sampai Anda sendiri memilih provider lain di layar itu.

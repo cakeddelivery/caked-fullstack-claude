@@ -310,7 +310,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (digits.length < 4) return [];
       const needle = digits.startsWith('0') ? '62' + digits.slice(1) : digits;
       const rows = await db.select({ id: customers.id, name: customers.name, whatsapp: customers.whatsappNumber }).from(customers)
-        .where(and(isNull(customers.deletedAt), sql`${customers.whatsappNumber} like ${'%' + needle + '%'}`)).orderBy(customers.whatsappNumber).limit(5);
+        .where(and(isNull(customers.deletedAt), sql`${customers.whatsappNumber} like ${'%' + needle + '%'}`))
+        // Numbers that start with what was typed come first, then the most recently created customers, so a short digit fragment still surfaces the likely match.
+        .orderBy(sql`(${customers.whatsappNumber} like ${'+' + needle + '%'}) desc`, desc(customers.createdAt)).limit(5);
       const result = [];
       for (const row of rows) {
         const [lastOrder] = await db.select({ destination: orders.destinationSnapshot }).from(orders).where(eq(orders.customerId, row.id)).orderBy(desc(orders.createdAt)).limit(1);

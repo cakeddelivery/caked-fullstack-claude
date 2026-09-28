@@ -542,12 +542,13 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     },
 
     // ---- Public: currently displayable banners on the Marketplace home, no auth ------------------------------
+    /** Newest approved banners first: a banner Admin just approved must be visible right away, not queue behind older ones once more than 20 are live. */
     async listPublicBanners() {
       const now = new Date();
       const rows = await db.select({ submission: merchantBannerSubmissions, merchant: merchants }).from(merchantBannerSubmissions)
         .innerJoin(merchants, eq(merchants.id, merchantBannerSubmissions.merchantId))
         .where(and(eq(merchantBannerSubmissions.status, 'APPROVED'), lte(merchantBannerSubmissions.startsAt, now), gt(merchantBannerSubmissions.endsAt, now)))
-        .orderBy(asc(merchantBannerSubmissions.startsAt)).limit(20);
+        .orderBy(desc(merchantBannerSubmissions.startsAt)).limit(20);
       return rows.map((row) => ({
         id: row.submission.id, image_url: '/api/v1/public/marketplace/banners/' + row.submission.id + '/image',
         merchant: { id: row.merchant.id, name: row.merchant.name, slug: row.merchant.slug, merchant_type: row.merchant.merchantType, area_id: row.merchant.areaId },

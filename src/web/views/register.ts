@@ -5,6 +5,7 @@ import { compressImage } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
 import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import { brandHeader } from './login.js';
+import { portalLinkButton } from './portal-link.js';
 
 export type PhotoField = Field & { input: HTMLInputElement };
 
@@ -44,7 +45,7 @@ function consentField(): Field & { input: HTMLInputElement } {
   return { root, input, name: 'consent', value: () => (input.checked ? 'true' : ''), setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
 }
 
-export function renderRegister(root: HTMLElement, options: { onBack: () => void }): void {
+export function renderRegister(root: HTMLElement, options: { onBack: () => void; backLabel?: string }): void {
   const idempotencyKey = crypto.randomUUID();
 
   const text = {
@@ -134,8 +135,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk dengan akun Google yang sama dengan email yang Anda daftarkan.')),
-          button('Kembali ke halaman masuk', { variant: 'primary', full: true, onClick: options.onBack })))));
+          card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk ke Portal Driver Cak Ed dengan akun Google yang sama dengan email yang Anda daftarkan.')),
+          portalLinkButton('driver'), button(options.backLabel ?? 'Kembali ke halaman masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
       if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }
       else toast(error.message, 'error');
@@ -145,6 +146,6 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
       brandHeader('DAFTAR MITRA DRIVER', 'Isi data dan unggah dokumen. Data Anda hanya dipakai untuk verifikasi mitra.'),
-      h('div', { class: 'ce-auth-body' }, form, button('Sudah punya akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
+      h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah punya akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
     h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Dokumen disimpan privat dan hanya dilihat admin yang berwenang.')));
 }

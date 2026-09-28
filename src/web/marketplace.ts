@@ -5,6 +5,7 @@ import { icon } from './ui/icons.js';
 import { compressImage } from './ui/files.js';
 import { rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
+import { companyUrl } from './ui/portal.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number } };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
@@ -105,7 +106,19 @@ async function showBeranda(): Promise<void> {
     h('h1', { class: 'ce-page-title' }, 'Mau pesan apa hari ini?'),
     serviceGrid(),
     bannerStrip(),
-    topRatedSection()));
+    topRatedSection(),
+    joinSection()));
+}
+
+/** Where a visitor goes to learn about Cak Ed or to become a partner; registration is public, the portals themselves live on their own hosts. */
+function joinSection(): HTMLElement {
+  const company = companyUrl();
+  return card('Bergabung bersama Cak Ed', h('div', { class: 'ce-stack' },
+    h('p', { class: 'ce-muted' }, 'Punya kendaraan atau usaha? Daftar sebagai mitra Cak Ed.'),
+    h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/daftar/driver' }, 'Daftar Mitra Driver'),
+    h('a', { class: 'ce-btn ce-btn-full', href: '/daftar/merchant' }, 'Daftar Merchant'),
+    h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/riwayat' }, 'Riwayat Pesanan'),
+    company ? h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: company }, 'Tentang Cak Ed') : null));
 }
 
 // ---- Browse: merchant list -----------------------------------------------------------------
@@ -136,7 +149,9 @@ async function showBrowse(initialType: 'FOOD' | 'SHOP' = 'FOOD'): Promise<void> 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
 
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed', () => { void showBeranda(); }), search.root, tabs, shortcuts, list));
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed', () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
+if (window.location.hash.startsWith('#/daftar')) window.location.replace(window.location.hash.startsWith('#/daftar-merchant') ? '/daftar/merchant' : '/daftar/driver');
+else void showBeranda(); }), search.root, tabs, shortcuts, list));
   drawTabs();
   drawShortcuts();
   void load();

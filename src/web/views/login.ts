@@ -2,7 +2,7 @@ import { credentials, get, post, type ApiError } from '../ui/api.js';
 import { button, field, showIssues, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
-import { portalName, registrationKinds } from '../ui/portal.js';
+import { portalKind, portalName, registrationKinds } from '../ui/portal.js';
 
 type AuthResult = { guest: boolean; session: { access_token: string; expires_at: string } };
 type OtpChallenge = { challenge_id: string; expires_at: string };
@@ -130,6 +130,8 @@ function passwordFlow(notice: HTMLElement, onLoggedIn: () => Promise<void>) {
 }
 
 export function renderLogin(root: HTMLElement, options: { notice?: string; onLoggedIn: () => Promise<void>; onRegister: (kind: RegisterKind) => void }): void {
+  // Registration lives on the customer host; from a portal host (or the customer host itself) it is a normal page link.
+  const goRegister = (kind: RegisterKind) => { if (portalKind() === 'generic') options.onRegister(kind); else window.location.href = '/daftar/' + kind; };
   const notice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: !options.notice }, options.notice ?? '');
 
   const emailFlow = otpFlow('email', notice, options.onLoggedIn);
@@ -184,7 +186,7 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
         h(
           'div', { class: 'ce-auth-body' },
           notice, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm, googleBlock, passwordBlock,
-          kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => options.onRegister(kind) }))) : null,
+          kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => goRegister(kind) }))) : null,
         ),
       ),
       otpNote, googleNote,

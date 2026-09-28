@@ -1,22 +1,37 @@
-export type PortalKind = 'admin' | 'driver' | 'merchant' | 'generic';
+export type PortalKind = 'admin' | 'driver' | 'merchant' | 'app' | 'generic';
 
 const NAMES: Record<PortalKind, string> = {
   admin: 'Portal Admin Cak Ed',
   driver: 'Portal Driver Cak Ed',
   merchant: 'Portal Merchant Cak Ed',
+  app: 'Portal Mitra Cak Ed',
   generic: 'Portal Mitra Cak Ed',
 };
 
-/** Which portal this page is: decided by the subdomain (admin./driver./merchant.caked.id); any other host shows the shared name. */
+/** Which host this page is on: admin./driver./merchant. are the portals, app. is the customer side (marketplace and registration), anything else (localhost) is a development host. */
 export function portalKind(): PortalKind {
   const first = window.location.hostname.toLowerCase().split('.')[0];
-  return first === 'admin' || first === 'driver' || first === 'merchant' ? first : 'generic';
+  return first === 'admin' || first === 'driver' || first === 'merchant' || first === 'app' ? first : 'generic';
 }
 
 export const portalName = (): string => NAMES[portalKind()];
 
-/** Registration links that make sense on this portal: nothing on Admin, one on Driver/Merchant, both on the shared host. */
+/** Registration links that make sense on this portal: nothing on Admin, one on Driver/Merchant, both elsewhere. Registration itself lives on the customer host. */
 export function registrationKinds(): ('driver' | 'merchant')[] {
   const kind = portalKind();
   return kind === 'admin' ? [] : kind === 'driver' ? ['driver'] : kind === 'merchant' ? ['merchant'] : ['driver', 'merchant'];
+}
+
+/** Registration pages are served at /daftar/driver and /daftar/merchant on the customer host; older links used #/daftar. */
+export function registrationRoute(): 'driver' | 'merchant' | null {
+  const match = /^\/daftar\/(driver|merchant)\/?$/.exec(window.location.pathname);
+  if (match) return match[1] as 'driver' | 'merchant';
+  if (window.location.hash.startsWith('#/daftar-merchant')) return 'merchant';
+  return window.location.hash.startsWith('#/daftar') ? 'driver' : null;
+}
+
+/** The public company profile (caked.id) for a customer host such as app.caked.id; null when the host does not follow that pattern. */
+export function companyUrl(): string | null {
+  const host = window.location.hostname.toLowerCase();
+  return host.startsWith('app.') ? window.location.protocol + '//' + host.slice(4) + (window.location.port ? ':' + window.location.port : '') : null;
 }

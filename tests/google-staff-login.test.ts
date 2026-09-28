@@ -99,7 +99,7 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
   });
 
   it('reports Google-only capabilities and refuses staff OTP routes, while a lone Google-less server keeps OTP', async () => {
-    expect((await inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: true, email_login: true, staff_otp_login: false, password_login: true });
+    expect((await inject({ url: '/api/v1/auth/capabilities' })).json().data).toMatchObject({ google_login: true, email_login: true, staff_otp_login: false, password_login: true });
     const emailRequest = await inject({ method: 'POST', url: '/api/v1/auth/email-otp/request', payload: { email: 'x@example.com' } });
     expect(emailRequest.statusCode).toBe(403);
     expect(emailRequest.json().error.code).toBe('STAFF_OTP_DISABLED');

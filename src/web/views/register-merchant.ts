@@ -4,11 +4,12 @@ import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
 import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import { brandHeader } from './login.js';
+import { portalLinkButton } from './portal-link.js';
 
 const TYPES = [{ value: 'FOOD', label: 'Makanan dan minuman (Ed Food)' }, { value: 'SHOP', label: 'Toko dan belanja (Ed Shop)' }] as const;
 
 /** Public Merchant registration: the applicant is a new login identity, so WhatsApp and email must not belong to any existing account. */
-export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () => void }): void {
+export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () => void; backLabel?: string }): void {
   const idempotencyKey = crypto.randomUUID();
   const text = {
     owner_name: field({ name: 'owner_name', label: 'Nama pemilik', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
@@ -76,7 +77,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data outlet Anda.'),
         h('div', { class: 'ce-auth-body' },
           card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi pendaftaran. Setelah disetujui, masuk dengan akun Google yang sama dengan email yang Anda daftarkan.')),
-          button('Kembali ke halaman masuk', { variant: 'primary', full: true, onClick: options.onBack })))));
+          portalLinkButton('merchant'), button(options.backLabel ?? 'Kembali ke halaman masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
       if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }
       else { summary.hidden = false; summary.textContent = error.message; toast(error.message, 'error'); }
@@ -86,6 +87,6 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
       brandHeader('DAFTAR MERCHANT', 'Isi data pemilik dan outlet. Pendaftaran diperiksa Admin sebelum akun dibuat.'),
-      h('div', { class: 'ce-auth-body' }, form, button('Sudah punya akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
+      h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah punya akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
     h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Satu email dan satu nomor WhatsApp hanya untuk satu akun Merchant.')));
 }
