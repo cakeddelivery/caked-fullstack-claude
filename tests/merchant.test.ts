@@ -128,7 +128,8 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
     // Merchant cannot self-assign their own region (Owner decision, 27 Sep 2026: only Admin, from Master Ongkir).
     expect((await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', merchantA.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' })).statusCode).toBe(403);
 
-    const needsRegion = await call('GET', '/admin/merchant-branches?needs_region=true', ops.token);
+    // The queue is paged and searchable: the shared test database holds far more waiting branches than one page.
+    const needsRegion = await call('GET', '/admin/merchant-branches?needs_region=true&q=' + encodeURIComponent(shopName), ops.token);
     expect(needsRegion.json().data.map((row: { id: string }) => row.id)).toContain(branchId);
 
     const set = await call('PATCH', '/admin/merchant-branches/' + branchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
@@ -139,8 +140,20 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
     const after = await call('GET', '/merchant/branches', merchantA.token);
     expect(after.json().data.find((row: { id: string }) => row.id === branchId)).toMatchObject({ region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
 
-    const stillNeeding = await call('GET', '/admin/merchant-branches?needs_region=true', ops.token);
+    const stillNeeding = await call('GET', '/admin/merchant-branches?needs_region=true&q=' + encodeURIComponent(shopName), ops.token);
     expect(stillNeeding.json().data.map((row: { id: string }) => row.id)).not.toContain(branchId);
+  });
+
+  it('pages through the admin branch list with a cursor and rejects a malformed one', async () => {
+    const first = await call('GET', '/admin/merchant-branches?limit=1', ops.token);
+    expect(first.statusCode).toBe(200);
+    expect(first.json().data).toHaveLength(1);
+    expect(first.json().meta.page).toMatchObject({ limit: 1, has_more: true });
+    const cursor = first.json().meta.page.next_cursor as string;
+    const second = await call('GET', '/admin/merchant-branches?limit=1&cursor=' + encodeURIComponent(cursor), ops.token);
+    expect(second.json().data[0].id).not.toBe(first.json().data[0].id);
+    expect((await call('GET', '/admin/merchant-branches?cursor=bukan-cursor', ops.token)).statusCode).toBe(400);
+    expect((await call('GET', '/admin/merchant-branches?limit=1', merchantA.token)).statusCode).toBe(403);
   });
 
   it('lets a Merchant set jam operasional on a branch, requiring opens_at and closes_at together', async () => {

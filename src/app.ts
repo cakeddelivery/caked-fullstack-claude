@@ -79,7 +79,14 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
   // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid
   // spurious 429s that have nothing to do with the behavior under test.
-  await app.register(rateLimit, { max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute' });
+  // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
+  // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
+  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/'];
+  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/favicon.ico', '/marketplace', '/riwayat']);
+  await app.register(rateLimit, {
+    max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
+    allowList: (request) => { const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
+  });
   await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false });
   app.addHook('onRequest', async (request, reply) => { reply.header('x-request-id', request.id); if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store'); });
   app.setErrorHandler((error, request, reply) => {

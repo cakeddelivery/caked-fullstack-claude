@@ -1403,3 +1403,19 @@ Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (l
 **Keputusan yang saya ambil sendiri (mohon ditinjau):** (a) validasi "harus dari daftar" hanya di form pendaftaran (di sisi tampilan; server belum menolak nama di luar Master Ongkir), form order tetap menerima nama baru seperti sebelumnya; (b) label di form order tidak diubah menjadi "Desa/Kelurahan"; (c) daftar dibatasi 60 baris per pencarian, ketik lebih banyak huruf untuk menyaring; (d) label "Wilayah" di layar tinjau pendaftaran Admin diganti "Desa/Kelurahan".
 
 Limitation: nama pada Master Ongkir berbentuk "Desa, Kecamatan, Kabupaten" sehingga itulah yang tersimpan; data pendaftaran lama tetap berisi teks bebas.
+
+### Batas laju halaman, daftar cabang Merchant berhalaman, dan parser AI acceptance record (batch 22) — 28 Sep 2026
+
+Owner melaporkan galat `RATE_LIMITED` saat menyegarkan halaman dan meminta dua kegagalan tes lama diselesaikan.
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| Segarkan halaman tidak lagi `RATE_LIMITED` | **PASS** | 2026-09-28 | Vitest + live browser check | Akar masalah: batas global 100 permintaan/menit per alamat ikut menghitung berkas statis, padahal satu pemuatan halaman mengambil lebih dari 100 modul skrip, sehingga penyegaran kedua dalam semenit langsung ditolak. Kini berkas statis (`/assets`, `/icons`, `/fonts`, `/brand`, `/vendor`, manifest, service worker, dan halaman awal) tidak dihitung; API tetap dibatasi 100/menit. `tests/rate-limit.test.ts`: 250 berkas statis dari satu alamat semuanya 200, sedangkan 130 panggilan API menghasilkan 429. Di browser, tiga penyegaran berturut-turut dalam 10 detik semuanya memuat halaman. Produksi memakai `TRUST_PROXY=true`, jadi batas dihitung per pengguna, bukan per Caddy. |
+| Daftar cabang Merchant untuk Admin berhalaman dan bisa dicari | **PASS** | 2026-09-28 | Vitest | Tes lama gagal karena daftar dipotong 200 baris tetap (tertua dulu) sehingga cabang baru tidak pernah tampil bila lebih dari 200 cabang menunggu region. Kini `GET /admin/merchant-branches` punya `q` (nama cabang, merchant, alamat), `limit`, dan cursor keyset; di layar Admin ada kolom cari dan tombol "Muat berikutnya". Cursor dibandingkan pada ketelitian milidetik agar baris yang sama tidak muncul dua kali. Diuji di `tests/merchant.test.ts` (halaman kedua berbeda, cursor rusak 400, non-admin 403). |
+| Parser AI memilih katalog yang relevan | **PASS** | 2026-09-28 | Vitest | Tes lama gagal karena AI hanya diberi 150 produk/outlet pertama menurut urutan tetap. Kini kandidat diurutkan menurut jumlah kata dalam chat yang muncul di namanya, lalu yang terbaru, sehingga katalog besar tetap menyertakan yang disebut chat. Validasi terhadap master data tidak berubah. |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (lihat ringkasan hasil di laporan sesi); `npm run typecheck`, `npm run lint`, `npm run build` bersih. Tidak ada migrasi.
+
+**Keputusan yang saya ambil sendiri (mohon ditinjau):** (a) berkas statis dikecualikan dari batas laju global, tidak batasnya dinaikkan, karena itu yang benar-benar menyebabkan galat dan tetap menjaga batas anti-penyalahgunaan untuk API; (b) parser AI mengurutkan katalog menurut kemiripan kata dengan chat, tetap dibatasi 150 entri.
+
+Limitation: pada suite penuh, beberapa file (mis. `bulk-import`, `step-up`, `driver-revision`) kadang timeout bila database tes lokal sedang berat; file yang timeout berbeda tiap kali dan semuanya lulus bila dijalankan sendiri.

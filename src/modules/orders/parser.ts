@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import { z } from 'zod';
 import { OrderParserError, type OrderParser } from '../../adapters/order-parser.js';
 import type { Database } from '../../db/client.js';
@@ -9,6 +9,15 @@ import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { regionKey } from '../master/region.js';
+
+/** Words of the chat (3+ letters) that catalogue names are matched against, so a big catalogue is trimmed to what the chat mentions instead of an arbitrary first slice. */
+function chatWords(text: string): string[] {
+  return [...new Set(text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3))].slice(0, 30);
+}
+/** How many chat words appear in a name; used to rank candidates, never to exclude them. */
+const mentions = (column: AnyColumn, words: string[]) => (words.length
+  ? sql`(${sql.join(words.map((word) => sql`(lower(${column}) like ${'%' + word + '%'})::int`), sql` + `)})`
+  : sql`0`);
 
 const parseSchema = z.object({ text: z.string().trim().min(10).max(4000) }).strict();
 
@@ -24,11 +33,12 @@ export function createParserService(db: Database, parser: OrderParser) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.create.own');
       if (!parser.enabled) throw new AppError(503, 'AI_PARSER_DISABLED', 'AI Order Parser belum diaktifkan. Isi form secara manual.');
 
+      const words = chatWords(input.text);
       const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
       const rates = await db.select({ name: setupCharges.regionName, key: setupCharges.regionKey }).from(setupCharges).where(and(eq(setupCharges.areaId, driver.areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
       const regionByKey = new Map(rates.map((rate) => [rate.key, rate.name]));
-      const outletRows = await db.select({ id: outlets.id, name: outlets.name, address: outlets.address }).from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt))).orderBy(asc(outlets.name)).limit(150);
-      const productRows = await db.select({ id: products.id, name: products.name, price: products.price }).from(products).where(and(eq(products.status, 'ACTIVE'), isNull(products.deletedAt))).orderBy(asc(products.sortOrder)).limit(150);
+      const outletRows = await db.select({ id: outlets.id, name: outlets.name, address: outlets.address }).from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt))).orderBy(desc(mentions(outlets.name, words)), desc(outlets.createdAt)).limit(150);
+      const productRows = await db.select({ id: products.id, name: products.name, price: products.price }).from(products).where(and(eq(products.status, 'ACTIVE'), isNull(products.deletedAt))).orderBy(desc(mentions(products.name, words)), desc(products.createdAt)).limit(150);
 
       let raw;
       try {

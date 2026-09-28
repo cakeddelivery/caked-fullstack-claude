@@ -156,26 +156,36 @@ function openBranchRegion(branch: MerchantBranch, onSaved: () => void): void {
 
 function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
   let onlyNeedsRegion = true;
+  let cursor: string | null = null;
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter cabang merchant' });
+  const search = field({ name: 'q', label: 'Cari cabang atau merchant', maxlength: 80, placeholder: 'Nama cabang, merchant, atau alamat' });
   const list = h('div', { class: 'ce-list' });
-  const drawTabs = () => mount(tabs, [[true, 'Perlu region'], [false, 'Semua cabang']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(onlyNeedsRegion === value), onClick: () => { onlyNeedsRegion = value as boolean; drawTabs(); void load(); } }, label as string)));
+  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  more.hidden = true;
+  const drawTabs = () => mount(tabs, [[true, 'Perlu region'], [false, 'Semua cabang']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(onlyNeedsRegion === value), onClick: () => { onlyNeedsRegion = value as boolean; drawTabs(); void load(false); } }, label as string)));
 
-  async function load(): Promise<void> {
-    mount(list, skeleton(3));
+  async function load(append: boolean): Promise<void> {
+    if (!append) mount(list, skeleton(3));
     try {
-      const { data } = await get<MerchantBranch[]>('admin/merchant-branches' + (onlyNeedsRegion ? '?needs_region=true' : ''));
-      mount(list);
-      if (!data.length) list.append(emptyState('pin', onlyNeedsRegion ? 'Semua cabang sudah punya region' : 'Belum ada cabang Merchant', onlyNeedsRegion ? 'Tidak ada cabang Merchant yang menunggu region ongkir.' : 'Cabang muncul di sini setelah pemilik Merchant membuat profil.'));
+      const params = [onlyNeedsRegion ? 'needs_region=true' : '', search.value() ? 'q=' + encodeURIComponent(search.value()) : '', 'limit=' + pageSize(25), append && cursor ? 'cursor=' + encodeURIComponent(cursor) : ''].filter(Boolean).join('&');
+      const { data, page } = await get<MerchantBranch[]>('admin/merchant-branches?' + params);
+      if (!append) mount(list);
+      if (!data.length && !append) list.append(emptyState('pin', search.value() ? 'Tidak ada hasil' : onlyNeedsRegion ? 'Semua cabang sudah punya region' : 'Belum ada cabang Merchant', search.value() ? 'Coba kata kunci lain.' : onlyNeedsRegion ? 'Tidak ada cabang Merchant yang menunggu region ongkir.' : 'Cabang muncul di sini setelah pemilik Merchant membuat profil.'));
       for (const row of data) {
         list.append(h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, row.merchant_name), h('small', null, row.address), h('small', null, row.region_name ? row.region_name + ' · ' + (row.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') : 'Belum ada region')),
-          canWrite ? button(row.region_name ? 'Ubah' : 'Atur region', { size: 'sm', icon: 'sliders', onClick: () => openBranchRegion(row, () => { void load(); }) }) : null));
+          canWrite ? button(row.region_name ? 'Ubah' : 'Atur region', { size: 'sm', icon: 'sliders', onClick: () => openBranchRegion(row, () => { void load(false); }) }) : null));
       }
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
+      const info: PageInfo | null = page;
+      cursor = info?.next_cursor ?? null;
+      more.hidden = !info?.has_more || !cursor;
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, tabs, list));
+  const searchForm = h('form', { class: 'ce-form', novalidate: true }, search.root, button('Cari', { type: 'submit', icon: 'search' }));
+  searchForm.addEventListener('submit', (event) => { event.preventDefault(); void load(false); });
+  mount(host, h('div', { class: 'ce-stack' }, tabs, searchForm, list, more));
   drawTabs();
-  void load();
+  void load(false);
 }
 
 /** Outlet, product and Merchant-branch sections of the Master Data hub. */

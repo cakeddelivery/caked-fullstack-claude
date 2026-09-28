@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, lte, notInArray, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { fileAssets, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders } from '../../db/schema.js';
@@ -209,13 +209,21 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     // ---- Admin: ongkir region assignment (Owner decision, 27 Sep 2026) --------------------------------
     // A Merchant never sets their own branch's ongkir region/tariff — only an Admin, from Master Ongkir,
     // exactly like outlets.regionName for the Driver self-input catalog. This unblocks Marketplace pricing.
-    async adminListBranches(principal: Principal, query: { needs_region?: boolean | undefined }) {
+    async adminListBranches(principal: Principal, query: { needs_region?: boolean | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const cursor = decodeCursor(query.cursor);
+      const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
+      // The cursor carries milliseconds while the column holds microseconds, so both sides are compared at millisecond precision.
+      const createdMs = sql`date_trunc('milliseconds', ${merchantBranches.createdAt})`;
+      // Oldest first, so the queue of branches still waiting for a region works front to back; the keyset cursor pages through all of them.
       const rows = await db.select({ branch: merchantBranches, merchantName: merchants.name }).from(merchantBranches)
         .innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId))
-        .where(and(isNull(merchantBranches.deletedAt), query.needs_region ? isNull(merchantBranches.regionName) : undefined))
-        .orderBy(asc(merchantBranches.createdAt)).limit(200);
-      return rows.map((row) => ({ ...shapeBranch(row.branch), merchant_name: row.merchantName }));
+        .where(and(isNull(merchantBranches.deletedAt), query.needs_region ? isNull(merchantBranches.regionName) : undefined,
+          term ? or(ilike(merchantBranches.name, term), ilike(merchants.name, term), ilike(merchantBranches.address, term)) : undefined,
+          cursor ? or(sql`${createdMs} > ${cursor.t}::timestamptz`, and(sql`${createdMs} = ${cursor.t}::timestamptz`, gt(merchantBranches.id, cursor.id))) : undefined))
+        .orderBy(createdMs, asc(merchantBranches.id)).limit(query.limit + 1);
+      const page = pageOf(rows, query.limit, (row) => ({ t: row.branch.createdAt.toISOString(), id: row.branch.id }));
+      return { data: page.data.map((row) => ({ ...shapeBranch(row.branch), merchant_name: row.merchantName })), page: page.page };
     },
 
     async adminSetBranchRegion(principal: Principal, branchId: string, input: { region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }, requestId: string) {

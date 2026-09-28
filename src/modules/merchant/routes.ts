@@ -18,7 +18,7 @@ const updateBranchSchema = z.object({ name: z.string().trim().min(1).max(120).op
 const createProductSchema = z.object({ branch_id: z.string().uuid(), name: z.string().trim().min(1).max(160), price: z.number().int().min(0), category: z.string().trim().max(80).optional(), description: z.string().trim().max(1000).optional(), sort_order: z.number().int().min(0).optional() }).strict();
 const updateProductSchema = z.object({ name: z.string().trim().min(1).max(160).optional(), price: z.number().int().min(0).optional(), category: z.string().trim().max(80).optional(), description: z.string().trim().max(1000).optional(), sort_order: z.number().int().min(0).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
 const listProductsQuery = z.object({ branch_id: z.string().uuid().optional() }).strict();
-const adminListBranchesQuery = z.object({ needs_region: z.coerce.boolean().optional() }).strict();
+const adminListBranchesQuery = z.object({ needs_region: z.enum(['true', 'false']).transform((value) => value === 'true').optional(), q: z.string().trim().min(1).max(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() }).strict();
 const setBranchRegionSchema = z.object({ region_name: z.string().trim().min(1).max(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']) }).strict();
 const listOrdersQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
 const rejectOrderSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
@@ -110,7 +110,7 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, stora
   app.post('/api/v1/merchant/options/:group_id/choices', async (request) => envelope(request, await service.createOptionChoice(await authenticate(request), groupId(request.params), createOptionChoiceSchema.parse(request.body), request.id)));
   app.patch('/api/v1/merchant/option-choices/:choice_id', async (request) => envelope(request, await service.updateOptionChoice(await authenticate(request), choiceId(request.params), updateOptionChoiceSchema.parse(request.body), request.id)));
 
-  app.get('/api/v1/admin/merchant-branches', async (request) => envelope(request, await service.adminListBranches(await authenticate(request), adminListBranchesQuery.parse(request.query))));
+  app.get('/api/v1/admin/merchant-branches', async (request) => { const result = await service.adminListBranches(await authenticate(request), adminListBranchesQuery.parse(request.query)); return { data: result.data, meta: { request_id: request.id, page: result.page } }; });
   app.patch('/api/v1/admin/merchant-branches/:branch_id/region', async (request) => envelope(request, await service.adminSetBranchRegion(await authenticate(request), branchId(request.params), setBranchRegionSchema.parse(request.body), request.id)));
 
   // ---- Marketplace banner ads (Owner decision, 27 Sep 2026) -------------------------------------------
