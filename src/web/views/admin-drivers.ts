@@ -43,7 +43,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
         card('Data diri', keyValues([
           ['Nama', detail.full_name], ['WhatsApp', detail.whatsapp_number], ['Email', detail.email ?? '—'], ['NIK', detail.nik],
           ['Jenis kelamin', detail.gender === 'L' ? 'Laki-laki' : 'Perempuan'], ['Tanggal lahir', dateOnly(detail.birth_date)], ['Pendidikan', detail.education ?? '—'],
-          ['Alamat', detail.address_text], ['Wilayah', detail.region_name],
+          ['Alamat', detail.address_text], ['Desa/Kelurahan', detail.region_name],
         ])),
         card('Kendaraan dan rekening', keyValues([
           ['Motor', detail.vehicle_brand_model + (detail.vehicle_year ? ' (' + detail.vehicle_year + ')' : '')], ['Plat', detail.plate_number],

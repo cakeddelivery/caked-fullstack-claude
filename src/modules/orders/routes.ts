@@ -75,7 +75,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const input = marketplaceOrderSchema.parse(request.body);
     return idempotent(request, reply, principal, '/customer/orders', input, 201, true, () => service.createMarketplaceOrder(principal, input, request.id));
   });
-  app.get('/api/v1/marketplace/service-regions', async (request) => envelope(request, await service.serviceRegions()));
+  app.get('/api/v1/marketplace/service-regions', async (request) => envelope(request, await service.serviceRegions(z.object({ detail: z.enum(['0', '1']).optional() }).parse(request.query).detail === '1')));
   app.post('/api/v1/marketplace/service-quote', async (request) => envelope(request, await service.serviceQuote(serviceQuoteSchema.parse(request.body))));
   app.post('/api/v1/customer/service-orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
     const principal = await authenticate(request);

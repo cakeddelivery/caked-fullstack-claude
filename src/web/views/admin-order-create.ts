@@ -2,6 +2,7 @@ import { get, post } from '../ui/api.js';
 import { badge, button, field, keyValues, openDialog, showIssues, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { shareLinkRow } from './order-share.js';
 import { photoField } from './register.js';
 
@@ -34,10 +35,10 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const payment = field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' });
   const proof = photoField('payment_proof', 'Bukti transfer (opsional)', { hint: 'Unggah bila pelanggan sudah mengirim bukti; bisa ditambahkan nanti.' });
   const notes = field({ name: 'notes', label: 'Catatan (opsional)', multiline: true, maxlength: 1000, capitalize: true });
-  const regionList = h('datalist', { id: 'admin-order-regions' });
-  region.input.setAttribute('list', 'admin-order-regions');
-  pickupRegion.input.setAttribute('list', 'admin-order-regions');
-  void get<string[]>('marketplace/service-regions', { anonymous: true }).then(({ data }) => { mount(regionList, data.map((value) => h('option', { value }))); }, () => undefined);
+  let regionOptions: RegionOption[] = [];
+  attachRegionCombobox(region, () => regionOptions);
+  attachRegionCombobox(pickupRegion, () => regionOptions);
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
 
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi region tujuan untuk melihat estimasi tagihan.');
@@ -70,7 +71,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   purchase.input.addEventListener('change', () => { void refreshQuote(); });
   payment.input.addEventListener('change', () => undefined);
 
-  const form = h('form', { class: 'ce-form', novalidate: true }, summary, regionList, service.root, whatsapp.root, name.root, pickup.root, pickupRegion.root, destination.root, region.root, purchase.root,
+  const form = h('form', { class: 'ce-form', novalidate: true }, summary, service.root, whatsapp.root, name.root, pickup.root, pickupRegion.root, destination.root, region.root, purchase.root,
     recipientName.root, recipientWhatsapp.root, item.root, passengers.root, schedule.root, payment.root, proof.root, notes.root, quoteBox, h('div', { class: 'ce-dialog-foot' }, submit));
   syncService();
   const dialog = openDialog({ title: 'Order manual', variant: 'drawer', body: form, draftKey: 'admin-order-create' });

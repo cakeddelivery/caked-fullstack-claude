@@ -42,6 +42,30 @@ describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('lists Desa/Kelurahan with their tariff types, LAMKOT regions first regardless of alphabet', async () => {
+    const [area] = await resources.db.select({ id: areas.id }).from(areas).where(and(eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt))).orderBy(asc(areas.code)).limit(1);
+    const stamp = String(Date.now());
+    const lamkotName = 'Zzz Lamkot ' + stamp; const otherName = 'Aaa Nonlamkot ' + stamp;
+    await resources.db.insert(setupCharges).values([
+      { areaId: area!.id, regionName: lamkotName, regionKey: regionKey(lamkotName), tariffType: 'LAMKOT', amount: 5000 },
+      { areaId: area!.id, regionName: otherName, regionKey: regionKey(otherName), tariffType: 'NO_LAMKOT', amount: 8000 },
+    ]);
+    const detailed = await call('GET', '/marketplace/service-regions?detail=1', null);
+    expect(detailed.statusCode).toBe(200);
+    const list = detailed.json().data as { name: string; tariff_types: string[] }[];
+    const lamkot = list.findIndex((row) => row.name === lamkotName);
+    const other = list.findIndex((row) => row.name === otherName);
+    expect(list[lamkot]!.tariff_types).toEqual(['LAMKOT']);
+    expect(list[other]!.tariff_types).toEqual(['NO_LAMKOT']);
+    expect(lamkot).toBeGreaterThanOrEqual(0);
+    expect(lamkot).toBeLessThan(other);
+    const flags = list.map((row) => row.tariff_types.includes('LAMKOT'));
+    expect(flags.indexOf(false)).toBe(flags.lastIndexOf(true) + 1); // every LAMKOT region precedes every other
+    // Without ?detail the endpoint keeps returning plain names.
+    const plain = await call('GET', '/marketplace/service-regions', null);
+    expect(typeof plain.json().data[0]).toBe('string');
+  });
+
   it('lists priced regions and quotes each service publicly from the destination region alone', async () => {
     const regions = await call('GET', '/marketplace/service-regions', null);
     expect(regions.statusCode).toBe(200);

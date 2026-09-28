@@ -1,8 +1,9 @@
-import { post } from '../ui/api.js';
+import { get, post } from '../ui/api.js';
 import { button, card, field, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { compressImage } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
+import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import { brandHeader } from './login.js';
 
 export type PhotoField = Field & { input: HTMLInputElement };
@@ -55,7 +56,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
     birth_date: field({ name: 'birth_date', label: 'Tanggal lahir', type: 'date', required: true }),
     education: field({ name: 'education', label: 'Pendidikan terakhir', options: EDUCATION, hint: 'Opsional.' }),
     address_text: field({ name: 'address_text', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Kecamatan / wilayah domisili', required: true, maxlength: 120, capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.' }),
     vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek dan tipe motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125', capitalize: true }),
     plate_number: field({ name: 'plate_number', label: 'Nomor plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
     vehicle_year: field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', inputmode: 'numeric', min: 1990, hint: 'Opsional.' }),
@@ -72,6 +73,9 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
     ktp_photo: photoField('ktp_photo', 'Foto KTP', { hint: 'Opsional.' }),
   };
   const consent = consentField();
+  let regionOptions: RegionOption[] = [];
+  attachRegionCombobox(text.region_name, () => regionOptions);
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
   const all: Field[] = [...Object.values(text), ...Object.values(photos), consent];
 
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
@@ -112,6 +116,18 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
       summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
       missing[0]!.input.focus();
       return;
+    }
+    const typedRegion = text.region_name.value();
+    if (regionOptions.length) {
+      const known = findRegion(regionOptions, typedRegion);
+      if (!known) {
+        text.region_name.setError('Pilih Desa/Kelurahan dari daftar.');
+        summary.hidden = false;
+        summary.textContent = 'Desa/Kelurahan harus dipilih dari daftar.';
+        text.region_name.input.focus();
+        return;
+      }
+      text.region_name.input.value = known.name;
     }
     void withBusy(submit, async () => {
       await post('public/driver-applications', collect(), { anonymous: true, idempotencyKey, timeoutMs: 90_000 });

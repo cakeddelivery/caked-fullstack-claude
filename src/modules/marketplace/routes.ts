@@ -17,5 +17,5 @@ export function registerMarketplaceRoutes(app: FastifyInstance, db: Database) {
   app.get('/api/v1/marketplace/merchants', async (request) => envelope(request, await service.listMerchants(listMerchantsQuery.parse(request.query))));
   app.get('/api/v1/marketplace/merchants/:merchant_id/branches', async (request) => envelope(request, await service.listBranches(uuidParam(request.params, 'merchant_id'))));
   app.get('/api/v1/marketplace/branches/:branch_id/products', async (request) => envelope(request, await service.listProducts(uuidParam(request.params, 'branch_id'))));
-  app.get('/api/v1/marketplace/branches/:branch_id/regions', async (request) => envelope(request, await service.listRegions(uuidParam(request.params, 'branch_id'))));
+  app.get('/api/v1/marketplace/branches/:branch_id/regions', async (request) => envelope(request, await service.listRegions(uuidParam(request.params, 'branch_id'), z.object({ detail: z.enum(['0', '1']).optional() }).parse(request.query).detail === '1')));
 }

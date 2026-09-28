@@ -7,6 +7,7 @@ import { compressImage } from '../ui/files.js';
 import { localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { enqueue } from '../ui/offline-queue.js';
+import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { itemSizeHint, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
 import { shareLinkRow } from './order-share.js';
 
@@ -158,7 +159,6 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       return;
     }
 
-    const regionList = h('datalist', { id: 'region-options' }, form.regions.map((region) => h('option', { value: region.name })));
     const asButtons = (count: number) => count > 0 && count <= 6;
     const f = {
       customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120, capitalize: true }),
@@ -176,7 +176,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const waiting_minutes = field({ name: 'waiting_minutes', label: 'Waktu tunggu', buttons: true, options: WAITING_OPTIONS, value: '30' });
     waiting_minutes.root.querySelector('.ce-tabs')?.classList.add('ce-tabs-six');
 
-    f.destination_region.input.setAttribute('list', 'region-options');
+    attachRegionCombobox(f.destination_region, () => form.regions);
 
     // Region master-data indicator: green when the typed name matches an active tariff region (or was set from a
     // known outlet/customer), blue when it looks like new data that will be added. `forceKnown` lets an autofill
@@ -285,7 +285,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       });
       const address = field({ name: 'stop' + id + '.address', label: PICKUP_LABEL[familyNow()], required: true, multiline: true, maxlength: 500, capitalize: true });
       const region = field({ name: 'stop' + id + '.region', label: 'Region asal', maxlength: 120, capitalize: true });
-      region.input.setAttribute('list', 'region-options');
+      attachRegionCombobox(region, () => form.regions);
       const regionUpdate = regionStatus(region, 'Ketik atau pilih region asal pengambilan barang.');
       const purchase = stepperField({ name: 'stop' + id + '.purchase', label: 'Total pembelian', value: 0, step: 1000, money: true, max: 100_000_000 });
       const purchaseName = h('strong', null, '');
@@ -491,7 +491,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf order sebelumnya dipulihkan.'),
       button('Mulai dari awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
     const formNode = h('form', { class: 'ce-form', novalidate: true },
-      draftNotice, summary, regionList, parserCard,
+      draftNotice, summary, parserCard,
       card('Pelanggan', [customerPhone.root, f.customer_name.root, f.destination_address.root, f.destination_region.root]),
       card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]),
       pickupCard,

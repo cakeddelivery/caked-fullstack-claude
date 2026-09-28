@@ -1,7 +1,8 @@
-import { post } from '../ui/api.js';
+import { get, post } from '../ui/api.js';
 import { button, card, field, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
+import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import { brandHeader } from './login.js';
 
 const TYPES = [{ value: 'FOOD', label: 'Makanan dan minuman (Ed Food)' }, { value: 'SHOP', label: 'Toko dan belanja (Ed Shop)' }] as const;
@@ -16,9 +17,12 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     outlet_name: field({ name: 'outlet_name', label: 'Nama outlet', required: true, maxlength: 120, capitalize: true, hint: 'Setiap outlet punya pendaftaran sendiri dengan nama berbeda.' }),
     merchant_type: field({ name: 'merchant_type', label: 'Jenis usaha', required: true, options: TYPES }),
     address_text: field({ name: 'address_text', label: 'Alamat outlet', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Kecamatan / wilayah', required: true, maxlength: 120, capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.' }),
     contact_reference: field({ name: 'contact_reference', label: 'Kontak outlet (opsional)', maxlength: 160, hint: 'Nomor atau nama yang bisa dihubungi driver saat menjemput pesanan.' }),
   };
+  let regionOptions: RegionOption[] = [];
+  attachRegionCombobox(text.region_name, () => regionOptions);
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
   const consentId = 'f-consent';
   const consentError = h('small', { id: consentId + '-error', class: 'ce-field-error' });
   const consentInput = h('input', { id: consentId, name: 'consent', type: 'checkbox', required: true, 'aria-describedby': consentId + '-error' });
@@ -50,6 +54,18 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
       missing[0]!.input.focus();
       return;
+    }
+    const typedRegion = text.region_name.value();
+    if (regionOptions.length) {
+      const known = findRegion(regionOptions, typedRegion);
+      if (!known) {
+        text.region_name.setError('Pilih Desa/Kelurahan dari daftar.');
+        summary.hidden = false;
+        summary.textContent = 'Desa/Kelurahan harus dipilih dari daftar.';
+        text.region_name.input.focus();
+        return;
+      }
+      text.region_name.input.value = known.name;
     }
     const body: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(text)) { const value = item.value(); if (value !== '') body[key] = value; }

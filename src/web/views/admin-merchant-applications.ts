@@ -18,7 +18,7 @@ function review(row: Application, onDecided: () => void): void {
   const parts: (HTMLElement | null)[] = [
     h('div', null, badge(status.label, status.tone)),
     card('Pemilik', keyValues([['Nama', row.owner_name], ['WhatsApp', row.whatsapp_number], ['Email Google', row.email]])),
-    card('Outlet', keyValues([['Nama outlet', row.outlet_name], ['Jenis', TYPE_LABEL[row.merchant_type]], ['Alamat', row.address_text], ['Wilayah', row.region_name], ['Kontak outlet', row.contact_reference ?? '—'], ['Masuk', dateTime(row.submitted_at)]])),
+    card('Outlet', keyValues([['Nama outlet', row.outlet_name], ['Jenis', TYPE_LABEL[row.merchant_type]], ['Alamat', row.address_text], ['Desa/Kelurahan', row.region_name], ['Kontak outlet', row.contact_reference ?? '—'], ['Masuk', dateTime(row.submitted_at)]])),
   ];
   if (row.status !== 'PENDING') {
     parts.push(card('Hasil verifikasi', keyValues([['Diputuskan', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])));

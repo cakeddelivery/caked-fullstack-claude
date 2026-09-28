@@ -4,6 +4,7 @@ import { h, mount } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { compressImage } from './ui/files.js';
 import { rupiah } from './ui/format.js';
+import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number } };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
@@ -283,12 +284,11 @@ async function showCheckout(): Promise<void> {
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
   const address = field({ name: 'address', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true });
-  // A plain <select> would dump thousands of desa/kelurahan into one dropdown — unusable on a phone. Same fix
-  // already used for the Driver order form: a text field with a <datalist> the browser filters as the user types.
+  // A plain <select> would dump thousands of desa/kelurahan into one dropdown — unusable on a phone, so it is a
+  // text field with a Desa/Kelurahan combobox that filters from the first letter and lists LAMKOT regions first.
   const region = field({ name: 'region', label: 'Wilayah', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true });
-  region.input.setAttribute('list', 'marketplace-region-options');
-  region.input.setAttribute('autocomplete', 'off');
-  const regionList = h('datalist', { id: 'marketplace-region-options' });
+  let regionOptions: RegionOption[] = [];
+  attachRegionCombobox(region, () => regionOptions);
   const notes = field({ name: 'notes', label: 'Catatan (opsional)', maxlength: 1000, capitalize: true });
   const payment = field({ name: 'payment', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Bayar di tempat' }, { value: 'BANK_TRANSFER', label: 'Transfer bank' }] });
   let paymentProof = '';
@@ -307,8 +307,8 @@ async function showCheckout(): Promise<void> {
 
   async function loadRegions(): Promise<void> {
     try {
-      const { data } = await get<string[]>('marketplace/branches/' + branch.id + '/regions', { anonymous: true });
-      mount(regionList, data.map((name) => h('option', { value: name })));
+      const { data } = await get<RegionOption[]>('marketplace/branches/' + branch.id + '/regions?detail=1', { anonymous: true });
+      regionOptions = data;
     } catch { /* the suggestion list just stays empty; submitting without a valid region is caught by validation */ }
   }
 
@@ -342,7 +342,7 @@ async function showCheckout(): Promise<void> {
     card(merchant.name, h('p', { class: 'ce-muted' }, branch.address)),
     h('form', { class: 'ce-form', novalidate: true },
       needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
-      address.root, region.root, regionList, notes.root, payment.root, proofField,
+      address.root, region.root, notes.root, payment.root, proofField,
       card('Estimasi', quoteBox), submit)));
   void loadRegions();
 }
@@ -363,9 +363,8 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
   const pickupAddress = field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat pengirim / jemput barang' : 'Alamat jemput', required: true, multiline: true, maxlength: 500, capitalize: true });
   const destAddress = field({ name: 'dest_address', label: kind === 'SEND' ? 'Alamat penerima' : 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true });
   const region = field({ name: 'region', label: 'Wilayah tujuan', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true, hint: 'Ongkir dihitung dari wilayah tujuan.' });
-  region.input.setAttribute('list', 'service-region-options');
-  region.input.setAttribute('autocomplete', 'off');
-  const regionList = h('datalist', { id: 'service-region-options' });
+  let regionOptions: RegionOption[] = [];
+  attachRegionCombobox(region, () => regionOptions);
   const recipientName = field({ name: 'recipient_name', label: 'Nama penerima', required: true, maxlength: 120, capitalize: true });
   const recipientPhone = field({ name: 'recipient_whatsapp', label: 'WhatsApp penerima', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
   const itemDescription = field({ name: 'item_description', label: 'Detail barang', required: true, multiline: true, maxlength: 1000, capitalize: true, hint: 'Jenis, ukuran, dan berat perkiraan barang.' });
@@ -417,11 +416,11 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
     h('p', { class: 'ce-muted' }, service.intro),
     h('form', { class: 'ce-form', novalidate: true },
       needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
-      pickupAddress.root, destAddress.root, region.root, regionList,
+      pickupAddress.root, destAddress.root, region.root,
       ...(kind === 'SEND' ? [recipientName.root, recipientPhone.root, itemDescription.root] : []),
       ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
       notes.root, payment.root, proofField, card('Estimasi', quoteBox), submit)));
-  void get<string[]>('marketplace/service-regions', { anonymous: true }).then(({ data }) => { mount(regionList, data.map((regionName) => h('option', { value: regionName }))); }, () => { /* suggestion list stays empty; validation still catches a bad region */ });
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => { /* suggestion list stays empty; validation still catches a bad region */ });
 }
 
 // ---- Success -----------------------------------------------------------------------------

@@ -1,3 +1,4 @@
+import { listRegionOptions } from '../pricing/regions.js';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, ilike, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -489,10 +490,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Customer service orders (Ed Bike / Ed Send / Ed Car) ----------------------------------------
-    async serviceRegions() {
+    async serviceRegions(detailed = false) {
       const area = await loadServiceArea(db);
-      const rows = await db.selectDistinct({ name: setupCharges.regionName }).from(setupCharges).where(and(eq(setupCharges.areaId, area.id), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(setupCharges.regionName);
-      return rows.map((row) => row.name);
+      const options = await listRegionOptions(db, area.id);
+      return detailed ? options : options.map((option) => option.name).sort((a, b) => a.localeCompare(b, 'id'));
     },
 
     async serviceQuote(input: ServiceQuoteRequest) {

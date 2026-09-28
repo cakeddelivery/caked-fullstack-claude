@@ -1,8 +1,9 @@
 import { and, asc, eq, ilike, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantBranchHours, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, setupCharges } from '../../db/schema.js';
+import { merchantBranches, merchantBranchHours, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
+import { listRegionOptions } from '../pricing/regions.js';
 
 type HoursOverride = { opensAt: string; closesAt: string };
 /** Looks up today's per-day-of-week override for one or more branches (Owner decision, 27 Sep 2026); a branch with
@@ -79,11 +80,11 @@ export function createMarketplaceService(db: Database) {
 
     /** The destination-region picker for checkout (marketplaceComputeQuote in orders/service.ts prices purely from
      * this region) — scoped to the branch's own area, same master data an Admin manages under Master Ongkir. */
-    async listRegions(branchId: string) {
+    async listRegions(branchId: string, detailed = false) {
       const [row] = await db.select({ merchant: merchants }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(and(eq(merchantBranches.id, branchId), branchReady));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Cabang tidak ditemukan atau sedang tutup.');
-      const rows = await db.selectDistinct({ name: setupCharges.regionName }).from(setupCharges).where(and(eq(setupCharges.areaId, row.merchant.areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(asc(setupCharges.regionName));
-      return rows.map((entry) => entry.name);
+      const options = await listRegionOptions(db, row.merchant.areaId);
+      return detailed ? options : options.map((option) => option.name).sort((a, b) => a.localeCompare(b, 'id'));
     },
   };
 }
