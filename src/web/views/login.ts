@@ -102,7 +102,7 @@ export function otpFlow(kind: 'email' | 'whatsapp', notice: HTMLElement, onLogge
 }
 
 type RegisterKind = 'driver' | 'merchant';
-type Capabilities = { google_login: boolean; email_login: boolean; staff_otp_login: boolean; password_login: boolean };
+type Capabilities = { google_login: boolean; email_login: boolean; staff_otp_login: boolean; password_login: boolean; whatsapp_otp?: boolean };
 
 /** Email + password form, shown only under "Google bermasalah?" so it stays a fallback and never the main path. */
 function passwordFlow(notice: HTMLElement, onLoggedIn: () => Promise<void>) {
@@ -155,10 +155,11 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   const passwordToggle = button('Google bermasalah? Masuk dengan kata sandi', { variant: 'ghost', full: true, onClick: () => { password.form.hidden = !password.form.hidden; if (!password.form.hidden) password.focus(); } });
   const passwordBlock = h('div', { class: 'ce-stack', hidden: true }, passwordToggle, password.form);
 
-  function showOtp(data: { email_login: boolean }): void {
-    subtitle.textContent = 'Masuk dengan email atau nomor WhatsApp terdaftar Anda.';
+  function showOtp(data: { email_login: boolean; whatsapp_otp?: boolean }): void {
+    const whatsappFrozen = data.whatsapp_otp === false;
+    subtitle.textContent = data.email_login ? 'Masuk dengan email terdaftar Anda.' : whatsappFrozen ? 'Masuk dengan Google atau kata sandi.' : 'Masuk dengan email atau nomor WhatsApp terdaftar Anda.';
     if (data.email_login) { emailFlow.requestForm.hidden = false; emailFlow.focus(); }
-    else { whatsappFlow.requestForm.hidden = false; whatsappFlow.focus(); }
+    else if (!whatsappFrozen) { whatsappFlow.requestForm.hidden = false; whatsappFlow.focus(); }
   }
   void get<Capabilities>('auth/capabilities', { anonymous: true }).then(({ data }) => {
     googleBlock.hidden = !data.google_login;

@@ -61,7 +61,8 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     const stranger = await createActor(resources.db, 'MERCHANT', 'Belum Diverifikasi');
     await call('POST', '/merchant/profile', stranger.token, { name: 'Toko Belum Siap ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Belum Siap No. 1' });
 
-    const list = await call('GET', '/marketplace/merchants?merchant_type=FOOD', null);
+    // Searched by name: the shared test database holds many more open merchants than one page.
+    const list = await call('GET', '/marketplace/merchants?merchant_type=FOOD&q=' + encodeURIComponent(shopName), null);
     expect(list.statusCode).toBe(200);
     expect(list.json().data.map((row: { name: string }) => row.name)).toContain(shopName);
 

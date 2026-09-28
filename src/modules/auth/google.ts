@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { buildAuthorizationUrl, exchangeCodeForIdentity, GoogleAuthError } from '../../adapters/google-oauth.js';
-import { staffOtpAllowed, type Config } from '../../config/env.js';
+import { staffOtpAllowed, whatsappOtpAllowed, type Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { accountGoogleIdentities, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -187,7 +187,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   };
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
 
-  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config), portal: portalInfo(request) }));
+  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config), whatsapp_otp: whatsappOtpAllowed(config), portal: portalInfo(request) }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (request, reply) => reply.redirect(service.loginStart(originOf(request)).url));
 

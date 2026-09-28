@@ -14,6 +14,7 @@ import { createStepUpService, createSelfStepUpService } from './modules/auth/ste
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
+import { whatsappOtpAllowed } from './config/env.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
@@ -160,9 +161,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   const allowedRolesFor = (request: FastifyRequest) => signInRoles(config, portalKindOf(config, request.headers.host));
   app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
-  app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id))); });
+  const assertWhatsappOtp = () => { if (!whatsappOtpAllowed(config)) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'); };
+  app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { assertWhatsappOtp(); const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id))); });
   const secureCookie = config.nodeEnv === 'production';
   app.post('/api/v1/auth/otp/verify', authLimit, async (request, reply) => {
+    assertWhatsappOtp();
     const input = otpVerifySchema.parse(request.body);
     const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request));
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
@@ -192,6 +195,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     }
   });
   app.post('/api/v1/auth/guest/convert', authLimit, async request => {
+    assertWhatsappOtp();
     const principal = await authenticate(request);
     if (!principal.guest || !principal.customerId) throw new AppError(409, 'INVALID_STATE', 'Sesi Guest diperlukan.');
     const input = guestConvertSchema.parse(request.body);

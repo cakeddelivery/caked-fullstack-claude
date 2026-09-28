@@ -41,6 +41,8 @@ const envSchema = z.object({
   STAFF_OTP_LOGIN_ENABLED: z.enum(['true', 'false']).default('false'),
   /** Username (registered email) and password sign-in, the fallback for when Google is unavailable. */
   PASSWORD_LOGIN_ENABLED: z.enum(['true', 'false']).default('true'),
+  /** false (default) = WhatsApp OTP is frozen for everyone: no code is requested or verified. Notifications over WhatsApp are unaffected. */
+  WHATSAPP_OTP_ENABLED: z.enum(['true', 'false']).default('false'),
   EMAIL_PROVIDER: z.enum(['resend']).optional(),
   RESEND_API_KEY: z.string().min(8).optional(),
   EMAIL_FROM: z.string().min(3).optional(),
@@ -97,6 +99,8 @@ export interface Config {
   staffOtpLoginEnabled?: boolean;
   /** false switches the password fallback off. Undefined counts as enabled. */
   passwordLoginEnabled?: boolean;
+  /** false freezes WhatsApp OTP entirely (login codes for customer history and guest conversion). Undefined counts as enabled (tests, hand-built configs). */
+  whatsappOtpEnabled?: boolean;
   /** Set all three to enable Email OTP login (mandatory path for Admin/Driver) and to send step-up codes by email instead of WhatsApp. */
   email?: { provider: 'resend'; resendApiKey: string; from: string };
   /** Set to report 5xx errors and uncaught exceptions to Sentry. Absent in development/test — the app runs identically without it. */
@@ -156,6 +160,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     map: { tileUrl: value.MAP_TILE_URL, attribution: value.MAP_TILE_ATTRIBUTION, maxZoom: value.MAP_TILE_MAX_ZOOM },
     staffOtpLoginEnabled: value.STAFF_OTP_LOGIN_ENABLED === 'true',
     passwordLoginEnabled: value.PASSWORD_LOGIN_ENABLED === 'true',
+    whatsappOtpEnabled: value.WHATSAPP_OTP_ENABLED === 'true',
     ...(value.GOOGLE_CLIENT_ID && value.GOOGLE_CLIENT_SECRET && value.GOOGLE_REDIRECT_URI ? { google: { clientId: value.GOOGLE_CLIENT_ID, clientSecret: value.GOOGLE_CLIENT_SECRET, redirectUri: value.GOOGLE_REDIRECT_URI } } : {}),
     ...(value.EMAIL_PROVIDER && value.RESEND_API_KEY && value.EMAIL_FROM ? { email: { provider: value.EMAIL_PROVIDER, resendApiKey: value.RESEND_API_KEY, from: value.EMAIL_FROM } } : {}),
     ...(value.SENTRY_DSN ? { sentry: { dsn: value.SENTRY_DSN } } : {}),
@@ -165,3 +170,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
 /** Whether Driver/Admin may still use OTP (email/WhatsApp) sign-in and emailed step-up codes. */
 export const staffOtpAllowed = (config: Config): boolean => config.staffOtpLoginEnabled !== false || !config.google;
+
+/** Whether WhatsApp OTP codes may be requested and verified at all. */
+export const whatsappOtpAllowed = (config: Config): boolean => config.whatsappOtpEnabled !== false;

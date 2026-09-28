@@ -1453,3 +1453,21 @@ Owner melaporkan `app.caked.id` dan `merchant.caked.id` kosong, dan tautan penda
 Limitation: penyebab tepat status *unhealthy* di VPS belum diketahui; perlu output `/health/ready` dari container `app` untuk melihat pemeriksaan mana yang gagal (perintah ada di laporan sesi). Perubahan ini hanya konfigurasi Caddy, tanpa perubahan kode aplikasi.
 
 Tambahan batch 24 (penyebab terkonfirmasi dari VPS): `/health/ready` menjawab 503 karena `outbox.failed = 6` (batas 5), sedangkan database, disk (69% kosong), dan penutupan harian normal. Pemeriksaan itu menghitung SEMUA notifikasi gagal sepanjang waktu, jadi setelah lewat batas ia merah selamanya walau pengiriman hari ini normal. Kini hanya kegagalan dalam 24 jam terakhir yang dihitung (`tests/health.test.ts`: enam kegagalan berumur tiga hari tidak lagi membuat pemeriksaan gagal). Bersama perubahan Caddy, kegagalan notifikasi tidak lagi bisa mematikan website.
+
+### OTP WhatsApp dibekukan sepenuhnya (batch 25) — 28 Sep 2026
+
+Owner meminta OTP WhatsApp dibekukan sepenuhnya agar tidak mengganggu aplikasi (penyedia WhatsApp resmi sedang menolak pesan `#133010 Account not registered`).
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| Kode WhatsApp tidak diminta maupun diverifikasi | **PASS** | 2026-09-28 | Vitest + live browser check | Flag `WHATSAPP_OTP_ENABLED` (bawaan mati). Saat mati, `POST /auth/otp/request`, `/auth/otp/verify`, dan `/auth/guest/convert` menjawab 503 `WHATSAPP_OTP_FROZEN` sebelum apa pun dikirim ke penyedia; `/auth/capabilities` melaporkan `whatsapp_otp: false`. Berlaku untuk semua orang, termasuk Customer. Diuji di `tests/whatsapp-otp-frozen.test.ts`. |
+| Layar yang bergantung pada kode WhatsApp menjelaskan, bukan meminta kode | **PASS** | 2026-09-28 | live browser check | Halaman Riwayat Order Customer menampilkan penjelasan (buka link invoice dari admin atau driver, kembali ke Marketplace, hubungi Cak Ed) tanpa formulir. Halaman login portal tidak menampilkan formulir WhatsApp. |
+| Yang tetap berjalan | **PASS** | 2026-09-28 | Vitest | Checkout tamu Customer (`/auth/guest`), login Google, kata sandi cadangan, dan invoice lewat link tidak berubah. Notifikasi WhatsApp (invoice, chat, top-up lewat antrean keluar) adalah jalur terpisah dan tidak ikut dibekukan. |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (lihat ringkasan hasil di laporan sesi); `npm run typecheck`, `npm run lint`, `npm run build` bersih. Tidak ada migrasi.
+
+**Keputusan yang saya ambil sendiri (mohon ditinjau):** (a) pembekuan berlaku juga untuk Customer, sehingga Customer sementara tidak bisa melihat riwayat pesanan lewat nomor WhatsApp — mereka memakai link invoice; (b) notifikasi WhatsApp lewat antrean tidak dibekukan.
+
+Limitation: bila Google belum dikonfigurasi dan email login belum aktif, halaman login portal tidak punya jalur OTP lagi (hanya kata sandi yang sudah diatur); hidupkan kembali dengan `WHATSAPP_OTP_ENABLED=true`.
+
+Tambahan batch 25: daftar Merchant di marketplace kini diurutkan dan dibatasi di SQL (Rating Tertinggi, Baru Buka, atau abjad) alih-alih mengambil 100 baris acak lalu mengurutkannya di JS, sehingga Merchant tidak lagi tersembunyi dan pengurutan tetap benar saat lebih dari 100 Merchant terbuka. Dua tes yang gagal karena data uji menumpuk kini mencari secara tepat (nama Merchant, dan nomor WhatsApp lengkap).

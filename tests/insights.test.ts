@@ -115,10 +115,10 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
       destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
     }, idem());
     expect(created.statusCode).toBe(201);
-    const before = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp.slice(-6)), ops.token)).json().data[0];
+    const before = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp), ops.token)).json().data[0];
     expect(before).toMatchObject({ completed_orders: 0, last_order_at: expect.any(String) });
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + created.json().data.id + '/progress', driver.token, { progress_type: step })).statusCode).toBe(200);
-    const listed = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp.slice(-6)), ops.token)).json().data;
+    const listed = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp), ops.token)).json().data;
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({ whatsapp_number: whatsapp, completed_orders: 1, reward: { progress: { orders_in_cycle: 1, min_orders: 10 } } });
     expect((await call('GET', '/admin/customers', driver.token)).statusCode).toBe(403);

@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { merchantBranches, merchantBranchHours, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
@@ -41,16 +41,15 @@ export function createMarketplaceService(db: Database) {
   return {
     async listMerchants(query: { merchant_type?: 'FOOD' | 'SHOP' | undefined; area_id?: string | undefined; q?: string | undefined; sort?: 'rating' | 'newest' | undefined; limit?: number | undefined }) {
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
-      // DISTINCT ON (merchants.id) forces the SQL ORDER BY to start with merchants.id, so "rating"/"newest" sort
-      // happens in JS after the (already capped) fetch instead of fighting that constraint — cheap at this size.
-      const rows = await db.selectDistinctOn([merchants.id], { merchant: merchants }).from(merchants)
-        .innerJoin(merchantBranches, eq(merchantBranches.merchantId, merchants.id))
-        .where(and(branchReady, query.merchant_type ? eq(merchants.merchantType, query.merchant_type) : undefined, query.area_id ? eq(merchants.areaId, query.area_id) : undefined, term ? ilike(merchants.name, term) : undefined))
-        .orderBy(merchants.id, asc(merchants.name)).limit(100);
-      if (query.sort === 'newest') rows.sort((a, b) => b.merchant.createdAt.getTime() - a.merchant.createdAt.getTime());
-      const shaped = rows.map((row) => shapeMerchant(row.merchant));
-      if (query.sort === 'rating') shaped.sort((a, b) => b.rating_summary.average - a.rating_summary.average || b.rating_summary.count - a.rating_summary.count);
-      return shaped.slice(0, query.limit ?? 100);
+      // Sorting and the cap happen in SQL, so the list is the right slice of ALL open merchants and not an arbitrary first hundred re-sorted afterwards.
+      const ratingAverage = sql`coalesce((${merchants.ratingSummary}->>'average')::numeric, 0)`;
+      const ratingCount = sql`coalesce((${merchants.ratingSummary}->>'count')::int, 0)`;
+      const order = query.sort === 'rating' ? [desc(ratingAverage), desc(ratingCount), asc(merchants.name)] : query.sort === 'newest' ? [desc(merchants.createdAt), asc(merchants.name)] : [asc(merchants.name)];
+      const openBranch = db.select({ one: sql`1` }).from(merchantBranches).where(and(eq(merchantBranches.merchantId, merchants.id), isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN')));
+      const rows = await db.select().from(merchants)
+        .where(and(eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt), exists(openBranch), query.merchant_type ? eq(merchants.merchantType, query.merchant_type) : undefined, query.area_id ? eq(merchants.areaId, query.area_id) : undefined, term ? ilike(merchants.name, term) : undefined))
+        .orderBy(...order).limit(query.limit ?? 100);
+      return rows.map(shapeMerchant);
     },
 
     async listBranches(merchantId: string) {

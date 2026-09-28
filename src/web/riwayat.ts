@@ -3,6 +3,7 @@ import { badge, button, emptyState, errorState, skeleton, toast, withBusy } from
 import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { pageSize } from './ui/paging.js';
+import { companyUrl } from './ui/portal.js';
 import { brandHeader, otpFlow } from './views/login.js';
 import { PAYMENT_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './views/order-meta.js';
 
@@ -23,8 +24,21 @@ function showUnreachable(): void {
     h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Periksa koneksi internet lalu coba lagi.'), button('Coba lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
 }
 
+/** WhatsApp OTP is frozen: say so and point to what still works, instead of a form whose code will never arrive. */
+function showFrozen(): void {
+  const company = companyUrl();
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' },
+    h('section', { class: 'ce-auth-card' },
+      brandHeader('RIWAYAT ORDER CAK ED', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'),
+      h('div', { class: 'ce-auth-body' },
+        h('p', { class: 'ce-muted' }, 'Untuk melihat pesanan Anda, buka link invoice yang dikirim admin atau driver, atau hubungi Cak Ed.'),
+        h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/' }, 'Kembali ke Marketplace'),
+        company ? h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: company }, 'Hubungi Cak Ed') : null))));
+}
+
 function showLogin(notice?: string): void {
   credentials.clear();
+  void get<{ whatsapp_otp?: boolean }>('auth/capabilities', { anonymous: true }).then(({ data }) => { if (data.whatsapp_otp === false) showFrozen(); }).catch(() => undefined);
   const noticeEl = h('div', { class: 'ce-inline-notice', role: 'status', hidden: !notice }, notice ?? '');
   const flow = otpFlow('whatsapp', noticeEl, async () => { await showHistory(); });
   mount(root!, h('main', { class: 'ce-auth', id: 'main' },
