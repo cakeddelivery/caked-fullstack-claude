@@ -11,7 +11,7 @@ const CATEGORIES = ['Gaji', 'Sewa', 'Listrik & Air', 'Internet', 'Marketing', 'P
 const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
 /** Manual bookkeeping for company overhead (gaji, sewa, dll.) — nothing else in the system tracks it, and Laba Rugi/Neraca/Arus Kas depend on it. */
-export function renderAdminExpenses(host: HTMLElement, _app: AppContext): void {
+export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedded = false): void {
   const list = h('div', { class: 'ce-list' });
   const categoryField = field({ name: 'category', label: 'Kategori', required: true, placeholder: 'Pilih atau ketik kategori', capitalize: true });
   categoryField.input.setAttribute('list', 'expense-categories');
@@ -53,7 +53,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext): void {
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    h('h1', { class: 'ce-page-title' }, 'Biaya Operasional'),
+    embedded ? null : h('h1', { class: 'ce-page-title' }, 'Biaya Operasional'),
     h('p', { class: 'ce-muted' }, 'Catat manual biaya perusahaan (gaji, sewa, listrik, dll.) — dipakai untuk laporan Laba Rugi, Arus Kas, dan Neraca.'),
     card('Catat biaya baru', h('div', { class: 'ce-stack' }, datalist, categoryField.root, amountField.root, dateField.root, descriptionField.root, submit)),
     h('h2', { class: 'ce-section-title' }, 'Riwayat'),

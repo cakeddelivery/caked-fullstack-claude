@@ -760,3 +760,24 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 .ce-page-head p { margin: 2px 0 0; }
 .ce-shell-admin .ce-stat-grid > .ce-stat { padding: var(--space-3) var(--space-4); }
+
+/* Admin hub: grouped section list beside the active section (wrapping pills on a phone) */
+.ce-hub-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.ce-hub-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
+.ce-hub-group { display: contents; }
+.ce-hub-group-label { display: none; }
+.ce-hub-item { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-3); color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; }
+.ce-hub-item:hover { color: var(--brand-primary); border-color: var(--brand-primary); }
+.ce-hub-item.is-active { color: var(--brand-primary); border-color: var(--brand-primary); background: var(--brand-primary-soft); }
+.ce-hub-item-label { min-width: 0; text-align: left; }
+.ce-hub-panel { min-width: 0; }
+@media (min-width: 900px) {
+  .ce-hub-body { grid-template-columns: 220px minmax(0, 1fr); }
+  .ce-hub-nav { position: sticky; top: var(--space-4); max-height: calc(100vh - var(--space-8)); overflow-y: auto; flex-direction: column; flex-wrap: nowrap; gap: var(--space-4); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: 18px; background: var(--surface-card); }
+  .ce-hub-group { display: flex; flex-direction: column; gap: var(--space-1); }
+  .ce-hub-group-label { display: block; padding: 0 var(--space-3); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .ce-hub-item { width: 100%; border: 0; border-radius: var(--radius-control); background: transparent; }
+  .ce-hub-item .ce-badge { margin-left: auto; }
+  .ce-hub-item:hover { background: var(--surface-section); }
+  .ce-hub-item.is-active { background: var(--brand-primary-soft); }
+}

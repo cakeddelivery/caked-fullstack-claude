@@ -1,9 +1,10 @@
 import type { AppContext } from '../session.js';
 import { get, post, patch } from '../ui/api.js';
-import { badge, button, card, confirmDialog, emptyState, errorState, field, formDialog, keyValues, openDialog, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, emptyState, field, formDialog, keyValues, openDialog, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import type { HubSection } from './admin-hub.js';
 
 type Placement = { id: string; name: string; description: string | null; price: number; duration_days: number; status: 'ACTIVE' | 'INACTIVE' };
 type Submission = {
@@ -11,7 +12,6 @@ type Submission = {
   status: 'SUBMITTED' | 'APPROVED' | 'REJECTED'; rejection_reason: string | null; starts_at: string | null; ends_at: string | null;
   banner_image_id: string; payment_proof_id: string; created_at: string;
 };
-const TABS = [{ id: 'placements', label: 'Opsi Penempatan' }, { id: 'submissions', label: 'Pengajuan' }] as const;
 const STATUS: Record<Submission['status'], { label: string; tone: Tone }> = { SUBMITTED: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
 const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
@@ -96,20 +96,11 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
   void load();
 }
 
-export async function renderAdminBanners(host: HTMLElement, app: AppContext): Promise<void> {
+/** Banner placement options and Merchant submissions, as sections of the Master Data hub. */
+export function bannerSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
-  const tabsHost = h('div', { class: 'ce-tabs', role: 'tablist', 'aria-label': 'Bagian Banner Iklan' });
-  const body = h('div', { class: 'ce-stack' });
-  let active: (typeof TABS)[number]['id'] = 'placements';
-  const drawTabs = () => mount(tabsHost, TABS.map((tab) => h('button', { type: 'button', class: 'ce-tab', role: 'tab', 'aria-selected': String(tab.id === active), onClick: () => { active = tab.id; drawTabs(); void show(); } }, tab.label)));
-  async function show(): Promise<void> {
-    mount(body, skeleton(3));
-    try {
-      if (active === 'placements') await renderPlacements(body, canWrite);
-      else await renderSubmissions(body, canWrite);
-    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', show)); }
-  }
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Banner Iklan Marketplace'), tabsHost, body));
-  drawTabs();
-  await show();
+  return [
+    { id: 'banner-placements', label: 'Opsi penempatan', group: 'Banner iklan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
+    { id: 'banner-submissions', label: 'Pengajuan Merchant', group: 'Banner iklan', icon: 'shop', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderSubmissions(body, canWrite); mount(panel, body); } },
+  ];
 }

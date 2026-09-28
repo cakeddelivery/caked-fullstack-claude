@@ -8,6 +8,10 @@ import { CLAIM_STATUS, type Claim } from './driver-claims.js';
 import { DEPOSIT_STATUS, entryRow } from './driver-wallet.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
+import { renderAdminAccounts } from './admin-accounts.js';
+import { renderAdminExpenses } from './admin-expenses.js';
+import { renderHub, type HubSection } from './admin-hub.js';
+import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type DepositRow = {
   id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
@@ -388,24 +392,29 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
 
 // ---- Screen -------------------------------------------------------------------------------------
 
-export function renderAdminFinance(host: HTMLElement, app: AppContext): void {
+export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?: string): void {
   const can = (permission: string) => app.identity.permissions.includes(permission);
-  const tabsDef = [
-    { id: 'deposits', label: 'Top-up', render: (target: HTMLElement) => depositsTab(target, can('settlements.verify')) },
-    { id: 'claims', label: 'Klaim TF', render: (target: HTMLElement) => claimsTab(target, can('settlements.verify')) },
-    { id: 'balances', label: 'Saldo Driver', render: (target: HTMLElement) => balancesTab(target, can('settlements.adjust')) },
-    { id: 'merchants', label: 'Saldo Merchant', render: (target: HTMLElement) => merchantBalancesTab(target, can('settlements.adjust')) },
-    { id: 'rules', label: 'Aturan', render: (target: HTMLElement) => rulesTab(target, can('finance.rules.manage')) },
-    { id: 'close', label: 'Tutup Hari', render: (target: HTMLElement) => closeTab(target, can('settlements.adjust')) },
+  const pending = { deposits: 0, claims: 0, low: 0 };
+  const sections: HubSection[] = [
+    { id: 'deposits', label: 'Top-up saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: (panel) => { depositsTab(panel, can('settlements.verify')); } },
+    { id: 'claims', label: 'Klaim transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: (panel) => { claimsTab(panel, can('settlements.verify')); } },
+    { id: 'balances', label: 'Saldo Driver', group: 'Saldo', icon: 'bike', badge: () => pending.low, render: (panel) => { balancesTab(panel, can('settlements.adjust')); } },
+    { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); } },
+    ...(can('settlements.adjust') ? [{ id: 'expenses', label: 'Biaya operasional', group: 'Pengelolaan', icon: 'chart' as const, render: (panel: HTMLElement) => { renderAdminExpenses(panel, app, true); } }] : []),
+    { id: 'accounts', label: 'Rekening', group: 'Pengelolaan', icon: 'wallet', render: (panel) => { renderAdminAccounts(panel, app, true); } },
+    { id: 'rules', label: 'Aturan iuran dan reward', group: 'Pengelolaan', icon: 'sliders', render: (panel) => { rulesTab(panel, can('finance.rules.manage')); } },
+    { id: 'close', label: 'Tutup hari', group: 'Pengelolaan', icon: 'history', render: (panel) => { closeTab(panel, can('settlements.adjust')); } },
   ];
-  let active = tabsDef[0]!.id;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Bagian keuangan' });
-  const panel = h('div', { class: 'ce-stack' });
-  const draw = () => {
-    mount(tabs, tabsDef.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(active === item.id), onClick: () => { active = item.id; draw(); } }, item.label)));
-    mount(panel);
-    tabsDef.find((item) => item.id === active)!.render(panel);
+  let hub: { select: (id: string) => void } | null = null;
+  const kpis = async (): Promise<HTMLElement | null> => {
+    const { data } = await get<{ today?: { omset: number; commission?: number; completed: number }; queues: Record<string, number> }>('admin/dashboard?days=1');
+    pending.deposits = data.queues.deposits ?? 0; pending.claims = data.queues.claims ?? 0; pending.low = data.queues.low_balances ?? 0;
+    return kpiGrid([
+      kpiCard('orange', 'upload', 'Top-up menunggu', String(pending.deposits), pending.deposits > 0 ? 'Perlu diverifikasi' : 'Semua sudah diverifikasi', () => hub?.select('deposits')),
+      kpiCard('purple', 'file', 'Klaim transfer menunggu', String(pending.claims), pending.claims > 0 ? 'Perlu dibayarkan ke driver' : 'Tidak ada klaim menunggu', () => hub?.select('claims')),
+      kpiCard('mint', 'wallet', 'Driver saldo minim', String(pending.low), 'Saldo Rp7.000 atau kurang', () => hub?.select('balances')),
+      kpiCard('skin', 'chart', 'Omset hari ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' order selesai' : 'Komisi ' + rupiah(data.today.commission)),
+    ]);
   };
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Keuangan Driver'), tabs, panel));
-  draw();
+  hub = renderHub(host, { title: 'Keuangan', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });
 }

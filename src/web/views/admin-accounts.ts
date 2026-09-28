@@ -76,7 +76,7 @@ function transactionHistory(host: HTMLElement, account: Account): void {
 }
 
 /** Owner/Finance view of the real company bank accounts — the Saldo account (driver top-ups, opex) and Klaim TF pass-through accounts, kept separate per the Owner's actual business model. */
-export function renderAdminAccounts(host: HTMLElement, app: AppContext): void {
+export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded = false): void {
   const canManage = app.identity.permissions.includes('settlements.adjust');
   const list = h('div', { class: 'ce-stack' });
 
@@ -105,7 +105,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext): void {
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    h('h1', { class: 'ce-page-title' }, 'Rekening'),
+    embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
     h('p', { class: 'ce-muted' }, 'Rekening Saldo adalah kas riil perusahaan (top-up driver masuk, biaya operasional keluar). Rekening Klaim TF hanya tempat lewat uang pelanggan sebelum diteruskan ke driver — bukan uang perusahaan.'),
     canManage ? button('Tambah Rekening', { variant: 'primary', size: 'sm', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null,
     list));

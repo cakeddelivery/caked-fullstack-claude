@@ -4,6 +4,7 @@ import { badge, button, card, emptyState, errorState, field, formDialog, keyValu
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import type { HubSection } from './admin-hub.js';
 
 type Area = { id: string; code: string; name: string; status: string };
 type Tariff = { id: string; area_id: string; region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT'; amount: number; status: string };
@@ -18,39 +19,24 @@ type Settings = {
   geofence: { name: string; latitude: number; longitude: number; radius_m: number; enforced: boolean } | null;
 };
 
-const TABS = [
-  { id: 'ongkir', label: 'Ongkir' }, { id: 'layanan', label: 'Layanan dan komisi' }, { id: 'biaya', label: 'Biaya tambahan' }, { id: 'satuan', label: 'Satuan & Qty Layanan' },
-  { id: 'operasional', label: 'Jam dan geofence' }, { id: 'area', label: 'Area' }, { id: 'merchant', label: 'Biaya Merchant' },
-] as const;
-type TabId = (typeof TABS)[number]['id'];
-
 const num = (value: string): number => Number(value.replace(',', '.'));
 const tariffLabel = (type: string): string => (type === 'LAMKOT' ? 'LAMKOT' : 'NO LAMKOT');
 
-export function renderAdminMaster(host: HTMLElement, app: AppContext): void {
+/** Tariff, service and operating-area sections of the Master Data hub (one hub, so no tab bar of its own). */
+export function masterSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
-  let tab: TabId = 'ongkir';
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Bagian master data' });
-  const body = h('div', { class: 'ce-stack' });
-  const drawTabs = () => mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.id), onClick: () => { tab = item.id; drawTabs(); void show(); } }, item.label)));
+  const group = 'Tarif dan layanan';
   const notice = canWrite ? null : h('p', { class: 'ce-inline-notice' }, 'Anda dapat melihat data ini. Perubahan tarif, layanan, dan komisi hanya oleh Owner.');
-
-  async function show(): Promise<void> {
-    mount(body, skeleton(4));
-    try {
-      if (tab === 'ongkir') await renderTariffs(body, canWrite);
-      else if (tab === 'layanan') await renderServices(body, canWrite);
-      else if (tab === 'biaya') await renderCharges(body, canWrite);
-      else if (tab === 'satuan') await renderUnitsAndTiers(body, canWrite);
-      else if (tab === 'operasional') await renderAreaSettings(body, canWrite);
-      else if (tab === 'area') await renderAreas(body, canWrite, () => { void show(); });
-      else await renderMerchantFee(body, canWrite);
-    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void show(); })); }
-  }
-
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Ongkir dan Layanan'), notice, tabs, body));
-  drawTabs();
-  void show();
+  const wrap = (render: (body: HTMLElement, refresh: () => void) => Promise<void>) => async (panel: HTMLElement, refresh: () => void) => { const body = h('div', { class: 'ce-stack' }); await render(body, refresh); mount(panel, notice ? notice.cloneNode(true) as HTMLElement : null, body); };
+  return [
+    { id: 'ongkir', label: 'Ongkir per wilayah', group, icon: 'route', render: wrap((body) => renderTariffs(body, canWrite)) },
+    { id: 'layanan', label: 'Layanan dan komisi', group, icon: 'package', render: wrap((body) => renderServices(body, canWrite)) },
+    { id: 'biaya', label: 'Biaya tambahan', group, icon: 'sliders', render: wrap((body) => renderCharges(body, canWrite)) },
+    { id: 'satuan', label: 'Satuan dan tarif jumlah', group, icon: 'file', render: wrap((body) => renderUnitsAndTiers(body, canWrite)) },
+    { id: 'operasional', label: 'Jam dan geofence', group: 'Operasional', icon: 'gauge', render: wrap((body) => renderAreaSettings(body, canWrite)) },
+    { id: 'area', label: 'Area', group: 'Operasional', icon: 'pin', render: wrap((body, refresh) => renderAreas(body, canWrite, refresh)) },
+    { id: 'merchant', label: 'Biaya Merchant', group: 'Operasional', icon: 'shop', render: wrap((body) => renderMerchantFee(body, canWrite)) },
+  ];
 }
 
 // ---- Ongkir ---------------------------------------------------------------------------------

@@ -1,9 +1,10 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { button, card, errorState, field, friendlyError, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { button, card, field, friendlyError, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
 import { photoField } from './register.js';
+import type { HubSection } from './admin-hub.js';
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
 const num = (item: Field): number => Number(item.value() || 0);
@@ -123,25 +124,20 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   async function show(): Promise<void> { await brandingTab(host, canWrite); }
 }
 
-// ---- Screen -------------------------------------------------------------------------------------
+// ---- Sections of the Master Data hub --------------------------------------------------------------
 
-export function renderAdminSettings(host: HTMLElement, app: AppContext): void {
+export function settingsSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
-  type TabId = 'loyalty' | 'rating' | 'branding' | 'whatsapp' | 'system';
-  const tabsDef: { id: TabId; label: string; run: (host: HTMLElement, canWrite: boolean) => Promise<void> }[] = [
-    { id: 'loyalty', label: 'Loyalty', run: loyaltyTab }, { id: 'rating', label: 'Rating driver', run: ratingTab }, { id: 'branding', label: 'Logo dan invoice', run: brandingTab },
+  const notice = canWrite ? null : h('p', { class: 'ce-inline-notice' }, 'Anda dapat melihat pengaturan. Perubahan hanya oleh Owner.');
+  const run = (tab: (host: HTMLElement, canWrite: boolean) => Promise<void>) => async (panel: HTMLElement) => { const body = h('div', { class: 'ce-stack' }); await tab(body, canWrite); mount(panel, notice ? notice.cloneNode(true) as HTMLElement : null, body); };
+  return [
+    { id: 'loyalty', label: 'Loyalty pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
+    { id: 'rating', label: 'Rating driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
+    { id: 'branding', label: 'Logo, QRIS, dan invoice', group: 'Tampilan', icon: 'file', render: run(brandingTab) },
     // Connection settings hold credentials, so they belong to the Owner only.
-    ...(canWrite ? [{ id: 'whatsapp' as const, label: 'WhatsApp (Fonnte)', run: whatsappTab }, { id: 'system' as const, label: 'Sistem', run: systemTab }] : []),
+    ...(canWrite ? [
+      { id: 'whatsapp', label: 'WhatsApp (Fonnte)', group: 'Koneksi', icon: 'whatsapp' as const, render: run(whatsappTab) },
+      { id: 'system', label: 'Sistem', group: 'Koneksi', icon: 'key' as const, render: run(systemTab) },
+    ] : []),
   ];
-  let active: TabId = 'loyalty';
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Pengaturan' });
-  const panel = h('div', { class: 'ce-stack' });
-  const draw = () => {
-    mount(tabs, tabsDef.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(active === item.id), onClick: () => { active = item.id; draw(); } }, item.label)));
-    mount(panel, skeleton(4));
-    const current = tabsDef.find((item) => item.id === active)!;
-    void current.run(panel, canWrite).catch((error: unknown) => mount(panel, errorState(error instanceof Error ? error.message : 'Pengaturan tidak dapat dimuat.', draw)));
-  };
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Pengaturan'), canWrite ? null : h('p', { class: 'ce-inline-notice' }, 'Anda dapat melihat pengaturan. Perubahan hanya oleh Owner.'), tabs, panel));
-  draw();
 }

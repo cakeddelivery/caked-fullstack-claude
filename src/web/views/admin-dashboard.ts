@@ -52,7 +52,7 @@ const greeting = (): string => {
 const minutesText = (value: number): string => (value < 1 ? 'baru saja' : value < 60 ? value + ' menit' : Math.floor(value / 60) + ' jam ' + (value % 60) + ' menit');
 
 /** Orders per day as an area chart; the last point is highlighted. */
-function trendChart(trend: NonNullable<Overview['trend']>): SVGSVGElement {
+export function trendChart(trend: NonNullable<Overview['trend']>): SVGSVGElement {
   const W = 520; const H = 190; const left = 24; const right = W - 20; const top = 24; const bottom = 156;
   const peak = Math.max(4, ...trend.map((row) => row.completed));
   const step = trend.length > 1 ? (right - left) / (trend.length - 1) : 0;
@@ -62,10 +62,13 @@ function trendChart(trend: NonNullable<Overview['trend']>): SVGSVGElement {
   if (points.length) {
     const line = points.map((point, index) => (index ? 'L' : 'M') + point.x.toFixed(1) + ' ' + point.y.toFixed(1)).join(' ');
     chart.append(svg('path', { d: line + ' L' + points[points.length - 1]!.x.toFixed(1) + ' ' + bottom + ' L' + points[0]!.x.toFixed(1) + ' ' + bottom + ' Z', class: 'ce-chart-area' }), svg('path', { d: line, class: 'ce-chart-line' }));
+    // Long periods (30 or 90 days) would crowd the axis, so only every few days get a label and a dot.
+    const step = Math.max(1, Math.ceil(points.length / 8));
     points.forEach((point, index) => {
       const last = index === points.length - 1;
-      chart.append(svg('circle', { cx: point.x, cy: point.y, r: last ? 6 : 4.5, class: last ? 'ce-chart-dot is-last' : 'ce-chart-dot' }, svg('title', {}, shortDay(point.row.date) + ': ' + point.row.completed + ' selesai · ' + rupiah(point.row.omset))));
-      chart.append(svg('text', { x: point.x, y: H - 10, class: 'ce-chart-label', 'text-anchor': 'middle' }, shortDay(point.row.date)));
+      const marked = last || index % step === 0;
+      if (points.length <= 14 || marked) chart.append(svg('circle', { cx: point.x, cy: point.y, r: last ? 6 : 4.5, class: last ? 'ce-chart-dot is-last' : 'ce-chart-dot' }, svg('title', {}, shortDay(point.row.date) + ': ' + point.row.completed + ' selesai · ' + rupiah(point.row.omset))));
+      if (marked && (last || points.length - 1 - index >= step / 2)) chart.append(svg('text', { x: point.x, y: H - 10, class: 'ce-chart-label', 'text-anchor': 'middle' }, points.length > 10 ? new Date(point.row.date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' }) : shortDay(point.row.date)));
     });
     const lastPoint = points[points.length - 1]!;
     chart.append(svg('text', { x: lastPoint.x, y: Math.max(14, lastPoint.y - 12), class: 'ce-chart-value', 'text-anchor': 'middle' }, String(lastPoint.row.completed)));

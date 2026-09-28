@@ -1,0 +1,74 @@
+import { badge, errorState, skeleton } from '../ui/components.js';
+import { h, mount, type Child } from '../ui/dom.js';
+import { icon, type IconName } from '../ui/icons.js';
+import { routeQuery } from '../ui/router.js';
+
+export type HubSection = {
+  id: string; label: string; group: string; icon: IconName;
+  /** A count shown next to the label (e.g. pending verifications); null hides it. */
+  badge?: () => number | null;
+  render: (panel: HTMLElement, refresh: () => void) => void | Promise<void>;
+};
+type HubOptions = {
+  title: string; subtitle: string; sections: HubSection[]; initial?: string; toolbar?: Child;
+  /** Summary cards above the sections; re-run on every refresh. */
+  kpis?: () => Promise<HTMLElement | null>;
+};
+
+/**
+ * One page, one navigation: a grouped side list of sections on desktop (wrapping pills on a phone), summary cards on top
+ * and the chosen section beside it. Replaces the old pattern of several sibling pages that each carried their own row of tabs.
+ * The chosen section is kept in the URL (`?tab=`), so a reload or a link from the bell or search lands on the right one.
+ */
+export function renderHub(host: HTMLElement, options: HubOptions): { select: (id: string) => void; refresh: () => void } {
+  const sections = options.sections;
+  const requested = routeQuery('tab') ?? options.initial;
+  let active = sections.find((item) => item.id === requested)?.id ?? sections[0]?.id ?? '';
+  const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
+  const panel = h('section', { class: 'ce-hub-panel' });
+  const kpiHost = h('div', null);
+  let token = 0;
+
+  function paintNav(): void {
+    const groups = [...new Set(sections.map((item) => item.group))];
+    mount(nav, groups.map((group) => h('div', { class: 'ce-hub-group' },
+      h('span', { class: 'ce-hub-group-label' }, group),
+      sections.filter((item) => item.group === group).map((item) => {
+        const count = item.badge?.() ?? null;
+        return h('button', { type: 'button', class: 'ce-hub-item' + (item.id === active ? ' is-active' : ''), 'aria-current': item.id === active ? 'page' : 'false', onClick: () => select(item.id) },
+          icon(item.icon, { size: 18, filled: item.id === active }), h('span', { class: 'ce-hub-item-label' }, item.label), count !== null && count > 0 ? badge(String(count), 'warning') : null);
+      }))));
+  }
+  async function paintPanel(): Promise<void> {
+    const mine = ++token;
+    const section = sections.find((item) => item.id === active);
+    if (!section) return;
+    mount(panel, skeleton(4));
+    const body = h('div', { class: 'ce-stack' });
+    try {
+      await section.render(body, () => { void paintPanel(); });
+      if (mine === token) mount(panel, body);
+    } catch (error) { if (mine === token) mount(panel, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void paintPanel(); })); }
+  }
+  function select(id: string): void {
+    if (id === active) return;
+    active = id;
+    const base = window.location.hash.split('?')[0] || '#/';
+    window.history.replaceState(null, '', base + '?tab=' + encodeURIComponent(id));
+    paintNav();
+    void paintPanel();
+  }
+  async function paintKpis(): Promise<void> {
+    if (!options.kpis) return;
+    try { const node = await options.kpis(); mount(kpiHost, node); paintNav(); } catch { mount(kpiHost); }
+  }
+  function refresh(): void { paintNav(); void paintKpis(); void paintPanel(); }
+
+  mount(host, h('div', { class: 'ce-stack ce-hub' },
+    h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, options.title), h('p', { class: 'ce-muted' }, options.subtitle)), options.toolbar ?? null),
+    kpiHost, h('div', { class: 'ce-hub-body' }, nav, panel)));
+  paintNav();
+  void paintKpis();
+  void paintPanel();
+  return { select, refresh };
+}

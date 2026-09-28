@@ -1,6 +1,9 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, capitalizeWords, card, errorState, keyValues, skeleton, stat, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, errorState, keyValues, progressBar, skeleton, stat, withBusy, type Tone } from '../ui/components.js';
+import { renderHub, type HubSection } from './admin-hub.js';
+import { kpiCard, kpiGrid } from './admin-kpi.js';
+import { trendChart } from './admin-dashboard.js';
 import { barChart } from '../ui/chart.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
@@ -31,12 +34,6 @@ const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TR
 const DEPOSIT_LABEL: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 const CLAIM_LABEL: Record<string, { label: string; tone: Tone }> = { SUBMITTED: { label: 'Diajukan', tone: 'warning' }, PAID_OUT: { label: 'Dibayar', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
-const shortDay = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Jakarta' });
-
-function periodPicker(days: number, onChange: (value: number) => void): HTMLElement {
-  return h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Periode laporan' },
-    ([7, 30, 90] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(days === value), onClick: () => onChange(value) }, value + ' hari')));
-}
 
 async function omsetTab(host: HTMLElement, days: number): Promise<void> {
   mount(host, skeleton(3));
@@ -46,11 +43,10 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
       card('Ringkasan ' + data.days + ' hari terakhir', h('div', { class: 'ce-stat-grid' },
         stat('Order selesai', String(data.total.completed)), stat('Omset (ongkir + charge)', rupiah(data.total.omset)), stat('Komisi', rupiah(data.total.commission)), stat('Total nilai order', rupiah(data.total.revenue)))),
       card('Komposisi cara bayar', data.by_payment.length
-        ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' order · ' + rupiah(row.amount)))))
+        ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' order · ' + rupiah(row.amount))),
+          progressBar((row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, PAYMENT_LABEL[row.method] ?? row.method))))
         : h('p', { class: 'ce-muted' }, 'Belum ada order selesai pada periode ini.')),
-      card('Tren harian', data.trend.length
-        ? h('div', { class: 'ce-list' }, data.trend.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, shortDay(row.date)), h('strong', null, row.completed + ' order · ' + rupiah(row.omset)))))
-        : h('p', { class: 'ce-muted' }, 'Belum ada data.'))));
+      card('Tren order selesai', data.trend.length ? trendChart(data.trend) : h('p', { class: 'ce-muted' }, 'Belum ada data.'))));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan omset tidak dapat dimuat.', () => { void omsetTab(host, days); })); }
 }
 
@@ -86,10 +82,11 @@ async function performaTab(host: HTMLElement, days: number): Promise<void> {
   mount(host, skeleton(3));
   try {
     const { data } = await get<Performa>('admin/reports?type=performa&days=' + days);
+    const peak = Math.max(1, ...data.drivers.map((row) => row.completed));
     mount(host, card('Performa driver · ' + data.days + ' hari terakhir', data.drivers.length
-      ? h('div', { class: 'ce-list' }, data.drivers.map((row) => h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code)),
-          keyValues([['Order selesai', String(row.completed)], ['Omset', rupiah(row.omset)], ['Rating', row.rating_count ? row.rating_average.toFixed(1) + ' (' + row.rating_count + ')' : 'Belum ada rating']]))))
+      ? h('div', { class: 'ce-list' }, data.drivers.map((row, index) => h('article', { class: 'ce-list-item' },
+          h('div', null, h('strong', null, (index + 1) + '. ' + row.full_name), h('small', null, row.driver_code + ' · ' + (row.rating_count ? '★ ' + row.rating_average.toFixed(1) + ' (' + row.rating_count + ')' : 'Belum ada rating'))),
+          h('div', { class: 'ce-stack' }, h('div', { class: 'ce-ledger-amount' }, h('strong', null, row.completed + ' order'), h('small', null, rupiah(row.omset))), progressBar((row.completed / peak) * 100, row.full_name + ' ' + row.completed + ' order')))))
       : h('p', { class: 'ce-muted' }, 'Belum ada driver dengan order selesai pada periode ini.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan performa tidak dapat dimuat.', () => { void performaTab(host, days); })); }
 }
@@ -212,48 +209,45 @@ async function advisorTab(host: HTMLElement): Promise<void> {
     h('p', { class: 'ce-muted' }, 'Jawaban dihasilkan AI dari data laporan bulan berjalan — bukan nasihat keuangan/pajak resmi, selalu verifikasi angka penting sebelum dipakai untuk keputusan.')));
 }
 
-type TabId = 'omset' | 'setoran' | 'topup-klaim' | 'performa' | 'laba-rugi' | 'arus-kas' | 'neraca' | 'pajak' | 'bulanan' | 'advisor';
-const PERIOD_TABS: TabId[] = ['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas'];
-const TABS: { id: TabId; label: string; render: (host: HTMLElement, days: number) => Promise<void> }[] = [
-  { id: 'omset', label: 'Omset & Pendapatan', render: omsetTab },
-  { id: 'setoran', label: 'Setoran & Saldo Driver', render: setoranTab },
-  { id: 'topup-klaim', label: 'Top-up & Klaim TF', render: topupKlaimTab },
-  { id: 'performa', label: 'Performa Driver', render: performaTab },
-  { id: 'laba-rugi', label: 'Laba Rugi', render: labaRugiTab },
-  { id: 'arus-kas', label: 'Arus Kas', render: arusKasTab },
-  { id: 'neraca', label: 'Neraca', render: (host) => neracaTab(host) },
-  { id: 'pajak', label: 'Pajak', render: () => Promise.resolve() },
-  { id: 'bulanan', label: 'Ringkasan Bulanan', render: (host) => bulananTab(host) },
-  { id: 'advisor', label: 'Advisor AI', render: (host) => advisorTab(host) },
-];
-
-/** Owner/Finance view of business health: revenue, driver dues/settlement, cash reconciliation, and driver ranking. */
+/** Owner/Finance view of business health, grouped by what the reader wants to know: how the business does, the money, and tax/analysis. */
 export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const canAdvise = app.identity.roles.some((grant) => grant.role === 'OWNER' || grant.role === 'FINANCE_ADMIN');
-  const visibleTabs = canAdvise ? TABS : TABS.filter((item) => item.id !== 'advisor');
-  let activeTab: TabId = visibleTabs[0]!.id;
   let days = 7;
   const now = new Date();
   let month = now.getMonth() + 1;
   let year = now.getFullYear();
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Jenis laporan' });
-  const period = h('div', null);
-  const panel = h('div', { class: 'ce-stack' });
+  let hub: { refresh: () => void } | null = null;
 
-  const draw = () => {
-    mount(tabs, visibleTabs.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(activeTab === item.id), onClick: () => { activeTab = item.id; draw(); } }, item.label)));
-    if (PERIOD_TABS.includes(activeTab)) {
-      mount(period, periodPicker(days, (value) => { days = value; draw(); }));
-      void visibleTabs.find((item) => item.id === activeTab)!.render(panel, days);
-    } else if (activeTab === 'pajak') {
-      mount(period, monthYearPicker(month, year, (m, y) => { month = m; year = y; draw(); }));
-      void pajakTab(panel, month, year);
-    } else {
-      mount(period, h('div', null));
-      void visibleTabs.find((item) => item.id === activeTab)!.render(panel, days);
-    }
+  const period = (run: (panel: HTMLElement, days: number) => Promise<void>) => async (panel: HTMLElement) => { await run(panel, days); };
+  const sections: HubSection[] = [
+    { id: 'omset', label: 'Omset dan pendapatan', group: 'Bisnis', icon: 'chart', render: period(omsetTab) },
+    { id: 'performa', label: 'Performa driver', group: 'Bisnis', icon: 'star', render: period(performaTab) },
+    { id: 'bulanan', label: 'Ringkasan bulanan', group: 'Bisnis', icon: 'gauge', render: (panel) => bulananTab(panel) },
+    { id: 'laba-rugi', label: 'Laba rugi', group: 'Keuangan', icon: 'file', render: period(labaRugiTab) },
+    { id: 'arus-kas', label: 'Arus kas', group: 'Keuangan', icon: 'wallet', render: period(arusKasTab) },
+    { id: 'neraca', label: 'Neraca', group: 'Keuangan', icon: 'shield', render: (panel) => neracaTab(panel) },
+    { id: 'setoran', label: 'Setoran dan saldo driver', group: 'Keuangan', icon: 'bike', render: period(setoranTab) },
+    { id: 'topup-klaim', label: 'Top-up dan klaim transfer', group: 'Keuangan', icon: 'upload', render: period(topupKlaimTab) },
+    { id: 'pajak', label: 'Pajak', group: 'Pajak dan analisis', icon: 'key', render: async (panel) => {
+      const body = h('div', { class: 'ce-stack' });
+      const redraw = (): void => { mount(panel, monthYearPicker(month, year, (m, y) => { month = m; year = y; redraw(); }), body); void pajakTab(body, month, year); };
+      redraw();
+    } },
+    ...(canAdvise ? [{ id: 'advisor', label: 'Advisor AI', group: 'Pajak dan analisis', icon: 'star' as const, render: (panel: HTMLElement) => advisorTab(panel) }] : []),
+  ];
+
+  const pills = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Periode laporan' });
+  const paintPills = () => mount(pills, ([7, 30, 90] as const).map((value) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(days === value), onClick: () => { days = value; paintPills(); hub?.refresh(); } }, value + ' hari')));
+  paintPills();
+
+  const kpis = async (): Promise<HTMLElement | null> => {
+    const [{ data: omset }, { data: profit }] = await Promise.all([get<Omset>('admin/reports?type=omset&days=' + days), get<LabaRugi>('admin/reports?type=laba-rugi&days=' + days)]);
+    return kpiGrid([
+      kpiCard('purple', 'package', 'Order selesai', String(omset.total.completed), days + ' hari terakhir'),
+      kpiCard('mint', 'chart', 'Omset (ongkir + charge)', rupiah(omset.total.omset), 'Nilai order ' + rupiah(omset.total.revenue)),
+      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari ongkos kirim'),
+      kpiCard('skin', 'gauge', 'Laba bersih', rupiah(profit.net), 'Pendapatan dikurangi biaya'),
+    ]);
   };
-
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Laporan'), tabs, period, panel));
-  draw();
+  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi bisnis, keuangan, dan pajak Cak Ed. Periode berlaku untuk laporan berperiode.', sections, toolbar: pills, kpis });
 }

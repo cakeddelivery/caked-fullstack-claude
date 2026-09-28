@@ -4,6 +4,7 @@ import { badge, button, emptyState, errorState, field, formDialog, skeleton, wit
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import type { HubSection } from './admin-hub.js';
 
 type Area = { id: string; name: string; status: string };
 type Outlet = { id: string; area_id: string; name: string; service_family: string | null; address: string; region_name: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; status: 'ACTIVE' | 'INACTIVE' };
@@ -176,16 +177,13 @@ function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
   void load();
 }
 
-export function renderAdminCatalog(host: HTMLElement, app: AppContext): void {
+/** Outlet, product and Merchant-branch sections of the Master Data hub. */
+export function catalogSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
-  let tab: 'outlets' | 'products' | 'merchant-branches' = 'outlets';
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Katalog' });
-  const panel = h('div', { class: 'ce-stack' });
-  const draw = () => {
-    mount(tabs, (['outlets', 'products', 'merchant-branches'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; draw(); } }, value === 'outlets' ? 'Outlet dan toko' : value === 'products' ? 'Produk' : 'Cabang Merchant')));
-    mount(panel);
-    if (tab === 'outlets') outletsTab(panel, canWrite); else if (tab === 'products') productsTab(panel, canWrite); else merchantBranchesTab(panel, canWrite);
-  };
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Outlet dan Produk'), tabs, panel));
-  draw();
+  const group = 'Katalog';
+  return [
+    { id: 'outlets', label: 'Outlet dan toko', group, icon: 'shop', render: (panel) => { outletsTab(panel, canWrite); } },
+    { id: 'products', label: 'Produk', group, icon: 'package', render: (panel) => { productsTab(panel, canWrite); } },
+    { id: 'merchant-branches', label: 'Cabang Merchant', group, icon: 'pin', render: (panel) => { merchantBranchesTab(panel, canWrite); } },
+  ];
 }

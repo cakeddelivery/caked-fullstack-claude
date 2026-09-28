@@ -108,10 +108,10 @@ function sheetCard(sheet: Sheet, index: number, onDone: () => void): HTMLElement
 }
 
 /** Bulk upload of legacy master data: download a template, upload the CSV, review the preview, then apply. */
-export function renderAdminImport(host: HTMLElement, _app: AppContext): void {
+export function renderAdminImport(host: HTMLElement, _app: AppContext, embedded = false): void {
   const list = h('div', { class: 'ce-list' });
   mount(host, h('div', { class: 'ce-stack' },
-    h('h1', { class: 'ce-page-title' }, 'Impor Massal'),
+    embedded ? null : h('h1', { class: 'ce-page-title' }, 'Impor Massal'),
     h('p', { class: 'ce-inline-notice' }, 'Unduh template, isi di Excel atau Google Sheets, simpan sebagai CSV UTF-8, lalu unggah. Setiap file diperiksa dulu (pratinjau); data baru disimpan hanya bila semua baris benar. Ekspor dari Supabase bisa langsung dipakai karena judul kolomnya sama. Urutan yang disarankan: sesuai nomor di bawah.'),
     list));
 

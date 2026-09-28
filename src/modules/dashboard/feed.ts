@@ -89,10 +89,10 @@ export function createFeedService(db: Database) {
       }
       if (has('catalog.manage')) {
         const newMerchants = await db.select({ id: merchants.id, name: merchants.name, at: merchants.createdAt }).from(merchants).where(and(gte(merchants.createdAt, since), isNull(merchants.deletedAt))).orderBy(desc(merchants.createdAt)).limit(PER_SOURCE);
-        for (const row of newMerchants) items.push({ id: 'merchant:' + row.id, source: 'MERCHANT', kind: 'merchant.registered', title: 'Merchant baru mendaftar', body: row.name, at: row.at, path: '/master/katalog' });
+        for (const row of newMerchants) items.push({ id: 'merchant:' + row.id, source: 'MERCHANT', kind: 'merchant.registered', title: 'Merchant baru mendaftar', body: row.name, at: row.at, path: '/master/katalog?tab=merchant-branches' });
         const banners = await db.select({ id: merchantBannerSubmissions.id, name: merchants.name, at: merchantBannerSubmissions.createdAt }).from(merchantBannerSubmissions)
           .innerJoin(merchants, eq(merchants.id, merchantBannerSubmissions.merchantId)).where(and(eq(merchantBannerSubmissions.status, 'SUBMITTED'), gte(merchantBannerSubmissions.createdAt, since))).orderBy(desc(merchantBannerSubmissions.createdAt)).limit(PER_SOURCE);
-        for (const row of banners) items.push({ id: 'banner:' + row.id, source: 'MERCHANT', kind: 'merchant.banner', title: 'Pengajuan banner iklan', body: row.name, at: row.at, path: '/master/banner' });
+        for (const row of banners) items.push({ id: 'banner:' + row.id, source: 'MERCHANT', kind: 'merchant.banner', title: 'Pengajuan banner iklan', body: row.name, at: row.at, path: '/master/banner?tab=banner-submissions' });
       }
 
       items.sort((a, b) => b.at.getTime() - a.at.getTime());
