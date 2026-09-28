@@ -118,7 +118,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk dengan kode OTP ke nomor WhatsApp yang Anda daftarkan.')),
+          card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk dengan akun Google yang sama dengan email yang Anda daftarkan.')),
           button('Kembali ke halaman masuk', { variant: 'primary', full: true, onClick: options.onBack })))));
     }, (error) => {
       if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }

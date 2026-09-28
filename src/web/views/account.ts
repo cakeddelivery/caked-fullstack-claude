@@ -64,9 +64,38 @@ function entryList(kind: 'sessions' | 'devices', app: AppContext, host: HTMLElem
   void load(false);
 }
 
-/** Owner-only extra verification (OTP) before sensitive approvals. */
+type AuthCapabilities = { google_login: boolean; email_login: boolean; staff_otp_login: boolean };
+
+/** Google-only mode: the extra verification is a fresh Google login instead of an emailed code. */
+function googleStepUpButton(): HTMLElement {
+  return button('Konfirmasi dengan Google', {
+    variant: 'primary', icon: 'key', full: true,
+    onClick: (_event, target) => {
+      void withBusy(target, async () => {
+        const returnTo = window.location.hash || '#/profil';
+        const { data } = await get<{ url: string }>('auth/google/step-up/start?return_to=' + encodeURIComponent(returnTo));
+        window.location.href = data.url;
+      });
+    },
+  });
+}
+
+/** Shows the OTP controls, or the Google button when the server only allows Google sign-in for staff. `onMode` lets a caller react (e.g. hide itself). */
+function stepUpControls(otpUi: HTMLElement, onMode?: (googleOnly: boolean) => void): HTMLElement {
+  const slot = h('div', { class: 'ce-stack' }, skeleton(1));
+  void get<AuthCapabilities>('auth/capabilities').then(({ data }) => {
+    const googleOnly = data.google_login && !data.staff_otp_login;
+    onMode?.(googleOnly);
+    mount(slot, googleOnly ? googleStepUpButton() : otpUi);
+  }).catch(() => mount(slot, otpUi));
+  return slot;
+}
+
+/** Extra verification before sensitive approvals: Owner by OTP, or any staff account by a fresh Google login. */
 function stepUpPanel(app: AppContext): HTMLElement | null {
-  if (!app.identity.roles.some((grant) => grant.role === 'OWNER' && grant.scope.toUpperCase() === 'GLOBAL')) return null;
+  const isOwner = app.identity.roles.some((grant) => grant.role === 'OWNER' && grant.scope.toUpperCase() === 'GLOBAL');
+  const isStaff = app.identity.roles.some((grant) => ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'].includes(grant.role));
+  if (!isStaff) return null;
   const elevated = app.identity.verification_level === 'ELEVATED' && Date.parse(app.identity.elevated_until ?? '') > Date.now();
   let challengeId = '';
   const code = field({ name: 'code', label: 'Kode OTP verifikasi tambahan', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, minlength: 6 });
@@ -96,10 +125,11 @@ function stepUpPanel(app: AppContext): HTMLElement | null {
       await app.reloadIdentity();
     }, (error) => code.setError(error.message));
   });
-  return card('Verifikasi tambahan Owner', [
-    h('p', { class: 'ce-muted' }, elevated ? 'Akses sensitif aktif sampai ' + dateTime(app.identity.elevated_until) + '.' : 'Untuk mengajukan atau menyetujui perubahan akses, verifikasi ulang dengan OTP email. Berlaku maksimal lima menit.'),
-    request, form,
+  const panel = card(isOwner ? 'Verifikasi tambahan Owner' : 'Verifikasi tambahan', [
+    h('p', { class: 'ce-muted' }, elevated ? 'Akses sensitif aktif sampai ' + dateTime(app.identity.elevated_until) + '.' : 'Untuk aksi sensitif, verifikasi ulang dengan login ulang Google, atau OTP email bila diaktifkan. Berlaku untuk sesi ini.'),
+    stepUpControls(h('div', { class: 'ce-stack' }, request, form), (googleOnly) => { panel.hidden = !googleOnly && !isOwner; }),
   ]);
+  return panel;
 }
 
 function isElevated(app: AppContext): boolean {
@@ -137,7 +167,7 @@ function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): 
       onVerified();
     }, (error) => code.setError(error.message));
   });
-  return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, hint), request, form);
+  return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, hint), stepUpControls(h('div', { class: 'ce-stack' }, request, form)));
 }
 
 /** Email login (mandatory for Admin/Driver): add or change the account's login email, requires self-step-up first. */
@@ -201,7 +231,7 @@ function googleAccountPanel(app: AppContext): HTMLElement {
         variant: 'danger', icon: 'cross',
         onClick: (_event, target) => {
           void (async () => {
-            const ok = await confirmDialog('Putuskan tautan Google', 'Anda tidak lagi bisa masuk pakai akun Google ini. Anda tetap bisa masuk lewat email seperti biasa.', 'Putuskan', true);
+            const ok = await confirmDialog('Putuskan tautan Google', 'Tautan akan dibuat lagi otomatis saat Anda masuk dengan Google memakai email terdaftar. Putuskan hanya bila ingin mengganti akun Google.', 'Putuskan', true);
             if (!ok) return;
             await withBusy(target, async () => { await request('DELETE', 'auth/google'); toast('Tautan Google diputuskan.', 'success'); await render(); });
           })();

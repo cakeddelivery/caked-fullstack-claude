@@ -3,7 +3,8 @@
  * WhatsApp OTP login lands on the right role. Idempotent: an existing number
  * keeps its user record and only gains the requested GLOBAL role assignment.
  *
- * Usage: npm run staff:local -- --role DRIVER --name "Cak Driver" --phone 081234567890
+ * Usage: npm run staff:local -- --role DRIVER --name "Cak Driver" --phone 081234567890 [--email nama@gmail.com]
+ * Driver and Admin sign in with Google, so --email must be the Google account's address.
  */
 import { and, eq, isNull } from 'drizzle-orm';
 import { createDatabase } from '../src/db/client.js';
@@ -26,6 +27,9 @@ if (!ROLE_CODES.includes(roleCode as (typeof ROLE_CODES)[number])) {
 }
 const displayName = argument('name').trim();
 const whatsappNumber = normalizeWhatsapp(argument('phone'));
+const emailIndex = process.argv.indexOf('--email');
+const email = emailIndex >= 0 ? process.argv[emailIndex + 1]?.trim().toLowerCase() : undefined;
+if (email !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('--email must be a valid email address.');
 if (!/^\+[1-9]\d{7,14}$/.test(whatsappNumber)) throw new Error('Phone must resolve to E.164, for example 081234567890.');
 
 const config = loadConfig();
@@ -40,7 +44,7 @@ try {
     let [user] = await tx.select().from(users).where(and(eq(users.whatsappNumber, whatsappNumber), isNull(users.deletedAt)));
     let created = false;
     if (!user) {
-      [user] = await tx.insert(users).values({ userType: roleCode, displayName, whatsappNumber, status: 'ACTIVE' }).returning();
+      [user] = await tx.insert(users).values({ userType: roleCode, displayName, whatsappNumber, status: 'ACTIVE', ...(email ? { email } : {}) }).returning();
       created = true;
       await tx.insert(auditLogs).values({
         actorType: 'SYSTEM', source: 'system', action: 'staff.bootstrap.user_created', entityType: 'user',
@@ -78,7 +82,7 @@ try {
 
   console.info(
     `${summary.created ? 'Created' : 'Reused'} user ${summary.userId} for ${whatsappNumber}; ` +
-      `${summary.roleAlreadyPresent ? 'role already assigned' : `${roleCode} role assigned`}. Sign in with WhatsApp OTP.`,
+      `${summary.roleAlreadyPresent ? 'role already assigned' : `${roleCode} role assigned`}. ${email ? `Sign in with Google (${email}).` : 'No email set, so it cannot sign in with Google yet.'}`,
   );
 } finally {
   await client.end({ timeout: 5 });

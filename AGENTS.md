@@ -360,6 +360,7 @@ Every AI action and decision must be auditable as source `AI`, including the act
 - WhatsApp is the primary Customer identity signal.
 - System creates internal `customer_id`.
 - Customer login is optional.
+- Driver and Admin (Owner, Ops, Finance) sign in only with Google, using the email already registered to their account; Google never creates an account. Their OTP sign-in stays switched off behind `STAFF_OTP_LOGIN_ENABLED` and sensitive actions use a fresh Google login (Owner decision, 28 Sep 2026).
 - Sessions are long-lived where appropriate.
 - Device management and session revoke are required.
 - Sensitive actions require the applicable verification step.
@@ -577,6 +578,7 @@ Current implementation:
 - 28 Sep 2026 (lanjutan): tampilan Admin baru — kerangka Opsi A (lembut) dengan panel live operasional ala Opsi C (dipilih Owner dari 3 mockup kanvas): Dashboard baru (kartu ringkasan, peta live, perlu perhatian, order terbaru, antrean STAY, grafik) dan kerangka sidebar/bilah atas untuk semua halaman Admin. Isi halaman Admin lain belum didesain ulang. Lihat ACCEPTANCE_CRITERIA.md §21 batch 16.
 - 28 Sep 2026 (lanjutan): bilah atas Admin berfungsi — pencarian global (order, pelanggan, driver), lonceng notifikasi realtime (Driver, Customer, Merchant, pendaftaran; polling 20 detik, unread per admin), dan Order manual (izin `orders.correct`, `source ADMIN_INPUT`, mulai WAITING_ADMIN); halaman Order dan Data Driver mendapat kartu ringkasan dan semua halaman Admin memakai gaya bersama baru. Lihat ACCEPTANCE_CRITERIA.md §21 batch 17.
 - 28 Sep 2026 (lanjutan): Keuangan, Laporan, dan Master Data Admin disusun ulang menjadi tiga halaman hub (kartu ringkasan, daftar bagian bergrup, bagian aktif tersimpan di URL) tanpa perubahan izin; tautan lama tetap berfungsi. Lihat ACCEPTANCE_CRITERIA.md §21 batch 18.
+- 28 Sep 2026 (lanjutan): login Driver dan Admin hanya lewat Google (keputusan Owner) — email harus sudah terdaftar, tautan Google dibuat otomatis saat login pertama, OTP email/WhatsApp untuk staf disembunyikan lewat flag `STAFF_OTP_LOGIN_ENABLED` (default mati; tetap aktif bila `GOOGLE_*` belum diisi), aksi sensitif memakai login ulang Google. Marketplace, invoice, dan riwayat Customer tidak berubah. Lihat ACCEPTANCE_CRITERIA.md §21 batch 19.
 
 Next:
 - Acceptance ID Phase 2 individual (lihat ACCEPTANCE_CRITERIA.md bagian Customer/Driver/Admin/dst.) tetap harus dijalankan dan dicatat statusnya satu per satu — dibukanya gate tidak membuat kriteria itu otomatis PASS.

@@ -108,21 +108,36 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   // Email is the mandatory Admin/Driver login path; WhatsApp only shows if the server has no EMAIL_* configured yet,
   // so a production deploy never loses its only working login before RESEND_API_KEY is set.
   emailFlow.requestForm.hidden = true; emailFlow.verifyForm.hidden = true;
-  whatsappFlow.requestForm.hidden = false;
+  whatsappFlow.requestForm.hidden = true; whatsappFlow.verifyForm.hidden = true;
+  const head = brandHeader('PORTAL MITRA CAK ED', 'Memuat cara masuk…');
+  const subtitle = head.querySelector('p')!;
 
-  // Only usable for an account already linked from Profil — this never creates one, so it stays hidden until the
-  // server confirms Google login is configured at all (production without GOOGLE_* env stays exactly as before).
-  const googleButton = h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full ce-btn-lg', href: '/api/v1/auth/google/login/start' }, 'Masuk dengan Google');
-  const googleBlock = h('div', { class: 'ce-stack', hidden: true }, h('p', { class: 'ce-muted' }, 'atau'), googleButton);
+  // Google never creates an account: it signs in only an email already registered to a Driver or Admin. It stays hidden
+  // until the server confirms Google login is configured at all.
+  const googleButton = h('a', { class: 'ce-btn ce-btn-primary ce-btn-full ce-btn-lg', href: '/api/v1/auth/google/login/start' }, 'Masuk dengan Google');
+  const googleDivider = h('p', { class: 'ce-muted' }, 'atau');
+  const googleBlock = h('div', { class: 'ce-stack', hidden: true }, googleDivider, googleButton);
+  const otpNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Kode OTP hanya untuk Anda. Jangan bagikan kepada siapa pun, termasuk tim Cak Ed.');
+  const googleNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Gunakan akun Google dengan email yang didaftarkan ke Cak Ed. Tanpa kata sandi.');
+  googleNote.hidden = true;
 
-  void get<{ google_login: boolean; email_login: boolean }>('auth/capabilities', { anonymous: true }).then(({ data }) => {
+  // Driver and Admin sign in with Google only. OTP forms come back only when the server reports staff OTP is on
+  // (or Google is not configured), so a server without Google credentials never loses its only login path.
+  function showOtp(data: { email_login: boolean }): void {
+    subtitle.textContent = 'Masuk dengan email atau nomor WhatsApp terdaftar Anda. Tanpa kata sandi.';
+    if (data.email_login) { emailFlow.requestForm.hidden = false; emailFlow.focus(); }
+    else { whatsappFlow.requestForm.hidden = false; whatsappFlow.focus(); }
+  }
+  void get<{ google_login: boolean; email_login: boolean; staff_otp_login: boolean }>('auth/capabilities', { anonymous: true }).then(({ data }) => {
     googleBlock.hidden = !data.google_login;
-    if (data.email_login) {
-      whatsappFlow.stop(); whatsappFlow.requestForm.hidden = true; whatsappFlow.verifyForm.hidden = true;
-      emailFlow.requestForm.hidden = false;
-      emailFlow.focus();
+    if (data.google_login && !data.staff_otp_login) {
+      subtitle.textContent = 'Masuk dengan akun Google yang terdaftar di Cak Ed. Tanpa kata sandi.';
+      googleDivider.hidden = true; otpNote.hidden = true; googleNote.hidden = false;
+      return;
     }
-  }).catch(() => undefined);
+    googleButton.className = 'ce-btn ce-btn-ghost ce-btn-full ce-btn-lg';
+    showOtp(data);
+  }).catch(() => showOtp({ email_login: false }));
 
   mount(
     root,
@@ -130,15 +145,14 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
       'main', { class: 'ce-auth', id: 'main' },
       h(
         'section', { class: 'ce-auth-card' },
-        brandHeader('PORTAL MITRA CAK ED', 'Masuk dengan email terdaftar Anda. Tanpa kata sandi.'),
+        head,
         h(
           'div', { class: 'ce-auth-body' },
           notice, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm, googleBlock,
           h('div', { class: 'ce-auth-foot' }, h('p', null, 'Belum terdaftar sebagai mitra kurir?'), button('Daftar Mitra Driver', { icon: 'users', onClick: () => options.onRegister() })),
         ),
       ),
-      h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Kode OTP hanya untuk Anda. Jangan bagikan kepada siapa pun, termasuk tim Cak Ed.'),
+      otpNote, googleNote,
     ),
   );
-  whatsappFlow.focus();
 }

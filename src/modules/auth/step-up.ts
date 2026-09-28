@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
-import type { Config } from '../../config/env.js';
+import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { devices, sessions, stepUpChallenges } from '../../db/schema.js';
 import { ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
@@ -13,6 +13,7 @@ import { audit, type Principal } from './service.js';
 const TTL_MS = 300_000;
 const COOLDOWN_MS = 60_000;
 const invalidOtp = () => new AppError(422, 'OTP_INVALID', 'Kode verifikasi tidak valid atau kedaluwarsa.');
+const useGoogle = () => new AppError(403, 'STEP_UP_USE_GOOGLE', 'Verifikasi tambahan dilakukan dengan login ulang Google.');
 
 // Match governance's lock order; table locks also serialize auth revocations and
 // permission changes. No network I/O is performed while these locks are held.
@@ -64,6 +65,7 @@ function buildStepUpService(db: Database, config: Config, _live: LiveOtpConfig |
   const emailSenderFor = (cfg: Config) => (cfg.email ? createResendSender({ apiKey: cfg.email.resendApiKey, from: cfg.email.from, ...(options.fetcher ? { fetcher: options.fetcher } : {}) }) : disabledEmailSender);
   return {
     async request(p: Principal, requestId: string) {
+      if (!staffOtpAllowed(config)) throw useGoogle();
       const pending = await transaction(p, requestId, 'request', async tx => {
         const context = await currentIdentity(tx, p);
         if (!context.user.email) throw new AppError(422, 'EMAIL_REQUIRED', 'Isi email di Profil dulu sebelum verifikasi tambahan.');
@@ -104,6 +106,7 @@ function buildStepUpService(db: Database, config: Config, _live: LiveOtpConfig |
       return { challenge_id: pending.id, expires_at: pending.expiresAt, expires_in: Math.max(0, Math.floor((pending.expiresAt.getTime() - Date.now()) / 1000)), resend_after: 60 };
     },
     async verify(p: Principal, challengeId: string, code: string, requestId: string) {
+      if (!staffOtpAllowed(config)) throw useGoogle();
       return transaction(p, requestId, 'verify', async tx => {
         const context = await currentIdentity(tx, p);
         const [challenge] = await tx.select().from(stepUpChallenges).where(eq(stepUpChallenges.id, challengeId)).for('update');

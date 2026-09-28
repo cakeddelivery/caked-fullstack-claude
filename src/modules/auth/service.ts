@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
-import type { Config } from '../../config/env.js';
+import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { auditLogs, customers, devices, emailOtpChallenges, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
@@ -23,6 +23,7 @@ export type Principal = { sessionId: string; deviceId: string; userId: string | 
 export const audit = (tx: Transaction, requestId: string, action: string, entityType: string, entityId: string | null, actorId: string | null, afterData: unknown = null, beforeData: unknown = null) => tx.insert(auditLogs).values({ actorType: actorId ? 'USER' : 'ANONYMOUS', actorId, source: 'human', action, entityType, entityId, correlationId: requestId, afterData, beforeData });
 const unauthorized = () => new AppError(401, 'UNAUTHENTICATED', 'Sesi tidak valid atau telah berakhir.');
 const invalidOtp = () => new AppError(422, 'OTP_INVALID', 'Kode verifikasi tidak valid atau telah berakhir.');
+const staffOtpDisabled = () => new AppError(403, 'STAFF_OTP_DISABLED', 'Driver dan Admin masuk memakai akun Google.');
 /** Escalating lockout: repeated OTP requests for the same phone/email within an hour wait longer each tier, so a slow multi-IP brute force still gets throttled per identity (per-IP limit alone cannot catch that). */
 const OTP_COOLDOWN_TIERS: [minCount: number, ms: number][] = [[6, 30 * 60_000], [3, 5 * 60_000], [0, 60_000]];
 const otpCooldownMs = (recentCount: number) => OTP_COOLDOWN_TIERS.find(([minCount]) => recentCount >= minCount)![1];
@@ -82,6 +83,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
      * is identical whether the email is unknown or ineligible, so this endpoint cannot be used to enumerate accounts.
      */
     async requestEmailOtp(email: string, requestId: string) {
+      if (!staffOtpAllowed(config)) throw staffOtpDisabled();
       const normalized = email.trim().toLowerCase();
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
       const [user] = await db.select().from(users).where(and(eq(users.email, normalized), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
@@ -107,6 +109,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       return { challenge_id: id, expires_at: expiresAt };
     },
     async verifyEmailOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string) {
+      if (!staffOtpAllowed(config)) throw staffOtpDisabled();
       const result = await db.transaction(async tx => {
         const [challenge] = await tx.select().from(emailOtpChallenges).where(eq(emailOtpChallenges.id, id)).for('update');
         if (!challenge || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
@@ -139,6 +142,8 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         if (guestCustomerId && customer?.id !== guestCustomerId) return { error: new AppError(403, 'FORBIDDEN', 'Verifikasi harus menggunakan identitas Guest yang sama.') };
         if (customer && customer.status !== 'ACTIVE') return { error: unauthorized() };
         if (user && user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
+        // Customer phone OTP stays open; a phone that belongs to a Driver/Admin account must use Google instead.
+        if (user && !staffOtpAllowed(config) && (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role) || grant.role === 'DRIVER')) return { error: staffOtpDisabled() };
         if (!user) {
           [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: challenge.whatsappNumber }).returning();
           if (customer) {
@@ -182,6 +187,24 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       });
       if (result.error) throw result.error;
       return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+    },
+    /** Google sign-in: the one active Owner/Ops/Finance/Driver account whose registered email matches; null when there is none or the match is ambiguous. */
+    async findRegisteredUserByEmail(email: string): Promise<string | null> {
+      const normalized = email.trim().toLowerCase();
+      const matches = await db.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${normalized}`, isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+      if (matches.length !== 1) return null;
+      const eligible = (await grants(matches[0]!.id)).some((grant) => STAFF_ROLES.includes(grant.role) || grant.role === 'DRIVER');
+      return eligible ? matches[0]!.id : null;
+    },
+    /** Marks the caller's own live session ELEVATED after a fresh Google re-login (replaces the emailed step-up code). Lasts for the rest of the access window, like the code flow. */
+    async elevateSession(userId: string, sessionId: string, requestId: string) {
+      return db.transaction(async (tx) => {
+        const [session] = await tx.select().from(sessions).where(eq(sessions.id, sessionId)).for('update');
+        if (!session || session.userId !== userId || session.kind !== 'ACCOUNT' || session.revokedAt || session.expiresAt <= new Date()) throw unauthorized();
+        await tx.update(sessions).set({ verificationLevel: 'ELEVATED', elevatedUntil: session.expiresAt }).where(eq(sessions.id, sessionId));
+        await audit(tx, requestId, 'auth.step_up.verified', 'session', sessionId, userId, { verification_level: 'ELEVATED', elevated_until: session.expiresAt, method: 'GOOGLE' }, { verification_level: session.verificationLevel, elevated_until: session.elevatedUntil });
+        return { verification_level: 'ELEVATED' as const, elevated_until: session.expiresAt };
+      });
     },
     async guest(phone: string, name: string, requestId: string) {
       return db.transaction(async tx => {

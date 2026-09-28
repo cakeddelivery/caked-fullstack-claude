@@ -1,6 +1,6 @@
 import { loadIdentity, shellFor, type AppContext } from './session.js';
 import { credentials, onSessionExpired, post, restoreSession } from './ui/api.js';
-import { button, card, openDialog } from './ui/components.js';
+import { button, card, openDialog, toast } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { mountAdminShell } from './shell/admin.js';
 import { mountDriverShell } from './shell/driver.js';
@@ -22,13 +22,23 @@ function reset(): void {
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   google_denied: 'Masuk dengan Google dibatalkan.',
-  GOOGLE_NOT_LINKED: 'Akun Google ini belum ditautkan ke Cak Ed. Masuk dengan WhatsApp, lalu hubungkan akun Google di halaman Profil.',
+  GOOGLE_NOT_REGISTERED: 'Akun Google ini belum terdaftar di Cak Ed. Gunakan akun Google dengan email yang didaftarkan ke Admin.',
+  STAFF_OTP_DISABLED: 'Driver dan Admin masuk memakai akun Google.',
   GOOGLE_DISABLED: 'Masuk dengan Google belum diaktifkan di server ini.',
   GOOGLE_ALREADY_LINKED: 'Akun Google ini sudah tertaut ke akun Cak Ed lain.',
+  GOOGLE_MISMATCH: 'Akun Google ini berbeda dari akun Google yang terdaftar untuk akun Cak Ed Anda.',
   INVALID_STATE: 'Tautan masuk Google tidak valid. Coba lagi.',
   STATE_EXPIRED: 'Tautan masuk Google sudah kedaluwarsa. Coba lagi.',
   PROVIDER_ERROR: 'Google tidak dapat dihubungi. Coba lagi.',
 };
+
+/** A failed Google step-up leaves the person signed in and comes back as `?stepup_error=`; read it once, then clear it. */
+function takeStepUpError(): string | undefined {
+  const code = new URLSearchParams(window.location.search).get('stepup_error');
+  if (!code) return undefined;
+  window.history.replaceState(null, '', window.location.pathname + window.location.hash);
+  return GOOGLE_ERROR_MESSAGES[code] ?? 'Konfirmasi Google gagal. Coba lagi.';
+}
 
 /** Reads the one-shot `?error=` Google's callback may redirect back with, before the URL is cleared. */
 function googleErrorNotice(): string | undefined {
@@ -89,11 +99,12 @@ function showUnreachable(): void {
 async function boot(): Promise<void> {
   if (window.location.hash.startsWith('#/daftar')) { renderRegister(root!, { onBack: () => showLogin() }); return; }
   const googleNotice = googleErrorNotice();
+  const stepUpNotice = takeStepUpError();
   showLoading();
   const state = await restoreSession();
   if (state === 'unreachable') { showUnreachable(); return; }
   if (state === 'denied') { showLogin(googleNotice); return; }
-  try { await enter(); } catch { if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
+  try { await enter(); if (stepUpNotice) toast(stepUpNotice, 'error'); } catch { if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
 }
 
 // A thin banner tells people why nothing loads when the phone loses signal.

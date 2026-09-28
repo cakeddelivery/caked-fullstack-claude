@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { buildAuthorizationUrl, exchangeCodeForIdentity, GoogleAuthError } from '../../adapters/google-oauth.js';
-import type { Config } from '../../config/env.js';
+import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { accountGoogleIdentities } from '../../db/schema.js';
+import { accountGoogleIdentities, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { openValue, sealValue } from '../../shared/security.js';
@@ -15,8 +15,13 @@ import type { createAuthService, Principal } from './service.js';
 
 const STATE_PURPOSE = 'google-oauth-state';
 const STATE_TTL_MS = 10 * 60 * 1000;
+const STEP_UP_TTL_MS = 5 * 60 * 1000;
+const RETURN_TO = /^#\/[A-Za-z0-9/_\-?=&.%]{0,200}$/;
 
-type StatePayload = { purpose: 'link'; userId: string; nonce: string; iat: number } | { purpose: 'login'; nonce: string; iat: number };
+type StatePayload =
+  | { purpose: 'link'; userId: string; nonce: string; iat: number }
+  | { purpose: 'login'; nonce: string; iat: number }
+  | { purpose: 'stepup'; userId: string; sessionId: string; returnTo: string; nonce: string; iat: number };
 
 function signState(config: Config, payload: StatePayload): string {
   return sealValue(JSON.stringify(payload), config.tokenSecret, STATE_PURPOSE);
@@ -41,14 +46,42 @@ async function requireElevatedSelf(db: Database, p: Principal): Promise<string> 
 type AuthService = ReturnType<typeof createAuthService>;
 
 /**
- * Google as a backup sign-in path. Phone number stays the primary identity: Google can only authenticate into an
- * account that already linked it from Profil — a callback for an unlinked Google account never creates one.
+ * Google sign-in for Driver and Admin. It never creates an account: a Google identity signs in either because it was
+ * linked before, or because its verified email is the registered email of exactly one Owner/Ops/Finance/Driver account
+ * (the first such login links it). The same Google login, forced to re-authenticate, also replaces the emailed step-up code.
  */
 export function createGoogleAuthService(db: Database, config: Config, authService: AuthService, options: { fetcher?: typeof fetch } = {}) {
   const requireEnabled = () => { if (!config.google) throw new AppError(503, 'GOOGLE_DISABLED', 'Login Google belum diaktifkan di server ini.'); return config.google; };
 
+  /** Stores the Google identity for an account resolved by its registered email; a different earlier Google account on the same account is replaced. */
+  async function linkByEmail(userId: string, identity: { sub: string; email: string }, requestId: string): Promise<void> {
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'google-link:' + userId}))`);
+      const [current] = await tx.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.userId, userId), isNull(accountGoogleIdentities.revokedAt)));
+      if (current?.googleSub === identity.sub) return;
+      if (current) await tx.update(accountGoogleIdentities).set({ revokedAt: new Date() }).where(eq(accountGoogleIdentities.id, current.id));
+      await tx.insert(accountGoogleIdentities).values({ userId, googleSub: identity.sub, email: identity.email });
+      await writeAudit(tx, { correlationId: requestId, actorId: userId, action: 'auth.google.auto_linked', entityType: 'user', entityId: userId, before: current ? { email: current.email } : null, after: { email: identity.email }, metadata: { matched_by: 'registered_email' } });
+    });
+  }
+
   return {
     enabled: Boolean(config.google),
+    staffOtpAllowed: staffOtpAllowed(config),
+
+    /** Which flow a callback's state belongs to, or null when unreadable, so the route can pick where a failure goes without throwing. */
+    peekPurpose(rawState: string): StatePayload['purpose'] | null {
+      try { return readState(config, rawState).purpose; } catch { return null; }
+    },
+
+    /** Authenticated: starts a forced Google re-login that elevates the caller's own session when it succeeds. */
+    async stepUpStart(p: Principal, returnTo: string | undefined) {
+      const cfg = requireEnabled();
+      if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
+      await accessContext(db, p.userId, p.sessionId);
+      const target = returnTo && RETURN_TO.test(returnTo) ? returnTo : '';
+      return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'stepup', userId: p.userId, sessionId: p.sessionId, returnTo: target, nonce: randomUUID(), iat: Date.now() }), { reauth: true }) };
+    },
 
     async status(p: Principal) {
       if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
@@ -77,6 +110,20 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       try { identity = await exchangeCodeForIdentity(cfg, code, options.fetcher ? { fetcher: options.fetcher } : {}); }
       catch (error) { throw new AppError(502, 'PROVIDER_ERROR', error instanceof GoogleAuthError ? error.message : 'Google tidak dapat dihubungi.'); }
 
+      if (state.purpose === 'stepup') {
+        if (Date.now() - state.iat > STEP_UP_TTL_MS) throw new AppError(400, 'STATE_EXPIRED', 'Konfirmasi Google sudah kedaluwarsa. Coba lagi.');
+        const [linked] = await db.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.userId, state.userId), isNull(accountGoogleIdentities.revokedAt)));
+        if (linked) {
+          if (linked.googleSub !== identity.sub) throw new AppError(403, 'GOOGLE_MISMATCH', 'Akun Google ini berbeda dari akun yang tertaut ke akun Cak Ed Anda.');
+        } else {
+          const [owner] = await db.select({ email: users.email }).from(users).where(and(eq(users.id, state.userId), isNull(users.deletedAt)));
+          if (!owner?.email || owner.email.toLowerCase() !== identity.email.toLowerCase()) throw new AppError(403, 'GOOGLE_MISMATCH', 'Akun Google ini berbeda dari email terdaftar akun Cak Ed Anda.');
+          await linkByEmail(state.userId, identity, requestId);
+        }
+        await authService.elevateSession(state.userId, state.sessionId, requestId);
+        return { outcome: 'stepup' as const, returnTo: state.returnTo };
+      }
+
       if (state.purpose === 'link') {
         const [existing] = await db.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.googleSub, identity.sub), isNull(accountGoogleIdentities.revokedAt)));
         if (existing && existing.userId !== state.userId) throw new AppError(409, 'GOOGLE_ALREADY_LINKED', 'Akun Google ini sudah tertaut ke akun Cak Ed lain.');
@@ -87,8 +134,14 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       }
 
       const [row] = await db.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.googleSub, identity.sub), isNull(accountGoogleIdentities.revokedAt)));
-      if (!row) throw new AppError(404, 'GOOGLE_NOT_LINKED', 'Akun Google ini belum ditautkan ke Cak Ed. Masuk dengan WhatsApp, lalu hubungkan di Profil.');
-      const result = await authService.loginAsUser(row.userId, { name: 'Google sign-in', platform: 'web' }, requestId);
+      let userId = row?.userId;
+      if (!userId) {
+        const registered = await authService.findRegisteredUserByEmail(identity.email);
+        if (!registered) throw new AppError(403, 'GOOGLE_NOT_REGISTERED', 'Akun Google ini belum terdaftar di Cak Ed. Gunakan akun Google dengan email yang didaftarkan ke Admin.');
+        await linkByEmail(registered, identity, requestId);
+        userId = registered;
+      }
+      const result = await authService.loginAsUser(userId, { name: 'Google sign-in', platform: 'web' }, requestId);
       return { outcome: 'login' as const, result };
     },
 
@@ -113,7 +166,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   const secureCookie = config.nodeEnv === 'production';
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
 
-  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email) }));
+  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (_request, reply) => reply.redirect(service.loginStart().url));
 
@@ -121,11 +174,19 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   // authenticated JSON call: the page fetches the URL first, then navigates itself to Google with window.location.
   app.get('/api/v1/auth/google/link/start', limit, async (request) => envelope(request, await service.linkStart(await authenticate(request))));
 
+  app.get('/api/v1/auth/google/step-up/start', limit, async (request) => {
+    const q = z.object({ return_to: z.string().max(220).optional() }).parse(request.query);
+    return envelope(request, await service.stepUpStart(await authenticate(request), q.return_to));
+  });
+
   app.get('/api/v1/auth/google/callback', limit, async (request, reply) => {
     const q = callbackQuery.parse(request.query);
-    if (q.error || !q.code) return reply.redirect('/login?error=google_denied');
+    // A failed step-up must not sign the person out: they are still logged in, so the page just reports it.
+    const isStepUp = service.peekPurpose(q.state) === 'stepup';
+    if (q.error || !q.code) return reply.redirect(isStepUp ? '/?stepup_error=google_denied' : '/login?error=google_denied');
     try {
       const outcome = await service.callback(q.code, q.state, request.id);
+      if (outcome.outcome === 'stepup') return reply.redirect('/' + outcome.returnTo);
       if (outcome.outcome === 'linked') return reply.redirect('/');
       const { refresh } = outcome.result;
       // The access token itself never rides the redirect: the refresh cookie set here is exchanged for one by the
@@ -133,8 +194,9 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
       if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
       return reply.redirect('/');
     } catch (error) {
-      reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
       const code = error instanceof AppError ? error.code : 'GOOGLE_ERROR';
+      if (isStepUp) return reply.redirect('/?stepup_error=' + encodeURIComponent(code));
+      reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
       return reply.redirect('/login?error=' + encodeURIComponent(code));
     }
   });

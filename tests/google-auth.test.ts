@@ -39,18 +39,18 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
   const callback = (query: { code?: string; state: string }) => inject({ method: 'GET', url: '/api/v1/auth/google/callback?' + new URLSearchParams(query as Record<string, string>).toString() });
 
   it('reports capabilities and starts a login redirect to Google', async () => {
-    expect((await inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: true, email_login: false });
+    expect((await inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: true, email_login: false, staff_otp_login: true });
     const start = await inject({ url: '/api/v1/auth/google/login/start' });
     expect(start.statusCode).toBe(302);
     expect(start.headers.location).toContain('https://accounts.google.com/o/oauth2/v2/auth');
   });
 
-  it('rejects login for a Google account that was never linked, without creating a user', async () => {
+  it('rejects login for a Google account that is neither linked nor a registered email, without creating a user', async () => {
     googleUserinfo = { sub: 'sub-unlinked-' + randomUUID(), email: 'unlinked@example.com', email_verified: true };
     const start = await inject({ url: '/api/v1/auth/google/login/start' });
     const res = await callback({ code: 'irrelevant', state: stateFrom(start.headers.location as string) });
     expect(res.statusCode).toBe(302);
-    expect(res.headers.location).toBe('/login?error=GOOGLE_NOT_LINKED');
+    expect(res.headers.location).toBe('/login?error=GOOGLE_NOT_REGISTERED');
   });
 
   it('requires an elevated session to start linking, and rejects an anonymous request', async () => {
@@ -109,7 +109,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
 
     const loginStart = await inject({ url: '/api/v1/auth/google/login/start' });
     const rejected = await callback({ code: 'code', state: stateFrom(loginStart.headers.location as string) });
-    expect(rejected.headers.location).toBe('/login?error=GOOGLE_NOT_LINKED');
+    expect(rejected.headers.location).toBe('/login?error=GOOGLE_NOT_REGISTERED');
   });
 
   it('redirects to a denial notice when Google reports an error or withholds the code', async () => {
@@ -132,7 +132,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     void google;
     const disabledApp = await buildApp(withoutGoogle, { googleFetcher: fetcher });
     try {
-      expect((await disabledApp.inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: false, email_login: false });
+      expect((await disabledApp.inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: false, email_login: false, staff_otp_login: true });
       expect((await disabledApp.inject({ url: '/api/v1/auth/google/login/start' })).statusCode).toBe(503);
       const actor = await createActor(resources.db, 'OWNER', 'Owner tanpa google', { type: 'GLOBAL' }, { elevated: true });
       expect((await disabledApp.inject({ url: '/api/v1/auth/google/link/start', headers: authHeader(actor.token) })).statusCode).toBe(503);

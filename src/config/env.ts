@@ -37,6 +37,8 @@ const envSchema = z.object({
   GOOGLE_CLIENT_ID: z.string().min(8).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(8).optional(),
   GOOGLE_REDIRECT_URI: z.string().url().optional(),
+  /** false (default) = Driver/Admin sign in with Google only; OTP by email/WhatsApp and emailed step-up codes are switched off for them. */
+  STAFF_OTP_LOGIN_ENABLED: z.enum(['true', 'false']).default('false'),
   EMAIL_PROVIDER: z.enum(['resend']).optional(),
   RESEND_API_KEY: z.string().min(8).optional(),
   EMAIL_FROM: z.string().min(3).optional(),
@@ -85,6 +87,8 @@ export interface Config {
   map?: { tileUrl: string; attribution: string; maxZoom: number };
   /** Set all three to enable "Sign in with Google" as a backup login path. Google can only sign in to an account already linked from Profil — it never creates one. */
   google?: { clientId: string; clientSecret: string; redirectUri: string };
+  /** false = Google-only sign-in for Driver/Admin. Ignored (OTP stays available) while Google is not configured, so a server can never lock everyone out. Undefined counts as enabled (tests, hand-built configs). */
+  staffOtpLoginEnabled?: boolean;
   /** Set all three to enable Email OTP login (mandatory path for Admin/Driver) and to send step-up codes by email instead of WhatsApp. */
   email?: { provider: 'resend'; resendApiKey: string; from: string };
   /** Set to report 5xx errors and uncaught exceptions to Sentry. Absent in development/test — the app runs identically without it. */
@@ -139,9 +143,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.ANTHROPIC_WORKSPACE_ID ? { aiWorkspaceId: value.ANTHROPIC_WORKSPACE_ID } : {}),
     aiParserModel: value.AI_PARSER_MODEL,
     map: { tileUrl: value.MAP_TILE_URL, attribution: value.MAP_TILE_ATTRIBUTION, maxZoom: value.MAP_TILE_MAX_ZOOM },
+    staffOtpLoginEnabled: value.STAFF_OTP_LOGIN_ENABLED === 'true',
     ...(value.GOOGLE_CLIENT_ID && value.GOOGLE_CLIENT_SECRET && value.GOOGLE_REDIRECT_URI ? { google: { clientId: value.GOOGLE_CLIENT_ID, clientSecret: value.GOOGLE_CLIENT_SECRET, redirectUri: value.GOOGLE_REDIRECT_URI } } : {}),
     ...(value.EMAIL_PROVIDER && value.RESEND_API_KEY && value.EMAIL_FROM ? { email: { provider: value.EMAIL_PROVIDER, resendApiKey: value.RESEND_API_KEY, from: value.EMAIL_FROM } } : {}),
     ...(value.SENTRY_DSN ? { sentry: { dsn: value.SENTRY_DSN } } : {}),
     ...(value.VAPID_PUBLIC_KEY && value.VAPID_PRIVATE_KEY && value.VAPID_SUBJECT ? { push: { publicKey: value.VAPID_PUBLIC_KEY, privateKey: value.VAPID_PRIVATE_KEY, subject: value.VAPID_SUBJECT } } : {}),
   };
 }
+
+/** Whether Driver/Admin may still use OTP (email/WhatsApp) sign-in and emailed step-up codes. */
+export const staffOtpAllowed = (config: Config): boolean => config.staffOtpLoginEnabled !== false || !config.google;

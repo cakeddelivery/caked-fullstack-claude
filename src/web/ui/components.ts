@@ -282,7 +282,7 @@ export function progressBar(percent: number, label: string): HTMLElement {
 
 /** Guides the Owner to the step-up panel when a sensitive write needs fresh verification. */
 export function friendlyError(error: ApiError): string {
-  return error.code === 'ELEVATION_REQUIRED' ? error.message + ' Buka Profil Saya lalu aktifkan Verifikasi tambahan Owner.' : error.message;
+  return error.code === 'ELEVATION_REQUIRED' ? error.message + ' Buka Profil Saya lalu aktifkan Verifikasi tambahan.' : error.message;
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */

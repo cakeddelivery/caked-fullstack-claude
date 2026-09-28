@@ -11,10 +11,11 @@ const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo';
 
 /** `state` is an opaque, caller-signed string (HMAC) — this module never inspects it. */
-export function buildAuthorizationUrl(config: GoogleOauthConfig, state: string): string {
+export function buildAuthorizationUrl(config: GoogleOauthConfig, state: string, options: { reauth?: boolean } = {}): string {
   const params = new URLSearchParams({
     client_id: config.clientId, redirect_uri: config.redirectUri, response_type: 'code',
-    scope: 'openid email', state, prompt: 'select_account', access_type: 'online',
+    scope: 'openid email', state, prompt: options.reauth ? 'login' : 'select_account', access_type: 'online',
+    ...(options.reauth ? { max_age: '0' } : {}),
   });
   return AUTH_URL + '?' + params.toString();
 }
