@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { clock, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createLiveMap, type LiveMap } from '../ui/live-map.js';
+import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { livePins, plot, type Live } from './admin-live.js';
 import { STATUS_LABEL, statusTone } from './order-meta.js';
 
@@ -114,10 +115,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
 
       // ---- KPI cards -------------------------------------------------------------------------------------
       const kpis: HTMLElement[] = [];
-      const kpi = (tone: string, iconName: IconName, label: string, value: string, note: string, path?: string) => {
-        const body = [h('span', { class: 'ce-kpi-icon' }, icon(iconName, { size: 24 })), h('span', { class: 'ce-kpi-text' }, h('span', { class: 'ce-kpi-label' }, label), h('strong', { class: 'ce-kpi-value' }, value), h('small', null, note))];
-        return path ? h('button', { type: 'button', class: 'ce-kpi ce-kpi-' + tone, onClick: () => navigate(path) }, body) : h('div', { class: 'ce-kpi ce-kpi-' + tone }, body);
-      };
+      const kpi = (tone: 'purple' | 'orange' | 'mint' | 'skin', iconName: IconName, label: string, value: string, note: string, path?: string) => kpiCard(tone, iconName, label, value, note, path ? () => navigate(path) : undefined);
       if (data.today) {
         const t = data.today;
         kpis.push(kpi('purple', 'package', 'Order hari ini', String(t.orders_created), t.completed + ' selesai · ' + t.cancelled + ' dibatalkan', can('orders.read.all') ? '/order' : undefined));
@@ -128,7 +126,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         const t = data.today;
         kpis.push(kpi('skin', 'check', 'Order selesai', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% dari order masuk', can('orders.read.all') ? '/order' : undefined));
       }
-      if (kpis.length) parts.push(h('div', { class: 'ce-kpi-grid' }, kpis));
+      if (kpis.length) parts.push(kpiGrid(kpis));
 
       // ---- Live operations (map + attention list) -------------------------------------------------------
       const alerts: { tone: Tone; icon: IconName; title: string; note: string; path: string }[] = [];

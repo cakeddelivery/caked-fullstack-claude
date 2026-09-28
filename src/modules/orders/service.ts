@@ -25,7 +25,7 @@ import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/trigge
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, type QuoteInput } from '../pricing/quote.js';
-import type { MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
+import type { AdminOrderRequest, AdminQuoteRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 
 type Store = Database | Transaction;
 export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
@@ -538,6 +538,61 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, service_code: input.service_code } });
         const link = await issuePortalLink(tx, order!.id);
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL', service_code: input.service_code } });
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
+      });
+    },
+
+    // ---- Admin manual order ("Order manual") ------------------------------------------------------------
+    async adminQuote(principal: Principal, input: AdminQuoteRequest) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
+      const area = await loadServiceArea(db);
+      const quote = await serviceComputeQuote(db, area.id, input.service_code, input.destination_region);
+      const purchase = input.purchase_amount ?? 0;
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: purchase, total_amount: quote.deliveryFee + quote.additionalCharge + purchase, lines: quote.lines };
+    },
+
+    /** Same shape as a Customer-portal order: destination-region fare, WAITING_ADMIN, no driver yet. The admin who typed
+     * it is the audited actor; the reply carries the invoice link so it can be sent to the customer right away. */
+    async createAdminOrder(principal: Principal, input: AdminOrderRequest, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const area = await loadServiceArea(tx);
+        const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name);
+        const purchase = input.purchase_amount ?? 0;
+        const totalAmount = quote.deliveryFee + quote.additionalCharge + purchase;
+
+        let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
+        if (!customer) {
+          [customer] = await tx.insert(customers).values({ whatsappNumber: input.customer_whatsapp, name: input.customer_name }).returning();
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.created', entityType: 'customer', entityId: customer!.id, after: { source: 'ADMIN_INPUT' } });
+        }
+        const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
+        const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;
+        const orderNotes = [recipientNote, input.notes].filter(Boolean).join(' — ') || null;
+        const itemDescription = input.service_code === 'ED_SEND' ? input.item_description! : input.service_code === 'ED_CAR' ? input.passenger_count + ' penumpang' : null;
+
+        const orderCode = await nextCode(tx, 'CED');
+        const [order] = await tx.insert(orders).values({
+          orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: area.id, source: 'ADMIN_INPUT', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' && input.payment_proof ? 'SUBMITTED' : 'PENDING',
+          customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
+          pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null },
+          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
+          itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
+          deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: purchase, totalAmount,
+          commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot,
+        }).returning();
+
+        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, actor.user.id) : null;
+        await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: proof ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        const invoiceNumber = await nextCode(tx, 'INV');
+        const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
+        const invoiceLines = [...quote.lines, ...(purchase > 0 ? [{ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : [])];
+        await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
+        if (purchase > 0) await tx.insert(orderItems).values({ orderId: order!.id, productId: null, nameSnapshot: 'Total pembelian', productType: 'PURCHASE', quantity: 1, unitPrice: purchase, subtotal: purchase });
+
+        await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
+        const link = await issuePortalLink(tx, order!.id);
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code } });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
       });
     },

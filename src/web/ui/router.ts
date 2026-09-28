@@ -1,5 +1,11 @@
 import { confirmDialog } from './components.js';
 
+/** A `?name=value` carried on the current hash route (the Admin search sends users to "/order?q=CED-…"). */
+export function routeQuery(name: string): string | null {
+  const search = window.location.hash.split('?')[1];
+  return search ? new URLSearchParams(search).get(name) : null;
+}
+
 export type Route = { path: string; params: Record<string, string>; query: URLSearchParams };
 type Handler = (route: Route, host: HTMLElement) => void | Promise<void>;
 

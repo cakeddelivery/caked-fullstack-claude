@@ -124,6 +124,29 @@ export const serviceOrderSchema = z.object({
   }
 });
 export type ServiceOrderRequest = z.infer<typeof serviceOrderSchema>;
+
+// "Order manual" from the Admin (Owner request, 28 Sep 2026): a Customer/WhatsApp order typed in by an admin. It is
+// priced from the destination region like every Customer-facing order and starts at WAITING_ADMIN (AGENTS.md 5.2).
+export const ADMIN_SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'] as const;
+export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional() }).strict();
+export type AdminQuoteRequest = z.infer<typeof adminQuoteSchema>;
+export const adminOrderSchema = z.object({
+  service_code: z.enum(ADMIN_SERVICE_CODES), customer_name: text(120), customer_whatsapp: phone,
+  pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
+  destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
+  recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
+  item_description: text(1000, 3).optional(), passenger_count: z.number().int().min(1).max(6).optional(), scheduled_pickup_at: z.string().datetime({ offset: true }).optional(),
+  purchase_amount: purchaseAmount.optional(),
+  payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
+}).strict().superRefine((value, context) => {
+  if (value.service_code === 'ED_SEND' && !value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
+  if (value.service_code !== 'ED_SEND' && (value.recipient || value.item_description)) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Penerima dan detail barang hanya untuk Ed Send.' });
+  if (value.service_code === 'ED_CAR' && !value.passenger_count) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Jumlah penumpang wajib untuk Ed Car.' });
+  if (value.service_code !== 'ED_CAR' && (value.passenger_count || value.scheduled_pickup_at)) context.addIssue({ code: 'custom', path: ['passenger_count'], message: 'Penumpang dan jadwal hanya untuk Ed Car.' });
+  if (value.purchase_amount && value.service_code !== 'ED_FOOD' && value.service_code !== 'ED_SHOP') context.addIssue({ code: 'custom', path: ['purchase_amount'], message: 'Total pembelian hanya untuk Ed Food dan Ed Shop.' });
+  if (value.scheduled_pickup_at && new Date(value.scheduled_pickup_at).getTime() <= Date.now()) context.addIssue({ code: 'custom', path: ['scheduled_pickup_at'], message: 'Jadwal jemput harus di masa depan.' });
+});
+export type AdminOrderRequest = z.infer<typeof adminOrderSchema>;
 export const orderListQuery =z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
 export const adminOrderListQuery = z
   .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(), driver_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })

@@ -5,6 +5,8 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { routeQuery } from '../ui/router.js';
+import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string };
 type Area = { id: string; code: string; name: string; status: string };
@@ -173,7 +175,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
 export function renderDriverDirectory(host: HTMLElement, app: AppContext): void {
   const canManage = app.identity.permissions.includes('drivers.manage');
   let cursor: string | null = null;
-  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-list' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
@@ -199,6 +201,17 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Data Driver'), search.root, list, more));
+  const kpiHost = h('div', null);
+  void get<{ drivers?: { total: number; on_bid: number; stay: number; on_progress: number; on_break: number; off_bid: number } }>('admin/dashboard?days=1').then(({ data }) => {
+    const d = data.drivers;
+    if (!d) return;
+    mount(kpiHost, kpiGrid([
+      kpiCard('purple', 'users', 'Driver aktif', String(d.total), 'Terverifikasi dan aktif'),
+      kpiCard('mint', 'bike', 'ON BID', String(d.on_bid), d.stay + ' STAY · ' + d.on_progress + ' ON PROGRESS'),
+      kpiCard('orange', 'coffee', 'BREAK', String(d.on_break), 'Sedang istirahat'),
+      kpiCard('skin', 'power', 'OFF BID', String(d.off_bid), 'Belum atau sudah selesai bertugas'),
+    ]));
+  }, () => undefined);
+  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, 'Data Driver'), h('p', { class: 'ce-muted' }, 'Cari, tinjau, dan kelola driver Cak Ed.'))), kpiHost, search.root, list, more));
   void load(false);
 }

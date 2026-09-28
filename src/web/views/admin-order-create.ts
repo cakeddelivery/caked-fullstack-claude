@@ -1,0 +1,113 @@
+import { get, post } from '../ui/api.js';
+import { badge, button, field, keyValues, openDialog, showIssues, withBusy, type Field } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { rupiah } from '../ui/format.js';
+import { shareLinkRow } from './order-share.js';
+import { photoField } from './register.js';
+
+type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_expires_at: string; invoice: { number: string } };
+type Quote = { delivery_fee: number; additional_charge: number; product_subtotal: number; total_amount: number };
+
+const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_CAR', label: 'Ed Car' }];
+const PICKUP_LABEL: Record<string, string> = { ED_FOOD: 'Alamat pembelian (toko/resto)', ED_SHOP: 'Alamat pembelian (toko)', ED_BIKE: 'Alamat jemput', ED_CAR: 'Alamat jemput', ED_SEND: 'Alamat pengambilan barang' };
+
+/**
+ * "Order manual" (Owner request, 28 Sep 2026): an admin keys in an order that arrived by WhatsApp or phone. It becomes an
+ * ordinary order at WAITING_ADMIN with the fare read from the destination region, exactly like a Customer-portal order;
+ * the admin then assigns a driver from the order list, and the invoice link can be sent to the customer straight away.
+ */
+export function openAdminOrderDialog(navigate: (path: string) => void, onCreated?: () => void): void {
+  const idempotencyKey = crypto.randomUUID();
+  const service = field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
+  const whatsapp = field({ name: 'customer_whatsapp', label: 'Nomor WhatsApp pelanggan', type: 'tel', required: true, inputmode: 'tel', placeholder: 'Contoh: 081234567890' });
+  const name = field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120, capitalize: true });
+  const pickup = field({ name: 'pickup.address', label: PICKUP_LABEL.ED_FOOD!, required: true, multiline: true, maxlength: 500, capitalize: true });
+  const pickupRegion = field({ name: 'pickup.region_name', label: 'Region asal (opsional)', maxlength: 120, capitalize: true });
+  const destination = field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true });
+  const region = field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, capitalize: true, hint: 'Ongkir dihitung dari region tujuan.' });
+  const purchase = field({ name: 'purchase_amount', label: 'Total pembelian (Rp)', type: 'number', min: 0, inputmode: 'numeric', hint: 'Harga barang/makanan yang ditagihkan ke pelanggan. Kosongkan bila belum diketahui.' });
+  const recipientName = field({ name: 'recipient.name', label: 'Nama penerima', maxlength: 120, capitalize: true });
+  const recipientWhatsapp = field({ name: 'recipient.whatsapp', label: 'WhatsApp penerima', type: 'tel', inputmode: 'tel' });
+  const item = field({ name: 'item_description', label: 'Detail barang', required: true, multiline: true, maxlength: 1000, capitalize: true });
+  const passengers = field({ name: 'passenger_count', label: 'Jumlah penumpang', required: true, options: [1, 2, 3, 4, 5, 6].map((count) => ({ value: String(count), label: count + ' orang' })) });
+  const schedule = field({ name: 'scheduled_pickup_at', label: 'Jadwal jemput (opsional)', type: 'datetime-local' });
+  const payment = field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' });
+  const proof = photoField('payment_proof', 'Bukti transfer (opsional)', { hint: 'Unggah bila pelanggan sudah mengirim bukti; bisa ditambahkan nanti.' });
+  const notes = field({ name: 'notes', label: 'Catatan (opsional)', multiline: true, maxlength: 1000, capitalize: true });
+  const regionList = h('datalist', { id: 'admin-order-regions' });
+  region.input.setAttribute('list', 'admin-order-regions');
+  pickupRegion.input.setAttribute('list', 'admin-order-regions');
+  void get<string[]>('marketplace/service-regions', { anonymous: true }).then(({ data }) => { mount(regionList, data.map((value) => h('option', { value }))); }, () => undefined);
+
+  const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi region tujuan untuk melihat estimasi tagihan.');
+  const submit = button('Buat order', { variant: 'primary', icon: 'check', type: 'submit' });
+
+  const numberOrUndefined = (value: string): number | undefined => (value === '' || !Number.isFinite(Number(value)) ? undefined : Number(value));
+  const purchaseValue = (): number | undefined => (['ED_FOOD', 'ED_SHOP'].includes(service.value()) ? numberOrUndefined(purchase.value()) : undefined);
+  let quoteToken = 0;
+  async function refreshQuote(): Promise<void> {
+    if (region.value().length < 2) return;
+    const token = ++quoteToken;
+    try {
+      const { data } = await post<Quote>('admin/orders/quote', { service_code: service.value(), destination_region: region.value(), ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}) });
+      if (token !== quoteToken) return;
+      mount(quoteBox, keyValues([['Ongkos kirim', rupiah(data.delivery_fee)], ...(data.additional_charge > 0 ? [['Biaya tambahan', rupiah(data.additional_charge)] as const] : []), ...(data.product_subtotal > 0 ? [['Pembelian', rupiah(data.product_subtotal)] as const] : []), ['Total tagihan', rupiah(data.total_amount)]]));
+    } catch (error) { if (token === quoteToken) mount(quoteBox, error instanceof Error ? error.message : 'Estimasi tidak dapat dimuat.'); }
+  }
+
+  function syncService(): void {
+    const code = service.value();
+    const label = pickup.root.querySelector('label');
+    if (label) label.firstChild!.textContent = PICKUP_LABEL[code] ?? 'Alamat jemput';
+    purchase.root.hidden = !(code === 'ED_FOOD' || code === 'ED_SHOP');
+    for (const part of [recipientName, recipientWhatsapp, item]) part.root.hidden = code !== 'ED_SEND';
+    for (const part of [passengers, schedule]) part.root.hidden = code !== 'ED_CAR';
+    void refreshQuote();
+  }
+  service.input.addEventListener('change', syncService);
+  region.input.addEventListener('change', () => { void refreshQuote(); });
+  purchase.input.addEventListener('change', () => { void refreshQuote(); });
+  payment.input.addEventListener('change', () => undefined);
+
+  const form = h('form', { class: 'ce-form', novalidate: true }, summary, regionList, service.root, whatsapp.root, name.root, pickup.root, pickupRegion.root, destination.root, region.root, purchase.root,
+    recipientName.root, recipientWhatsapp.root, item.root, passengers.root, schedule.root, payment.root, proof.root, notes.root, quoteBox, h('div', { class: 'ce-dialog-foot' }, submit));
+  syncService();
+  const dialog = openDialog({ title: 'Order manual', variant: 'drawer', body: form, draftKey: 'admin-order-create' });
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const all: Field[] = [service, whatsapp, name, pickup, destination, region, ...(service.value() === 'ED_SEND' ? [item] : []), ...(service.value() === 'ED_CAR' ? [passengers] : [])];
+    for (const part of all) part.setError(null);
+    summary.hidden = true;
+    const missing = all.filter((part) => part.input.required && part.value() === '');
+    if (missing.length) { for (const part of missing) part.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib.'; missing[0]!.input.focus(); return; }
+    const code = service.value();
+    const hasRecipient = code === 'ED_SEND' && recipientName.value() && recipientWhatsapp.value();
+    const payload = {
+      service_code: code, customer_name: name.value(), customer_whatsapp: whatsapp.value(),
+      pickup: { address: pickup.value(), ...(pickupRegion.value() ? { region_name: pickupRegion.value() } : {}) },
+      destination: { address: destination.value(), region_name: region.value() },
+      ...(purchaseValue() !== undefined ? { purchase_amount: purchaseValue() } : {}),
+      ...(code === 'ED_SEND' ? { item_description: item.value() } : {}), ...(hasRecipient ? { recipient: { name: recipientName.value(), whatsapp: recipientWhatsapp.value() } } : {}),
+      ...(code === 'ED_CAR' ? { passenger_count: Number(passengers.value()), ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
+      payment_method: payment.value(), ...(proof.value() ? { payment_proof: proof.value() } : {}), ...(notes.value() ? { notes: notes.value() } : {}),
+    };
+    void withBusy(submit, async () => {
+      const { data } = await post<Created>('admin/orders', payload, { idempotencyKey, timeoutMs: 45_000 });
+      onCreated?.();
+      const link = window.location.origin + data.portal_url;
+      const message = 'Halo ' + data.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + data.order_code + '): ' + link;
+      dialog.close();
+      const done = openDialog({ title: 'Order dibuat', variant: 'drawer', body: h('div', { class: 'ce-stack' },
+        h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), badge('Menunggu admin', 'info', 'stay')),
+        h('p', { class: 'ce-muted' }, 'Tugaskan driver dari daftar Order. Kirim invoice ke pelanggan:'),
+        shareLinkRow(link, message, data.customer_whatsapp, 'Link berlaku sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID') + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
+        button('Buka di daftar Order', { variant: 'primary', full: true, icon: 'package', onClick: () => { done.close(); navigate('/order?q=' + data.order_code); } }),
+        button('Buat order lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated); } })) });
+    }, (error) => {
+      if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; return; }
+      summary.hidden = false; summary.textContent = error.message;
+    });
+  });
+}

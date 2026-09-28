@@ -1,0 +1,141 @@
+import { get, post } from '../ui/api.js';
+import { toast } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { dateTime } from '../ui/format.js';
+import { icon, type IconName } from '../ui/icons.js';
+import { openAdminOrderDialog } from './admin-order-create.js';
+
+type FeedItem = { id: string; source: 'DRIVER' | 'CUSTOMER' | 'MERCHANT' | 'SISTEM'; kind: string; title: string; body: string; at: string; path: string; unread: boolean };
+type Feed = { generated_at: string; seen_at: string; unread: number; items: FeedItem[] };
+type SearchHit = { type: 'order' | 'customer' | 'driver'; title: string; detail: string; path: string };
+
+const POLL_MS = 20_000;
+const SOURCE: Record<FeedItem['source'], { label: string; icon: IconName }> = { DRIVER: { label: 'Driver', icon: 'bike' }, CUSTOMER: { label: 'Customer', icon: 'users' }, MERCHANT: { label: 'Merchant', icon: 'shop' }, SISTEM: { label: 'Sistem', icon: 'bell' } };
+const FILTERS: { key: 'ALL' | FeedItem['source']; label: string }[] = [{ key: 'ALL', label: 'Semua' }, { key: 'DRIVER', label: 'Driver' }, { key: 'CUSTOMER', label: 'Customer' }, { key: 'MERCHANT', label: 'Merchant' }];
+const GROUP: Record<SearchHit['type'], { label: string; icon: IconName }> = { order: { label: 'Order', icon: 'package' }, customer: { label: 'Pelanggan', icon: 'users' }, driver: { label: 'Driver', icon: 'bike' } };
+
+function timeAgo(value: string): string {
+  const seconds = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000));
+  if (seconds < 60) return 'baru saja';
+  if (seconds < 3600) return Math.round(seconds / 60) + ' menit lalu';
+  if (seconds < 86_400) return Math.round(seconds / 3600) + ' jam lalu';
+  return dateTime(value);
+}
+
+/**
+ * The tools on the Admin top bar (Owner request, 28 Sep 2026): global search, the notification bell and "Order manual".
+ * The bell polls the feed every 20 seconds while the tab is visible and toasts anything new, so news from Drivers,
+ * Customers and Merchants reaches the admin without reloading.
+ */
+export function createAdminTools(options: { can: (permission: string) => boolean; navigate: (path: string) => void }): { root: HTMLElement; destroy: () => void } {
+  const { can, navigate } = options;
+  const root = h('div', { class: 'ce-topbar-tools' });
+  let timer = 0;
+  const cleanups: (() => void)[] = [];
+
+  // ---- Search ------------------------------------------------------------------------------------------------
+  const searchable = can('orders.read.all') || can('drivers.read.all');
+  if (searchable) {
+    const input = h('input', { type: 'search', class: 'ce-search-input', placeholder: 'Cari order, pelanggan, atau driver…', 'aria-label': 'Cari order, pelanggan, atau driver', autocomplete: 'off', maxlength: 80 }) as HTMLInputElement;
+    const results = h('div', { class: 'ce-search-results', role: 'listbox', hidden: true });
+    const box = h('div', { class: 'ce-search' }, icon('search', { size: 18 }), input, results);
+    let debounce = 0; let token = 0; let hits: SearchHit[] = [];
+    const close = () => { results.hidden = true; };
+    const go = (hit: SearchHit) => { close(); input.value = ''; navigate(hit.path); };
+    async function run(): Promise<void> {
+      const query = input.value.trim();
+      if (query.length < 2) { close(); return; }
+      const mine = ++token;
+      try {
+        const { data } = await get<SearchHit[]>('admin/search?q=' + encodeURIComponent(query));
+        if (mine !== token) return;
+        hits = data;
+        mount(results, hits.length
+          ? (['order', 'customer', 'driver'] as const).flatMap((type) => {
+            const group = hits.filter((hit) => hit.type === type);
+            return group.length ? [h('div', { class: 'ce-search-group' }, GROUP[type].label), ...group.map((hit) => h('button', { type: 'button', role: 'option', class: 'ce-search-hit', onClick: () => go(hit) }, icon(GROUP[type].icon, { size: 18 }), h('span', null, h('strong', null, hit.title), h('small', null, hit.detail))))] : [];
+          })
+          : [h('p', { class: 'ce-search-empty' }, 'Tidak ada hasil untuk "' + query + '".')]);
+        results.hidden = false;
+      } catch { close(); }
+    }
+    input.addEventListener('input', () => { window.clearTimeout(debounce); debounce = window.setTimeout(() => { void run(); }, 250); });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') { close(); input.blur(); }
+      if (event.key === 'Enter' && hits[0] && !results.hidden) { event.preventDefault(); go(hits[0]); }
+    });
+    const outside = (event: MouseEvent) => { if (!event.composedPath().includes(box)) close(); };
+    document.addEventListener('click', outside);
+    cleanups.push(() => document.removeEventListener('click', outside));
+    root.append(box);
+  }
+
+  // ---- Order manual --------------------------------------------------------------------------------------------
+  if (can('orders.correct')) {
+    root.append(h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-topbar-order', onClick: () => openAdminOrderDialog(navigate, () => { void load(); }) }, icon('plus', { size: 18 }), h('span', { class: 'ce-topbar-label' }, 'Order manual')));
+  }
+
+  // ---- Bell ----------------------------------------------------------------------------------------------------
+  const badgeNode = h('span', { class: 'ce-bell-badge', hidden: true });
+  const bell = h('button', { type: 'button', class: 'ce-bell', 'aria-label': 'Notifikasi', 'aria-expanded': 'false', 'aria-haspopup': 'dialog' }, icon('bell', { size: 20 }), badgeNode) as HTMLButtonElement;
+  const panelList = h('div', { class: 'ce-bell-list' });
+  const filters = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring notifikasi' });
+  const live = h('small', { class: 'ce-muted', role: 'status' }, 'Memuat…');
+  const panel = h('section', { class: 'ce-bell-panel', role: 'dialog', 'aria-label': 'Notifikasi', hidden: true },
+    h('header', { class: 'ce-bell-head' }, h('strong', null, 'Notifikasi'), live), filters, panelList);
+  const wrap = h('div', { class: 'ce-bell-wrap' }, bell, panel);
+  let feed: Feed | null = null; let filter: (typeof FILTERS)[number]['key'] = 'ALL'; let highlight = new Set<string>(); let known: Set<string> | null = null; let open = false;
+
+  const setBadge = (count: number) => { badgeNode.hidden = count <= 0; badgeNode.textContent = count > 99 ? '99+' : String(count); bell.setAttribute('aria-label', count > 0 ? 'Notifikasi, ' + count + ' belum dibaca' : 'Notifikasi'); };
+  function paint(): void {
+    if (!feed) return;
+    mount(filters, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === filter), onClick: () => { filter = item.key; paint(); } }, item.label)));
+    const rows = feed.items.filter((item) => filter === 'ALL' || item.source === filter);
+    live.textContent = 'Diperbarui otomatis tiap ' + POLL_MS / 1000 + ' detik';
+    mount(panelList, rows.length
+      ? rows.map((item) => h('button', { type: 'button', class: 'ce-bell-item' + (highlight.has(item.id) || (!open && item.unread) ? ' is-unread' : ''), onClick: () => { setOpen(false); navigate(item.path); } },
+        h('span', { class: 'ce-bell-icon ce-bell-' + item.source.toLowerCase() }, icon(SOURCE[item.source].icon, { size: 18 })),
+        h('span', { class: 'ce-bell-text' }, h('strong', null, item.title), h('span', null, item.body), h('small', null, SOURCE[item.source].label + ' · ' + timeAgo(item.at)))))
+      : [h('p', { class: 'ce-search-empty' }, 'Belum ada notifikasi untuk saringan ini.')]);
+  }
+  async function load(): Promise<void> {
+    try {
+      const { data } = await get<Feed>('admin/feed');
+      const fresh = known ? data.items.filter((item) => item.unread && !known!.has(item.id)) : [];
+      known = new Set(data.items.map((item) => item.id));
+      feed = data;
+      // While the panel is open everything counts as read, so the badge only tracks what arrives while it is closed.
+      setBadge(open ? 0 : data.unread);
+      for (const item of fresh.slice(0, 2)) toast(item.title + ' — ' + item.body, 'info');
+      paint();
+    } catch { live.textContent = 'Notifikasi tidak dapat dimuat sekarang.'; }
+  }
+  function setOpen(next: boolean): void {
+    open = next;
+    panel.hidden = !next;
+    bell.setAttribute('aria-expanded', String(next));
+    if (next) {
+      highlight = new Set(feed?.items.filter((item) => item.unread).map((item) => item.id) ?? []);
+      setBadge(0);
+      paint();
+      void post('admin/feed/seen', {}).catch(() => undefined);
+    } else highlight = new Set();
+  }
+  bell.addEventListener('click', () => setOpen(!open));
+  // composedPath, not contains(): clicking a filter pill re-renders (and detaches) the pill before this handler runs.
+  const outsideBell = (event: MouseEvent) => { if (open && !event.composedPath().includes(wrap)) setOpen(false); };
+  const escapeBell = (event: KeyboardEvent) => { if (open && event.key === 'Escape') { setOpen(false); bell.focus(); } };
+  document.addEventListener('click', outsideBell);
+  document.addEventListener('keydown', escapeBell);
+  cleanups.push(() => { document.removeEventListener('click', outsideBell); document.removeEventListener('keydown', escapeBell); });
+  root.append(wrap);
+
+  const tick = () => { if (!document.hidden) void load(); };
+  timer = window.setInterval(tick, POLL_MS);
+  const onVisible = () => { if (!document.hidden) void load(); };
+  document.addEventListener('visibilitychange', onVisible);
+  cleanups.push(() => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); });
+  void load();
+
+  return { root, destroy: () => { for (const cleanup of cleanups) cleanup(); } };
+}

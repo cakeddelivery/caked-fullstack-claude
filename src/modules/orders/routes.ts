@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { adminOrderListQuery, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { adminOrderListQuery, adminOrderSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -90,6 +90,12 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.get('/api/v1/admin/orders', async (request) => {
     const principal = await authenticate(request);
     return paged(request, await service.adminList(principal, adminOrderListQuery.parse(request.query)));
+  });
+  app.post('/api/v1/admin/orders/quote', async (request) => envelope(request, await service.adminQuote(await authenticate(request), adminQuoteSchema.parse(request.body))));
+  app.post('/api/v1/admin/orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = adminOrderSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/admin/orders', input, 201, true, () => service.createAdminOrder(principal, input, request.id));
   });
   app.get('/api/v1/admin/order-cancel-reasons', async (request) => envelope(request, await service.adminCancelReasons(await authenticate(request))));
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));

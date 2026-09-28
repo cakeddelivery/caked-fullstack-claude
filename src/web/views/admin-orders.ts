@@ -7,6 +7,9 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 import { extraPlaceRows, itemCheckCard, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
+import { routeQuery } from '../ui/router.js';
+import { openAdminOrderDialog } from './admin-order-create.js';
+import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null }; total_amount: number; payment_method: string; payment_status: string;
@@ -114,9 +117,10 @@ function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
 }
 
 export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
-  let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = 'ACTIVE';
+  const initialQuery = routeQuery('q') ?? '';
+  let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = initialQuery ? '' : 'ACTIVE';
   let cursor: string | null = null;
-  const search = field({ name: 'q', label: 'Cari kode order atau pelanggan', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari kode order atau pelanggan', type: 'search', value: initialQuery });
   const list = h('div', { class: 'ce-list' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
@@ -149,7 +153,22 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order dan Invoice'), search.root, tabs, list, more));
+  // Today's numbers above the list, from the same overview the Dashboard uses.
+  const kpiHost = h('div', null);
+  void get<{ today?: { orders_created: number; completed: number; cancelled: number; active: number; waiting_admin: number; oldest_waiting_minutes: number | null } }>('admin/dashboard?days=1').then(({ data }) => {
+    const t = data.today;
+    if (!t) return;
+    mount(kpiHost, kpiGrid([
+      kpiCard('purple', 'package', 'Order hari ini', String(t.orders_created), t.completed + ' selesai · ' + t.cancelled + ' dibatalkan'),
+      kpiCard('orange', 'stay', 'Menunggu admin', String(t.waiting_admin), t.waiting_admin > 0 && t.oldest_waiting_minutes !== null ? 'Terlama ' + t.oldest_waiting_minutes + ' menit' : 'Tidak ada antrean', () => { status = 'ACTIVE'; drawTabs(); void load(false); }),
+      kpiCard('mint', 'route', 'Sedang berjalan', String(t.active), 'Belum selesai atau dibatalkan', () => { status = 'ACTIVE'; drawTabs(); void load(false); }),
+      kpiCard('skin', 'check', 'Selesai hari ini', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% dari order masuk', () => { status = 'COMPLETED'; drawTabs(); void load(false); }),
+    ]));
+  }, () => undefined);
+  const canCreate = app.identity.permissions.includes('orders.correct');
+  const head = h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, 'Order dan Invoice'), h('p', { class: 'ce-muted' }, 'Pantau, tugaskan driver, dan koreksi order.')),
+    canCreate ? button('Order manual', { variant: 'primary', icon: 'plus', onClick: () => openAdminOrderDialog((path) => { window.location.hash = path; }, () => { void load(false); }) }) : null);
+  mount(host, h('div', { class: 'ce-stack' }, head, kpiHost, search.root, tabs, list, more));
   drawTabs();
   void load(false);
 }

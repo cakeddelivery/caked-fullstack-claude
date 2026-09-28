@@ -4,6 +4,7 @@ import { badge, button, emptyState, errorState, field, progressBar, skeleton, wi
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { routeQuery } from '../ui/router.js';
 
 type Customer = {
   id: string; name: string; whatsapp_number: string; created_at: string; completed_orders: number; last_order_at: string | null;
@@ -13,7 +14,7 @@ type Customer = {
 /** Customers are created by driver orders; this list shows their loyalty progress and any reward waiting to be used. */
 export function renderAdminCustomers(host: HTMLElement, _app: AppContext): void {
   let cursor: string | null = null;
-  const search = field({ name: 'q', label: 'Cari nama atau nomor WhatsApp', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari nama atau nomor WhatsApp', type: 'search', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-list' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;

@@ -9,6 +9,7 @@ import type { Principal } from '../auth/service.js';
 import { accessContext } from '../rbac/policy.js';
 import { dayRange } from '../finance/daily-close.js';
 import { LOW_BALANCE_BLOCK } from '../finance/ledger.js';
+import { createFeedService } from './feed.js';
 
 const querySchema = z.object({ days: z.coerce.number().int().min(1).max(31).default(7) }).strict();
 
@@ -83,6 +84,17 @@ type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
 export function registerDashboardRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate) {
   const service = createDashboardService(db);
+  const feed = createFeedService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  app.get('/api/v1/admin/feed', async (request) => envelope(request, await feed.list(await authenticate(request))));
+  app.post('/api/v1/admin/feed/seen', async (request) => {
+    z.object({}).strict().parse(request.body ?? {});
+    return envelope(request, await feed.markSeen(await authenticate(request)));
+  });
+  app.get('/api/v1/admin/search', async (request) => {
+    const { q } = z.object({ q: z.string().trim().max(80) }).strict().parse(request.query);
+    return envelope(request, await feed.search(await authenticate(request), q));
+  });
   app.get('/api/v1/admin/dashboard', async (request) => {
     const query = querySchema.parse(request.query);
     return { data: await service.overview(await authenticate(request), query.days), meta: { request_id: request.id } };

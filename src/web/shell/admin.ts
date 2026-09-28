@@ -25,6 +25,7 @@ import { renderAdminExpenses } from '../views/admin-expenses.js';
 import { renderAdminAccounts } from '../views/admin-accounts.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { renderAdminBanners } from '../views/admin-banners.js';
+import { createAdminTools } from '../views/admin-topbar.js';
 
 type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[] };
 type NavGroup = { label: string; items: NavItem[] };
@@ -51,7 +52,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : 'Admin Operasional';
   const userChip = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Profil saya: ' + displayName, onClick: () => router.navigate('/profil') },
     h('span', { class: 'ce-user-avatar', 'aria-hidden': 'true' }, initials), h('span', { class: 'ce-user-text' }, h('strong', null, displayName), h('small', null, roleLabel)));
-  const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, userChip), body);
+  const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
+  const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
   const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi admin' });
   const navNodes: { item: NavItem; node: HTMLButtonElement; size: number }[] = [];
   let collapsed = false;
@@ -184,5 +186,5 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
 
   mount(root, h('div', { class: 'ce-shell ce-shell-admin' }, sidebar, content, mobileBar));
   router.start();
-  return () => { router.stop(); ownerAccess.reset(); };
+  return () => { router.stop(); tools.destroy(); ownerAccess.reset(); };
 }
