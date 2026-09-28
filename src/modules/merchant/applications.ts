@@ -1,0 +1,168 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { randomUUID } from 'node:crypto';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database, Transaction } from '../../db/client.js';
+import { areas, driverApplications, drivers, merchantApplications, merchants, roles, userRoles, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { withIdempotency } from '../../shared/idempotency.js';
+import { normalizeWhatsapp, safeHash } from '../../shared/security.js';
+import type { Principal } from '../auth/service.js';
+import { normalizeName } from '../catalog/service.js';
+import { authorize } from '../rbac/policy.js';
+import { insertMerchantProfile } from './profile.js';
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+const PERMISSION = 'catalog.manage' as const;
+
+const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
+const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
+export const merchantApplicationSchema = z.object({
+  owner_name: text(120, 2),
+  whatsapp_number: phone,
+  email: z.string().trim().toLowerCase().email().max(160),
+  outlet_name: text(120, 2),
+  merchant_type: z.enum(['FOOD', 'SHOP']),
+  address_text: text(500, 5),
+  region_name: text(120, 2),
+  contact_reference: text(160).optional(),
+  consent: z.literal(true),
+}).strict();
+const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING'), limit: z.coerce.number().int().min(1).max(100).default(50) }).strict();
+const approveSchema = z.object({ area_id: z.string().uuid(), note: text(500).optional() }).strict();
+const rejectSchema = z.object({ note: text(500, 3) }).strict();
+
+const IDENTITY_TAKEN = () => new AppError(409, 'APPLICATION_NOT_ALLOWED', 'Pendaftaran tidak dapat diproses. Pastikan nomor WhatsApp dan email belum dipakai akun lain (termasuk akun driver), lalu coba lagi atau hubungi admin Cak Ed.');
+const OUTLET_TAKEN = () => new AppError(409, 'OUTLET_NAME_TAKEN', 'Nama outlet ini sudah terdaftar. Gunakan nama outlet yang berbeda.');
+
+/**
+ * A Merchant registrant is a new login identity: the WhatsApp number and email may not belong to any existing account
+ * (a Driver who also wants an outlet therefore registers with different contact data), and the outlet name must be unused.
+ * Rejected applications never block a retry. Returns which rule was hit so callers can pick the message.
+ */
+async function findConflict(tx: Transaction, data: { whatsapp: string; email: string; outletNormalized: string }, ignoreApplicationId?: string): Promise<'IDENTITY' | 'OUTLET' | null> {
+  const notSelf = ignoreApplicationId ? sql`${merchantApplications.id} <> ${ignoreApplicationId}` : undefined;
+  const [userHit] = await tx.select({ id: users.id }).from(users).where(and(isNull(users.deletedAt), sql`(${users.whatsappNumber} = ${data.whatsapp} or lower(${users.email}) = ${data.email})`)).limit(1);
+  if (userHit) return 'IDENTITY';
+  const [driverHit] = await tx.select({ id: drivers.id }).from(drivers).where(and(isNull(drivers.deletedAt), sql`lower(${drivers.email}) = ${data.email}`)).limit(1);
+  if (driverHit) return 'IDENTITY';
+  const [driverApplication] = await tx.select({ id: driverApplications.id }).from(driverApplications).where(and(eq(driverApplications.status, 'PENDING'), sql`(${driverApplications.whatsappNumber} = ${data.whatsapp} or lower(${driverApplications.email}) = ${data.email})`)).limit(1);
+  if (driverApplication) return 'IDENTITY';
+  const [pendingIdentity] = await tx.select({ id: merchantApplications.id }).from(merchantApplications).where(and(eq(merchantApplications.status, 'PENDING'), notSelf, sql`(${merchantApplications.whatsappNumber} = ${data.whatsapp} or lower(${merchantApplications.email}) = ${data.email})`)).limit(1);
+  if (pendingIdentity) return 'IDENTITY';
+  const [merchantHit] = await tx.select({ id: merchants.id }).from(merchants).where(and(isNull(merchants.deletedAt), eq(merchants.nameNormalized, data.outletNormalized))).limit(1);
+  if (merchantHit) return 'OUTLET';
+  const [pendingOutlet] = await tx.select({ id: merchantApplications.id }).from(merchantApplications).where(and(eq(merchantApplications.status, 'PENDING'), notSelf, eq(merchantApplications.outletNameNormalized, data.outletNormalized))).limit(1);
+  return pendingOutlet ? 'OUTLET' : null;
+}
+
+const lockKeys = (tx: Transaction, keys: string[]) => Promise.all([...keys].sort().map((key) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'merchant-application:' + key}))`))).then(() => undefined);
+
+const shape = (row: typeof merchantApplications.$inferSelect) => ({
+  id: row.id, status: row.status, owner_name: row.ownerName, whatsapp_number: row.whatsappNumber, email: row.email, outlet_name: row.outletName, merchant_type: row.merchantType,
+  address_text: row.addressText, region_name: row.regionName, contact_reference: row.contactReference, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, merchant_id: row.merchantId,
+});
+
+export function createMerchantApplicationService(db: Database) {
+  return {
+    async submit(input: z.infer<typeof merchantApplicationSchema>, requestId: string) {
+      const outletNormalized = normalizeName(input.outlet_name);
+      return db.transaction(async (tx) => {
+        await lockKeys(tx, [input.whatsapp_number, input.email, outletNormalized]);
+        const conflict = await findConflict(tx, { whatsapp: input.whatsapp_number, email: input.email, outletNormalized });
+        if (conflict === 'IDENTITY') throw IDENTITY_TAKEN();
+        if (conflict === 'OUTLET') throw OUTLET_TAKEN();
+        const [created] = await tx.insert(merchantApplications).values({
+          ownerName: input.owner_name, whatsappNumber: input.whatsapp_number, email: input.email, outletName: input.outlet_name, outletNameNormalized: outletNormalized,
+          merchantType: input.merchant_type, addressText: input.address_text, regionName: input.region_name, contactReference: input.contact_reference ?? null, consentAcceptedAt: new Date(),
+        }).returning({ id: merchantApplications.id, status: merchantApplications.status, submittedAt: merchantApplications.submittedAt });
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'merchant_application.submitted', entityType: 'merchant_application', entityId: created!.id, after: { outlet_name: input.outlet_name, merchant_type: input.merchant_type } });
+        return { id: created!.id, status: created!.status, submitted_at: created!.submittedAt };
+      });
+    },
+
+    async list(principal: Principal, query: z.infer<typeof listQuery>) {
+      await authorize(db, principal.userId, principal.sessionId, PERMISSION);
+      const rows = await db.select().from(merchantApplications).where(eq(merchantApplications.status, query.status)).orderBy(desc(merchantApplications.submittedAt)).limit(query.limit);
+      return rows.map(shape);
+    },
+
+    async approve(principal: Principal, applicationId: string, input: z.infer<typeof approveSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, PERMISSION);
+        const [application] = await tx.select().from(merchantApplications).where(eq(merchantApplications.id, applicationId)).for('update');
+        if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+        if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        const [area] = await tx.select({ id: areas.id }).from(areas).where(and(eq(areas.id, input.area_id), eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt)));
+        if (!area) throw new AppError(422, 'AREA_INVALID', 'Area operasional tidak ditemukan atau tidak aktif.');
+        await lockKeys(tx, [application.whatsappNumber, application.email.toLowerCase(), application.outletNameNormalized]);
+        const conflict = await findConflict(tx, { whatsapp: application.whatsappNumber, email: application.email.toLowerCase(), outletNormalized: application.outletNameNormalized }, application.id);
+        if (conflict === 'IDENTITY') throw new AppError(409, 'IDENTITY_TAKEN', 'Nomor WhatsApp atau email pendaftar kini sudah dipakai akun lain. Tolak pendaftaran ini dan minta pendaftar memakai data berbeda.');
+        if (conflict === 'OUTLET') throw new AppError(409, 'OUTLET_NAME_TAKEN', 'Nama outlet ini kini sudah dipakai. Tolak pendaftaran ini dan minta pendaftar memakai nama berbeda.');
+
+        const now = new Date();
+        const [user] = await tx.insert(users).values({ userType: 'MERCHANT', displayName: application.ownerName, whatsappNumber: application.whatsappNumber, email: application.email.toLowerCase() }).returning();
+        const merchant = await insertMerchantProfile(tx, { ownerId: user!.id, actorId: actor.user.id, requestId, verified: true, input: { name: application.outletName, merchant_type: application.merchantType as 'FOOD' | 'SHOP', area_id: area.id, address: application.addressText, ...(application.contactReference ? { contact_reference: application.contactReference } : {}) } });
+        const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, 'MERCHANT'), isNull(roles.deletedAt)));
+        if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Peran MERCHANT belum tersedia. Jalankan seed RBAC.');
+        await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'SELF', scopeId: merchant.id, assignedBy: actor.user.id, reason: 'Pendaftaran merchant disetujui', effectiveFrom: now });
+        await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
+        await tx.update(merchantApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, merchantId: merchant.id }).where(eq(merchantApplications.id, application.id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant_application.approved', entityType: 'merchant_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', merchant_id: merchant.id } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: 'MERCHANT', scope: 'SELF', scope_id: merchant.id } });
+        return { application_id: application.id, status: 'APPROVED', merchant_id: merchant.id };
+      });
+    },
+
+    async reject(principal: Principal, applicationId: string, input: z.infer<typeof rejectSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, PERMISSION);
+        const [application] = await tx.select({ id: merchantApplications.id, status: merchantApplications.status }).from(merchantApplications).where(eq(merchantApplications.id, applicationId)).for('update');
+        if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+        if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        await tx.update(merchantApplications).set({ status: 'REJECTED', reviewedBy: actor.user.id, reviewedAt: new Date(), reviewNote: input.note }).where(eq(merchantApplications.id, applicationId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant_application.rejected', entityType: 'merchant_application', entityId: applicationId, before: { status: 'PENDING' }, after: { status: 'REJECTED' } });
+        return { application_id: applicationId, status: 'REJECTED' };
+      });
+    },
+  };
+}
+
+export function registerMerchantApplicationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate): void {
+  const service = createMerchantApplicationService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const idParam = (params: unknown) => z.object({ application_id: z.string().uuid() }).parse(params).application_id;
+  const key = (request: FastifyRequest): string | undefined => { const value = request.headers['idempotency-key']; return typeof value === 'string' ? value : undefined; };
+  const send = (reply: FastifyReply, request: FastifyRequest, result: { status: number; body: unknown; replayed: boolean }) => {
+    if (result.replayed) reply.header('idempotent-replayed', 'true');
+    return reply.code(result.status).send(result.body ?? envelope(request, null));
+  };
+
+  app.post('/api/v1/public/merchant-applications', { config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
+    const input = merchantApplicationSchema.parse(request.body);
+    const result = await withIdempotency(db, { actorKey: 'public', path: '/public/merchant-applications', key: key(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
+      status: 201, body: envelope(request, await service.submit(input, request.id)),
+    }));
+    return send(reply, request, result);
+  });
+  app.get('/api/v1/admin/merchant-applications', async (request) => envelope(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
+  app.post('/api/v1/admin/merchant-applications/:application_id/approve', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = approveSchema.parse(request.body);
+    const id = idParam(request.params);
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/merchant-applications/' + id + '/approve', key: key(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
+      status: 200, body: envelope(request, await service.approve(principal, id, input, request.id)),
+    }));
+    return send(reply, request, result);
+  });
+  app.post('/api/v1/admin/merchant-applications/:application_id/reject', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = rejectSchema.parse(request.body);
+    const id = idParam(request.params);
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/merchant-applications/' + id + '/reject', key: key(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
+      status: 200, body: envelope(request, await service.reject(principal, id, input, request.id)),
+    }));
+    return send(reply, request, result);
+  });
+}

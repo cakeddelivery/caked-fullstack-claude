@@ -9,7 +9,10 @@ import { locationReporter } from './ui/location-reporter.js';
 import { discard, list, retry, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
 import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
+import { renderRegisterMerchant } from './views/register-merchant.js';
+import { portalName } from './ui/portal.js';
 
+document.title = portalName();
 const root = document.getElementById('app');
 if (!root) throw new Error('App container missing');
 
@@ -51,13 +54,14 @@ function showLogin(notice?: string): void {
   reset();
   credentials.clear();
   window.history.replaceState(null, '', window.location.pathname);
-  renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: showRegister });
+  renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: (kind) => showRegister(kind) });
 }
 
-function showRegister(): void {
+function showRegister(kind: 'driver' | 'merchant' = 'driver'): void {
   reset();
-  window.location.hash = '/daftar';
-  renderRegister(root!, { onBack: () => showLogin() });
+  window.location.hash = kind === 'merchant' ? '/daftar-merchant' : '/daftar';
+  if (kind === 'merchant') renderRegisterMerchant(root!, { onBack: () => showLogin() });
+  else renderRegister(root!, { onBack: () => showLogin() });
 }
 
 async function logout(): Promise<void> {
@@ -86,17 +90,18 @@ onSessionExpired(() => showLogin('Sesi berakhir. Masuk kembali untuk melanjutkan
 
 function showLoading(): void {
   reset();
-  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('PORTAL MITRA CAK ED', 'Memuat sesi Anda…'))));
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader(portalName().toUpperCase(), 'Memuat sesi Anda…'))));
 }
 
 function showUnreachable(): void {
   reset();
-  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('PORTAL MITRA CAK ED', 'Tidak dapat terhubung ke layanan.'),
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader(portalName().toUpperCase(), 'Tidak dapat terhubung ke layanan.'),
     h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Sesi Anda masih tersimpan. Periksa koneksi internet lalu coba lagi.'), button('Coba lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
 }
 
 /** Reopening the app, or reloading it, restores the session from the refresh cookie instead of asking for a new OTP. */
 async function boot(): Promise<void> {
+  if (window.location.hash.startsWith('#/daftar-merchant')) { renderRegisterMerchant(root!, { onBack: () => showLogin() }); return; }
   if (window.location.hash.startsWith('#/daftar')) { renderRegister(root!, { onBack: () => showLogin() }); return; }
   const googleNotice = googleErrorNotice();
   const stepUpNotice = takeStepUpError();

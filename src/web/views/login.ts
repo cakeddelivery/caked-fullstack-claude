@@ -2,6 +2,7 @@ import { credentials, get, post, type ApiError } from '../ui/api.js';
 import { button, field, showIssues, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
+import { portalName, registrationKinds } from '../ui/portal.js';
 
 type AuthResult = { guest: boolean; session: { access_token: string; expires_at: string } };
 type OtpChallenge = { challenge_id: string; expires_at: string };
@@ -100,44 +101,78 @@ export function otpFlow(kind: 'email' | 'whatsapp', notice: HTMLElement, onLogge
   return { requestForm, verifyForm, focus: () => identifier.input.focus(), stop: () => window.clearInterval(resendTimer) };
 }
 
-export function renderLogin(root: HTMLElement, options: { notice?: string; onLoggedIn: () => Promise<void>; onRegister: () => void }): void {
+type RegisterKind = 'driver' | 'merchant';
+type Capabilities = { google_login: boolean; email_login: boolean; staff_otp_login: boolean; password_login: boolean };
+
+/** Email + password form, shown only under "Google bermasalah?" so it stays a fallback and never the main path. */
+function passwordFlow(notice: HTMLElement, onLoggedIn: () => Promise<void>) {
+  const email = field({ name: 'email', label: 'Email (nama pengguna)', type: 'email', required: true, autocomplete: 'username', maxlength: 200, placeholder: 'nama@contoh.com' });
+  const password = field({ name: 'password', label: 'Kata sandi', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 });
+  const submit = button('Masuk dengan kata sandi', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'key' });
+  const form = h('form', { novalidate: true, class: 'ce-form' }, email.root, password.root, submit);
+  const fields: Field[] = [email, password];
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    for (const item of fields) item.setError(null);
+    if (!email.value().includes('@')) { email.setError('Isi alamat email yang valid.'); email.input.focus(); return; }
+    if (!password.value()) { password.setError('Isi kata sandi.'); password.input.focus(); return; }
+    void withBusy(submit, async () => {
+      const { data } = await post<AuthResult>('auth/password/login', { email: email.value(), password: password.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
+      credentials.set(data.session.access_token, data.session.expires_at);
+      password.input.value = '';
+      await onLoggedIn();
+    }, (error: ApiError) => {
+      password.input.value = '';
+      if (!showIssues(fields, error)) { notice.hidden = false; notice.textContent = error.message; }
+    });
+  });
+  return { form, focus: () => email.input.focus() };
+}
+
+export function renderLogin(root: HTMLElement, options: { notice?: string; onLoggedIn: () => Promise<void>; onRegister: (kind: RegisterKind) => void }): void {
   const notice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: !options.notice }, options.notice ?? '');
 
   const emailFlow = otpFlow('email', notice, options.onLoggedIn);
   const whatsappFlow = otpFlow('whatsapp', notice, options.onLoggedIn);
-  // Email is the mandatory Admin/Driver login path; WhatsApp only shows if the server has no EMAIL_* configured yet,
-  // so a production deploy never loses its only working login before RESEND_API_KEY is set.
+  // OTP forms exist only as a switch-back: they show when the server reports staff OTP is on (or Google is not configured).
   emailFlow.requestForm.hidden = true; emailFlow.verifyForm.hidden = true;
   whatsappFlow.requestForm.hidden = true; whatsappFlow.verifyForm.hidden = true;
-  const head = brandHeader('PORTAL MITRA CAK ED', 'Memuat cara masuk…');
+  const head = brandHeader(portalName().toUpperCase(), 'Memuat cara masuk…');
   const subtitle = head.querySelector('p')!;
 
-  // Google never creates an account: it signs in only an email already registered to a Driver or Admin. It stays hidden
-  // until the server confirms Google login is configured at all.
+  // Google never creates an account: it signs in only an email already registered to this portal's users.
   const googleButton = h('a', { class: 'ce-btn ce-btn-primary ce-btn-full ce-btn-lg', href: '/api/v1/auth/google/login/start' }, 'Masuk dengan Google');
   const googleDivider = h('p', { class: 'ce-muted' }, 'atau');
   const googleBlock = h('div', { class: 'ce-stack', hidden: true }, googleDivider, googleButton);
   const otpNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Kode OTP hanya untuk Anda. Jangan bagikan kepada siapa pun, termasuk tim Cak Ed.');
-  const googleNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Gunakan akun Google dengan email yang didaftarkan ke Cak Ed. Tanpa kata sandi.');
+  const googleNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Gunakan akun Google dengan email yang didaftarkan ke Cak Ed.');
   googleNote.hidden = true;
 
-  // Driver and Admin sign in with Google only. OTP forms come back only when the server reports staff OTP is on
-  // (or Google is not configured), so a server without Google credentials never loses its only login path.
+  const password = passwordFlow(notice, options.onLoggedIn);
+  password.form.hidden = true;
+  const passwordToggle = button('Google bermasalah? Masuk dengan kata sandi', { variant: 'ghost', full: true, onClick: () => { password.form.hidden = !password.form.hidden; if (!password.form.hidden) password.focus(); } });
+  const passwordBlock = h('div', { class: 'ce-stack', hidden: true }, passwordToggle, password.form);
+
   function showOtp(data: { email_login: boolean }): void {
-    subtitle.textContent = 'Masuk dengan email atau nomor WhatsApp terdaftar Anda. Tanpa kata sandi.';
+    subtitle.textContent = 'Masuk dengan email atau nomor WhatsApp terdaftar Anda.';
     if (data.email_login) { emailFlow.requestForm.hidden = false; emailFlow.focus(); }
     else { whatsappFlow.requestForm.hidden = false; whatsappFlow.focus(); }
   }
-  void get<{ google_login: boolean; email_login: boolean; staff_otp_login: boolean }>('auth/capabilities', { anonymous: true }).then(({ data }) => {
+  void get<Capabilities>('auth/capabilities', { anonymous: true }).then(({ data }) => {
     googleBlock.hidden = !data.google_login;
+    passwordBlock.hidden = !data.password_login;
     if (data.google_login && !data.staff_otp_login) {
-      subtitle.textContent = 'Masuk dengan akun Google yang terdaftar di Cak Ed. Tanpa kata sandi.';
+      subtitle.textContent = 'Masuk dengan akun Google yang terdaftar di Cak Ed.';
       googleDivider.hidden = true; otpNote.hidden = true; googleNote.hidden = false;
       return;
     }
     googleButton.className = 'ce-btn ce-btn-ghost ce-btn-full ce-btn-lg';
     showOtp(data);
   }).catch(() => showOtp({ email_login: false }));
+
+  const registerLabel: Record<RegisterKind, string> = { driver: 'Daftar Mitra Driver', merchant: 'Daftar Merchant' };
+  const kinds = registrationKinds();
+  const registerPrompt = kinds.length === 1 && kinds[0] === 'merchant' ? 'Belum terdaftar sebagai merchant?' : kinds.length === 1 ? 'Belum terdaftar sebagai mitra kurir?' : 'Belum terdaftar sebagai mitra?';
 
   mount(
     root,
@@ -148,8 +183,8 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
         head,
         h(
           'div', { class: 'ce-auth-body' },
-          notice, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm, googleBlock,
-          h('div', { class: 'ce-auth-foot' }, h('p', null, 'Belum terdaftar sebagai mitra kurir?'), button('Daftar Mitra Driver', { icon: 'users', onClick: () => options.onRegister() })),
+          notice, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm, googleBlock, passwordBlock,
+          kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => options.onRegister(kind) }))) : null,
         ),
       ),
       otpNote, googleNote,

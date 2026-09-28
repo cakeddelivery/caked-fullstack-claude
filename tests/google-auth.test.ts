@@ -39,7 +39,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
   const callback = (query: { code?: string; state: string }) => inject({ method: 'GET', url: '/api/v1/auth/google/callback?' + new URLSearchParams(query as Record<string, string>).toString() });
 
   it('reports capabilities and starts a login redirect to Google', async () => {
-    expect((await inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: true, email_login: false, staff_otp_login: true });
+    expect((await inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: true, email_login: false, staff_otp_login: true, password_login: true });
     const start = await inject({ url: '/api/v1/auth/google/login/start' });
     expect(start.statusCode).toBe(302);
     expect(start.headers.location).toContain('https://accounts.google.com/o/oauth2/v2/auth');
@@ -132,7 +132,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     void google;
     const disabledApp = await buildApp(withoutGoogle, { googleFetcher: fetcher });
     try {
-      expect((await disabledApp.inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: false, email_login: false, staff_otp_login: true });
+      expect((await disabledApp.inject({ url: '/api/v1/auth/capabilities' })).json().data).toEqual({ google_login: false, email_login: false, staff_otp_login: true, password_login: true });
       expect((await disabledApp.inject({ url: '/api/v1/auth/google/login/start' })).statusCode).toBe(503);
       const actor = await createActor(resources.db, 'OWNER', 'Owner tanpa google', { type: 'GLOBAL' }, { elevated: true });
       expect((await disabledApp.inject({ url: '/api/v1/auth/google/link/start', headers: authHeader(actor.token) })).statusCode).toBe(503);

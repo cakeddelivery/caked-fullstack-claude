@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import type { HubSection } from './admin-hub.js';
+import { merchantApplicationsTab } from './admin-merchant-applications.js';
 
 type Area = { id: string; name: string; status: string };
 type Outlet = { id: string; area_id: string; name: string; service_family: string | null; address: string; region_name: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; status: 'ACTIVE' | 'INACTIVE' };
@@ -184,6 +185,7 @@ export function catalogSections(app: AppContext): HubSection[] {
   return [
     { id: 'outlets', label: 'Outlet dan toko', group, icon: 'shop', render: (panel) => { outletsTab(panel, canWrite); } },
     { id: 'products', label: 'Produk', group, icon: 'package', render: (panel) => { productsTab(panel, canWrite); } },
+    { id: 'merchant-applications', label: 'Pendaftaran Merchant', group, icon: 'shield', render: (panel) => { merchantApplicationsTab(panel, canWrite); } },
     { id: 'merchant-branches', label: 'Cabang Merchant', group, icon: 'pin', render: (panel) => { merchantBranchesTab(panel, canWrite); } },
   ];
 }

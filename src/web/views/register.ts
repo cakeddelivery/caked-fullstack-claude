@@ -48,8 +48,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void 
 
   const text = {
     full_name: field({ name: 'full_name', label: 'Nama lengkap', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
-    whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor ini dipakai untuk masuk dengan kode OTP.' }),
-    email: field({ name: 'email', label: 'Email', type: 'email', autocomplete: 'email', hint: 'Opsional.' }),
+    whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor aktif yang dihubungi Admin Cak Ed. Satu nomor hanya untuk satu akun.' }),
+    email: field({ name: 'email', label: 'Email akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk ke Portal Driver dengan Google.' }),
     nik: field({ name: 'nik', label: 'NIK (16 digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
     gender: field({ name: 'gender', label: 'Jenis kelamin', required: true, options: GENDER }),
     birth_date: field({ name: 'birth_date', label: 'Tanggal lahir', type: 'date', required: true }),

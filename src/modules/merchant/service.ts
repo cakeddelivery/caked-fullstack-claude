@@ -13,15 +13,11 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { cancelInTx, TERMINAL } from '../orders/service.js';
 import { requireOwnMerchant } from './access.js';
+import { insertMerchantProfile } from './profile.js';
 
 const CATALOG_PERMISSION = 'catalog.manage' as const;
 
 const PERMISSION = 'merchant.manage.own' as const;
-
-function slugify(name: string): string {
-  const base = name.trim().toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-  return base || 'merchant';
-}
 
 const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
   id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, contact_reference: row.contactReference,
@@ -74,24 +70,8 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const [existing] = await db.select({ id: merchants.id }).from(merchants).where(and(eq(merchants.ownerId, actor.user.id), isNull(merchants.deletedAt)));
       if (existing) throw new AppError(409, 'ALREADY_EXISTS', 'Akun ini sudah memiliki profil merchant.');
       return db.transaction(async (tx) => {
-        const nameNormalized = normalizeName(input.name);
-        let slug = slugify(input.name);
-        for (let attempt = 0; attempt < 20; attempt += 1) {
-          const candidate = attempt === 0 ? slug : slug + '-' + (attempt + 1);
-          const [existing] = await tx.select({ id: merchants.id }).from(merchants).where(and(eq(merchants.slug, candidate), isNull(merchants.deletedAt)));
-          if (!existing) { slug = candidate; break; }
-        }
-        const [row] = await tx.insert(merchants).values({
-          ownerId: actor.user.id, name: input.name, nameNormalized, slug, merchantType: input.merchant_type,
-          contactReference: input.contact_reference ?? null, areaId: input.area_id,
-        }).returning();
-        // Cabang itu opsional bagi Merchant (kebanyakan cuma punya satu lokasi) — dibuatkan satu cabang utama
-        // otomatis di sini supaya pemilik bisa langsung isi produk tanpa harus mikirin konsep "cabang" dulu.
-        // Menu Cabang tetap ada di backend untuk yang benar-benar punya lebih dari satu lokasi nanti.
-        const [branch] = await tx.insert(merchantBranches).values({ merchantId: row!.id, name: input.name, address: input.address }).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.created', entityType: 'merchant', entityId: row!.id, after: { name: input.name, merchant_type: input.merchant_type } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.branch.created', entityType: 'merchant_branch', entityId: branch!.id, after: { name: input.name, address: input.address }, metadata: { auto_created: true } });
-        return shapeMerchant(row!);
+        const row = await insertMerchantProfile(tx, { ownerId: actor.user.id, actorId: actor.user.id, input, requestId });
+        return shapeMerchant(row);
       });
     },
 

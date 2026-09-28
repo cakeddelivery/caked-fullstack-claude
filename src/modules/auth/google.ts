@@ -10,6 +10,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { openValue, sealValue } from '../../shared/security.js';
 import { accessContext } from '../rbac/policy.js';
+import { passwordEnabled } from './password.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, refreshCookie } from './cookies.js';
 import type { createAuthService, Principal } from './service.js';
 
@@ -166,7 +167,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   const secureCookie = config.nodeEnv === 'production';
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
 
-  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed }));
+  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config) }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (_request, reply) => reply.redirect(service.loginStart().url));
 

@@ -64,7 +64,7 @@ function entryList(kind: 'sessions' | 'devices', app: AppContext, host: HTMLElem
   void load(false);
 }
 
-type AuthCapabilities = { google_login: boolean; email_login: boolean; staff_otp_login: boolean };
+type AuthCapabilities = { google_login: boolean; email_login: boolean; staff_otp_login: boolean; password_login: boolean };
 
 /** Google-only mode: the extra verification is a fresh Google login instead of an emailed code. */
 function googleStepUpButton(): HTMLElement {
@@ -80,13 +80,42 @@ function googleStepUpButton(): HTMLElement {
   });
 }
 
-/** Shows the OTP controls, or the Google button when the server only allows Google sign-in for staff. `onMode` lets a caller react (e.g. hide itself). */
-function stepUpControls(otpUi: HTMLElement, onMode?: (googleOnly: boolean) => void): HTMLElement {
+type PasswordStatus = { has_password: boolean; username: string | null };
+
+/** Re-entering the account password also elevates the session, so sensitive actions stay reachable while Google is down. */
+function passwordStepUpForm(app: AppContext, onVerified?: () => void): HTMLElement {
+  const password = field({ name: 'step_up_password', label: 'Kata sandi', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 });
+  const submit = button('Konfirmasi dengan kata sandi', { variant: 'primary', type: 'submit', full: true });
+  const form = h('form', { class: 'ce-form', novalidate: true }, password.root, submit);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    password.setError(null);
+    if (!password.value()) { password.setError('Isi kata sandi.'); return; }
+    void withBusy(submit, async () => {
+      await post('auth/password/step-up', { password: password.value() });
+      password.input.value = '';
+      toast('Verifikasi tambahan berhasil.', 'success');
+      await app.reloadIdentity();
+      onVerified?.();
+    }, (error) => { password.input.value = ''; password.setError(error.message); });
+  });
+  return form;
+}
+
+/** Shows the OTP controls, or the Google button when the server only allows Google sign-in for staff; a password re-check is offered too once one is set. `onMode` lets a caller react (e.g. hide itself). */
+function stepUpControls(app: AppContext, otpUi: HTMLElement, options: { onMode?: (googleOnly: boolean) => void; onVerified?: () => void } = {}): HTMLElement {
   const slot = h('div', { class: 'ce-stack' }, skeleton(1));
-  void get<AuthCapabilities>('auth/capabilities').then(({ data }) => {
+  void get<AuthCapabilities>('auth/capabilities').then(async ({ data }) => {
     const googleOnly = data.google_login && !data.staff_otp_login;
-    onMode?.(googleOnly);
-    mount(slot, googleOnly ? googleStepUpButton() : otpUi);
+    options.onMode?.(googleOnly);
+    const parts: HTMLElement[] = [googleOnly ? googleStepUpButton() : otpUi];
+    if (data.password_login) {
+      try {
+        const { data: status } = await get<PasswordStatus>('auth/password');
+        if (status.has_password) parts.push(h('p', { class: 'ce-muted' }, 'Atau, bila Google bermasalah:'), passwordStepUpForm(app, options.onVerified));
+      } catch { /* the password option simply stays hidden */ }
+    }
+    mount(slot, parts);
   }).catch(() => mount(slot, otpUi));
   return slot;
 }
@@ -127,7 +156,7 @@ function stepUpPanel(app: AppContext): HTMLElement | null {
   });
   const panel = card(isOwner ? 'Verifikasi tambahan Owner' : 'Verifikasi tambahan', [
     h('p', { class: 'ce-muted' }, elevated ? 'Akses sensitif aktif sampai ' + dateTime(app.identity.elevated_until) + '.' : 'Untuk aksi sensitif, verifikasi ulang dengan login ulang Google, atau OTP email bila diaktifkan. Berlaku untuk sesi ini.'),
-    stepUpControls(h('div', { class: 'ce-stack' }, request, form), (googleOnly) => { panel.hidden = !googleOnly && !isOwner; }),
+    stepUpControls(app, h('div', { class: 'ce-stack' }, request, form), { onMode: (googleOnly) => { panel.hidden = !googleOnly && !isOwner; } }),
   ]);
   return panel;
 }
@@ -167,7 +196,7 @@ function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): 
       onVerified();
     }, (error) => code.setError(error.message));
   });
-  return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, hint), stepUpControls(h('div', { class: 'ce-stack' }, request, form)));
+  return h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, hint), stepUpControls(app, h('div', { class: 'ce-stack' }, request, form), { onVerified }));
 }
 
 /** Email login (mandatory for Admin/Driver): add or change the account's login email, requires self-step-up first. */
@@ -257,6 +286,67 @@ function googleAccountPanel(app: AppContext): HTMLElement {
   return panel;
 }
 
+/** Password sign-in, the fallback when Google is unavailable. Username is the registered email; the person sets the password after re-verifying. */
+function passwordPanel(app: AppContext): HTMLElement {
+  const body = h('div', { class: 'ce-stack' }, skeleton(1));
+  const panel = card('Kata sandi', body);
+
+  async function render(): Promise<void> {
+    mount(body, skeleton(1));
+    let status: PasswordStatus; let enabled: boolean;
+    try {
+      const [caps, current] = await Promise.all([get<AuthCapabilities>('auth/capabilities'), get<PasswordStatus>('auth/password')]);
+      enabled = caps.data.password_login;
+      status = current.data;
+    } catch (error) {
+      mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void render(); }));
+      return;
+    }
+    if (!enabled) { mount(body, h('p', { class: 'ce-muted' }, 'Masuk dengan kata sandi tidak diaktifkan di server ini.')); return; }
+    const parts: (HTMLElement | null)[] = [
+      h('p', { class: 'ce-muted' }, 'Cadangan bila Google bermasalah. Nama pengguna: ' + (status.username ?? 'belum ada email terdaftar') + '.'),
+      h('p', null, status.has_password ? badge('Kata sandi sudah diatur', 'success') : badge('Belum diatur', 'warning')),
+    ];
+    if (!status.username) { mount(body, ...parts); return; }
+    if (!isElevated(app)) {
+      parts.push(selfStepUpForm(app, 'Untuk ' + (status.has_password ? 'mengganti atau menghapus' : 'mengatur') + ' kata sandi, verifikasi ulang dulu.', () => { void render(); }));
+      mount(body, ...parts);
+      return;
+    }
+    const current = status.has_password ? field({ name: 'current_password', label: 'Kata sandi saat ini', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 }) : null;
+    const next = field({ name: 'new_password', label: 'Kata sandi baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128, minlength: 10, hint: 'Minimal 10 karakter. Jangan sama dengan email atau nomor WhatsApp.' });
+    const confirm = field({ name: 'confirm_password', label: 'Ulangi kata sandi baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128 });
+    const fields = [...(current ? [current] : []), next, confirm];
+    const submit = button(status.has_password ? 'Ganti kata sandi' : 'Simpan kata sandi', { variant: 'primary', type: 'submit', full: true });
+    const form = h('form', { class: 'ce-form', novalidate: true }, fields.map((item) => item.root), submit);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      for (const item of fields) item.setError(null);
+      if (current && !current.value()) { current.setError('Isi kata sandi saat ini, atau hapus kata sandi bila lupa.'); return; }
+      if (next.value().length < 10) { next.setError('Kata sandi minimal 10 karakter.'); return; }
+      if (next.value() !== confirm.value()) { confirm.setError('Kata sandi tidak sama.'); return; }
+      void withBusy(submit, async () => {
+        await put('auth/password', { new_password: next.value(), ...(current ? { current_password: current.value() } : {}) });
+        toast('Kata sandi tersimpan.', 'success');
+        await render();
+      }, (error) => { (error.code === 'CURRENT_PASSWORD_REQUIRED' || error.code === 'INVALID_CREDENTIALS' ? current ?? next : next).setError(error.message); });
+    });
+    parts.push(form);
+    if (status.has_password) {
+      parts.push(button('Hapus kata sandi', { variant: 'danger', icon: 'cross', onClick: (_event, target) => {
+        void (async () => {
+          if (!(await confirmDialog('Hapus kata sandi', 'Masuk dengan kata sandi tidak bisa dipakai sampai Anda mengaturnya lagi. Masuk dengan Google tetap berlaku.', 'Hapus', true))) return;
+          await withBusy(target, async () => { await request('DELETE', 'auth/password'); toast('Kata sandi dihapus.', 'success'); await render(); });
+        })();
+      } }));
+    }
+    mount(body, ...parts);
+  }
+
+  void render();
+  return panel;
+}
+
 /** Push notification is the default channel now (Owner decision); WhatsApp only applies when no active subscription exists. */
 function pushNotificationCard(): HTMLElement {
   const status = h('p', { class: 'ce-muted' });
@@ -279,10 +369,11 @@ function pushNotificationCard(): HTMLElement {
   return card('Notifikasi Push', [status, enableBtn]);
 }
 
-type SettingsKey = 'push' | 'email' | 'sessions' | 'google' | 'devices';
+type SettingsKey = 'push' | 'email' | 'password' | 'sessions' | 'google' | 'devices';
 const SETTINGS_MENU: { key: SettingsKey; label: string; icon: IconName }[] = [
   { key: 'push', label: 'Notifikasi Push', icon: 'bell' },
   { key: 'email', label: 'Email Login', icon: 'key' },
+  { key: 'password', label: 'Kata Sandi', icon: 'shield' },
   { key: 'sessions', label: 'Sesi Aktif dan Riwayat', icon: 'history' },
   { key: 'google', label: 'Akun Google', icon: 'shield' },
   { key: 'devices', label: 'Perangkat', icon: 'phone' },
@@ -299,6 +390,7 @@ export function renderAccount(host: HTMLElement, app: AppContext): void {
   function settingsDetail(key: SettingsKey): HTMLElement {
     if (key === 'push') return pushNotificationCard();
     if (key === 'email') return emailLoginPanel(app);
+    if (key === 'password') return passwordPanel(app);
     if (key === 'google') return googleAccountPanel(app);
     if (!entriesLoaded) { entriesLoaded = true; entryList('sessions', app, sessions); entryList('devices', app, devices); }
     if (key === 'sessions') return card('Sesi aktif dan riwayat', sessions);

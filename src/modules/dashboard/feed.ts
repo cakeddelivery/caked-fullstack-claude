@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, ilike, isNull, or, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import {
-  appSettings, cancelReasons, customers, driverApplications, driverChangeRequests, driverDeposits, drivers, merchantBannerSubmissions, merchants, orderMessages, orders, ratings, serviceTypes, transferClaims, users,
+  appSettings, cancelReasons, customers, driverApplications, driverChangeRequests, driverDeposits, drivers, merchantApplications, merchantBannerSubmissions, merchants, orderMessages, orders, ratings, serviceTypes, transferClaims, users,
 } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import type { Principal } from '../auth/service.js';
@@ -88,8 +88,10 @@ export function createFeedService(db: Database) {
         for (const row of claims) items.push({ id: 'claim:' + row.id, source: 'DRIVER', kind: 'driver.claim', title: 'Klaim transfer baru', body: row.name + ' mengajukan klaim transfer', at: row.at, path: '/keuangan' });
       }
       if (has('catalog.manage')) {
+        const applications = await db.select({ id: merchantApplications.id, name: merchantApplications.outletName, at: merchantApplications.submittedAt }).from(merchantApplications).where(and(eq(merchantApplications.status, 'PENDING'), gte(merchantApplications.submittedAt, since))).orderBy(desc(merchantApplications.submittedAt)).limit(PER_SOURCE);
+        for (const row of applications) items.push({ id: 'merchant-application:' + row.id, source: 'MERCHANT', kind: 'merchant.application', title: 'Pendaftaran Merchant baru', body: row.name, at: row.at, path: '/master/katalog?tab=merchant-applications' });
         const newMerchants = await db.select({ id: merchants.id, name: merchants.name, at: merchants.createdAt }).from(merchants).where(and(gte(merchants.createdAt, since), isNull(merchants.deletedAt))).orderBy(desc(merchants.createdAt)).limit(PER_SOURCE);
-        for (const row of newMerchants) items.push({ id: 'merchant:' + row.id, source: 'MERCHANT', kind: 'merchant.registered', title: 'Merchant baru mendaftar', body: row.name, at: row.at, path: '/master/katalog?tab=merchant-branches' });
+        for (const row of newMerchants) items.push({ id: 'merchant:' + row.id, source: 'MERCHANT', kind: 'merchant.registered', title: 'Merchant baru aktif', body: row.name, at: row.at, path: '/master/katalog?tab=merchant-branches' });
         const banners = await db.select({ id: merchantBannerSubmissions.id, name: merchants.name, at: merchantBannerSubmissions.createdAt }).from(merchantBannerSubmissions)
           .innerJoin(merchants, eq(merchants.id, merchantBannerSubmissions.merchantId)).where(and(eq(merchantBannerSubmissions.status, 'SUBMITTED'), gte(merchantBannerSubmissions.createdAt, since))).orderBy(desc(merchantBannerSubmissions.createdAt)).limit(PER_SOURCE);
         for (const row of banners) items.push({ id: 'banner:' + row.id, source: 'MERCHANT', kind: 'merchant.banner', title: 'Pengajuan banner iklan', body: row.name, at: row.at, path: '/master/banner?tab=banner-submissions' });

@@ -1,0 +1,149 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { eq } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Config } from '../../config/env.js';
+import type { Database } from '../../db/client.js';
+import { userPasswords } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { hashSecret, verifySecret } from '../../shared/security.js';
+import { accessContext } from '../rbac/policy.js';
+import { clearRefreshCookie, hintCookie, refreshCookie } from './cookies.js';
+import type { createAuthService, Principal } from './service.js';
+
+const MAX_FAILED_ATTEMPTS = 5;
+const LOCK_MS = 15 * 60_000;
+const MIN_LENGTH = 10;
+const PORTAL_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT'];
+
+type AuthService = ReturnType<typeof createAuthService>;
+const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Email atau kata sandi salah.');
+const locked = () => new AppError(429, 'RATE_LIMITED', 'Terlalu banyak percobaan. Coba lagi dalam 15 menit atau masuk dengan Google.');
+// A fixed, valid-format hash so an unknown email costs the same as a wrong password.
+const DECOY = 'aa'.repeat(16) + ':' + 'bb'.repeat(64);
+
+export const passwordEnabled = (config: Config): boolean => config.passwordLoginEnabled !== false;
+
+/**
+ * Username-and-password sign-in, the fallback for when Google is unavailable. The username is the account's registered
+ * email; the person sets their own password from Profil after a Google (or password) re-verification. Five wrong
+ * attempts lock the account for 15 minutes, and unknown emails answer exactly like wrong passwords.
+ */
+export function createPasswordAuthService(db: Database, config: Config, authService: AuthService) {
+  const requireEnabled = () => { if (!passwordEnabled(config)) throw new AppError(503, 'PASSWORD_LOGIN_DISABLED', 'Masuk dengan kata sandi tidak diaktifkan di server ini.'); };
+
+  /** Checks a password for an account with lockout bookkeeping; throws the shared invalid/locked errors. */
+  async function check(userId: string, password: string, requestId: string): Promise<void> {
+    const [row] = await db.select().from(userPasswords).where(eq(userPasswords.userId, userId));
+    if (row?.lockedUntil && row.lockedUntil > new Date()) throw locked();
+    const valid = await verifySecret(password, row?.passwordHash ?? DECOY);
+    if (row && valid) {
+      if (row.failedAttempts > 0) await db.update(userPasswords).set({ failedAttempts: 0, lockedUntil: null }).where(eq(userPasswords.userId, userId));
+      return;
+    }
+    if (row) {
+      const attempts = row.failedAttempts + 1;
+      const lock = attempts >= MAX_FAILED_ATTEMPTS;
+      await db.update(userPasswords).set({ failedAttempts: lock ? 0 : attempts, lockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null }).where(eq(userPasswords.userId, userId));
+      await writeAudit(db, { correlationId: requestId, actorId: userId, action: lock ? 'auth.password.locked' : 'auth.password.failed', entityType: 'user', entityId: userId });
+    }
+    throw invalidCredentials();
+  }
+
+  async function requireElevatedPortalAccount(p: Principal) {
+    if (p.guest || !p.userId) throw new AppError(403, 'FORBIDDEN', 'Akun dengan sesi aktif diperlukan.');
+    const context = await accessContext(db, p.userId, p.sessionId);
+    if (!context.assignments.some(({ role }) => PORTAL_ROLES.includes(role.code))) throw new AppError(403, 'FORBIDDEN', 'Kata sandi hanya untuk akun portal mitra.');
+    return context;
+  }
+
+  return {
+    enabled: passwordEnabled(config),
+
+    async status(p: Principal) {
+      const context = await requireElevatedPortalAccount(p);
+      const [row] = await db.select({ userId: userPasswords.userId }).from(userPasswords).where(eq(userPasswords.userId, context.user.id));
+      return { has_password: Boolean(row), username: context.user.email };
+    },
+
+    async login(email: string, password: string, device: { name: string; platform: string }, requestId: string) {
+      requireEnabled();
+      const userId = await authService.findRegisteredUserByEmail(email);
+      if (!userId) { await verifySecret(password, DECOY); throw invalidCredentials(); }
+      await check(userId, password, requestId);
+      const result = await authService.loginAsUser(userId, device, requestId);
+      await writeAudit(db, { correlationId: requestId, actorId: userId, action: 'auth.password.login', entityType: 'user', entityId: userId });
+      return result;
+    },
+
+    /** Sets or replaces the caller's password. Needs an elevated session, and the current password when one exists. */
+    async set(p: Principal, input: { new_password: string; current_password?: string | undefined }, requestId: string) {
+      requireEnabled();
+      const context = await requireElevatedPortalAccount(p);
+      if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+      const username = context.user.email;
+      if (!username) throw new AppError(422, 'EMAIL_REQUIRED', 'Akun ini belum punya email terdaftar sebagai nama pengguna.');
+      const lowered = input.new_password.toLowerCase();
+      if (lowered === username.toLowerCase() || lowered === context.user.whatsappNumber || input.new_password.replace(/\D/g, '') === context.user.whatsappNumber.replace(/\D/g, '')) throw new AppError(422, 'PASSWORD_TOO_WEAK', 'Kata sandi tidak boleh sama dengan email atau nomor WhatsApp.');
+      const [existing] = await db.select({ userId: userPasswords.userId }).from(userPasswords).where(eq(userPasswords.userId, context.user.id));
+      if (existing) {
+        if (!input.current_password) throw new AppError(422, 'CURRENT_PASSWORD_REQUIRED', 'Isi kata sandi saat ini, atau hapus kata sandi lebih dulu bila lupa.');
+        await check(context.user.id, input.current_password, requestId);
+      }
+      const passwordHash = await hashSecret(input.new_password);
+      const now = new Date();
+      await db.insert(userPasswords).values({ userId: context.user.id, passwordHash, updatedAt: now }).onConflictDoUpdate({ target: userPasswords.userId, set: { passwordHash, failedAttempts: 0, lockedUntil: null, updatedAt: now } });
+      await writeAudit(db, { correlationId: requestId, actorId: context.user.id, action: existing ? 'auth.password.changed' : 'auth.password.set', entityType: 'user', entityId: context.user.id });
+      return { has_password: true };
+    },
+
+    /** For someone who forgot the password: needs an elevated session (a fresh Google login), then they can set a new one. */
+    async remove(p: Principal, requestId: string) {
+      const context = await requireElevatedPortalAccount(p);
+      if (context.verificationLevel !== 'ELEVATED') throw new AppError(403, 'ELEVATION_REQUIRED', 'Verifikasi tambahan yang masih berlaku diperlukan.');
+      await db.delete(userPasswords).where(eq(userPasswords.userId, context.user.id));
+      await writeAudit(db, { correlationId: requestId, actorId: context.user.id, action: 'auth.password.removed', entityType: 'user', entityId: context.user.id });
+      return { has_password: false };
+    },
+
+    /** Elevates the caller's own session by re-entering their password (used when Google is down). */
+    async stepUp(p: Principal, password: string, requestId: string) {
+      requireEnabled();
+      const context = await requireElevatedPortalAccount(p);
+      await check(context.user.id, password, requestId);
+      return authService.elevateSession(context.user.id, p.sessionId, requestId);
+    },
+  };
+}
+
+export function registerPasswordRoutes(app: FastifyInstance, service: ReturnType<typeof createPasswordAuthService>, config: Config, authenticate: (request: FastifyRequest) => Promise<Principal>): void {
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const limit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+  const secureCookie = config.nodeEnv === 'production';
+  const password = z.string().min(1).max(128);
+  const device = z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(50) }).strict();
+
+  app.post('/api/v1/auth/password/login', limit, async (request, reply) => {
+    const input = z.object({ email: z.string().trim().toLowerCase().email().max(200), password, device }).strict().parse(request.body);
+    try {
+      const { refresh, ...data } = await service.login(input.email, input.password, input.device, request.id);
+      if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
+      return envelope(request, data);
+    } catch (error) {
+      reply.header('set-cookie', [clearRefreshCookie(secureCookie)]);
+      throw error;
+    }
+  });
+  app.get('/api/v1/auth/password', async (request) => envelope(request, await service.status(await authenticate(request))));
+  app.put('/api/v1/auth/password', limit, async (request) => {
+    const principal = await authenticate(request);
+    const input = z.object({ new_password: z.string().min(MIN_LENGTH, 'Kata sandi minimal ' + MIN_LENGTH + ' karakter.').max(128), current_password: password.optional() }).strict().parse(request.body);
+    return envelope(request, await service.set(principal, input, request.id));
+  });
+  app.delete('/api/v1/auth/password', limit, async (request) => envelope(request, await service.remove(await authenticate(request), request.id)));
+  app.post('/api/v1/auth/password/step-up', limit, async (request) => {
+    const principal = await authenticate(request);
+    const input = z.object({ password }).strict().parse(request.body);
+    return envelope(request, await service.stepUp(principal, input.password, request.id));
+  });
+}

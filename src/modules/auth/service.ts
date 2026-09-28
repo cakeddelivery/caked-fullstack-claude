@@ -13,6 +13,8 @@ import { hashSecret, hashToken, otpCode, verifySecret } from '../../shared/secur
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Staff sessions are shorter-lived than drivers': an unattended office PC should not stay signed in for a month. */
 const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'];
+/** Accounts that sign in through the partner portal (Google, or password as fallback); Customers never do. */
+const PORTAL_ROLES = [...STAFF_ROLES, 'DRIVER', 'MERCHANT'];
 const REFRESH_POLICY = { staff: { idleMs: 7 * DAY_MS, absoluteMs: 30 * DAY_MS }, member: { idleMs: 30 * DAY_MS, absoluteMs: 90 * DAY_MS } } as const;
 const REFRESH_GRACE_MS = 30_000;
 export type RefreshIssue = { token: string; max_age_seconds: number };
@@ -87,7 +89,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       const normalized = email.trim().toLowerCase();
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
       const [user] = await db.select().from(users).where(and(eq(users.email, normalized), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
-      const eligible = user ? (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role) || grant.role === 'DRIVER') : false;
+      const eligible = user ? (await grants(user.id)).some((grant) => PORTAL_ROLES.includes(grant.role)) : false;
       if (!user || !eligible) { await hashSecret('decoy:' + normalized); return { challenge_id: randomUUID(), expires_at: expiresAt }; }
       const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
       await db.transaction(async tx => {
@@ -143,7 +145,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         if (customer && customer.status !== 'ACTIVE') return { error: unauthorized() };
         if (user && user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
         // Customer phone OTP stays open; a phone that belongs to a Driver/Admin account must use Google instead.
-        if (user && !staffOtpAllowed(config) && (await grants(user.id)).some((grant) => STAFF_ROLES.includes(grant.role) || grant.role === 'DRIVER')) return { error: staffOtpDisabled() };
+        if (user && !staffOtpAllowed(config) && (await grants(user.id)).some((grant) => PORTAL_ROLES.includes(grant.role))) return { error: staffOtpDisabled() };
         if (!user) {
           [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: challenge.whatsappNumber }).returning();
           if (customer) {
@@ -193,7 +195,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       const normalized = email.trim().toLowerCase();
       const matches = await db.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${normalized}`, isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
       if (matches.length !== 1) return null;
-      const eligible = (await grants(matches[0]!.id)).some((grant) => STAFF_ROLES.includes(grant.role) || grant.role === 'DRIVER');
+      const eligible = (await grants(matches[0]!.id)).some((grant) => PORTAL_ROLES.includes(grant.role));
       return eligible ? matches[0]!.id : null;
     },
     /** Marks the caller's own live session ELEVATED after a fresh Google re-login (replaces the emailed step-up code). Lasts for the rest of the access window, like the code flow. */

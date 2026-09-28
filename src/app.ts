@@ -12,6 +12,7 @@ import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_CO
 import { createAuthService } from './modules/auth/service.js';
 import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
+import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
@@ -28,6 +29,7 @@ import { registerAccountRoutes } from './modules/finance/accounts.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerAnnouncementRoutes } from './modules/announcements/routes.js';
 import { registerMerchantRoutes } from './modules/merchant/routes.js';
+import { registerMerchantApplicationRoutes } from './modules/merchant/applications.js';
 import { registerMarketplaceRoutes } from './modules/marketplace/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
 import { createMessagingSettings, registerMessagingRoutes, type MessagingSettings } from './modules/settings/messaging.js';
@@ -218,6 +220,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return result(request, await selfStepUp.verify(principal, input.challenge_id, input.code, request.id));
   });
   registerGoogleAuthRoutes(app, googleAuth, config, authenticate);
+  registerPasswordRoutes(app, createPasswordAuthService(resources.db, config, service), config, authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   const storage = config.objectStorage
     ? createObjectStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })
@@ -239,6 +242,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerNotificationRoutes(app, resources.db, authenticate);
   registerAnnouncementRoutes(app, resources.db, storage, authenticate);
   registerMerchantRoutes(app, resources.db, storage, authenticate);
+  registerMerchantApplicationRoutes(app, resources.db, authenticate);
   registerMarketplaceRoutes(app, resources.db);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
   // AI extraction is better when it works, but must never be the only way to fill the form: any failure (bad key,

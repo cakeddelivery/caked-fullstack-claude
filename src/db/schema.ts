@@ -1250,3 +1250,43 @@ export const merchantSettlements = pgTable('merchant_settlements', {
   index('merchant_settlements_merchant_index').on(t.merchantId, t.createdAt),
   check('merchant_settlements_kind_valid', sql`${t.kind} in ('AUTO', 'MANUAL_ADJUSTMENT')`),
 ]);
+
+// ---- Public Merchant registration (Owner decision, 28 Sep 2026) --------------------------------
+/** A Merchant applicant is a new login identity: WhatsApp and email may not belong to any existing account, and the outlet name must be unused. Admin approval creates the user, the MERCHANT role and the merchant profile. */
+export const merchantApplications = pgTable('merchant_applications', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  status: text('status').notNull().default('PENDING'),
+  ownerName: text('owner_name').notNull(),
+  whatsappNumber: text('whatsapp_number').notNull(),
+  email: text('email').notNull(),
+  outletName: text('outlet_name').notNull(),
+  outletNameNormalized: text('outlet_name_normalized').notNull(),
+  merchantType: text('merchant_type').notNull(),
+  addressText: text('address_text').notNull(),
+  regionName: text('region_name').notNull(),
+  contactReference: text('contact_reference'),
+  consentAcceptedAt: time('consent_accepted_at').notNull(),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  merchantId: uuid('merchant_id').references(() => merchants.id),
+}, (t) => [
+  index('merchant_applications_status_index').on(t.status, t.submittedAt),
+  uniqueIndex('merchant_applications_pending_phone').on(t.whatsappNumber).where(sql`${t.status} = 'PENDING'`),
+  uniqueIndex('merchant_applications_pending_email').on(sql`lower(${t.email})`).where(sql`${t.status} = 'PENDING'`),
+  uniqueIndex('merchant_applications_pending_outlet').on(t.outletNameNormalized).where(sql`${t.status} = 'PENDING'`),
+  check('merchant_applications_status_valid', sql`${t.status} in ('PENDING', 'APPROVED', 'REJECTED')`),
+  check('merchant_applications_type_valid', sql`${t.merchantType} in ('FOOD', 'SHOP')`),
+]);
+
+// ---- Password sign-in, the fallback when Google is unavailable (Owner decision, 28 Sep 2026) ---
+/** One scrypt-hashed password per account; the username is the account's registered email. Failed attempts lock the account for a while. */
+export const userPasswords = pgTable('user_passwords', {
+  userId: uuid('user_id').primaryKey().references(() => users.id),
+  passwordHash: text('password_hash').notNull(),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockedUntil: time('locked_until'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  createdAt: time('created_at').notNull().defaultNow(),
+});
