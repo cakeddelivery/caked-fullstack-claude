@@ -115,12 +115,33 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     fillSelect(userSelect, catalogs.users, item => `${scalar(item.display_name)} · ${scalar(item.id)}`);
     for (const select of [roleSelect, updateRoleSelect]) fillSelect(select, catalogs.roles, item => `${scalar(item.code)} · ${scalar(item.name)}`);
   }
+  function tagList(parent: HTMLElement, label: string, values: string[]): void {
+    parent.append(node('dt', label));
+    const dd = node('dd', '', 'rbac-tags');
+    if (!values.length) dd.append(node('span', 'Tidak ada', 'rbac-tag rbac-tag-muted'));
+    else for (const value of values) dd.append(node('span', value, 'rbac-tag'));
+    parent.append(dd);
+  }
+  /** A permission registry entry needs only one compact line, not a full disclosure — the catalog can hold dozens. */
+  function renderPermissionRow(item: Row): HTMLElement {
+    return node('div', `${scalar(item.resource)} · ${scalar(item.action)} · ${scalar(item.scope)}`, 'rbac-line');
+  }
+  /** One collapsed summary line per record; the full detail only renders once the Owner expands it, so a catalog of
+   * many roles/users stays scannable instead of dumping every field (and every permission key) down the page. */
   function renderRow(kind: Catalog, item: Row): HTMLElement {
-    const article = node('article', '', 'record rbac-record');
-    article.append(node('h4', scalar(kind === 'users' ? item.display_name : item.code)));
+    if (kind === 'permissions') return renderPermissionRow(item);
+    const details = node('details', '', 'rbac-record');
+    const summary = node('summary');
+    if (kind === 'users') {
+      summary.append(node('span', scalar(item.display_name), 'rbac-summary-title'), node('span', `${scalar(item.user_type)} · ${scalar(item.status)}`, 'rbac-summary-meta'));
+    } else {
+      const count = Array.isArray(item.permission_keys) ? item.permission_keys.length : 0;
+      summary.append(node('span', scalar(item.code), 'rbac-summary-title'), node('span', `${scalar(item.status)} · ${count} permission`, 'rbac-summary-meta'));
+    }
+    details.append(summary);
     const list = node('dl'); detail(list, 'ID', item.id);
     if (kind === 'users') {
-      detail(list, 'Jenis akun', item.user_type); detail(list, 'Status', item.status); detail(list, 'Versi permission', item.permissions_version);
+      detail(list, 'Versi permission', item.permissions_version);
       for (const assignment of rows(item.role_assignments)) {
         detail(list, 'Role / scope', `${scalar(assignment.role_code)} · ${scalar(assignment.scope_type)}${assignment.scope_id ? ` · ${scalar(assignment.scope_id)}` : ''}`);
         detail(list, 'Status assignment', assignment.status);
@@ -128,13 +149,11 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
         if (assignment.effective_until) detail(list, 'Berlaku sampai', assignment.effective_until);
         if (assignment.revoked_at) detail(list, 'Dicabut', assignment.revoked_at);
       }
-    } else if (kind === 'roles') {
-      detail(list, 'Nama', item.name); detail(list, 'Status', item.status);
-      detail(list, 'Permission', Array.isArray(item.permission_keys) ? item.permission_keys.map(scalar).join(', ') || 'Tidak ada permission' : undefined);
     } else {
-      detail(list, 'Resource', item.resource); detail(list, 'Action', item.action); detail(list, 'Scope', item.scope);
+      detail(list, 'Nama', item.name);
+      tagList(list, 'Permission', Array.isArray(item.permission_keys) ? item.permission_keys.map(scalar) : []);
     }
-    article.append(list); return article;
+    details.append(list); return details;
   }
   async function load(kind: Catalog, more = false): Promise<void> {
     const panel = panels.get(kind); if (!panel) return;
