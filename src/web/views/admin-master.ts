@@ -111,19 +111,20 @@ async function renderServices(host: HTMLElement, canWrite: boolean): Promise<voi
     const ratio = field({ name: 'fare_ratio', label: 'Pengali tarif', type: 'number', required: true, min: 0.1, max: 10, hint: 'Ongkir = tarif dasar × pengali (1 = tanpa perubahan).', value: String(row.fare_ratio) });
     const minimum = field({ name: 'minimum_fare', label: 'Ongkir minimum (Rp)', type: 'number', required: true, min: 0, value: String(row.minimum_fare) });
     const surcharge = field({ name: 'same_direction_surcharge', label: 'Tambahan rute SEJALAN (Rp)', type: 'number', required: true, min: 0, hint: 'Berlaku hanya untuk tarif NO LAMKOT rute SEJALAN.', value: String(row.same_direction_surcharge) });
-    const state = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
-    formDialog({ title: 'Ubah layanan · ' + row.name, fields: [name, ratio, minimum, surcharge, state], submitLabel: 'Simpan', successMessage: 'Layanan diperbarui.',
-      onSubmit: async () => { await patch('admin/service-types/' + row.id, { name: name.value(), fare_ratio: num(ratio.value()), minimum_fare: Number(minimum.value()), same_direction_surcharge: Number(surcharge.value()), status: state.value() }); reload(); } });
-  }
-  function commission(row: Service): void {
     const percent = field({ name: 'percent', label: 'Komisi driver (%)', type: 'number', required: true, min: 0, max: 100, hint: 'Berlaku untuk order baru. Perubahan dicatat sebagai versi baru; order lama tidak berubah.', value: String(row.commission_percent ?? 15) });
-    formDialog({ title: 'Komisi · ' + row.name, fields: [percent], submitLabel: 'Simpan komisi', successMessage: 'Komisi diperbarui.', onSubmit: async () => { await put('admin/service-types/' + row.id + '/commission', { percent: num(percent.value()) }); reload(); } });
+    const state = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
+    formDialog({ title: 'Ubah · ' + row.name, fields: [name, ratio, minimum, surcharge, percent, state], submitLabel: 'Simpan', successMessage: 'Layanan diperbarui.',
+      onSubmit: async () => {
+        await patch('admin/service-types/' + row.id, { name: name.value(), fare_ratio: num(ratio.value()), minimum_fare: Number(minimum.value()), same_direction_surcharge: Number(surcharge.value()), status: state.value() });
+        if (num(percent.value()) !== (row.commission_percent ?? 15)) await put('admin/service-types/' + row.id + '/commission', { percent: num(percent.value()) });
+        reload();
+      } });
   }
 
   mount(host, h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, row.name), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral')),
       keyValues([['Pengali tarif', '× ' + row.fare_ratio], ['Ongkir minimum', rupiah(row.minimum_fare)], ['Tambahan SEJALAN', rupiah(row.same_direction_surcharge)], ['Komisi driver', row.commission_percent === null ? '—' : row.commission_percent + '%']])),
-    canWrite ? h('div', { class: 'ce-actions' }, button('Ubah layanan', { size: 'sm', onClick: () => edit(row) }), button('Ubah komisi', { variant: 'primary', size: 'sm', onClick: () => commission(row) })) : null))));
+    canWrite ? button('Ubah', { size: 'sm', onClick: () => edit(row) }) : null))));
 }
 
 // ---- Biaya tambahan -------------------------------------------------------------------------

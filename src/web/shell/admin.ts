@@ -35,7 +35,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Keuangan', items: [{ path: '/keuangan', label: 'Keuangan', icon: 'wallet', permission: 'settlements.read.all' }, { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' }] },
     { label: 'Master Data', items: [{ path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS }] },
     { label: 'Pesan', items: [{ path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' }, { path: '/informasi', label: 'Informasi Driver', icon: 'bell', permission: 'notifications.manage' }] },
-    { label: 'Akun', items: [{ path: '/profil', label: 'Profil Saya', icon: 'user' }] },
+    { label: 'Akun', items: [{ path: '/profil', label: 'Profil Saya', icon: 'user' }, { path: '/akses-owner', label: 'Akses Owner', icon: 'shield', permission: 'owner.users.manage' }] },
   ];
 
   const crumb = h('nav', { class: 'ce-breadcrumb', 'aria-label': 'Jejak halaman' });
@@ -96,7 +96,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     mount(body, h('div', { class: 'ce-stack' },
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => router.refresh() }), h('strong', null, 'Menu Lainnya')),
       groups.map((group) => {
-        const visible = group.items.filter((item) => can(item.permission));
+        const visible = group.items.filter((item) => can(item.permission) && !primaryItems.includes(item));
         if (!visible.length) return null;
         return h('div', { class: 'ce-stack' },
           h('span', { class: 'ce-sidebar-label' }, group.label),
@@ -137,11 +137,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     };
   }
 
-  const isOwner = app.identity.roles.some((grant) => grant.role === 'OWNER');
   const ownerAccessHost = h('section', { class: 'ce-stack', id: 'owner-access' });
-  // The governance panel is long; it stays closed until the Owner opens it.
-  const ownerAccessFold = h('details', { class: 'ce-fold ce-fold-card' }, h('summary', null, 'Akses Owner: persetujuan dan perubahan peran'), ownerAccessHost);
   const ownerAccess = createOwnerAccess(ownerAccessHost, () => credentials.token, () => { void app.logout(); });
+  const setOwnerAccessIdentity = () => ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
 
   const router = createRouter(
     body,
@@ -170,9 +168,12 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/keuangan/rekening': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app, 'accounts')),
       '/profil': guarded('/profil', undefined, (host) => {
         const accountHost = h('div', { class: 'ce-stack' });
-        mount(host, accountHost, isOwner ? ownerAccessFold : null);
+        mount(host, accountHost);
         renderAccount(accountHost, app);
-        if (isOwner) ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
+      }),
+      '/akses-owner': guarded('/akses-owner', 'owner.users.manage', (host) => {
+        mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Akses Owner'), h('p', { class: 'ce-muted' }, 'Persetujuan dan perubahan peran.'), ownerAccessHost));
+        setOwnerAccessIdentity();
       }),
     },
     '/dashboard',
