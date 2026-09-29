@@ -159,6 +159,41 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
   }
   /** One collapsed summary line per record; the full detail only renders once the Owner expands it, so a catalog of
    * many roles/users stays scannable instead of dumping every field (and every permission key) down the page. */
+  const STAFF_ROLE_CODES = ['OPS_ADMIN', 'FINANCE_ADMIN'];
+  /** Whether this user currently holds an active, GLOBAL Ops Admin or Finance Admin assignment — the only accounts
+   * whose status this panel may flip directly (Owner alone, elevated). Never Owner; Driver/Merchant/Customer keep
+   * their own dedicated status flows elsewhere, with their own business rules. */
+  function isEditableStaff(item: Row): boolean {
+    return rows(item.role_assignments).some(a => STAFF_ROLE_CODES.includes(scalar(a.role_code)) && a.scope_type === 'GLOBAL' && a.status === 'ACTIVE' && !a.revoked_at);
+  }
+  /** Inline status editor for one Pengguna row — self-contained (its own busy/message state via closures), so
+   * editing one row never touches another's, and it needs no idempotency dance: repeating the same status is harmless. */
+  function staffStatusEditor(item: Row): HTMLElement {
+    const currentStatus = scalar(item.status);
+    const select = node('select');
+    for (const [value, label] of [['ACTIVE', 'Aktif'], ['INACTIVE', 'Nonaktif']] as const) { const option = node('option', label); option.value = value; select.append(option); }
+    select.value = currentStatus === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    const reasonInput = node('textarea'); reasonInput.required = true; reasonInput.minLength = 3; reasonInput.maxLength = 300; reasonInput.rows = 2;
+    const fieldset = node('fieldset'); fieldset.disabled = !isElevated();
+    const statusNotice = node('div'); statusNotice.hidden = true; statusNotice.setAttribute('aria-live', 'polite');
+    const submit = node('button', 'Simpan status', 'button primary'); submit.type = 'submit';
+    field(fieldset, 'Status akun', select, `staff-status-${scalar(item.id)}`);
+    field(fieldset, 'Alasan (tercatat di audit)', reasonInput, `staff-status-reason-${scalar(item.id)}`);
+    fieldset.append(submit, statusNotice);
+    const form = node('form', '', 'rbac-form'); form.append(fieldset);
+    let writing = false;
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (writing || !isElevated()) return;
+      if (!form.reportValidity()) return;
+      if (select.value === currentStatus) { statusNotice.hidden = false; statusNotice.className = 'notice error'; statusNotice.textContent = 'Pilih status yang berbeda dari status saat ini.'; return; }
+      writing = true; fieldset.disabled = true; statusNotice.hidden = false; statusNotice.className = 'notice loading'; statusNotice.textContent = 'Menyimpan…';
+      void request(`owner/staff-accounts/${encodeURIComponent(scalar(item.id))}/status`, 'PATCH', { status: select.value, reason: reasonInput.value.trim() }).then(() => {
+        statusNotice.className = 'notice success'; statusNotice.textContent = 'Status diperbarui. Muat ulang daftar Pengguna untuk melihat perubahan.';
+      }, error => { statusNotice.className = 'notice error'; statusNotice.textContent = errorText(error); }).finally(() => { writing = false; fieldset.disabled = !isElevated(); });
+    });
+    return form;
+  }
   function renderRow(kind: Catalog, item: Row): HTMLElement {
     if (kind === 'permissions') return renderPermissionRow(item);
     const details = node('details', '', 'rbac-record');
@@ -184,7 +219,9 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
       detail(list, 'Nama', item.name);
       tagList(list, 'Permission', Array.isArray(item.permission_keys) ? item.permission_keys.map(scalar) : []);
     }
-    details.append(list); return details;
+    details.append(list);
+    if (kind === 'users' && isEditableStaff(item)) details.append(staffStatusEditor(item));
+    return details;
   }
   async function load(kind: Catalog, more = false): Promise<void> {
     const panel = panels.get(kind); if (!panel) return;

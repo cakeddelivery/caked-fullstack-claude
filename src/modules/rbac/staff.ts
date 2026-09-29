@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { roles, userRoles, users } from '../../db/schema.js';
+import { roles, sessions, userRoles, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
@@ -25,6 +25,7 @@ export const staffAccountSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(200),
   role_code: z.enum(STAFF_ROLE_CODES),
 }).strict();
+export const staffStatusSchema = z.object({ status: z.enum(['ACTIVE', 'INACTIVE']), reason: z.string().trim().min(3).max(300) }).strict();
 
 export function createStaffAccountService(db: Database) {
   return {
@@ -46,6 +47,29 @@ export function createStaffAccountService(db: Database) {
         return { user_id: user!.id, display_name: user!.displayName, email: user!.email, whatsapp_number: user!.whatsappNumber, role: input.role_code };
       });
     },
+
+    /**
+     * Owner alone, elevated, may flip a staff account between ACTIVE and INACTIVE — the same direct path as
+     * creation, and for the same reason (no second Owner to approve UPDATE_USER through the governance module).
+     * Restricted to accounts that currently hold OPS_ADMIN or FINANCE_ADMIN (GLOBAL, active) — never Owner, and never
+     * Driver/Merchant/Customer, which already have their own dedicated status flows with their own business rules.
+     */
+    async setStatus(principal: Principal, targetId: string, input: z.infer<typeof staffStatusSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const [target] = await tx.select({ id: users.id, displayName: users.displayName, status: users.status }).from(users).where(and(eq(users.id, targetId), isNull(users.deletedAt))).for('update');
+        if (!target) throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan.');
+        const staffRoles = await tx.select({ roleCode: roles.code }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
+          .where(and(eq(userRoles.userId, targetId), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), isNull(userRoles.deletedAt), inArray(roles.code, STAFF_ROLE_CODES)));
+        if (!staffRoles.length) throw new AppError(403, 'FORBIDDEN', 'Hanya akun Ops Admin atau Finance Admin yang statusnya bisa diubah lewat sini.');
+        if (target.status === input.status) throw new AppError(409, 'NO_CHANGE', 'Status akun sudah seperti itu.');
+        const now = new Date();
+        await tx.update(users).set({ status: input.status, updatedAt: now }).where(eq(users.id, targetId));
+        if (input.status === 'INACTIVE') await tx.update(sessions).set({ revokedAt: now }).where(and(eq(sessions.userId, targetId), isNull(sessions.revokedAt)));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'owner.staff_account.status_changed', entityType: 'user', entityId: targetId, before: { status: target.status }, after: { status: input.status }, metadata: { reason: input.reason } });
+        return { user_id: targetId, display_name: target.displayName, status: input.status };
+      });
+    },
   };
 }
 
@@ -61,5 +85,11 @@ export function registerStaffAccountRoutes(app: FastifyInstance, db: Database, a
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
     return reply.code(result.status).send(result.body ?? envelope(request, null));
+  });
+  app.patch('/api/v1/owner/staff-accounts/:user_id/status', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async request => {
+    const principal = await authenticate(request);
+    const { user_id } = z.object({ user_id: z.string().uuid() }).parse(request.params);
+    const input = staffStatusSchema.parse(request.body);
+    return envelope(request, await service.setStatus(principal, user_id, input, request.id));
   });
 }

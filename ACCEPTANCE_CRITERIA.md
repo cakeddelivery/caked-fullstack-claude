@@ -1506,3 +1506,18 @@ Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (l
 **Keputusan yang saya ambil sendiri (mohon ditinjau):** (a) fitur ini sengaja dibuat sebagai jalur terpisah dari sistem `ai_action_requests`, bukan mengubah sistem itu — begitu Owner kedua dibuat, sistem persetujuan dua-Owner yang lama tetap ada dan bisa dipakai untuk perubahan akses lain; (b) alasan penugasan dicatat otomatis ("Ditambahkan langsung oleh Owner...") karena formulir tidak meminta alasan bebas seperti formulir governance lainnya, supaya prosesnya tetap satu langkah; (c) tempat pemasangan UI: panel Akses Owner yang sama (bagian atas, sebelum katalog Pengguna/Role), bukan halaman baru.
 
 Limitation: tidak ada layar terpisah untuk menonaktifkan akun Ops/Finance Admin yang salah dibuat — itu masih lewat sistem governance lama (`UPDATE_USER`) yang tetap butuh Owner kedua; untuk saat ini, kesalahan harus diperbaiki lewat database langsung atau menunggu Owner kedua ada.
+
+### Status Aktif/Nonaktif langsung untuk akun Ops Admin / Finance Admin (batch 28) — 29 Sep 2026
+
+Menutup keterbatasan yang tercatat di batch 27: Owner meminta kolom status Aktif/Nonaktif yang hanya bisa diedit Owner.
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| Ubah status langsung, tanpa Owner kedua | **PASS** | 2026-09-29 | Vitest + live browser check | `PATCH /owner/staff-accounts/:user_id/status` (`src/modules/rbac/staff.ts`, jalur langsung yang sama seperti pembuatan akun): mengubah status dalam satu langkah, tanpa `PENDING_APPROVAL`. Butuh izin `owner.users.manage` dan sesi elevated; sesi biasa ditolak `ELEVATION_REQUIRED`, bukan Owner ditolak 403, tanpa sesi 401. Mengunci ke `INACTIVE` juga langsung mencabut semua sesi aktif akun itu (diverifikasi: `/auth/me` dengan sesi lama menjawab 401 setelah dinonaktifkan). Diuji di `tests/staff-status.test.ts` dan langsung di browser: akun baru dibuat, statusnya diubah ke Nonaktif lewat form di baris "Pengguna" pada panel Akses Owner, dan tampilan langsung mengonfirmasi setelah daftar dimuat ulang. |
+| Dibatasi ke akun Ops Admin / Finance Admin aktif | **PASS** | 2026-09-29 | Vitest | Target yang bukan pemegang peran Ops Admin/Finance Admin aktif (Driver, Owner lain) ditolak 403 — tidak ada jalan mengubah status Owner atau Driver/Merchant/Customer lewat endpoint ini; keduanya sudah punya alur status masing-masing yang tidak disentuh. |
+| Mengubah ke status yang sama ditolak | **PASS** | 2026-09-29 | Vitest | Mengirim status yang sama seperti status saat ini menjawab 409, mencegah audit kosong. |
+| Tampilan | **PASS** | 2026-09-29 | live browser check | Form status muncul otomatis di setiap baris Pengguna yang memenuhi syarat, berisi pilihan Aktif/Nonaktif dan alasan wajib (tercatat di audit). Setiap baris punya status tombol sendiri-sendiri, mengedit satu baris tidak mengganggu baris lain. Tanpa overflow pada 390px. |
+
+Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (lihat ringkasan hasil di laporan sesi); `npm run typecheck`, `npm run lint`, `npm run build` bersih. Tidak ada migrasi.
+
+**Keputusan yang saya ambil sendiri (mohon ditinjau):** perubahan status tidak memakai Idempotency-Key (berbeda dari pembuatan akun) karena mengubah status bersifat aman diulang — mengirim status yang sama dua kali hanya ditolak 409, tidak pernah membuat efek ganda, mengikuti pola yang sama seperti pengaturan status Driver yang sudah ada.
