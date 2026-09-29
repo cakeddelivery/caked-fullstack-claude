@@ -66,12 +66,16 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
   let userSelect = node('select');
   let roleSelect = node('select');
   let updateRoleSelect = node('select');
+  let staffNotice = node('div');
+  let staffPending: { payload: unknown; key: string } | null = null;
+  let staffWriting = false;
 
   function reset(preservePending = false): void {
     generation++; previewRevision++; controllers.forEach(controller => controller.abort()); controllers.clear();
     identity = null; writing = false;
     if (!preservePending) { pending = null; identityKey = ''; }
     uncertain = pending !== null;
+    staffPending = null; staffWriting = false;
     host.hidden = true; host.replaceChildren(); panels.clear(); forms.length = 0;
     for (const kind of ['users', 'roles', 'permissions'] as const) { catalogs[kind] = []; cursors[kind] = null; revisions[kind]++; }
   }
@@ -94,12 +98,39 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     } finally { window.clearTimeout(timeout); controllers.delete(controller); }
   }
   function isElevated(): boolean { return identity?.verification_level === 'ELEVATED' && Boolean(identity.elevated_until && Date.parse(identity.elevated_until) > Date.now()); }
-  function lockForms(): void { forms.forEach(fieldset => { fieldset.disabled = writing || uncertain || !isElevated(); }); }
+  function lockForms(): void { forms.forEach(fieldset => { fieldset.disabled = writing || uncertain || staffWriting || Boolean(staffPending) || !isElevated(); }); }
   function message(text: string, style: 'loading' | 'error' | 'success', retry?: () => void): void {
     notice.className = `notice ${style}`; notice.hidden = false;
     notice.setAttribute('role', style === 'error' ? 'alert' : 'status');
     notice.replaceChildren(node('p', text));
     if (retry) notice.append(button('Coba lagi — request yang sama', retry));
+  }
+  function staffMessage(text: string, style: 'loading' | 'error' | 'success', retry?: () => void): void {
+    staffNotice.className = `notice ${style}`; staffNotice.hidden = false;
+    staffNotice.setAttribute('role', style === 'error' ? 'alert' : 'status');
+    staffNotice.replaceChildren(node('p', text));
+    if (retry) staffNotice.append(button('Coba lagi — permintaan yang sama', retry));
+  }
+  /** Direct staff creation (Owner alone, elevated session) — a separate, simpler path from the two-person
+   * governance commands below. Retries an uncertain outcome (timeout/5xx/429) with the same Idempotency-Key
+   * instead of risking a duplicate account. */
+  async function submitStaffPending(): Promise<void> {
+    if (staffWriting || !staffPending || !isElevated()) { lockForms(); return; }
+    const operation = staffPending; const current = generation;
+    staffWriting = true; lockForms(); staffMessage('Mengirim permintaan…', 'loading');
+    try {
+      const result = await request('owner/staff-accounts', 'POST', operation.payload, operation.key);
+      if (current !== generation) return;
+      staffPending = null;
+      const data = object(result.data);
+      staffMessage(`Akun ${scalar(data.display_name)} berhasil dibuat sebagai ${scalar(data.role)}. Muat ulang daftar Pengguna untuk melihatnya.`, 'success');
+      void load('users');
+    } catch (error) {
+      if (current !== generation) return;
+      const uncertain = !(error instanceof AccessError) || error.status >= 500 || error.status === 429;
+      if (!uncertain) staffPending = null;
+      staffMessage(`${errorText(error)}${uncertain ? ' Hasil belum pasti; coba lagi dengan permintaan yang sama, jangan buat pengajuan baru.' : ''}`, 'error', uncertain ? () => { void submitStaffPending(); } : undefined);
+    } finally { if (current === generation) { staffWriting = false; lockForms(); } }
   }
   function fillSelect(select: HTMLSelectElement, items: Row[], label: (item: Row) => string): void {
     const previous = select.value;
@@ -278,6 +309,32 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     host.append(node('span', 'GOVERNANCE · RBAC', 'eyebrow'), title, node('p', 'Kelola usulan akses melalui API. Tampilan ini bukan otorisasi: server selalu memvalidasi role, permission, scope, approval, dan audit.', 'muted'));
     const context = node('dl'); detail(context, 'Versi permission sesi', data.permissions_version); detail(context, 'Verifikasi sesi', data.verification_level); host.append(context);
     if (!isElevated()) host.append(node('p', 'Verifikasi elevated diperlukan untuk proposal dan keputusan. Gunakan verifikasi tambahan Owner pada bagian profil, lalu muat ulang profil dari API. Formulir tetap dikunci sampai /me mengonfirmasi sesi elevated yang belum kedaluwarsa.', 'guest-note'));
+
+    // Direct staff onboarding (Owner decision, 29 Sep 2026): the two-person governance below needs a SECOND Owner
+    // to approve, which a single-Owner deployment can never satisfy. This path is Owner alone, elevated session
+    // required, restricted to OPS_ADMIN/FINANCE_ADMIN only — never OWNER, and never routed through ai_action_requests.
+    const addStaff = form('Tambah akun Ops Admin / Finance Admin (langsung, tanpa persetujuan Owner lain)');
+    addStaff.fields.append(node('p', 'Dibuat langsung begitu dikirim. Hanya untuk peran Ops Admin dan Finance Admin.', 'muted'));
+    const staffName = node('input'); staffName.required = true; staffName.maxLength = 120;
+    field(addStaff.fields, 'Nama lengkap', staffName, 'staff-name');
+    const staffPhone = node('input'); staffPhone.type = 'tel'; staffPhone.required = true; staffPhone.maxLength = 30; staffPhone.placeholder = 'Contoh: 081234567890';
+    field(addStaff.fields, 'Nomor WhatsApp', staffPhone, 'staff-phone');
+    const staffEmail = node('input'); staffEmail.type = 'email'; staffEmail.required = true; staffEmail.maxLength = 200; staffEmail.placeholder = 'nama@contoh.com';
+    field(addStaff.fields, 'Email (dipakai untuk masuk dengan Google)', staffEmail, 'staff-email');
+    const staffRole = node('select'); staffRole.required = true;
+    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; staffRole.append(option); }
+    field(addStaff.fields, 'Peran', staffRole, 'staff-role');
+    staffNotice = node('div'); staffNotice.hidden = true; staffNotice.setAttribute('aria-live', 'polite'); addStaff.fields.append(staffNotice);
+    const staffSubmit = node('button', 'Buat akun', 'button primary'); staffSubmit.type = 'submit'; addStaff.fields.append(staffSubmit);
+    addStaff.form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (staffWriting || staffPending || !isElevated()) { lockForms(); return; }
+      if (!addStaff.form.reportValidity()) return;
+      staffPending = { payload: { display_name: staffName.value.trim(), whatsapp_number: staffPhone.value.trim(), email: staffEmail.value.trim(), role_code: staffRole.value }, key: crypto.randomUUID() };
+      void submitStaffPending().then(() => { if (!staffPending) { staffName.value = ''; staffPhone.value = ''; staffEmail.value = ''; } });
+    });
+    host.append(addStaff.form);
+
     const catalogGrid = node('div', '', 'rbac-catalogs');
     for (const [kind, label] of [['users', 'Pengguna'], ['roles', 'Role'], ['permissions', 'Permission (read-only)']] as const) {
       const section = node('section', '', 'rbac-catalog'); const list = node('div', '', 'records'); const status = node('div'); status.setAttribute('aria-live', 'polite');

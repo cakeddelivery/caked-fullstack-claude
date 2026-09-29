@@ -47,6 +47,7 @@ import { registerPortalRoutes } from './modules/portal/routes.js';
 import { registerChatRoutes } from './modules/chat/routes.js';
 import { registerPushRoutes } from './modules/push/routes.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
+import { registerStaffAccountRoutes } from './modules/rbac/staff.js';
 import { AppError } from './shared/errors.js';
 import { ProviderError } from './adapters/otp-provider.js';
 import { normalizeWhatsapp, requestId } from './shared/security.js';
@@ -238,6 +239,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerGoogleAuthRoutes(app, googleAuth, config, authenticate);
   registerPasswordRoutes(app, createPasswordAuthService(resources.db, config, service), config, authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
+  registerStaffAccountRoutes(app, resources.db, authenticate);
   const storage = config.objectStorage
     ? createObjectStorage({ bucket: config.objectStorage.bucket, client: createR2Client(config.objectStorage) })
     : createLocalStorage(config.storageDir ?? join(process.cwd(), 'storage'));
