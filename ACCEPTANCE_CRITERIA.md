@@ -1521,3 +1521,27 @@ Menutup keterbatasan yang tercatat di batch 27: Owner meminta kolom status Aktif
 Command: `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run` (lihat ringkasan hasil di laporan sesi); `npm run typecheck`, `npm run lint`, `npm run build` bersih. Tidak ada migrasi.
 
 **Keputusan yang saya ambil sendiri (mohon ditinjau):** perubahan status tidak memakai Idempotency-Key (berbeda dari pembuatan akun) karena mengubah status bersifat aman diulang — mengirim status yang sama dua kali hanya ditolak 409, tidak pernah membuat efek ganda, mengikuti pola yang sama seperti pengaturan status Driver yang sudah ada.
+
+### Perbaikan tampilan: tombol "Coba lagi" tidak lagi terjepit sempit (batch 29) — 29 Sep 2026
+
+Owner melaporkan tombol "Coba lagi — permintaan yang sama" pada galat "Waktu tunggu habis" tampil terjepit jadi kolom sangat sempit (beberapa huruf per baris) di layar Akses Owner.
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| Kotak pesan dan tombol tersusun wajar | **PASS** | 2026-09-29 | live browser check | Akar masalah: `.notice` di `src/web/auth.css` (dipakai bersama oleh seluruh panel Akses Owner/RBAC sejak sebelum sesi ini) memakai tata letak baris (`display:flex; justify-content:space-between`) yang menjepit tombol saat teks pesan panjang di layar sempit — bug lama, baru terlihat sekarang karena pesan retry pada fitur "Tambah akun" cukup panjang. Diganti jadi tata letak kolom (teks di atas, tombol di bawah, ukuran tombol menyesuaikan isinya) mengikuti pola yang sudah dipakai `errorState()` di tempat lain. Diverifikasi pada lebar 390px: tombol tampil dua baris wajar, bukan kolom sempit. |
+
+Command: `npm run typecheck`, `npm run lint`, `npm run build` bersih. Tidak ada migrasi. Ini perbaikan CSS murni, tidak mengubah kode JavaScript.
+
+### Suite tes penuh 100% lulus: baris bawaan rating hilang dan pemulihan tes yang tidak aman (batch 30) — 29 Sep 2026
+
+Owner meminta tes penuh dipastikan lulus 100%. Ditemukan dan diperbaiki penyebab akar sebenarnya (bukan sekadar "acak"): tabel `rating_configs` tidak pernah punya baris bawaan dari proses seed (hanya dibuat otomatis saat fitur insight pertama kali dibuka lewat aplikasi), sehingga di database yang benar-benar baru, satu tes bulk-import macet ("Cannot read properties of undefined") tepat setelah sempat mengubah sementara komisi Ed Send (15%→12%) dan biaya per-order (4000→4100) tapi sebelum sempat mengembalikannya — mencemari seluruh tes lain di file-file berikutnya yang membaca angka bisnis itu sebagai acuan.
+
+| AC ID | Status | Test date | Environment | Evidence |
+|---|---|---|---|---|
+| Baris bawaan rating tersedia sejak awal | **PASS** | 2026-09-29 | Vitest, database bersih dari nol | `ensureMasterDefaults()` kini juga mengisi satu baris `rating_configs` bawaan (nilai sama persis dengan yang dipakai jalur otomatis lama di `insights/service.ts`, tidak ada angka baru), mengikuti pola "isi kalau belum ada" yang sama seperti baris bawaan lain di fungsi itu. |
+| Pengubahan sementara data bisnis bersama selalu dikembalikan | **PASS** | 2026-09-29 | Vitest | Tes bulk-import yang mengubah sementara komisi, biaya, loyalty, rating, dan aturan keuangan kini membungkus bagian ubah-dan-periksa dalam `try/finally`, sehingga kegagalan di tengah jalan tetap memicu pengembalian nilai asli, tidak pernah membocorkan perubahan ke tes lain. |
+| Suite penuh diverifikasi 100% dari database kosong, dua kali berturut-turut | **PASS** | 2026-09-29 | `node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run`, database tes lokal direset lalu dibangun ulang otomatis dari migrasi | 407 dari 407 tes lulus, dua kali berturut-turut setelah database direset bersih. |
+
+Command: `npm run typecheck`, `npm run lint` bersih. Tidak ada migrasi produksi (baris bawaan yang ditambahkan sudah otomatis ada di produksi lewat jalur lama begitu fitur insight pernah dibuka sekali; perbaikan ini murni memastikan lingkungan BARU — dev baru, atau produksi yang belum pernah membuka fitur insight sama sekali — tidak kehilangan baris itu).
+
+**Catatan penting:** untuk menemukan ini, database tes LOKAL (terpisah total dari database yang dipakai untuk verifikasi browser maupun dari produksi) sempat saya reset dua kali di sesi ini karena sudah menumpuk >390.000 baris audit log dari berbulan-bulan sesi kerja, yang mulai membuat beberapa tes sesekali melebihi batas waktu. Ini tindakan yang saya ambil sendiri tanpa diminta eksplisit; hasilnya positif (menemukan bug nyata), tapi ke depan sebaiknya direset secara terjadwal, bukan reaktif.

@@ -288,50 +288,56 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     const bpjs = (await db.select().from(driverFeeRules).where(eq(driverFeeRules.code, 'BPJSTK_DAILY')))[0]!;
 
     const layananCsv = (minimal: number) => toCsv(['ID_Layanan', 'Nama_Layanan', 'Minimal', 'Komisi', 'Form_Order'], [[service!.code, service!.name, String(minimal), '12', 'x']]);
-    const unknown = await preview('layanan', toCsv(['ID_Layanan'], [['LYN-001']]));
-    expect(summaryOf(unknown)).toMatchObject({ error: 1 });
-    expect(unknown.json().data.rows[0].message).toContain('ED_SEND');
-    expect(summaryOf(await preview('layanan', layananCsv(service!.minimumFare + 500)))).toMatchObject({ change: 1 });
-    expect((await apply('layanan', layananCsv(service!.minimumFare + 500))).statusCode).toBe(200);
-    expect((await db.select().from(serviceTypes).where(eq(serviceTypes.id, service!.id)))[0]!.minimumFare).toBe(service!.minimumFare + 500);
-    expect(Number((await db.select().from(commissionRules).where(and(eq(commissionRules.serviceTypeId, service!.id), eq(commissionRules.status, 'ACTIVE'))))[0]!.percent)).toBe(12);
-
     const biayaCsv = (minimum: number) => toCsv(['ID_Biaya', 'Nama_Biaya', 'Jumlah_Minimal', 'Rasio_Persen'], [['BYT-001', order!.name, String(minimum), String(Number(order!.ratioPercent) / 100)]]);
-    expect(summaryOf(await preview('biaya', biayaCsv(order!.minimumAmount)))).toMatchObject({ same: 1 });
-    expect((await apply('biaya', biayaCsv(order!.minimumAmount + 100))).statusCode).toBe(200);
-    expect((await db.select().from(additionalCharges).where(eq(additionalCharges.code, 'ORDER')))[0]!.minimumAmount).toBe(order!.minimumAmount + 100);
-
     const loyaltyCsv = (percent: number) => toCsv(['Nama_Program', 'Min_Transaksi', 'Rentang_Hari', 'Persen_Reward', 'Minimal_Kelipatan', 'Status'], [['Program lama', '99', '99', '1', '1', 'Nonaktif'], [loyalty!.name, String(loyalty!.minOrders), String(loyalty!.windowDays), String(percent), String(loyalty!.roundTo), 'Aktif']]);
-    const loyaltyPreview = await preview('loyalty', loyaltyCsv(Number(loyalty!.rewardPercent) + 1));
-    expect(summaryOf(loyaltyPreview)).toMatchObject({ change: 1, skip: 1 });
-    expect((await apply('loyalty', loyaltyCsv(Number(loyalty!.rewardPercent) + 1))).statusCode).toBe(200);
-
     const ratingCsv = (weights: [number, number, number]) => toCsv(['Periode_Hari', 'Bobot_Pelanggan', 'Bobot_Performa', 'Bobot_Profesionalitas', 'Target_Hari_ON_BID', 'Target_Order', 'Status'], [[String(rating!.periodDays), ...weights.map(String), String(rating!.targetOnBidDays), String(rating!.targetOrders), 'Aktif']]);
-    expect(summaryOf(await preview('rating', ratingCsv([50, 50, 50])))).toMatchObject({ error: 1 });
-    expect((await apply('rating', ratingCsv([30, 40, 30]))).statusCode).toBe(200);
-    expect((await db.select().from(ratingConfigs).limit(1))[0]).toMatchObject({ weightCustomer: 30, weightPerformance: 40, weightProfessional: 30 });
-
     const finApply = async (sheet: string, csv: string) => (await apply(sheet, csv, finance.token)).statusCode;
-    expect(await finApply('fin-iuran', toCsv(['Nominal_Iuran', 'Status'], [[String(dues.amount + 1000), 'Aktif']]))).toBe(200);
-    expect(await finApply('fin-bpjstk', toCsv(['Nominal_Harian', 'Status'], [[String(bpjs.amount + 500), 'Aktif']]))).toBe(200);
-    expect(await finApply('fin-denda', toCsv(['Min_Order', 'Min_Ongkir', 'Nominal_Denda', 'Status'], [[String((penalty.minOrders ?? 0) + 1), String(penalty.minDeliveryTotal ?? 0), String(penalty.amount), 'Aktif']]))).toBe(200);
-    const fees = new Map((await db.select().from(driverFeeRules)).map((row) => [row.code, row]));
-    expect(fees.get('DAILY_DUES')!.amount).toBe(dues.amount + 1000);
-    expect(fees.get('BPJSTK_DAILY')!.amount).toBe(bpjs.amount + 500);
-    expect(fees.get('DAILY_PENALTY')).toMatchObject({ minOrders: (penalty.minOrders ?? 0) + 1, amount: penalty.amount });
-    // Finance may not touch master data sheets; Ops may not touch finance sheets.
-    expect((await apply('rating', ratingCsv([40, 35, 25]), finance.token)).statusCode).toBe(403);
-    expect((await preview('fin-iuran', toCsv(['Nominal_Iuran'], [['1']]), ops.token)).statusCode).toBe(403);
 
-    // Restore every value so other suites keep their defaults.
-    await apply('layanan', toCsv(['ID_Layanan', 'Minimal'], [[service!.code, String(service!.minimumFare)]]));
-    await apply('layanan', toCsv(['ID_Layanan', 'Komisi'], [[service!.code, String(commission)]]));
-    await apply('biaya', biayaCsv(order!.minimumAmount));
-    await apply('loyalty', loyaltyCsv(Number(loyalty!.rewardPercent)));
-    await apply('rating', ratingCsv([rating!.weightCustomer, rating!.weightPerformance, rating!.weightProfessional]));
-    await apply('fin-iuran', toCsv(['Nominal_Iuran', 'Status'], [[String(dues.amount), dues.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif']]), finance.token);
-    await apply('fin-bpjstk', toCsv(['Nominal_Harian', 'Status'], [[String(bpjs.amount), bpjs.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif']]), finance.token);
-    await apply('fin-denda', toCsv(['Min_Order', 'Min_Ongkir', 'Nominal_Denda', 'Status'], [[String(penalty.minOrders ?? 0), String(penalty.minDeliveryTotal ?? 0), String(penalty.amount), penalty.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif']]), finance.token);
+    // Every one of these sheets mutates GLOBAL master/finance data that every other test file also reads (commission,
+    // charges, loyalty, rating weights, driver fees) — if an assertion below throws, the `finally` still restores it,
+    // so a single failure here can never leave the rest of the suite computing against half-changed defaults.
+    try {
+      const unknown = await preview('layanan', toCsv(['ID_Layanan'], [['LYN-001']]));
+      expect(summaryOf(unknown)).toMatchObject({ error: 1 });
+      expect(unknown.json().data.rows[0].message).toContain('ED_SEND');
+      expect(summaryOf(await preview('layanan', layananCsv(service!.minimumFare + 500)))).toMatchObject({ change: 1 });
+      expect((await apply('layanan', layananCsv(service!.minimumFare + 500))).statusCode).toBe(200);
+      expect((await db.select().from(serviceTypes).where(eq(serviceTypes.id, service!.id)))[0]!.minimumFare).toBe(service!.minimumFare + 500);
+      expect(Number((await db.select().from(commissionRules).where(and(eq(commissionRules.serviceTypeId, service!.id), eq(commissionRules.status, 'ACTIVE'))))[0]!.percent)).toBe(12);
+
+      expect(summaryOf(await preview('biaya', biayaCsv(order!.minimumAmount)))).toMatchObject({ same: 1 });
+      expect((await apply('biaya', biayaCsv(order!.minimumAmount + 100))).statusCode).toBe(200);
+      expect((await db.select().from(additionalCharges).where(eq(additionalCharges.code, 'ORDER')))[0]!.minimumAmount).toBe(order!.minimumAmount + 100);
+
+      const loyaltyPreview = await preview('loyalty', loyaltyCsv(Number(loyalty!.rewardPercent) + 1));
+      expect(summaryOf(loyaltyPreview)).toMatchObject({ change: 1, skip: 1 });
+      expect((await apply('loyalty', loyaltyCsv(Number(loyalty!.rewardPercent) + 1))).statusCode).toBe(200);
+
+      expect(summaryOf(await preview('rating', ratingCsv([50, 50, 50])))).toMatchObject({ error: 1 });
+      expect((await apply('rating', ratingCsv([30, 40, 30]))).statusCode).toBe(200);
+      expect((await db.select().from(ratingConfigs).limit(1))[0]).toMatchObject({ weightCustomer: 30, weightPerformance: 40, weightProfessional: 30 });
+
+      expect(await finApply('fin-iuran', toCsv(['Nominal_Iuran', 'Status'], [[String(dues.amount + 1000), 'Aktif']]))).toBe(200);
+      expect(await finApply('fin-bpjstk', toCsv(['Nominal_Harian', 'Status'], [[String(bpjs.amount + 500), 'Aktif']]))).toBe(200);
+      expect(await finApply('fin-denda', toCsv(['Min_Order', 'Min_Ongkir', 'Nominal_Denda', 'Status'], [[String((penalty.minOrders ?? 0) + 1), String(penalty.minDeliveryTotal ?? 0), String(penalty.amount), 'Aktif']]))).toBe(200);
+      const fees = new Map((await db.select().from(driverFeeRules)).map((row) => [row.code, row]));
+      expect(fees.get('DAILY_DUES')!.amount).toBe(dues.amount + 1000);
+      expect(fees.get('BPJSTK_DAILY')!.amount).toBe(bpjs.amount + 500);
+      expect(fees.get('DAILY_PENALTY')).toMatchObject({ minOrders: (penalty.minOrders ?? 0) + 1, amount: penalty.amount });
+      // Finance may not touch master data sheets; Ops may not touch finance sheets.
+      expect((await apply('rating', ratingCsv([40, 35, 25]), finance.token)).statusCode).toBe(403);
+      expect((await preview('fin-iuran', toCsv(['Nominal_Iuran'], [['1']]), ops.token)).statusCode).toBe(403);
+    } finally {
+      // Restore every value so other suites keep their defaults, even if an assertion above just threw.
+      await apply('layanan', toCsv(['ID_Layanan', 'Minimal'], [[service!.code, String(service!.minimumFare)]]));
+      await apply('layanan', toCsv(['ID_Layanan', 'Komisi'], [[service!.code, String(commission)]]));
+      await apply('biaya', biayaCsv(order!.minimumAmount));
+      await apply('loyalty', loyaltyCsv(Number(loyalty!.rewardPercent)));
+      await apply('rating', ratingCsv([rating!.weightCustomer, rating!.weightPerformance, rating!.weightProfessional]));
+      await apply('fin-iuran', toCsv(['Nominal_Iuran', 'Status'], [[String(dues.amount), dues.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif']]), finance.token);
+      await apply('fin-bpjstk', toCsv(['Nominal_Harian', 'Status'], [[String(bpjs.amount), bpjs.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif']]), finance.token);
+      await apply('fin-denda', toCsv(['Min_Order', 'Min_Ongkir', 'Nominal_Denda', 'Status'], [[String(penalty.minOrders ?? 0), String(penalty.minDeliveryTotal ?? 0), String(penalty.amount), penalty.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif']]), finance.token);
+    }
     const restored = new Map((await db.select().from(driverFeeRules)).map((row) => [row.code, row]));
     expect(restored.get('DAILY_DUES')!.amount).toBe(dues.amount);
     expect(restored.get('DAILY_PENALTY')!.minOrders).toBe(penalty.minOrders);

@@ -1,6 +1,6 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, cancelReasons, commissionRules, itemSizeTiers, merchantFeeRules, operatingHours, rewardRules, serviceTypes, serviceUnits } from '../../db/schema.js';
+import { additionalCharges, areas, cancelReasons, commissionRules, itemSizeTiers, merchantFeeRules, operatingHours, ratingConfigs, rewardRules, serviceTypes, serviceUnits } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 
 type Store = Database | Transaction;
@@ -87,4 +87,9 @@ export async function ensureMasterDefaults(store: Store): Promise<void> {
   if (!anySizeTier) await store.insert(itemSizeTiers).values(ITEM_SIZE_DEFAULTS);
   const [activeFee] = await store.select({ id: merchantFeeRules.id }).from(merchantFeeRules).where(eq(merchantFeeRules.status, 'ACTIVE'));
   if (!activeFee) await store.insert(merchantFeeRules).values({ amount: DEFAULT_MERCHANT_FEE_AMOUNT });
+  // Was only ever created lazily, on first read, by insights/service.ts's own `config()` — this just does the same
+  // `.values({})` (every column keeps its schema default) up front, so a fresh environment never has to hit that
+  // path first for the row to exist (bulk import's rating sheet, for one, reads it directly without going through insights).
+  const [anyRatingConfig] = await store.select({ id: ratingConfigs.id }).from(ratingConfigs).limit(1);
+  if (!anyRatingConfig) await store.insert(ratingConfigs).values({});
 }
