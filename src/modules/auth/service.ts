@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { auditLogs, customers, devices, emailOtpChallenges, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
+import { accountGoogleIdentities, auditLogs, customers, devices, emailOtpChallenges, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
 import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
@@ -208,6 +208,75 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (matches.length !== 1) return null;
       const eligible = (await grants(matches[0]!.id)).some((grant) => PORTAL_ROLES.includes(grant.role));
       return eligible ? matches[0]!.id : null;
+    },
+    /** Customer Google sign-in (Owner decision, 4 Okt 2026): the one active account with this email that already has
+     * a linked Customer profile; null when there is none, the match is ambiguous, or the account exists but has
+     * never completed the phone-number step (see `completeGoogleCustomerSignup`). */
+    async findCustomerAccountByEmail(email: string): Promise<{ userId: string; customerId: string } | null> {
+      const normalized = email.trim().toLowerCase();
+      const matches = await db.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${normalized}`, isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+      if (matches.length !== 1) return null;
+      const [customer] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.userId, matches[0]!.id), isNull(customers.deletedAt)));
+      return customer ? { userId: matches[0]!.id, customerId: customer.id } : null;
+    },
+    /** Issues a session for a Customer already resolved by the caller (an existing Google link, or a fresh email
+     * match) — mirrors `loginAsUser` but attaches `customerId` and never applies the staff/driver/merchant portal
+     * restriction (Customers hold neither). */
+    async loginAsCustomer(userId: string, device: { name: string; platform: string }, requestId: string) {
+      const result = await db.transaction(async tx => {
+        const [user] = await tx.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt))).for('update');
+        if (!user || user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', userId, userId); return { error: unauthorized() }; }
+        const [customer] = await tx.select().from(customers).where(and(eq(customers.userId, userId), isNull(customers.deletedAt))).for('update');
+        if (!customer || customer.status !== 'ACTIVE') return { error: unauthorized() };
+        await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user.id));
+        const { session, refresh } = await createSession(tx, { userId: user.id, customerId: customer.id }, device, requestId, REFRESH_POLICY.member);
+        return { data: { user_id: user.id, customer_id: customer.id, guest: false as const, session }, refresh };
+      });
+      if (result.error) throw result.error;
+      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+    },
+    /**
+     * Completes a first-time Customer Google sign-in once the person supplies the WhatsApp number Google itself
+     * never provides (the whole Customer identity model is phone-first — `customers.whatsappNumber` is required
+     * and unique). Reuses an existing `users` row with this email (e.g. the same person already has a Driver
+     * account) rather than creating a second one; a phone already claimed by someone else is refused, same rule
+     * as guest checkout.
+     */
+    async completeGoogleCustomerSignup(identity: { sub: string; email: string }, phone: string, name: string, device: { name: string; platform: string }, requestId: string) {
+      const result = await db.transaction(async tx => {
+        await lockPhone(tx, phone);
+        const [existingCustomer] = await tx.select({ id: customers.id }).from(customers).where(and(eq(customers.whatsappNumber, phone), isNull(customers.deletedAt)));
+        const [existingUserByPhone] = await tx.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt)));
+        if (existingCustomer || existingUserByPhone) return { error: new AppError(409, 'IDENTITY_VERIFICATION_REQUIRED', 'Nomor WhatsApp ini sudah terdaftar. Masuk dengan verifikasi nomor itu, bukan Google.') };
+        const normalizedEmail = identity.email.trim().toLowerCase();
+        let [user] = await tx.select().from(users).where(and(sql`lower(${users.email}) = ${normalizedEmail}`, isNull(users.deletedAt))).for('update');
+        if (user) {
+          if (user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
+        } else {
+          [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: name, whatsappNumber: phone, email: normalizedEmail }).returning();
+          await audit(tx, requestId, 'user.created', 'user', user!.id, user!.id, { user_type: 'CUSTOMER', via: 'google' });
+        }
+        const [customer] = await tx.insert(customers).values({ userId: user!.id, whatsappNumber: phone, name, accountConvertedAt: new Date() }).returning();
+        await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user!.id, { via: 'google' });
+        const existingGrants = await grants(user!.id);
+        if (!existingGrants.some((grant) => grant.role === 'CUSTOMER')) {
+          const [role] = await tx.select().from(roles).where(and(eq(roles.code, 'CUSTOMER'), isNull(roles.deletedAt)));
+          if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Konfigurasi akses belum tersedia.');
+          await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'SELF', scopeId: customer!.id });
+          await audit(tx, requestId, 'role.assigned', 'user', user!.id, user!.id, { role: 'CUSTOMER', scope: 'SELF', scope_id: customer!.id });
+        }
+        const [currentGoogle] = await tx.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.userId, user!.id), isNull(accountGoogleIdentities.revokedAt)));
+        if (currentGoogle?.googleSub !== identity.sub) {
+          if (currentGoogle) await tx.update(accountGoogleIdentities).set({ revokedAt: new Date() }).where(eq(accountGoogleIdentities.id, currentGoogle.id));
+          await tx.insert(accountGoogleIdentities).values({ userId: user!.id, googleSub: identity.sub, email: identity.email });
+          await audit(tx, requestId, 'auth.google.linked', 'user', user!.id, user!.id, { email: identity.email });
+        }
+        await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user!.id));
+        const { session, refresh } = await createSession(tx, { userId: user!.id, customerId: customer!.id }, device, requestId, REFRESH_POLICY.member);
+        return { data: { user_id: user!.id, customer_id: customer!.id, guest: false as const, session }, refresh };
+      });
+      if (result.error) throw result.error;
+      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
     /** Marks the caller's own live session ELEVATED after a fresh Google re-login (replaces the emailed step-up code). Lasts for the rest of the access window, like the code flow. */
     async elevateSession(userId: string, sessionId: string, requestId: string) {

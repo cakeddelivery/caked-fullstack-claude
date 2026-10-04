@@ -86,9 +86,16 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
 
   const allItems = groups.flatMap((group) => group.items).filter((item) => can(item.permission));
-  // The bottom bar keeps the same three everyday screens for every role; new menus live under "Lainnya".
-  const everyday = allItems.filter((item) => ['/dashboard', '/order', '/pelanggan'].includes(item.path));
-  const primaryItems = allItems.length > 4 ? (everyday.length === 3 ? everyday : allItems.slice(0, 3)) : allItems;
+  // Owner decision, 4 Okt 2026: up to 4 bottom-nav priorities (Dashboard, Order dan Invoice, Driver & Operasional,
+  // Keuangan) plus "Lainnya" — each role sees only the ones it actually runs day to day. The gate here is stricter
+  // than the page's own access permission on purpose: Finance Admin can still open Data Driver (it holds
+  // `drivers.read.all`, e.g. to correct a deposit) but that is not its everyday screen, so `drivers.manage`
+  // (Owner/Ops Admin only) decides bottom-nav prominence instead, without touching who can open the page itself.
+  const PRIMARY_CANDIDATES: { path: string; gate?: string }[] = [
+    { path: '/dashboard' }, { path: '/order', gate: 'orders.read.all' }, { path: '/driver', gate: 'drivers.manage' }, { path: '/keuangan', gate: 'settlements.read.all' },
+  ];
+  const primaryItems = PRIMARY_CANDIDATES.filter((candidate) => !candidate.gate || can(candidate.gate))
+    .map((candidate) => allItems.find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
   // A real full page, not a dialog over whatever screen was showing — the old sheet let the page behind it show
   // through oddly on mobile ("double menu"). Group headings show first, like the sidebar, then each group's own
   // items as tappable cards.
@@ -110,7 +117,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       navNodes.push({ item, node, size: 20 });
       return node;
     }),
-    allItems.length > 4 ? h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Lainnya')) : null);
+    allItems.length > primaryItems.length ? h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Lainnya')) : null);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {

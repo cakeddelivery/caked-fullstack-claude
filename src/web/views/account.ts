@@ -419,9 +419,9 @@ export function renderAccount(host: HTMLElement, app: AppContext): void {
       h('div', { class: 'ce-stack' },
         card('Profil', keyValues([
           ['Nama', identity.display_name ?? '—'],
-          ['Jenis akses', identity.user_type ?? '—'],
+          ['Jenis akses', identity.user_type ? badge(identity.user_type, 'brand') : '—'],
           ['Peran', identity.roles.map((grant) => grant.role + ' (' + grant.scope + ')').join(', ') || '—'],
-          ['Status akun', identity.status ?? '—'],
+          ['Status akun', identity.status ? badge(identity.status === 'ACTIVE' ? 'Aktif' : identity.status === 'INACTIVE' ? 'Nonaktif' : identity.status, identity.status === 'ACTIVE' ? 'success' : identity.status === 'INACTIVE' ? 'danger' : 'neutral') : '—'],
         ])),
         stepUpPanel(app),
         h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawSettingsMenu() },

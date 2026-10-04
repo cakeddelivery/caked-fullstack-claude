@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { orders, setupCharges } from '../src/db/schema.js';
+import { orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
+import { LOYALTY_CODE } from '../src/modules/rewards/service.js';
 import { jakartaDayOfWeek } from '../src/shared/time.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
@@ -102,6 +103,35 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect((await call('POST', '/customer/orders', null, {
       merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }], destination: { address: 'Jl. Tanpa Sesi No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
     }, idem())).statusCode).toBe(401);
+  });
+
+  it('applies a claimed free-shipping reward to a Marketplace checkout, capped at the ongkir (Owner decision, 4 Okt 2026)', async () => {
+    const guestRes = await call('POST', '/auth/guest', null, { whatsapp_number: uniquePhone(), name: 'Pelanggan Reward' });
+    const guest = guestRes.json().data.session.access_token as string;
+    const customerId = guestRes.json().data.customer_id as string;
+    const [rule] = await resources.db.select().from(rewardRules).where(eq(rewardRules.code, LOYALTY_CODE));
+    expect(rule).toBeDefined();
+    await resources.db.insert(rewards).values({ customerId, ruleId: rule!.id, ruleSnapshot: { code: LOYALTY_CODE }, amount: 3000, status: 'CLAIMED', claimedAt: new Date() });
+
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Reward No. 7', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(checkout.statusCode).toBe(201);
+    // Ongkir is 8000 (LAMKOT Lamongan Kota) + subtotal 20000, reward 3000 is fully within that, so it is spent in full.
+    expect(checkout.json().data).toMatchObject({ total_amount: 25000, delivery_fee: 8000 });
+    expect(checkout.json().data.lines).toContainEqual(expect.objectContaining({ kind: 'DISCOUNT', code: 'REWARD', amount: 3000 }));
+
+    const [spent] = await resources.db.select({ status: rewards.status }).from(rewards).where(eq(rewards.customerId, customerId));
+    expect(spent?.status).toBe('REDEEMED');
+
+    // A second order the same day has nothing left to spend — no reward line, full price.
+    const second = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: branchId, items: [{ product_id: productId, quantity: 1 }],
+      destination: { address: 'Jl. Reward No. 8', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    expect(second.json().data.total_amount).toBe(28000);
+    expect(second.json().data.lines.some((line: { code: string }) => line.code === 'REWARD')).toBe(false);
   });
 
   it('requires a payment proof photo for Bank Transfer checkout, and stores it against the order', async () => {

@@ -8,7 +8,7 @@ import type { Database } from '../../db/client.js';
 import { accountGoogleIdentities, driverApplications, merchantApplications, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { openValue, sealValue } from '../../shared/security.js';
+import { normalizeWhatsapp, openValue, sealValue } from '../../shared/security.js';
 import { accessContext } from '../rbac/policy.js';
 import { originForPortal, PORTAL_ROLE_CODES, portalKindOf, signInRoles } from '../../shared/portal-host.js';
 import { passwordEnabled } from './password.js';
@@ -20,10 +20,15 @@ const CALLBACK_PATH = '/api/v1/auth/google/callback';
 const STATE_TTL_MS = 10 * 60 * 1000;
 const STEP_UP_TTL_MS = 5 * 60 * 1000;
 const RETURN_TO = /^#\/[A-Za-z0-9/_\-?=&.%]{0,200}$/;
+/** Short-lived ticket carrying a verified-but-not-yet-linked Google identity across to the phone-number step
+ * (Owner decision, 4 Okt 2026: Customer sign-in uses Google, but the Customer identity model is phone-first and
+ * Google never supplies one). Same TTL and sealing mechanism as the OAuth state itself. */
+const CUSTOMER_PENDING_PURPOSE = 'google-customer-pending';
 
 type StatePayload =
   | { purpose: 'link'; userId: string; nonce: string; iat: number }
   | { purpose: 'login'; nonce: string; iat: number }
+  | { purpose: 'customer-login'; nonce: string; iat: number }
   | { purpose: 'stepup'; userId: string; sessionId: string; returnTo: string; nonce: string; iat: number };
 
 function signState(config: Config, payload: StatePayload): string {
@@ -102,6 +107,23 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'login', nonce: randomUUID(), iat: Date.now() })) };
     },
 
+    /** Public: starts Customer sign-in from the Marketplace Profil tab — a different purpose from staff `loginStart`
+     * so the callback can auto-create a Customer identity instead of requiring a pre-existing, pre-approved account. */
+    customerLoginStart(origin?: string) {
+      const cfg = requireEnabled(origin);
+      return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'customer-login', nonce: randomUUID(), iat: Date.now() })) };
+    },
+
+    /** Verifies the phone-step ticket `callback()` issued and finishes creating/linking the Customer identity. */
+    async completeCustomerSignup(ticket: string, phone: string, name: string, requestId: string) {
+      const opened = openValue(ticket, config.tokenSecret, CUSTOMER_PENDING_PURPOSE);
+      if (!opened) throw new AppError(400, 'INVALID_STATE', 'Tautan pendaftaran sudah tidak valid. Masuk dengan Google lagi.');
+      let parsed: { sub: string; email: string; iat: number };
+      try { parsed = JSON.parse(opened) as { sub: string; email: string; iat: number }; } catch { throw new AppError(400, 'INVALID_STATE', 'Tautan pendaftaran tidak valid.'); }
+      if (Date.now() - parsed.iat > STATE_TTL_MS) throw new AppError(400, 'STATE_EXPIRED', 'Tautan pendaftaran sudah kedaluwarsa. Masuk dengan Google lagi.');
+      return authService.completeGoogleCustomerSignup({ sub: parsed.sub, email: parsed.email }, phone, name, { name: 'Google sign-in', platform: 'web' }, requestId);
+    },
+
     /** Requires an elevated session (self step-up): starts the "link my Google account" flow from Profil. */
     async linkStart(p: Principal, origin?: string) {
       const cfg = requireEnabled(origin);
@@ -138,6 +160,24 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
         else await db.insert(accountGoogleIdentities).values({ userId: state.userId, googleSub: identity.sub, email: identity.email });
         await writeAudit(db, { correlationId: requestId, actorId: state.userId, action: 'auth.google.linked', entityType: 'user', entityId: state.userId, after: { email: identity.email } });
         return { outcome: 'linked' as const };
+      }
+
+      if (state.purpose === 'customer-login') {
+        const [row] = await db.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.googleSub, identity.sub), isNull(accountGoogleIdentities.revokedAt)));
+        if (row) {
+          const result = await authService.loginAsCustomer(row.userId, { name: 'Google sign-in', platform: 'web' }, requestId);
+          return { outcome: 'login' as const, result };
+        }
+        const found = await authService.findCustomerAccountByEmail(identity.email);
+        if (found) {
+          await linkByEmail(found.userId, identity, requestId);
+          const result = await authService.loginAsCustomer(found.userId, { name: 'Google sign-in', platform: 'web' }, requestId);
+          return { outcome: 'login' as const, result };
+        }
+        // Genuinely new, or an existing (e.g. Driver) account that has never completed a Customer phone step —
+        // either way, the Customer identity model needs a WhatsApp number Google cannot supply.
+        const ticket = sealValue(JSON.stringify({ sub: identity.sub, email: identity.email, iat: Date.now() }), config.tokenSecret, CUSTOMER_PENDING_PURPOSE);
+        return { outcome: 'customer-needs-phone' as const, ticket };
       }
 
       const [row] = await db.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.googleSub, identity.sub), isNull(accountGoogleIdentities.revokedAt)));
@@ -195,10 +235,21 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
     };
   };
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
+  // Mirrors app.ts's own `phone` schema (not imported from there to avoid a circular app.ts <-> google.ts dependency).
+  const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
+  const customerCompleteSchema = z.object({ ticket: z.string().min(10), whatsapp_number: phone, name: z.string().trim().min(1).max(120) }).strict();
 
   app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config), whatsapp_otp: whatsappOtpAllowed(config), portal: portalInfo(request) }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (request, reply) => reply.redirect(service.loginStart(originOf(request)).url));
+  app.get('/api/v1/auth/google/customer/login/start', limit, async (request, reply) => reply.redirect(service.customerLoginStart(originOf(request)).url));
+
+  app.post('/api/v1/auth/google/customer/complete', limit, async (request, reply) => {
+    const input = customerCompleteSchema.parse(request.body);
+    const outcome = await service.completeCustomerSignup(input.ticket, input.whatsapp_number, input.name, request.id);
+    if (outcome.refresh) reply.header('set-cookie', [refreshCookie(outcome.refresh.token, outcome.refresh.max_age_seconds, secureCookie), hintCookie(outcome.refresh.max_age_seconds, secureCookie)]);
+    return envelope(request, outcome);
+  });
 
   // A plain link click cannot carry the Bearer access token, so linking (unlike the public login/start) is a normal
   // authenticated JSON call: the page fetches the URL first, then navigates itself to Google with window.location.
@@ -218,6 +269,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
       const outcome = await service.callback(q.code, q.state, request.id, originOf(request), signInRoles(config, portalKindOf(config, request.headers.host)));
       if (outcome.outcome === 'stepup') return reply.redirect('/' + outcome.returnTo);
       if (outcome.outcome === 'linked') return reply.redirect('/');
+      if (outcome.outcome === 'customer-needs-phone') return reply.redirect('/?customer_signup=' + encodeURIComponent(outcome.ticket));
       const { refresh } = outcome.result;
       // The access token itself never rides the redirect: the refresh cookie set here is exchanged for one by the
       // page's normal bootstrap (restoreSession -> POST /auth/refresh), the same path a reloaded tab already uses.

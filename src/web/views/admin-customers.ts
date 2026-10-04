@@ -40,6 +40,6 @@ export function renderAdminCustomers(host: HTMLElement, _app: AppContext): void 
       more.hidden = !info?.has_more || !cursor;
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Pelanggan'), search.root, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Pelanggan'), h('div', { class: 'ce-filter-row' }, search.root), list, more));
   void load(false);
 }

@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { areas, orders, setupCharges } from '../src/db/schema.js';
+import { areas, orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
+import { LOYALTY_CODE } from '../src/modules/rewards/service.js';
 import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -98,6 +99,22 @@ describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car
     expect((await call('POST', '/customer/service-orders', guest, bike({ payment_method: 'BANK_TRANSFER' }), idem())).statusCode).toBe(400);
     const transfer = await call('POST', '/customer/service-orders', guest, bike({ payment_method: 'BANK_TRANSFER', payment_proof: tinyJpeg() }), idem());
     expect(transfer.statusCode).toBe(201);
+  });
+
+  it('applies a claimed free-shipping reward to an Ed Bike order (Owner decision, 4 Okt 2026: the reward now reaches Marketplace/service orders too, not only Driver self-input)', async () => {
+    const ownGuestRes = await call('POST', '/auth/guest', null, { whatsapp_number: uniquePhone(), name: 'Pelanggan Ed Bike Reward' });
+    const ownGuest = ownGuestRes.json().data.session.access_token as string;
+    const customerId = ownGuestRes.json().data.customer_id as string;
+    const [rule] = await resources.db.select().from(rewardRules).where(eq(rewardRules.code, LOYALTY_CODE));
+    await resources.db.insert(rewards).values({ customerId, ruleId: rule!.id, ruleSnapshot: { code: LOYALTY_CODE }, amount: 2000, status: 'CLAIMED', claimedAt: new Date() });
+
+    const quote = (await call('POST', '/marketplace/service-quote', null, { service_code: 'ED_BIKE', destination_region: regionName })).json().data as { total_amount: number };
+    const created = await call('POST', '/customer/service-orders', ownGuest, bike(), idem());
+    expect(created.statusCode).toBe(201);
+    expect(created.json().data.total_amount).toBe(quote.total_amount - 2000);
+    expect(created.json().data.lines).toContainEqual(expect.objectContaining({ kind: 'DISCOUNT', code: 'REWARD', amount: 2000 }));
+    const [spent] = await resources.db.select({ status: rewards.status }).from(rewards).where(eq(rewards.customerId, customerId));
+    expect(spent?.status).toBe('REDEEMED');
   });
 
   it('requires recipient and item detail for Ed Send, and stores them on the order', async () => {

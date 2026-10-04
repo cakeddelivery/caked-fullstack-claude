@@ -1,4 +1,4 @@
-import { credentials, get, post } from './ui/api.js';
+import { credentials, get, post, restoreSession } from './ui/api.js';
 import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { icon } from './ui/icons.js';
@@ -58,16 +58,36 @@ function ratingBadge(summary: Merchant['rating_summary']): HTMLElement | null {
 }
 
 /** Paid placements Admin has approved (Owner decision, 27 Sep 2026) — silently empty when there are none, since
- * this is promotional, not a core browsing function. */
+ * this is promotional, not a core browsing function. Owner decision, 4 Okt 2026: auto-advances like a carousel
+ * (every 4s) with dot indicators, but stays a plain scroll-snap strip underneath so a manual swipe still works
+ * and immediately takes over the active dot. */
 function bannerStrip(): HTMLElement {
   const strip = h('div', { class: 'ce-banner-strip', hidden: true });
+  const dots = h('div', { class: 'ce-banner-dots', hidden: true });
+  const wrap = h('div', { class: 'ce-banner-carousel' }, strip, dots);
   void get<Banner[]>('public/marketplace/banners', { anonymous: true }).then(({ data }) => {
     if (!data.length) return;
     strip.hidden = false;
-    mount(strip, data.map((row) => h('button', { type: 'button', class: 'ce-banner-item', onClick: () => { void showMerchant(row.merchant); } },
-      h('img', { src: row.image_url, alt: row.merchant.name, loading: 'lazy' }))));
+    const items = data.map((row, index) => h('button', { type: 'button', class: 'ce-banner-item', 'data-index': String(index), onClick: () => { void showMerchant(row.merchant); } },
+      h('img', { src: row.image_url, alt: row.merchant.name, loading: 'lazy' })));
+    mount(strip, items);
+    if (data.length < 2) return;
+    dots.hidden = false;
+    const dotNodes = data.map((_row, index) => h('span', { class: 'ce-banner-dot' + (index === 0 ? ' is-on' : '') }));
+    mount(dots, dotNodes);
+    let active = 0;
+    const setActive = (index: number) => { active = index; dotNodes.forEach((dot, dotIndex) => dot.classList.toggle('is-on', dotIndex === index)); };
+    let scrollTimer = 0;
+    strip.addEventListener('scroll', () => {
+      window.clearTimeout(scrollTimer);
+      scrollTimer = window.setTimeout(() => {
+        const nearest = items.reduce((best, item, index) => Math.abs(item.offsetLeft - strip.scrollLeft) < Math.abs(items[best]!.offsetLeft - strip.scrollLeft) ? index : best, 0);
+        setActive(nearest);
+      }, 100);
+    });
+    window.setInterval(() => { const next = (active + 1) % items.length; strip.scrollTo({ left: items[next]!.offsetLeft, behavior: 'smooth' }); setActive(next); }, 4000);
   }, () => {});
-  return strip;
+  return wrap;
 }
 
 const SERVICES = [
@@ -102,23 +122,27 @@ function topRatedSection(): HTMLElement {
 
 async function showBeranda(): Promise<void> {
   resetCart();
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' },
     h('h1', { class: 'ce-page-title' }, 'Mau pesan apa hari ini?'),
     serviceGrid(),
     bannerStrip(),
     topRatedSection(),
-    joinSection()));
+    joinSection(),
+    marketplaceBottomNav('beranda')));
 }
 
-/** Where a visitor goes to learn about Cak Ed or to become a partner; registration is public, the portals themselves live on their own hosts. */
+/** Where a visitor goes to learn about Cak Ed or to become a partner — a quiet footer, not a second set of
+ * shopping CTAs (Owner decision, 4 Okt 2026: soft-outlined pills instead of full-width solid buttons, so it still
+ * reads as clickable without competing with "Checkout"/"Buat Pesanan"). Registration is public; the portals
+ * themselves live on their own hosts. */
 function joinSection(): HTMLElement {
   const company = companyUrl();
-  return card('Bergabung bersama Cak Ed', h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted' }, 'Punya kendaraan atau usaha? Daftar sebagai mitra Cak Ed.'),
-    h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/daftar/driver' }, 'Daftar Mitra Driver'),
-    h('a', { class: 'ce-btn ce-btn-full', href: '/daftar/merchant' }, 'Daftar Merchant'),
-    h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/riwayat' }, 'Riwayat Pesanan'),
-    company ? h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: company }, 'Tentang Cak Ed') : null));
+  const pill = (href: string, label: string) => h('a', { class: 'ce-link-pill', href }, label);
+  return h('footer', { class: 'ce-marketplace-footer' },
+    h('p', { class: 'ce-muted' }, 'Punya kendaraan atau usaha?'),
+    h('div', { class: 'ce-link-pill-row' },
+      pill('/daftar/driver', 'Daftar Mitra Driver'), pill('/daftar/merchant', 'Daftar Merchant'), pill('/riwayat', 'Riwayat Pesanan'),
+      company ? pill(company, 'Tentang Cak Ed') : null));
 }
 
 // ---- Browse: merchant list -----------------------------------------------------------------
@@ -149,9 +173,9 @@ async function showBrowse(initialType: 'FOOD' | 'SHOP' = 'FOOD'): Promise<void> 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
 
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' }, header('Marketplace Cak Ed', () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, header('Marketplace Cak Ed', () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
 if (window.location.hash.startsWith('#/daftar')) window.location.replace(window.location.hash.startsWith('#/daftar-merchant') ? '/daftar/merchant' : '/daftar/driver');
-else void showBeranda(); }), search.root, tabs, shortcuts, list));
+else void showBeranda(); }), search.root, tabs, shortcuts, list, marketplaceBottomNav('kategori')));
   drawTabs();
   drawShortcuts();
   void load();
@@ -454,4 +478,131 @@ function showSuccess(order: { order_code: string; total_amount: number; delivery
     button('Kembali ke Beranda', { icon: 'package', full: true, onClick: () => { void showBeranda(); } })));
 }
 
-void showBeranda();
+// ---- Bottom navigation (Owner decision, 4 Okt 2026) --------------------------------------------
+
+type NavTab = 'beranda' | 'kategori' | 'pesanan' | 'profil';
+
+function navTab(active: NavTab, key: NavTab, label: string, iconName: Parameters<typeof icon>[0], onClick: () => void): HTMLElement {
+  return h('button', { type: 'button', class: 'ce-nav-item' + (key === active ? ' is-active' : ''), 'aria-current': key === active ? 'page' : 'false', onClick },
+    icon(iconName, { size: 20, filled: key === active }), h('span', null, label));
+}
+
+function marketplaceBottomNav(active: NavTab): HTMLElement {
+  return h('nav', { class: 'ce-bottom-nav', 'aria-label': 'Navigasi utama' },
+    navTab(active, 'beranda', 'Beranda', 'home', () => { void showBeranda(); }),
+    navTab(active, 'kategori', 'Kategori', 'grid', () => { void showBrowse(); }),
+    navTab(active, 'pesanan', 'Pesanan', 'history', () => { void showPesanan(); }),
+    navTab(active, 'profil', 'Profil', 'user', () => { void showProfil(); }));
+}
+
+// ---- Pesanan: own order history, once signed in as a Customer ---------------------------------
+
+async function showPesanan(): Promise<void> {
+  const list = h('div', { class: 'ce-list' }, skeleton(3));
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, h('h1', { class: 'ce-page-title' }, 'Pesanan Saya'), list, marketplaceBottomNav('pesanan')));
+  await restoreSession();
+  if (!credentials.token) {
+    mount(list,
+      emptyState('history', 'Masuk untuk melihat riwayat', 'Masuk dengan Google di tab Profil untuk menyimpan dan melihat riwayat pesanan Anda di sini.'),
+      button('Ke Profil', { variant: 'primary', icon: 'user', full: true, onClick: () => { void showProfil(); } }),
+      h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/riwayat' }, 'Punya link invoice? Buka Riwayat'));
+    return;
+  }
+  try {
+    type Row = { id: string; order_code: string; status: string; total_amount: number; created_at: string };
+    const [active, history] = await Promise.all([get<Row[]>('customer/orders?scope=active&limit=10'), get<Row[]>('customer/orders?scope=history&limit=10')]);
+    const rows = [...active.data, ...history.data];
+    mount(list);
+    if (!rows.length) { list.append(emptyState('package', 'Belum ada pesanan', 'Pesanan Anda akan muncul di sini.')); return; }
+    for (const row of rows) list.append(h('article', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, row.order_code), h('small', null, new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium' })), badge(row.status, 'neutral')),
+      h('strong', { class: 'ce-money' }, rupiah(row.total_amount))));
+  } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void showPesanan(); })); }
+}
+
+// ---- Profil: Google sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
+
+function benefitsList(): HTMLElement {
+  return h('div', { class: 'ce-list' },
+    h('div', { class: 'ce-list-item' }, h('span', null, icon('check', { size: 18 }), ' Riwayat pesanan tersimpan — tidak perlu link invoice setiap kali.')),
+    h('div', { class: 'ce-list-item' }, h('span', null, icon('check', { size: 18 }), ' Gratis ongkir otomatis setelah 10 pesanan dalam 90 hari.')),
+    h('div', { class: 'ce-list-item' }, h('span', null, icon('check', { size: 18 }), ' Info promo dan penawaran terbaru.')));
+}
+
+function drawLoggedOut(body: HTMLElement): void {
+  mount(body,
+    card('Keuntungan jadi Pelanggan', benefitsList()),
+    h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/api/v1/auth/google/customer/login/start' }, 'Masuk dengan Google'),
+    h('p', { class: 'ce-muted' }, 'Belanja tanpa masuk tetap bisa — ini hanya untuk menyimpan riwayat dan reward Anda.'));
+}
+
+/** One step after Google: the Customer identity model is phone-first and Google never supplies a number. */
+function drawCompleteSignup(body: HTMLElement, ticket: string): void {
+  const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
+  const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
+  const submit = button('Selesaikan Pendaftaran', { variant: 'primary', icon: 'check', full: true });
+  submit.addEventListener('click', () => {
+    void withBusy(submit, async () => {
+      const { data } = await post<{ session: { access_token: string; expires_at: string } }>('auth/google/customer/complete', { ticket, whatsapp_number: phone.value(), name: name.value() }, { anonymous: true });
+      credentials.set(data.session.access_token, data.session.expires_at);
+      toast('Berhasil masuk sebagai pelanggan.', 'success');
+      void showProfil();
+    }, (error) => { toast(error.message, 'error'); });
+  });
+  mount(body, card('Lengkapi Profil', h('div', { class: 'ce-stack' },
+    h('p', { class: 'ce-muted' }, 'Satu langkah lagi — nomor WhatsApp ini dipakai driver untuk menghubungi Anda saat pesanan diantar.'),
+    h('form', { class: 'ce-form', novalidate: true }, name.root, phone.root, submit))));
+}
+
+function drawProfile(body: HTMLElement, me: { display_name: string }): void {
+  const logoutBtn = button('Keluar', { variant: 'ghost', full: true, onClick: () => {
+    void withBusy(logoutBtn, async () => {
+      try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
+      credentials.clear();
+      void showProfil();
+    });
+  } });
+  mount(body, card(me.display_name, h('p', { class: 'ce-muted' }, 'Pelanggan Cak Ed')), card('Keuntungan jadi Pelanggan', benefitsList()), logoutBtn);
+}
+
+async function showProfil(pendingTicket?: string): Promise<void> {
+  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, h('h1', { class: 'ce-page-title' }, 'Profil'), body, marketplaceBottomNav('profil')));
+  if (pendingTicket) { drawCompleteSignup(body, pendingTicket); return; }
+  await restoreSession();
+  if (!credentials.token) { drawLoggedOut(body); return; }
+  try {
+    const { data } = await get<{ display_name: string; customer_id: string | null; guest: boolean }>('auth/me');
+    if (data.guest || !data.customer_id) { drawLoggedOut(body); return; }
+    drawProfile(body, data);
+  } catch { drawLoggedOut(body); }
+}
+
+// ---- Bootstrap: a Google customer-login redirect carries its outcome as a one-shot query param ------
+
+function consumeQueryParam(name: string): string | null {
+  const params = new URLSearchParams(window.location.search);
+  const value = params.get(name);
+  if (value !== null) {
+    params.delete(name);
+    const query = params.toString();
+    window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+  }
+  return value;
+}
+
+const CUSTOMER_GOOGLE_ERRORS: Record<string, string> = {
+  google_denied: 'Masuk dengan Google dibatalkan.',
+  PROVIDER_ERROR: 'Google tidak dapat dihubungi. Coba lagi.',
+  INVALID_STATE: 'Tautan masuk Google tidak valid. Coba lagi.',
+  STATE_EXPIRED: 'Tautan masuk Google sudah kedaluwarsa. Coba lagi.',
+  GOOGLE_DISABLED: 'Masuk dengan Google belum diaktifkan di server ini.',
+};
+
+const pendingSignupTicket = consumeQueryParam('customer_signup');
+const googleErrorCode = consumeQueryParam('error');
+if (pendingSignupTicket) void showProfil(pendingSignupTicket);
+else {
+  if (googleErrorCode) toast(CUSTOMER_GOOGLE_ERRORS[googleErrorCode] ?? 'Masuk dengan Google gagal. Coba lagi.', 'error');
+  void showBeranda();
+}

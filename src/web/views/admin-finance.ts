@@ -218,7 +218,7 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
       more.hidden = !info?.has_more || !cursor;
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, search.root, h('div', { class: 'ce-tabs' }, toggle), list, more));
+  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-filter-row' }, search.root), h('div', { class: 'ce-tabs' }, toggle), list, more));
   void load(false);
 }
 
@@ -288,7 +288,7 @@ function merchantBalancesTab(host: HTMLElement, canAdjust: boolean): void {
       }, (error) => toast(friendlyError(error), 'error'));
     })();
   } });
-  mount(host, h('div', { class: 'ce-stack' }, canAdjust ? card('Tagihan mingguan', h('p', { class: 'ce-muted' }, 'Berjalan otomatis setiap minggu (Senin dini hari), menjumlahkan penjualan minggu sebelumnya dikurangi biaya admin, lalu menambah saldo Merchant.'), { action: null }) : null, canAdjust ? runNow : null, search.root, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, canAdjust ? card('Tagihan mingguan', h('p', { class: 'ce-muted' }, 'Berjalan otomatis setiap minggu (Senin dini hari), menjumlahkan penjualan minggu sebelumnya dikurangi biaya admin, lalu menambah saldo Merchant.'), { action: null }) : null, canAdjust ? runNow : null, h('div', { class: 'ce-filter-row' }, search.root), list, more));
   void load(false);
 }
 

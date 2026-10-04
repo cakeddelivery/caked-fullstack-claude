@@ -45,7 +45,9 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, 'Riwayat Order'), button('Order baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') })), tabs, list, more));
+  // The bottom nav's own "+" FAB is the one way to start a new order (Owner decision, 4 Okt 2026: this header
+  // button was a duplicate of it, always visible on screen at the same time).
+  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Riwayat Order'), tabs, list, more));
   drawTabs();
   void load(false);
 }

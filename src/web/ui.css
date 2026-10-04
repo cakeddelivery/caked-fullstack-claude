@@ -314,12 +314,24 @@ img.ce-camera { transform: none; }
  * leaving the space the (now invisible) nav would have occupied. */
 .ce-shell-driver.is-nav-hidden .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
 .ce-shell-driver.is-nav-hidden .ce-driver-content { padding-bottom: var(--space-6); }
-/* The Marketplace page has no bottom nav at all, so its sticky cart bar always sits at the true bottom. */
+/* Cart/checkout/merchant/service-order screens never show the bottom nav (Owner decision, 4 Okt 2026 added one only
+ * to the four top-level tabs: Beranda, Kategori, Pesanan, Profil), so their sticky cart bar always sits at the true bottom. */
 .ce-marketplace .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
+.ce-marketplace.ce-has-bottom-nav { padding-bottom: calc(var(--bottom-nav-height) + var(--space-6)); }
+/* Owner decision, 4 Okt 2026: the partner-registration footer reads as secondary — muted text, soft-outlined
+ * pills (not solid full-width buttons) so it never competes visually with the shopping CTAs above it. */
+.ce-marketplace-footer { padding-top: var(--space-4); border-top: 1px solid var(--border-default); text-align: center; }
+.ce-link-pill-row { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.ce-link-pill { padding: var(--space-2) var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-pill); color: var(--text-secondary); font-size: var(--text-small); font-weight: 700; text-decoration: none; }
+.ce-link-pill:hover { border-color: var(--brand-primary); color: var(--brand-primary); }
 /* Paid banner ads (Owner decision, 27 Sep 2026): a horizontal-scroll strip, hidden entirely when there are none. */
 .ce-banner-strip { display: flex; gap: var(--space-2); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: var(--space-1); }
 .ce-banner-item { flex: 0 0 auto; scroll-snap-align: start; width: min(280px, 80vw); padding: 0; border: none; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-section); cursor: pointer; }
 .ce-banner-item img { display: block; width: 100%; height: 120px; object-fit: cover; }
+.ce-banner-carousel { display: grid; gap: var(--space-2); }
+.ce-banner-dots { display: flex; justify-content: center; gap: 6px; }
+.ce-banner-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border-default); }
+.ce-banner-dot.is-on { background: var(--brand-primary); }
 
 /* Beranda service grid (Owner decision, 27 Sep 2026: all Cak Ed services in one grid, ala Gojek). */
 .ce-service-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--space-3); padding: var(--space-2) 0; }
@@ -336,8 +348,10 @@ img.ce-camera { transform: none; }
 
 /* Horizontal-scroll teaser row (Resto Top Rating on Beranda). */
 .ce-list-row { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-1); }
-.ce-card-row { flex: 0 0 148px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border-default); border-radius: var(--radius-card); padding: var(--space-2); }
-.ce-card-row-thumb { width: 100%; height: 84px; border-radius: var(--radius-control); background: var(--surface-section); }
+/* Owner decision, 4 Okt 2026: a bigger thumb for Resto Top Rating. Still a plain placeholder, not a real photo —
+ * Merchants have no way to upload one yet (see ui.css history / ACCEPTANCE_CRITERIA.md batch for the gap). */
+.ce-card-row { flex: 0 0 168px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border-default); border-radius: var(--radius-card); padding: var(--space-2); }
+.ce-card-row-thumb { width: 100%; height: 120px; border-radius: var(--radius-control); background: var(--surface-section); position: relative; overflow: hidden; }
 .ce-btn-danger-solid { color: var(--brand-on-primary); border-color: transparent; background: var(--status-danger); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }
@@ -411,6 +425,9 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-qris-image { width: min(240px, 100%); height: auto; border-radius: var(--radius-control); }
 .ce-ledger-row { align-items: center; }
 .ce-ledger-amount { display: grid; gap: 4px; justify-items: end; text-align: right; }
+/* One thin line per mutation (Owner decision, 4 Okt 2026), instead of the taller ce-ledger-row card. */
+.ce-ledger-line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border-default); font-size: var(--text-small); }
+.ce-ledger-line:last-child { border-bottom: none; }
 .ce-money-in { color: var(--status-success); }
 .ce-money-out { color: var(--status-danger); }
 .ce-wallet-strip { display: flex; align-items: center; gap: var(--space-3); width: 100%; padding: var(--space-3) var(--space-4); color: var(--text-primary); text-align: left; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); font: inherit; }
@@ -538,6 +555,13 @@ a.ce-btn { text-decoration: none; }
   .ce-filters { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 }
 
+/* Owner decision, 4 Okt 2026: on a genuinely wide desktop screen, filter fields and the solo search field stop
+ * stretching to fill the whole row — each keeps a comfortable fixed width, left-aligned, instead of spreading
+ * out to the page's full content width. */
+@media (min-width: 1280px) {
+  .ce-filter-row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 280px); justify-content: start; }
+}
+
 .ce-import-item { border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
 .ce-import-item > summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: var(--control-height); padding: var(--space-2) var(--space-3); cursor: pointer; list-style: none; }
 .ce-import-item > summary::-webkit-details-marker { display: none; }
@@ -597,18 +621,17 @@ a.ce-btn { text-decoration: none; }
 .ce-dash-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); }
 .ce-dash-head p { margin: 2px 0 0; }
 .ce-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
-.ce-kpi { display: flex; align-items: center; gap: var(--space-4); width: 100%; padding: var(--space-4); border: 0; border-radius: 22px; color: var(--text-primary); font: inherit; text-align: left; }
+/* Owner decision, 4 Okt 2026: one neutral card style for every KPI tile (was 4 pastel tints) — a minimalist grid
+ * instead of a colorful one. The `tone` parameter still exists in admin-kpi.ts but no longer changes appearance;
+ * status elsewhere (order state, etc.) keeps using color + icon + label as before, unaffected by this. */
+.ce-kpi { display: flex; align-items: center; gap: var(--space-4); width: 100%; padding: var(--space-4); border: 1px solid var(--border-default); border-radius: 22px; background: var(--surface-card); color: var(--text-primary); font: inherit; text-align: left; }
 button.ce-kpi { cursor: pointer; transition: transform var(--motion-fast); }
 button.ce-kpi:hover { transform: translateY(-2px); }
-.ce-kpi-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 18px; background: var(--surface-card); }
+.ce-kpi-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 18px; background: var(--surface-section); color: var(--brand-primary); }
 .ce-kpi-text { display: grid; min-width: 0; }
 .ce-kpi-label { color: #3c3747; font-size: var(--text-small); }
 .ce-kpi-value { font-size: 30px; line-height: 36px; letter-spacing: -.02em; }
 .ce-kpi-text small { color: #3c3747; font-size: var(--text-caption); }
-.ce-kpi-purple { background: var(--tint-purple); } .ce-kpi-purple .ce-kpi-icon { color: var(--brand-hero); }
-.ce-kpi-orange { background: var(--tint-orange); } .ce-kpi-orange .ce-kpi-icon { color: var(--ink-orange); }
-.ce-kpi-mint { background: var(--tint-mint); } .ce-kpi-mint .ce-kpi-icon { color: var(--ink-mint); }
-.ce-kpi-skin { background: var(--tint-skin); } .ce-kpi-skin .ce-kpi-icon { color: var(--ink-skin); }
 
 .ce-dash-live { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
 .ce-progress-head { display: grid; gap: var(--space-2); }

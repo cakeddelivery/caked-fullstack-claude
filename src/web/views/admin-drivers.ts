@@ -212,6 +212,6 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
       kpiCard('skin', 'power', 'OFF BID', String(d.off_bid), 'Belum atau sudah selesai bertugas'),
     ]));
   }, () => undefined);
-  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, 'Data Driver'), h('p', { class: 'ce-muted' }, 'Cari, tinjau, dan kelola driver Cak Ed.'))), kpiHost, search.root, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, 'Data Driver'), h('p', { class: 'ce-muted' }, 'Cari, tinjau, dan kelola driver Cak Ed.'))), kpiHost, h('div', { class: 'ce-filter-row' }, search.root), list, more));
   void load(false);
 }

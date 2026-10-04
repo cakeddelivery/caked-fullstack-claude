@@ -3,7 +3,7 @@ import { ApiError, get, post, type PageInfo } from '../ui/api.js';
 import { wasOpen } from '../ui/drafts.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { dateTime, rupiah } from '../ui/format.js';
+import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
 import { photoField } from './register.js';
@@ -27,10 +27,13 @@ export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { P
 
 export const signed = (value: number): string => (value > 0 ? '+' : value < 0 ? '−' : '') + rupiah(Math.abs(value));
 
+/** One thin line per mutation (Owner decision, 4 Okt 2026: the three-line card felt too tall for a list that can
+ * run long) — label and date on the left, the signed amount on the right. The description and running balance
+ * that used to show here are still in the API response and in the detail dialog, just not on this summary line. */
 export function entryRow(entry: Entry): HTMLElement {
-  return h('article', { class: 'ce-list-item ce-ledger-row' },
-    h('div', null, h('strong', null, ENTRY_LABEL[entry.type] ?? entry.type), h('small', null, entry.description), h('small', null, dateTime(entry.created_at))),
-    h('div', { class: 'ce-ledger-amount' }, h('strong', { class: entry.amount >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(entry.amount)), h('small', null, 'Saldo ' + rupiah(entry.balance_after))));
+  return h('div', { class: 'ce-ledger-line', title: entry.description + ' · Saldo ' + rupiah(entry.balance_after) },
+    h('span', null, ENTRY_LABEL[entry.type] ?? entry.type, h('small', { class: 'ce-muted' }, ' · ' + dateOnly(entry.created_at))),
+    h('strong', { class: entry.amount >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(entry.amount)));
 }
 
 function openTopUp(onDone: () => void): void {

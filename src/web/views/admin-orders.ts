@@ -168,7 +168,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   const canCreate = app.identity.permissions.includes('orders.correct');
   const head = h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, 'Order dan Invoice'), h('p', { class: 'ce-muted' }, 'Pantau, tugaskan driver, dan koreksi order.')),
     canCreate ? button('Order manual', { variant: 'primary', icon: 'plus', onClick: () => openAdminOrderDialog((path) => { window.location.hash = path; }, () => { void load(false); }) }) : null);
-  mount(host, h('div', { class: 'ce-stack' }, head, kpiHost, search.root, tabs, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, head, kpiHost, h('div', { class: 'ce-filter-row' }, search.root), tabs, list, more));
   drawTabs();
   void load(false);
 }

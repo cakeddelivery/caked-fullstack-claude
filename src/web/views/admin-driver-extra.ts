@@ -136,7 +136,7 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
       more.hidden = !page?.has_more || !cursor;
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Rating Driver'), tabs, search.root, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Rating Driver'), tabs, h('div', { class: 'ce-filter-row' }, search.root), list, more));
   drawTabs();
   void load(false);
 }
