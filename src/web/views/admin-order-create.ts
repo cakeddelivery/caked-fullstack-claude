@@ -1,6 +1,7 @@
 import { get, post } from '../ui/api.js';
 import { badge, button, field, keyValues, openDialog, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { addressSuggestions } from '../ui/address-suggest.js';
 import { rupiah } from '../ui/format.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { shareLinkRow } from './order-share.js';
@@ -26,9 +27,9 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   const service = field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
   const whatsapp = field({ name: 'customer_whatsapp', label: 'Nomor WhatsApp pelanggan', type: 'tel', required: true, inputmode: 'tel', placeholder: 'Contoh: 081234567890' });
   const name = field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120, capitalize: true });
-  const pickup = field({ name: 'pickup.address', label: PICKUP_LABEL.ED_FOOD!, required: true, multiline: true, maxlength: 500, capitalize: true });
+  const pickup = addressSuggestions(field({ name: 'pickup.address', label: PICKUP_LABEL.ED_FOOD!, required: true, multiline: true, maxlength: 500, capitalize: true }));
   const pickupRegion = field({ name: 'pickup.region_name', label: 'Region asal (opsional)', maxlength: 120, capitalize: true });
-  const destination = field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true });
+  const destination = addressSuggestions(field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
   const region = field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, capitalize: true, hint: 'Ongkir dihitung dari region tujuan.' });
   const purchase = field({ name: 'purchase_amount', label: 'Total pembelian (Rp)', type: 'number', min: 0, inputmode: 'numeric', hint: 'Harga barang/makanan yang ditagihkan ke pelanggan. Kosongkan bila belum diketahui.' });
   const recipientName = field({ name: 'recipient.name', label: 'Nama penerima', maxlength: 120, capitalize: true });

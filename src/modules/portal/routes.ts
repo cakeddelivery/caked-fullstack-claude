@@ -31,6 +31,14 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
     const file = await service.driverPhoto(token.parse(request.params).token);
     return reply.header('cache-control', 'private, no-store').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
   });
+  app.get('/api/v1/public/orders/:token/nota', limit, async (request, reply) => {
+    const file = await service.notaPhoto(token.parse(request.params).token);
+    return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
+  });
+  app.get('/api/v1/public/orders/:token/item-photo', limit, async (request, reply) => {
+    const file = await service.itemPhoto(token.parse(request.params).token);
+    return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
+  });
   app.get('/api/v1/public/orders/:token/payment-proof', limit, async (request, reply) => {
     const file = await service.paymentProof(token.parse(request.params).token);
     return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);

@@ -27,6 +27,7 @@ import { registerParserRoutes } from './modules/orders/parser.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerReportRoutes } from './modules/reports/service.js';
 import { registerExpenseRoutes } from './modules/reports/expenses.js';
+import { registerPlacesRoutes } from './modules/places/routes.js';
 import { registerAccountRoutes } from './modules/finance/accounts.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerAnnouncementRoutes } from './modules/announcements/routes.js';
@@ -75,9 +76,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const selfStepUp = createSelfStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const googleAuth = createGoogleAuthService(resources.db, config, service, options.googleFetcher ? { fetcher: options.googleFetcher } : {});
   const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
-  // Only the configured tile server is added, and only for images and tile requests: no script from any third party is ever allowed.
-  const tileOrigin = config.map ? new URL(config.map.tileUrl.replace(/\{[^}]+\}/g, '0')).origin : null;
-  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(tileOrigin ? [tileOrigin] : [])], connectSrc: ["'self'", ...(tileOrigin ? [tileOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  // Only the configured map style's origin is added (style, vector tiles, sprites and glyphs are fetched from it): no script from any third party is ever allowed.
+  const mapOrigin = config.map ? new URL(config.map.styleUrl).origin : null;
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(mapOrigin ? [mapOrigin] : [])], connectSrc: ["'self'", ...(mapOrigin ? [mapOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cors, { origin: config.corsOrigins ?? [config.allowedOrigin] });
   // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
   // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid
@@ -255,6 +256,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerDashboardRoutes(app, resources.db, authenticate);
   registerReportRoutes(app, resources.db, authenticate);
   registerExpenseRoutes(app, resources.db, authenticate);
+  registerPlacesRoutes(app, config);
   registerAccountRoutes(app, resources.db, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);

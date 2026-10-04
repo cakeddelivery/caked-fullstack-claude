@@ -1,9 +1,11 @@
+import { getObjectUrl } from './api.js';
+import { h, mount } from './dom.js';
 /**
  * Live Tracking map: MapLibre GL JS with raster tiles from the configured server (OpenStreetMap by default).
  * The library is served from /vendor (never a CDN) and only loaded when the Live Tracking page opens.
  */
-export type MapConfig = { tile_url: string; attribution: string; max_zoom: number };
-export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string };
+export type MapConfig = { style_url: string; attribution: string };
+export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string; name?: string; photo_file_id?: string | null };
 export type MapCenter = { name: string; latitude: number; longitude: number; radius_m: number } | null;
 export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recenter(): void; destroy(): void };
 
@@ -44,6 +46,18 @@ function circle(centre: { latitude: number; longitude: number }, radius: number)
   return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [points] } };
 }
 const EMPTY = { type: 'FeatureCollection', features: [] };
+const photoUrls = new Map<string, Promise<string | null>>();
+function photoOf(fileId: string): Promise<string | null> {
+  if (!photoUrls.has(fileId)) photoUrls.set(fileId, getObjectUrl('files/' + encodeURIComponent(fileId)).catch(() => null));
+  return photoUrls.get(fileId)!;
+}
+/** Driver photo in a round frame; initials when there is no selfie yet. */
+function pinPhoto(pin: MapPin): HTMLElement {
+  const initials = (pin.name ?? pin.title).split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
+  const frame = h('span', { class: 'ce-map-pin-photo', 'aria-hidden': 'true' }, initials);
+  if (pin.photo_file_id) void photoOf(pin.photo_file_id).then((url) => { if (url) mount(frame, h('img', { src: url, alt: '' })); });
+  return frame;
+}
 
 /** Returns null when the library or WebGL is unavailable, so the caller can fall back to the plain plot. */
 export async function createLiveMap(host: HTMLElement, config: MapConfig): Promise<LiveMap | null> {
@@ -53,7 +67,8 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig): Promi
   try {
     map = new lib.Map({
       container: host, center: [113.9, -0.8], zoom: 4, attributionControl: { compact: true }, cooperativeGestures: true,
-      style: { version: 8, sources: { tiles: { type: 'raster', tiles: [config.tile_url], tileSize: 256, maxzoom: config.max_zoom, attribution: config.attribution } }, layers: [{ id: 'tiles', type: 'raster', source: 'tiles' }] },
+      // The vector style is loaded from its own URL; the style carries the attribution shown on the map.
+      style: config.style_url,
     });
   } catch { return null; }
   map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
@@ -93,7 +108,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig): Promi
       }
       const element = marker.getElement();
       element.className = 'ce-map-pin ce-map-pin-' + pin.kind + (pin.stale ? ' is-stale' : '');
-      element.textContent = pin.text;
+      element.replaceChildren(pinPhoto(pin), h('span', { class: 'ce-map-pin-name' }, pin.name ?? pin.title), h('span', { class: 'ce-map-pin-queue' }, pin.text));
       element.setAttribute('aria-label', pin.title + '. ' + pin.detail);
       marker.setLngLat([pin.longitude, pin.latitude]);
       const card = document.createElement('div'); card.className = 'ce-map-popup';

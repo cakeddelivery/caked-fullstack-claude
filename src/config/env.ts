@@ -31,9 +31,11 @@ const envSchema = z.object({
   /** Only required when ANTHROPIC_API_KEY is an organization-level key not scoped to one workspace (Anthropic then
    * rejects every request with "not scoped to a workspace" unless this header is supplied). */
   ANTHROPIC_WORKSPACE_ID: z.string().min(3).optional(),
-  MAP_TILE_URL: z.string().url().default('https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
-  MAP_TILE_ATTRIBUTION: z.string().min(3).max(300).default('&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'),
-  MAP_TILE_MAX_ZOOM: z.coerce.number().int().min(1).max(22).default(19),
+  // Vector style for the Live Tracking map (MapLibre). OpenFreeMap is free and needs no key; its style carries its own attribution.
+  MAP_STYLE_URL: z.string().url().default('https://tiles.openfreemap.org/styles/liberty'),
+  MAP_ATTRIBUTION: z.string().min(3).max(300).default('OpenFreeMap, OpenMapTiles, OpenStreetMap contributors'),
+  // Self-hosted Photon (address suggestions). Unset = suggestions off, the address stays a plain text field.
+  PHOTON_URL: z.string().url().optional(),
   GOOGLE_CLIENT_ID: z.string().min(8).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(8).optional(),
   GOOGLE_REDIRECT_URI: z.string().url().optional(),
@@ -91,8 +93,10 @@ export interface Config {
   /** True behind a reverse proxy (Caddy) so rate limits and audit use the real client address. */
   trustProxy?: boolean;
   aiParserModel?: string;
-  /** Raster tile template for the Live Tracking map. Defaults to the public OpenStreetMap server; switch to a hosted tile service or your own tiles for heavy use. */
-  map?: { tileUrl: string; attribution: string; maxZoom: number };
+  /** Vector style URL for the Live Tracking map (OpenFreeMap by default). */
+  map?: { styleUrl: string; attribution: string };
+  /** Photon geocoder base URL for address suggestions; undefined means suggestions are off. */
+  photonUrl?: string;
   /** Set all three to enable "Sign in with Google" as a backup login path. Google can only sign in to an account already linked from Profil — it never creates one. */
   google?: { clientId: string; clientSecret: string; redirectUri: string };
   /** false = Google-only sign-in for Driver/Admin. Ignored (OTP stays available) while Google is not configured, so a server can never lock everyone out. Undefined counts as enabled (tests, hand-built configs). */
@@ -157,7 +161,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
     ...(value.ANTHROPIC_WORKSPACE_ID ? { aiWorkspaceId: value.ANTHROPIC_WORKSPACE_ID } : {}),
     aiParserModel: value.AI_PARSER_MODEL,
-    map: { tileUrl: value.MAP_TILE_URL, attribution: value.MAP_TILE_ATTRIBUTION, maxZoom: value.MAP_TILE_MAX_ZOOM },
+    map: { styleUrl: value.MAP_STYLE_URL, attribution: value.MAP_ATTRIBUTION },
+    ...(value.PHOTON_URL ? { photonUrl: value.PHOTON_URL } : {}),
     staffOtpLoginEnabled: value.STAFF_OTP_LOGIN_ENABLED === 'true',
     passwordLoginEnabled: value.PASSWORD_LOGIN_ENABLED === 'true',
     whatsappOtpEnabled: value.WHATSAPP_OTP_ENABLED === 'true',

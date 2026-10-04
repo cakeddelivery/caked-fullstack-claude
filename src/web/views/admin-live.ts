@@ -10,7 +10,7 @@ import { STATUS_LABEL } from './order-meta.js';
 type Location = { latitude: number; longitude: number; accuracy_m: number | null; recorded_at: string; age_seconds: number | null; stale: boolean };
 export type LiveDriver = {
   id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; bid_status: 'ON_BID' | 'BREAK'; operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null;
-  queue_position: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null;
+  queue_position: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null; avatar_file_id: string | null;
   order: { order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null } | null;
   location: Location | null;
 };
@@ -44,6 +44,7 @@ export function livePins(data: Live): MapPin[] {
   return data.drivers.filter((driver) => driver.location).map((driver) => ({
     id: driver.id, kind: driver.bid_status === 'BREAK' ? 'break' : driver.operational_state === 'ON_PROGRESS' ? 'progress' : 'stay',
     text: driver.queue_position ? String(driver.queue_position) : driver.bid_status === 'BREAK' ? 'B' : 'P', title: driver.full_name + ' (' + driver.driver_code + ')',
+    name: driver.full_name, photo_file_id: driver.avatar_file_id,
     detail: (driver.bid_status === 'BREAK' ? 'BREAK' : driver.operational_state === 'ON_PROGRESS' ? 'ON PROGRESS' : 'STAY') + ' · ' + ageText(driver.location),
     latitude: driver.location!.latitude, longitude: driver.location!.longitude, stale: driver.location!.stale, link: mapsLink(driver.location!),
   }));

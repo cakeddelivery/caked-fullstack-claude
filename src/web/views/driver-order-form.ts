@@ -3,12 +3,13 @@ import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
 import { h, mount } from '../ui/dom.js';
-import { compressImage } from '../ui/files.js';
+import { cameraField } from '../ui/camera-field.js';
 import { localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { enqueue } from '../ui/offline-queue.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { switchOnBid } from './driver-bid.js';
+import { addressSuggestions } from '../ui/address-suggest.js';
 import { itemSizeHint, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
 import { shareLinkRow } from './order-share.js';
 
@@ -152,7 +153,6 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
   function draw(form: FormData, extras: Extras): void {
     const idempotencyKey = crypto.randomUUID();
-    let paymentProof = '';
     let quoteTimer = 0;
     let quoteToken = 0;
     let itemCheck: ItemCheck | null = null;
@@ -176,7 +176,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const asButtons = (count: number) => count > 0 && count <= 6;
     const f = {
       customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120, capitalize: true }),
-      destination_address: field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }),
+      destination_address: addressSuggestions(field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true })),
       destination_region: field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, capitalize: true }),
       service_code: field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: asButtons(form.services.length), options: form.services.map((item) => ({ value: item.code, label: item.name })), value: form.services[0]?.code ?? '' }),
       tariff_type: field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' }),
@@ -237,17 +237,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const flags = h('div', { class: 'ce-switch-group ce-switch-grid' }, CHARGE_SWITCHES.filter((item) => active.has(item.code)).map((item) =>
       makeSwitch(item.code, item.flag, item.label, item.code === 'NIGHT' ? insideNight(form.night_window) : false)));
 
-    const proofNote = h('small', { class: 'ce-hint' }, 'Foto bukti transfer pelanggan (JPG/PNG).');
-    const proofPreview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau bukti transfer', hidden: true });
-    const proofInput = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'proof-input' });
-    const proofField = h('div', { class: 'ce-field', hidden: true }, h('label', { for: 'proof-input' }, 'Bukti transfer', h('span', { class: 'ce-required' }, ' *')), proofInput, proofPreview, proofNote);
-    proofInput.addEventListener('change', () => {
-      const file = proofInput.files?.[0];
-      paymentProof = ''; proofPreview.hidden = true;
-      if (!file) return;
-      void compressImage(file, 1280, 420_000).then((dataUrl) => { paymentProof = dataUrl; proofPreview.src = dataUrl; proofPreview.hidden = false; }, (error: unknown) => { proofInput.value = ''; toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'); });
-    });
-    f.payment_method.input.addEventListener('change', () => { proofField.hidden = f.payment_method.value() !== 'BANK_TRANSFER'; });
+    // Transfer proof: the driver may take it with the camera or pick it from the gallery (Owner decision, 4 Okt 2026).
+    const proofCamera = cameraField({ label: 'Bukti transfer', hint: 'Foto bukti transfer pelanggan (JPG/PNG). Ambil dari kamera atau pilih dari galeri.', allowGallery: true });
+    const proofField = proofCamera.root;
+    proofField.hidden = true;
+    f.payment_method.input.addEventListener('change', () => { proofField.hidden = f.payment_method.value() !== 'BANK_TRANSFER'; if (proofField.hidden) proofCamera.stop(); });
 
     const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
     const stats = { pembelian: h('div', { class: 'ce-stat' }), ongkir: h('div', { class: 'ce-stat' }), charge: h('div', { class: 'ce-stat' }), tagihan: h('div', { class: 'ce-stat ce-stat-tagihan' }) };
@@ -297,7 +291,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           scheduleQuote();
         },
       });
-      const address = field({ name: 'stop' + id + '.address', label: PICKUP_LABEL[familyNow()], required: true, multiline: true, maxlength: 500, capitalize: true });
+      const address = addressSuggestions(field({ name: 'stop' + id + '.address', label: PICKUP_LABEL[familyNow()], required: true, multiline: true, maxlength: 500, capitalize: true }));
       const region = field({ name: 'stop' + id + '.region', label: 'Region asal', maxlength: 120, capitalize: true });
       attachRegionCombobox(region, () => form.regions);
       const regionUpdate = regionStatus(region, 'Ketik atau pilih region asal pengambilan barang.');
@@ -365,7 +359,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     function drawQuote(quote: Quote | ApiError | null): void {
       const box = quoteDetails.lastElementChild as HTMLElement;
       if (!quote) {
-        statBlock(stats.pembelian, 'Pembelian', rupiah(purchaseTotal())); statBlock(stats.ongkir, 'Ongkir', rupiah(0)); statBlock(stats.charge, 'Charge', rupiah(0)); statBlock(stats.tagihan, 'Tagihan', rupiah(purchaseTotal()));
+        // Without a destination the server cannot quote delivery yet, but the item-size charge is already known locally.
+        const itemCharge = itemHint && !itemHint.error ? itemHint.charge : 0;
+        statBlock(stats.pembelian, 'Pembelian', rupiah(purchaseTotal())); statBlock(stats.ongkir, 'Ongkir', rupiah(0)); statBlock(stats.charge, 'Charge', rupiah(itemCharge)); statBlock(stats.tagihan, 'Tagihan', rupiah(purchaseTotal() + itemCharge));
         mount(box, h('small', { class: 'ce-hint' }, 'Isi region tujuan untuk melihat estimasi ongkir.'));
       } else if ('lines' in quote) {
         statBlock(stats.pembelian, 'Pembelian', rupiah(quote.product_subtotal ?? 0));
@@ -544,7 +540,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       for (const item of all) item.setError(null);
       summary.hidden = true;
       const missing = all.filter((item) => item.input.required && item.value() === '');
-      if (f.payment_method.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah bukti transfer terlebih dahulu.'; return; }
+      if (f.payment_method.value() === 'BANK_TRANSFER' && !proofCamera.value()) { summary.hidden = false; summary.textContent = 'Unggah bukti transfer terlebih dahulu.'; return; }
       if (missing.length) { for (const item of missing) item.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib.'; missing[0]!.input.focus(); return; }
       const family = familyNow();
       const namedStops = family === 'MARKETPLACE' ? stops.filter((stop) => stop.outlet.value() && !stop.resolvedOutletId) : [];
@@ -572,7 +568,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           pickup: stopPayload(first!), extra_pickups: rest.map(stopPayload), items: [],
           destination: { address: f.destination_address.value(), region_name: f.destination_region.value() },
           order_unit: f.order_unit.value() || 'Pcs', ...(f.item_description.value() && !f.item_description.root.hidden ? { item_description: f.item_description.value() } : {}), ...(f.notes.value() ? { notes: f.notes.value() } : {}),
-          payment_method: f.payment_method.value(), ...(f.payment_method.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
+          payment_method: f.payment_method.value(), ...(f.payment_method.value() === 'BANK_TRANSFER' ? { payment_proof: proofCamera.value() } : {}),
           ...(itemCheck && f.service_code.value() === 'ED_SEND' ? { item_check: itemCheck } : {}),
         };
         if (!navigator.onLine) {

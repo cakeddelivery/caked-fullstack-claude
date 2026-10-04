@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, notInArray, or, sq
 import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { areas, driverLocations, drivers, driverStatusEvents, geofenceConfigs, orders, outlets, products, users } from '../../db/schema.js';
+import { areas, driverDocuments, driverLocations, drivers, driverStatusEvents, geofenceConfigs, orders, outlets, products, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -69,6 +69,10 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const breaks = ids.length ? await db.select({ driverId: driverStatusEvents.driverId, since: sql<Date>`max(${driverStatusEvents.occurredAt})` }).from(driverStatusEvents)
         .where(and(inArray(driverStatusEvents.driverId, ids), eq(driverStatusEvents.toState, 'BREAK'))).groupBy(driverStatusEvents.driverId) : [];
       const breakSince = new Map(breaks.map((row) => [row.driverId, new Date(row.since)]));
+      // Selfie for each live driver's map pin (the same photo the Beranda and profile show).
+      const selfies = ids.length ? await db.select({ driverId: driverDocuments.driverId, fileId: driverDocuments.fileAssetId }).from(driverDocuments)
+        .where(and(inArray(driverDocuments.driverId, ids), eq(driverDocuments.docType, 'SELFIE'))) : [];
+      const selfieOf = new Map(selfies.map((row) => [row.driverId, row.fileId]));
 
       // FIFO: the driver who has waited longest is first. Drivers without a timestamp (should not happen after the migration) go last, by code.
       const waiting = rows.filter((row) => row.state === 'STAY').sort((a, b) => (a.staySince?.getTime() ?? Infinity) - (b.staySince?.getTime() ?? Infinity) || a.code.localeCompare(b.code));
@@ -80,7 +84,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
         const order = orderOf.get(row.id);
         const age = row.recordedAt ? Math.max(0, Math.round((now.getTime() - row.recordedAt.getTime()) / 1000)) : null;
         return {
-          id: row.id, driver_code: row.code, full_name: row.name, whatsapp_number: row.whatsapp, area_id: row.areaId, area_name: row.areaName,
+          id: row.id, driver_code: row.code, full_name: row.name, whatsapp_number: row.whatsapp, area_id: row.areaId, area_name: row.areaName, avatar_file_id: selfieOf.get(row.id) ?? null,
           bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, low_balance: row.balance <= LOW_BALANCE_BLOCK, stay_since: row.state === 'STAY' ? row.staySince : null,
           stay_minutes: row.state === 'STAY' && row.staySince ? minutesSince(row.staySince, now) : null,
           break_since: row.bid === 'BREAK' ? breakSince.get(row.id) ?? null : null, break_minutes: row.bid === 'BREAK' && breakSince.get(row.id) ? minutesSince(breakSince.get(row.id)!, now) : null,
@@ -99,7 +103,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const [fence] = areaId ? await db.select().from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt))) : [];
       return {
         generated_at: now, refresh_seconds: 30, stale_after_seconds: STALE_AFTER_SECONDS, areas: areaList,
-        map: config?.map ? { tile_url: config.map.tileUrl, attribution: config.map.attribution, max_zoom: config.map.maxZoom } : null,
+        map: config?.map ? { style_url: config.map.styleUrl, attribution: config.map.attribution } : null,
         center: fence ? { name: fence.name, latitude: Number(fence.latitude), longitude: Number(fence.longitude), radius_m: fence.radiusM } : null,
         counts: {
           on_bid: view.filter((row) => row.bid_status === 'ON_BID').length, stay: view.filter((row) => row.operational_state === 'STAY').length, on_progress: view.filter((row) => row.operational_state === 'ON_PROGRESS').length,

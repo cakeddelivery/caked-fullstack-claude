@@ -1,6 +1,6 @@
 import { button, field, openDialog, toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { compressImage, frameToDataUrl } from '../ui/files.js';
+import { frameToDataUrl } from '../ui/files.js';
 import { rupiah } from '../ui/format.js';
 
 export type SizeClass = 'KECIL' | 'SEDANG' | 'BESAR';
@@ -44,8 +44,6 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   const capture = button('Ambil foto barang', { icon: 'camera', variant: 'primary', full: true });
   const retake = button('Foto ulang', { icon: 'refresh', full: true });
   retake.hidden = true;
-  // Camera only (no gallery upload): where the browser refuses the live camera, `capture` opens the phone camera directly.
-  const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', capture: 'environment', hidden: true });
 
   const sizeButtons = SIZE_CLASSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'data-value': item.value, 'aria-pressed': 'false', onClick: () => { sizeClass = item.value; paintSize(); refresh(); } }, item.label));
   const sizeHint = h('small', { class: 'ce-hint' }, 'Pilih ukuran barang dibanding motor Anda.');
@@ -84,30 +82,24 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       video.srcObject = stream; video.hidden = false;
     } catch {
-      cameraNote.textContent = 'Kamera tidak dapat dibuka langsung. Ketuk tombol untuk membuka kamera perangkat.';
-      if (capture.lastChild) capture.lastChild.textContent = 'Buka kamera perangkat';
-      capture.dataset.fallback = 'true';
+      // Camera only: no gallery or device file picker. The owner must allow the camera, then retry.
+      cameraNote.textContent = 'Kamera tidak bisa dibuka. Izinkan akses kamera untuk situs ini di browser, lalu ketuk Ambil foto barang lagi.';
     }
   }
   capture.addEventListener('click', () => {
-    if (capture.dataset.fallback === 'true') { picker.click(); return; }
+    if (!stream) { void startCamera(); return; }
     if (!video.videoWidth) { toast('Kamera belum siap. Tunggu sebentar.', 'info'); return; }
     showPhoto(frameToDataUrl(video)); stop();
   });
-  picker.addEventListener('change', () => {
-    const file = picker.files?.[0];
-    if (!file) return;
-    void compressImage(file, 1280, 420_000).then(showPhoto, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'));
-  });
   retake.addEventListener('click', () => {
     photo = ''; preview.hidden = true; retake.hidden = true; capture.hidden = false; refresh();
-    if (capture.dataset.fallback !== 'true') void startCamera();
+    void startCamera();
   });
 
   const dialog = openDialog({
     title: 'Validasi Barang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo) && !options.initial,
     body: [
-      h('div', { class: 'ce-camera-frame' }, video, preview), cameraNote, capture, retake, picker,
+      h('div', { class: 'ce-camera-frame' }, video, preview), cameraNote, capture, retake,
       h('div', { class: 'ce-field' }, h('label', null, 'Ukuran dibanding motor', h('span', { class: 'ce-required' }, ' *')), h('div', { class: 'ce-tabs', role: 'group' }, sizeButtons), sizeHint),
       h('div', { class: 'ce-three' }, length.root, width.root, height.root),
       weight.root, result,

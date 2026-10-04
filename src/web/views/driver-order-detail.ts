@@ -1,8 +1,9 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post } from '../ui/api.js';
+import { cameraField } from '../ui/camera-field.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { authImage, compressImage } from '../ui/files.js';
+import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
@@ -103,27 +104,53 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   /** Only PICKED_UP (non-RIDE) and COMPLETED show a dialog, and it now holds nothing but the evidence photo — no notes field, per Owner request. */
   function openProgress(order: Detail, next: string): void {
     const photoLabel = next === 'COMPLETED' ? 'Foto serah terima (opsional)' : pickupPhotoLabel(order.service_family);
-    let photo = '';
-    const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'evidence-input' });
-    const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau foto', hidden: true });
-    picker.addEventListener('change', () => {
-      const file = picker.files?.[0]; photo = ''; preview.hidden = true;
-      if (!file) return;
-      void compressImage(file, 1280, 420_000).then((dataUrl) => { photo = dataUrl; preview.src = dataUrl; preview.hidden = false; }, (error: unknown) => { picker.value = ''; toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'); });
-    });
+    // Nota and serah terima photos are taken live with the camera only (Owner decision, 4 Okt 2026): no gallery file.
+    const evidence = cameraField({ label: photoLabel, hint: 'Ambil foto langsung dari kamera. Foto dari galeri tidak diterima.' });
     const confirm = button(nextActionLabel(next, order.service_family), { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
-      title: nextActionLabel(next, order.service_family), variant: 'sheet',
+      title: nextActionLabel(next, order.service_family), variant: 'sheet', onClose: evidence.stop,
       body: [
         h('p', { class: 'ce-muted' }, next === 'COMPLETED' ? 'Pastikan pesanan sudah diterima pelanggan dan pembayaran sudah sesuai.' : 'Progress diubah manual oleh Anda. GPS hanya menjadi data pendukung.'),
-        h('div', { class: 'ce-field' }, h('label', { for: 'evidence-input' }, photoLabel), picker, preview),
+        evidence.root,
       ],
       footer: confirm,
     });
     confirm.addEventListener('click', () => {
       void withBusy(confirm, async () => {
-        await submitProgress(order, next, photo);
+        await submitProgress(order, next, evidence.value());
         dialog.close();
+      });
+    });
+  }
+
+  function canChangePayment(order: Detail): boolean {
+    return !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status) && order.payment_status !== 'VERIFIED';
+  }
+
+  /** Driver switches cash to transfer (or back) with its proof. Finance still verifies the transfer (Owner, 4 Okt 2026). */
+  function openPaymentDialog(order: Detail): void {
+    const method = field({ name: 'payment_method', label: 'Metode pembayaran', options: [{ value: 'CASH_COD', label: 'Tunai saat diantar' }, { value: 'BANK_TRANSFER', label: 'Transfer' }] });
+    method.input.value = order.payment_method === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : 'CASH_COD';
+    const proof = cameraField({ label: 'Bukti transfer', hint: 'Foto bukti transfer pelanggan. Ambil dari kamera atau pilih dari galeri.', allowGallery: true });
+    const syncProof = (): void => { proof.root.hidden = method.value() !== 'BANK_TRANSFER'; if (proof.root.hidden) proof.stop(); };
+    method.input.addEventListener('change', syncProof);
+    syncProof();
+    const save = button('Simpan pembayaran', { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({
+      title: 'Ubah pembayaran', variant: 'sheet', onClose: proof.stop,
+      body: [h('p', { class: 'ce-muted' }, 'Perubahan dicatat. Admin Keuangan tetap memverifikasi transfer sebelum pembayaran dianggap lunas.'), method.root, proof.root],
+      footer: save,
+    });
+    save.addEventListener('click', () => {
+      const value = method.value();
+      const photo = proof.value();
+      if (value === 'BANK_TRANSFER' && !photo) { toast('Unggah bukti transfer terlebih dahulu.', 'error'); return; }
+      void withBusy(save, async () => {
+        await post('driver/orders/' + order.id + '/payment', { payment_method: value, ...(value === 'BANK_TRANSFER' ? { payment_proof: photo } : {}) }, { idempotent: true });
+        proof.stop();
+        dialog.close();
+        toast('Metode pembayaran diperbarui.', 'success');
+        await load();
       });
     });
   }
@@ -165,7 +192,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const suggestions = terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
       button('Minta Share Location', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
     mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
-      h('div', { class: 'ce-chat-head' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
+      h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'chevron', label: 'Kembali', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
         h('div', { class: 'ce-chat-head-info' }, h('strong', null, order.customer_name)),
         h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan pelanggan' },
           h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })))),
@@ -274,9 +301,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       card('Pembayaran', [
         keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),
         order.payment?.proof_file_id ? authImage(order.payment.proof_file_id, 'Bukti transfer') : null,
+        canChangePayment(order) ? button('Ubah pembayaran', { variant: 'secondary', full: true, onClick: () => openPaymentDialog(order) }) : null,
       ]),
       card('Link invoice pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan membuka invoice dan progress lewat link ini tanpa login.'),
-        h('div', { class: 'ce-actions' }, copyBtn, waBtn, order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'download', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null)]),
+        h('div', { class: 'ce-actions-row' }, copyBtn, waBtn),
+        order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'download', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null]),
+      order.status === 'COMPLETED' ? button('Kembali ke Beranda', { variant: 'primary', full: true, onClick: () => navigate('/beranda') }) : null,
       actionBar));
   }
 }

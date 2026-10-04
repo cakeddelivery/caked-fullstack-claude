@@ -1,0 +1,80 @@
+import { button, toast } from './components.js';
+import { h } from './dom.js';
+import { compressImage, frameToDataUrl } from './files.js';
+
+export type CameraField = {
+  root: HTMLElement;
+  /** The compressed photo as a data URL, or '' when none was taken yet. */
+  value: () => string;
+  /** Turns the camera off. Call when the form or dialog that holds the field closes. */
+  stop: () => void;
+};
+
+/**
+ * Photo capture that opens the device camera live and takes the picture inside the app.
+ * `allowGallery` adds a "Pilih dari galeri" option; nota and serah terima photos leave it off so only a fresh photo counts.
+ * If the browser refuses the camera, the field says so and (without the gallery option) offers nothing else, rather than a file picker.
+ */
+export function cameraField(options: { label: string; hint: string; allowGallery?: boolean }): CameraField {
+  let photo = '';
+  let stream: MediaStream | null = null;
+
+  const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
+  const preview = h('img', { class: 'ce-camera', alt: 'Pratinjau ' + options.label, hidden: true });
+  const note = h('small', { class: 'ce-hint', role: 'status' }, options.hint);
+  const frame = h('div', { class: 'ce-camera-frame' }, video, preview);
+
+  const stop = (): void => { stream?.getTracks().forEach((track) => track.stop()); stream = null; };
+  const showPhoto = (dataUrl: string): void => {
+    photo = dataUrl; preview.src = dataUrl; preview.hidden = false; video.hidden = true;
+    open.hidden = true; take.hidden = true; retake.hidden = false;
+    if (gallery) gallery.hidden = true;
+    stop();
+  };
+
+  async function startCamera(): Promise<void> {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      video.srcObject = stream; video.hidden = false;
+      open.hidden = true; take.hidden = false;
+      note.textContent = options.hint;
+    } catch {
+      note.textContent = 'Kamera tidak bisa dibuka. Izinkan akses kamera untuk situs ini di browser, lalu coba lagi.' + (options.allowGallery ? ' Anda juga bisa memilih foto dari galeri.' : '');
+      open.hidden = false;
+    }
+  }
+
+  const open = button('Buka kamera', { icon: 'camera', variant: 'secondary', full: true, onClick: () => { void startCamera(); } });
+  const take = button('Ambil foto', { icon: 'camera', variant: 'primary', full: true, onClick: () => {
+    if (!video.videoWidth) { toast('Kamera belum siap. Tunggu sebentar.', 'info'); return; }
+    showPhoto(frameToDataUrl(video));
+  } });
+  const retake = button('Ulangi foto', { icon: 'refresh', variant: 'ghost', full: true, onClick: () => {
+    photo = ''; preview.hidden = true; retake.hidden = true;
+    if (gallery) gallery.hidden = false;
+    void startCamera();
+  } });
+  take.hidden = true; retake.hidden = true;
+
+  let gallery: HTMLButtonElement | null = null;
+  const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: true });
+  if (options.allowGallery) {
+    gallery = button('Pilih dari galeri', { icon: 'upload', variant: 'ghost', full: true, onClick: () => picker.click() });
+    picker.addEventListener('change', () => {
+      const file = picker.files?.[0];
+      if (!file) return;
+      stop();
+      void compressImage(file, 1280, 420_000).then(showPhoto, (error: unknown) => {
+        picker.value = '';
+        toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error');
+      });
+    });
+  }
+
+  const root = h('div', { class: 'ce-field' },
+    h('label', null, options.label),
+    frame, note,
+    h('div', { class: 'ce-actions-row' }, open, take, retake, gallery),
+    picker);
+  return { root, value: () => photo, stop };
+}

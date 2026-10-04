@@ -6,6 +6,7 @@ import { icon } from './ui/icons.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushPermission } from './ui/push.js';
 import { chatBubble, type ChatMessage } from './views/chat-ui.js';
+import { itemCheckCard, type ItemCheckView } from './views/order-extras.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
 
 type Line = { kind: string; label: string; amount: number };
@@ -14,6 +15,8 @@ type View = {
   pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null; scheduled_pickup_at: string | null;
   driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
+  item_check: (ItemCheckView & { photo_url: string }) | null;
+  nota_url: string | null;
   events: { status: string | null; occurred_at: string }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
   rating: { can_rate: boolean; score: number | null };
@@ -100,7 +103,7 @@ function chatHeader(view: View, onBack: () => void): HTMLElement {
   const driver = view.driver;
   const initials = driver ? driver.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('') : 'D';
   return h('div', { class: 'ce-chat-head' },
-    button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: onBack }),
+    button('', { variant: 'ghost', icon: 'chevron', label: 'Kembali', onClick: onBack }),
     driverAvatar(driver?.photo_url ?? null, initials, 'ce-chat-head-avatar'),
     h('div', { class: 'ce-chat-head-info' }, h('strong', null, driver?.name ?? 'Driver'), h('small', null, [driver?.vehicle, driver?.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
     driver ? h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan driver' },
@@ -116,6 +119,15 @@ function invoiceTable(lines: Line[], total: number): HTMLElement {
     h('div', { class: 'ce-invoice-total-box' }, h('span', null, 'Total Tagihan'), h('strong', null, rupiah(total))));
 }
 
+/** Lihat Nota: the driver's pickup photo in a popup, so the customer never leaves the invoice. */
+function openNota(url: string): void {
+  const dialog = openDialog({
+    title: 'Nota', variant: 'modal',
+    body: [h('img', { class: 'ce-photo-preview', src: url, alt: 'Foto nota pengambilan', loading: 'lazy' })],
+    footer: button('Tutup', { variant: 'ghost', onClick: () => dialog.close() }),
+  });
+}
+
 function timeline(view: View): HTMLElement {
   const reached = new Map(view.events.filter((event) => event.status).map((event) => [event.status!, event]));
   const current = STEPS.indexOf(view.status as (typeof STEPS)[number]);
@@ -124,7 +136,8 @@ function timeline(view: View): HTMLElement {
     const state = view.status === 'CANCELLED' ? (event ? 'done' : 'idle') : index < current || view.status === 'COMPLETED' ? 'done' : index === current ? 'current' : 'idle';
     return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
       h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-      h('div', null, h('strong', null, STATUS_LABEL[step] ?? step), event ? h('small', null, dateTime(event.occurred_at)) : null));
+      h('div', null, h('strong', null, STATUS_LABEL[step] ?? step), event ? h('small', null, dateTime(event.occurred_at)) : null,
+        step === 'PICKED_UP' && view.nota_url ? button('Lihat Nota', { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openNota(view.nota_url!) }) : null));
   }));
 }
 
@@ -357,6 +370,7 @@ function render(view: View): void {
       invoiceTable(invoice.lines, invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
       view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: api('/payment-proof'), target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
+      view.item_check ? itemCheckCard(view.item_check) : null,
       view.status === 'COMPLETED' ? button('Unduh invoice (JPG)', { icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     ], { collapsible: true, open: true }) : null,
     transferCard(view),

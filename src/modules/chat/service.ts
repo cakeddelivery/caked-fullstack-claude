@@ -44,7 +44,7 @@ export function createChatService(db: Database, config: Config) {
       const url = token ? config.allowedOrigin.replace(/\/+$/, '') + '/portal/' + token : null;
       await notify(db, { type: 'ORDER', id: order.id, phone: order.customerWhatsappSnapshot }, {
         kind: 'CHAT_MESSAGE', dedupeKey,
-        whatsappBody: 'Halo ' + order.customerNameSnapshot + ', ada pesan baru dari driver untuk pesanan ' + order.orderCode + '. Buka link invoice Anda untuk membalas.',
+        whatsappBody: 'Halo ' + order.customerNameSnapshot + ', ada pesan baru dari driver untuk pesanan ' + order.orderCode + '. Buka link invoice Anda untuk membalas' + (url ? ': ' + url : '.'),
         pushTitle: 'Pesan Baru', pushBody: 'Ada pesan baru dari driver untuk pesanan ' + order.orderCode + '.', pushUrl: url,
         entityType: 'order', entityId: order.id, ttlHours: 24,
       });

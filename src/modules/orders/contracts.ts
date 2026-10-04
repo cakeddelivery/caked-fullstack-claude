@@ -60,6 +60,14 @@ export const orderSchema = z
 export type OrderRequest = z.infer<typeof orderSchema>;
 
 export const PROGRESS_TYPES = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'] as const;
+/** Driver changes how the customer pays after the order exists: cash at the door, or transfer with its proof (Owner, 4 Okt 2026). */
+export const paymentChangeSchema = z
+  .object({ payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional() })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
+  });
+
 export const progressSchema = z
   .object({
     progress_type: z.enum(PROGRESS_TYPES),

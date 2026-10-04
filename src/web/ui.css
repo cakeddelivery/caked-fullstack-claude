@@ -951,7 +951,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-camera-frame { position: relative; }
 .ce-camera-frame > .ce-camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 /* Fixed height, not aspect-ratio: a ratio-only box gave the grid row no height, so the photo spilled over the controls below. */
-.ce-camera-frame-portrait { width: calc(62vh * 9 / 16); max-width: 100%; height: 62vh; justify-self: center; }
+.ce-camera-frame-portrait { width: calc(46vh * 9 / 16); max-width: 100%; height: 46vh; justify-self: center; }
 
 /* Profile header: name on the left, rating at the far right of the same row. */
 .ce-profile-head { display: flex; align-items: center; gap: var(--space-3); }
@@ -979,3 +979,19 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 /* "+" button: centred by an explicit offset, not by the grid's automatic position (which differs between browsers). */
 .ce-fab { left: 50%; transform: translateX(-50%); padding: 0; margin: 0; }
+
+/* Chat header back: an icon only, the arrow pointing out of the chat. */
+.ce-chat-head > .ce-btn { padding: 0; width: 40px; min-width: 40px; }
+.ce-chat-head > .ce-btn .ce-icon { transform: rotate(90deg); }
+/* Quantity/price stepper: one compact box, the buttons flush with the price, the price fully visible. */
+.ce-stepper { gap: 0; border: 1px solid var(--border-default); border-radius: var(--radius-control); overflow: hidden; background: var(--surface-card); }
+.ce-stepper input { flex: 1 1 0; min-width: 0; border: 0; border-radius: 0; }
+.ce-stepper button { width: 40px; height: 40px; min-height: 40px; border: 0; border-radius: 0; background: var(--surface-section); }
+
+/* Live map pin: photo, driver name and queue number in one tag. */
+.ce-map-pin { display: flex; align-items: center; gap: 6px; max-width: 220px; padding: 3px 8px 3px 3px; border-radius: 999px; background: var(--surface-card); box-shadow: var(--shadow-overlay); font-size: 12px; font-weight: 700; color: var(--text-primary); cursor: pointer; }
+.ce-map-pin-photo { display: grid; place-items: center; flex: none; width: 30px; height: 30px; overflow: hidden; border-radius: 50%; background: var(--brand-primary); color: var(--brand-on-primary); font-size: 11px; }
+.ce-map-pin-photo img { width: 100%; height: 100%; object-fit: cover; }
+.ce-map-pin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-map-pin-queue { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--brand-accent); color: var(--text-inverse); text-align: center; }
+.ce-map-pin.is-stale { opacity: .55; }

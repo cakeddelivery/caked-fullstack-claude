@@ -666,6 +666,28 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
 
     // ---- Progress -----------------------------------------------------------------------------------
+    /** Driver switches the customer's payment between cash and transfer, attaching the transfer proof when needed. Finance still verifies transfers. */
+    async changePayment(principal: Principal, orderId: string, input: { payment_method: 'CASH_COD' | 'BANK_TRANSFER'; payment_proof?: string | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      if (input.payment_proof) decodeImageDataUrl(input.payment_proof, 'payment_proof');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pembayaran tidak dapat diubah setelah order selesai atau dibatalkan.', { current_status: order.status });
+        if (order.paymentStatus === 'VERIFIED') throw new AppError(422, 'PAYMENT_ALREADY_VERIFIED', 'Pembayaran sudah diverifikasi dan tidak dapat diubah.');
+        const now = new Date();
+        const isTransfer = input.payment_method === 'BANK_TRANSFER';
+        const [existing] = await tx.select({ id: payments.id, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id));
+        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order.id, actor.user.id) : null;
+        const paymentStatus = isTransfer ? 'SUBMITTED' : 'PENDING';
+        const values = { method: input.payment_method, status: paymentStatus, proofAssetId: proof ?? existing?.proofAssetId ?? null, claimStatus: isTransfer ? 'NOT_CLAIMED' : 'NOT_APPLICABLE', updatedAt: now };
+        if (existing) await tx.update(payments).set(values).where(eq(payments.id, existing.id));
+        else await tx.insert(payments).values({ orderId: order.id, amount: order.totalAmount, ...values });
+        await tx.update(orders).set({ paymentMethod: input.payment_method, paymentStatus, updatedAt: now }).where(eq(orders.id, order.id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.payment_changed', entityType: 'order', entityId: order.id, before: { payment_method: order.paymentMethod, payment_status: order.paymentStatus }, after: { payment_method: input.payment_method, payment_status: paymentStatus, proof_attached: Boolean(proof) } });
+        return { order_id: order.id, payment_method: input.payment_method, payment_status: paymentStatus };
+      });
+    },
+
     async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       if (input.evidence_photo) decodeImageDataUrl(input.evidence_photo, 'evidence_photo');

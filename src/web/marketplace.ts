@@ -6,6 +6,7 @@ import { compressImage } from './ui/files.js';
 import { rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
 import { companyUrl } from './ui/portal.js';
+import { addressSuggestions } from './ui/address-suggest.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number } };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
@@ -322,7 +323,7 @@ async function showCheckout(): Promise<void> {
   const needsIdentity = !credentials.token;
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
-  const address = field({ name: 'address', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true });
+  const address = addressSuggestions(field({ name: 'address', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }));
   // A plain <select> would dump thousands of desa/kelurahan into one dropdown — unusable on a phone, so it is a
   // text field with a Desa/Kelurahan combobox that filters from the first letter and lists LAMKOT regions first.
   const region = field({ name: 'region', label: 'Wilayah', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true });
@@ -399,8 +400,8 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
   const needsIdentity = !credentials.token;
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
-  const pickupAddress = field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat pengirim / jemput barang' : 'Alamat jemput', required: true, multiline: true, maxlength: 500, capitalize: true });
-  const destAddress = field({ name: 'dest_address', label: kind === 'SEND' ? 'Alamat penerima' : 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true });
+  const pickupAddress = addressSuggestions(field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat pengirim / jemput barang' : 'Alamat jemput', required: true, multiline: true, maxlength: 500, capitalize: true }));
+  const destAddress = addressSuggestions(field({ name: 'dest_address', label: kind === 'SEND' ? 'Alamat penerima' : 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
   const region = field({ name: 'region', label: 'Wilayah tujuan', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true, hint: 'Ongkir dihitung dari wilayah tujuan.' });
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
