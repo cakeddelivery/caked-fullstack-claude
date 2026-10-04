@@ -79,22 +79,30 @@ export function createPortalService(db: Database, config: Config, storage: FileS
 
     async view(token: string) {
       const order = await resolve(token);
-      const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
-      const lines = invoice ? await db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
-      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
-      const [payment] = await db.select({ status: payments.status, method: payments.method, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id));
-      // Owner decision, 25 Sep 2026 (AGENTS.md §6.6/§8.4): the assigned driver's own WhatsApp number is shown on
-      // this customer's own order invoice, as the one exception to the usual "never expose Driver phone number"
-      // rule — never any other driver's number, and this page is per-order so it can only ever be this driver's.
-      const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName, whatsapp: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
-      const [vehicle] = order.assignedDriverId ? await db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : [];
-      const [rated] = await db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER')));
-      const [merchant] = order.merchantBranchId
-        ? await db.select({ id: merchants.id, name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId))
-        : [];
-      const [merchantRated] = merchant ? await db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'MERCHANT'))) : [];
-      const reward = await customerRewardSummary(db, order.customerId);
-      const [unread] = await db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt)));
+      // Independent reads, run together instead of one after another — this page is on the customer's critical
+      // path (opened straight from a WhatsApp link) and had ~10 round trips chained sequentially.
+      const [[invoice], events, [payment], [driver], [vehicle], [rated], [merchant], reward, [unread]] = await Promise.all([
+        db.select().from(invoices).where(eq(invoices.orderId, order.id)),
+        db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt),
+        db.select({ status: payments.status, method: payments.method, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id)),
+        // Owner decision, 25 Sep 2026 (AGENTS.md §6.6/§8.4): the assigned driver's own WhatsApp number is shown on
+        // this customer's own order invoice, as the one exception to the usual "never expose Driver phone number"
+        // rule — never any other driver's number, and this page is per-order so it can only ever be this driver's.
+        order.assignedDriverId ? db.select({ name: users.displayName, whatsapp: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : Promise.resolve([]),
+        order.assignedDriverId ? db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : Promise.resolve([]),
+        db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER'))),
+        order.merchantBranchId
+          ? db.select({ id: merchants.id, name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId))
+          : Promise.resolve([]),
+        customerRewardSummary(db, order.customerId),
+        db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt))),
+      ]);
+      // These two depend on results above (invoice's id, merchant's existence), so they run in a second,
+      // still-parallel wave rather than appended one-by-one.
+      const [lines, [merchantRated]] = await Promise.all([
+        invoice ? db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : Promise.resolve([]),
+        merchant ? db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'MERCHANT'))) : Promise.resolve([]),
+      ]);
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
       const destination = order.destinationSnapshot as { address: string; region_name: string | null };
       return {

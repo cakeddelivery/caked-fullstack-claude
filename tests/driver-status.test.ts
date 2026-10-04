@@ -6,6 +6,7 @@ import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { driverStatusEvents, geofenceConfigs } from '../src/db/schema.js';
+import { applyBidStatus } from '../src/modules/drivers/operations.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -73,6 +74,24 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
     const events = await resources.db.select().from(driverStatusEvents).where(eq(driverStatusEvents.driverId, driver.driverId));
     expect(events.map((row) => row.fromState + '>' + row.toState)).toEqual(['OFF_BID>ON_BID', 'ON_BID>BREAK', 'BREAK>ON_BID', 'ON_BID>OFF_BID']);
     expect(events.every((row) => row.source === 'DRIVER')).toBe(true);
+  });
+
+  // Owner decision, 4 Okt 2026: once a Driver OFF BIDs (ends their shift), they cannot ON BID again that same day —
+  // only the Driver's own self-service toggle is capped; an Admin-driven change is unaffected (checked via a direct
+  // ADMIN-sourced call, since there is no Admin "force ON BID" endpoint yet to exercise through the API).
+  it('refuses a second ON BID the same day once the Driver has gone OFF BID, but not for a non-Driver source', async () => {
+    const driver = await createDriver(resources.db, openArea);
+    await attend(driver.token, { type: 'CHECK_IN' });
+    await status(driver.token, 'ON_BID');
+    await status(driver.token, 'OFF_BID');
+    const again = await status(driver.token, 'ON_BID');
+    expect(again.statusCode).toBe(422);
+    expect(again.json().error.code).toBe('ON_BID_ONCE_PER_DAY');
+
+    await resources.db.transaction(async (tx) => {
+      const result = await applyBidStatus(tx, driver.driverId, 'ON_BID', { source: 'ADMIN', actorId: null, requestId: 'test-admin-override' });
+      expect(result.changed).toBe(true);
+    });
   });
 
   it('ends the shift on check-out and rejects a check-out that has no check-in', async () => {

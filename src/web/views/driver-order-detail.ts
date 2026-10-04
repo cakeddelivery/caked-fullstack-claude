@@ -273,7 +273,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         order.payment?.proof_file_id ? authImage(order.payment.proof_file_id, 'Bukti transfer') : null,
       ]),
       card('Link invoice pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan membuka invoice dan progress lewat link ini tanpa login.'),
-        h('div', { class: 'ce-actions' }, copyBtn, waBtn, order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'upload', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null)]),
+        h('div', { class: 'ce-actions' }, copyBtn, waBtn, order.status === 'COMPLETED' && order.invoice ? button('Unduh Invoice', { icon: 'download', onClick: (_event, target) => { void withBusy(target, () => downloadInvoice(order)); } }) : null)]),
       actionBar));
   }
 }

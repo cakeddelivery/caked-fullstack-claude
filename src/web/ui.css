@@ -375,7 +375,10 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-star.is-on { color: var(--brand-accent); }
 .ce-star:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
 .ce-review { width: 100%; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); font: inherit; resize: vertical; }
-.ce-chat-list { max-height: 320px; overflow-y: auto; }
+/* align-content: start — CSS grid's default stretches rows into any leftover space in the container (visible once
+   .ce-chat-list-full below sets a min-height), which swells individual bubbles instead of leaving empty space after
+   the last one. */
+.ce-chat-list { max-height: 320px; align-content: start; overflow-y: auto; }
 .ce-chat-bubble { display: grid; gap: 2px; max-width: 80%; min-width: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); }
 .ce-chat-bubble p { margin: 0; overflow-wrap: anywhere; }
 .ce-chat-bubble small { color: var(--text-tertiary); }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, driverAttendance, driverDocuments, driverLocations, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
@@ -25,11 +25,20 @@ export const operationalState = (bid: BidStatus, activeOrders: number): 'STAY' |
   bid === 'OFF_BID' ? null : bid === 'BREAK' ? 'BREAK' : activeOrders > 0 ? 'ON_PROGRESS' : 'STAY';
 
 /** Extension point: settlement and balance rules (M6) add their own blocks here. */
-export async function assertCanGoOnBid(tx: Transaction | Database, driver: DriverRow, today: string): Promise<void> {
+export async function assertCanGoOnBid(tx: Transaction | Database, driver: DriverRow, today: string, source: Source): Promise<void> {
   if (driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'ON BID hanya tersedia untuk akun driver yang aktif dan terverifikasi.');
   const [checkIn] = await tx.select({ id: driverAttendance.id }).from(driverAttendance)
     .where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today), eq(driverAttendance.attendanceType, 'CHECK_IN')));
   if (!checkIn) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk hari ini diperlukan sebelum ON BID.');
+  // Owner decision, 4 Okt 2026: sekali Driver OFF BID (mengakhiri shift), dia sendiri tidak bisa ON BID lagi hari
+  // itu — mencegah shift berulang dalam satu hari. Hanya membatasi inisiatif Driver sendiri; Admin tetap bisa
+  // mengaktifkan kembali seorang driver secara manual bila diperlukan.
+  if (source === 'DRIVER') {
+    const since = new Date(Date.now() - 36 * 60 * 60 * 1000);
+    const offToday = await tx.select({ at: driverStatusEvents.occurredAt }).from(driverStatusEvents)
+      .where(and(eq(driverStatusEvents.driverId, driver.id), eq(driverStatusEvents.toState, 'OFF_BID'), gte(driverStatusEvents.occurredAt, since)));
+    if (offToday.some((row) => businessDate(row.at) === today)) throw new AppError(422, 'ON_BID_ONCE_PER_DAY', 'Anda sudah OFF BID hari ini. ON BID hanya bisa sekali per hari; coba lagi besok.');
+  }
   await assertBalanceAllowsWork(tx, driver.id);
 }
 
@@ -40,7 +49,7 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
   const from = driver.bidStatus as BidStatus;
   if (from === to) return { driver, changed: false as const };
   if (!TRANSITIONS[from].includes(to)) throw new AppError(422, 'DRIVER_INVALID_STATE', 'Status ' + from + ' tidak dapat langsung menjadi ' + to + '.', { current_status: from, allowed: TRANSITIONS[from] });
-  if (to === 'ON_BID') await assertCanGoOnBid(tx, driver, businessDate());
+  if (to === 'ON_BID') await assertCanGoOnBid(tx, driver, businessDate(), context.source);
   const now = new Date();
   const state = operationalState(to, driver.currentActiveOrderCount);
   // The FIFO queue starts the moment a driver becomes STAY and keeps its place while STAY.

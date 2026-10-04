@@ -179,6 +179,31 @@ function notificationCard(view: View): HTMLElement | null {
   return card('Notifikasi', [status, enableBtn], { collapsible: true, open: true });
 }
 
+const NOTIFY_PROMPT_KEY = 'ce_portal_notify_prompted';
+
+/** Owner decision, 4 Okt 2026: explain the benefit in our own dialog before the browser's native permission
+ * prompt, instead of leaving it as an easy-to-miss card — customers were landing on "denied" without ever
+ * having seen why it matters. Shown once per browser (not once per order: the browser's permission is
+ * origin-wide, so asking again on a different order link would not change anything), and only while there is
+ * still a real decision to make (not yet granted or denied). */
+function maybePromptNotifications(view: View): void {
+  if (TERMINAL.includes(view.status) || pushPermission() !== 'default') return;
+  try { if (window.localStorage.getItem(NOTIFY_PROMPT_KEY)) return; } catch { return; }
+  try { window.localStorage.setItem(NOTIFY_PROMPT_KEY, '1'); } catch { /* shown this one time only; a blocked store just skips the one-time prompt */ }
+  const body = h('p', null, 'Aktifkan notifikasi supaya kabar order ini (progress, chat driver) langsung muncul di HP Anda, tanpa harus membuka halaman ini terus-menerus.');
+  const dialog = openDialog({ title: 'Aktifkan Notifikasi?', body, footer: [
+    button('Nanti saja', { variant: 'ghost', onClick: () => dialog.close() }),
+    button('Aktifkan Notifikasi', { variant: 'primary', icon: 'bell', onClick: (_event, target) => {
+      void withBusy(target, async () => {
+        const ok = await enablePush('/portal-sw.js', api('/push-subscribe'), { anonymous: true });
+        toast(ok ? 'Notifikasi diaktifkan untuk order ini.' : 'Notifikasi tidak dapat diaktifkan. Periksa izin notifikasi peramban Anda.', ok ? 'success' : 'error');
+        dialog.close();
+        if (ok) void load(true);
+      });
+    } }),
+  ] });
+}
+
 type Message = ChatMessage;
 let chatTimer = 0;
 
@@ -208,6 +233,9 @@ function renderChatPage(view: View): void {
   // with a tappable map link into this same thread.
   const shareBtn = button('Kirim Share Loc', { variant: 'primary', icon: 'pin', onClick: (_event, target) => shareLocation(target, () => { void loadMessages(); }) });
   const suggestions = TERMINAL.includes(view.status) ? null : h('div', { class: 'ce-chat-suggestions ce-chat-suggestions-end' }, shareBtn);
+  // The outer page's own 30s status poll (`timer`) keeps running in the background and would otherwise overwrite
+  // this whole page with the invoice view again mid-conversation; "Kembali" below restarts it via render(view).
+  window.clearInterval(timer);
   mount(root!, h('div', { class: 'ce-stack ce-chat-page' },
     h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => { window.clearInterval(chatTimer); render(view); } }), h('strong', null, view.driver?.name ?? 'Driver')),
     list, suggestions,
@@ -312,7 +340,7 @@ function render(view: View): void {
       invoiceTable(invoice.lines, invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
       view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: api('/payment-proof'), target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
-      view.status === 'COMPLETED' ? button('Unduh invoice (JPG)', { icon: 'upload', full: true, onClick: () => downloadInvoice(view) }) : null,
+      view.status === 'COMPLETED' ? button('Unduh invoice (JPG)', { icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     ], { collapsible: true, open: true }) : null,
     transferCard(view),
     rewardCard(view),
@@ -326,7 +354,11 @@ function render(view: View): void {
 
 async function load(quiet = false): Promise<void> {
   if (!quiet) mount(root!, skeleton(5));
-  try { render((await get<View>(api(''), { anonymous: true })).data); }
+  try {
+    const { data } = await get<View>(api(''), { anonymous: true });
+    render(data);
+    maybePromptNotifications(data);
+  }
   catch (error) {
     if (quiet) return;
     window.clearInterval(timer);
@@ -335,4 +367,6 @@ async function load(quiet = false): Promise<void> {
 }
 
 installPortalManifest();
-void loadBranding().then(() => load());
+// Branding and the order view are independent reads; waiting for one before even starting the other (as a
+// chained .then() did) doubled the wait on a page opened straight from a WhatsApp link on mobile data.
+void Promise.all([loadBranding(), load()]);

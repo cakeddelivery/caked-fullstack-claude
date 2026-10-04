@@ -138,6 +138,10 @@ function suggestField<T>(options: {
 }
 
 export function renderDriverOrderForm(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
+  // The form's own sticky action bar sits right above the bottom nav; with the nav's raised "+" FAB also on
+  // screen, the two visually collide. Hiding the nav here (same pattern as the order-detail page) gives the
+  // form the full screen instead.
+  host.dispatchEvent(new CustomEvent('ce:nav-visibility', { bubbles: true, detail: { visible: false } }));
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
   void Promise.all([
     get<FormData>('driver/order-form'),
@@ -613,7 +617,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const saved = loadDraft(DRAFT_KEY);
     const savedStops = (saved?.['_stops'] ?? '').split(',').map(Number).filter((value) => Number.isInteger(value) && value > 0);
     if (savedStops.length) for (const id of savedStops) addStop(id); else addStop();
-    mount(host, h('div', { class: 'ce-stack ce-has-sticky' }, h('h1', { class: 'ce-page-title' }, 'Order Baru'), formNode, actionBar));
+    mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
+      // The bottom nav is hidden on this page (its raised FAB collides with the sticky action bar below), so this
+      // is the only way back; the draft is already auto-saved, so leaving loses nothing.
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => navigate('/beranda') }), h('h1', { class: 'ce-page-title' }, 'Order Baru')),
+      formNode, actionBar));
     syncFamily();
     drawItemCheck();
     if (saved) {

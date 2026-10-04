@@ -50,7 +50,7 @@ function openTopUp(onDone: () => void): void {
     if (!data.qris_url) return;
     qris.hidden = false;
     mount(qris, h('strong', null, 'QRIS CAK ED DELIVERY'), h('img', { class: 'ce-qris-image', src: data.qris_url, alt: 'QRIS CAK ED DELIVERY' }),
-      h('a', { class: 'ce-btn ce-btn-secondary', href: data.qris_url, download: 'QRIS-CAK-ED-DELIVERY.png' }, icon('upload', { size: 18 }), 'Unduh QRIS'),
+      h('a', { class: 'ce-btn ce-btn-secondary', href: data.qris_url, download: 'QRIS-CAK-ED-DELIVERY.png' }, icon('download', { size: 18 }), 'Unduh QRIS'),
       h('small', { class: 'ce-hint' }, 'Scan atau unduh QRIS ini, bayar sesuai nominal, lalu unggah bukti transfer di bawah.'));
   }, () => undefined);
   const key = crypto.randomUUID();
