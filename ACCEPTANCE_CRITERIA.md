@@ -1624,3 +1624,13 @@ Command: `npm run typecheck`, `npm run lint`, `npm run build` bersih. `node --en
 1. **Foto Merchant di Top Rating dan banner carousel** belum bisa diuji dengan data sungguhan di lingkungan lokal (tidak ada foto Merchant/banner aktif ≥2 di database uji) — struktur dan logikanya sudah benar dan terverifikasi lewat kode, tapi perlu dicek lagi di produksi dengan data asli.
 2. **Foto Merchant (logo/menu) adalah gap nyata**, bukan keterbatasan pengujian — perlu Owner memutuskan apakah ini dikerjakan sebagai fitur lanjutan (upload logo Merchant dari Portal Merchant + tampil di marketplace).
 3. Dialog Lengkapi Profil Google Pelanggan tidak diuji dengan akun Google sungguhan (butuh kredensial OAuth asli) — alur tiket-ke-pendaftaran diverifikasi penuh lewat Vitest dengan adapter Google tiruan yang sudah jadi pola standar di proyek ini, dan tampilan formnya dicek langsung di browser.
+
+### Draf order dari chat WhatsApp untuk Admin — AC-OPS-009 (batch 35) — 4 Okt 2026
+
+| Acceptance | Status | Bukti |
+|---|---|---|
+| AC-OPS-009 WhatsApp draft confirmation (Admin) | **PASS (cakupan: draf mengisi form Order manual)** | `tests/admin-feed.test.ts` — "turns a pasted WhatsApp chat into a draft for Admin without creating any order": draf berisi wilayah, pembayaran, WhatsApp ternormalisasi; `missing_fields` dan `assumptions` ditampilkan; jumlah baris `orders` tidak berubah setelah parse; Finance Admin ditolak 403; teks pendek ditolak 400. |
+
+Perubahan: `POST /api/v1/admin/orders/parse` dan `GET /api/v1/admin/order-parser` (izin `orders.correct`, batas laju 12/menit) memakai mesin parser yang sama dengan Driver (`src/modules/orders/parser.ts`, `parseForAdmin`), dibatasi ke area operasional tunggal. Form Order manual (`admin-order-create.ts`) mendapat kotak "Chat WhatsApp pelanggan" + tombol "Isi form otomatis", lalu laporan: keyakinan, kolom terisi, belum terisi, perlu dicek, asumsi. Order resmi baru lahir saat Admin menekan "Buat order" (jalur `ADMIN_INPUT` yang sudah ada, mulai `WAITING_ADMIN`). Chat tidak disimpan; log parser hanya mencatat panjang teks.
+
+Verifikasi: typecheck, `npm run lint`, `npm run build` bersih; suite penuh 54 berkas / 416 tes lulus. Batas: tampilan kotak chat di form Admin belum diklik langsung di browser (login Admin hanya lewat Google); "evidence" berupa chat asli yang tetap terlihat di kotak, bukan kutipan per-kolom dari model.

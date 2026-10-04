@@ -81,7 +81,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   const dialog = openDialog({
     title: isIn ? 'Absen masuk' : 'Absen pulang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo),
     body: [
-      h('div', { class: 'ce-camera-frame' }, video, preview),
+      h('div', { class: 'ce-camera-frame ce-camera-frame-portrait' }, video, preview),
       cameraNote, capture, retake, picker, dresscodeNote,
       locationNote, note.root,
     ],

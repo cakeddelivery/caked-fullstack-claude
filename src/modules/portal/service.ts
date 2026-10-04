@@ -2,7 +2,7 @@ import { and, avg, count, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { drivers, driverVehicles, fileAssets, invoiceItems, invoices, merchantBranches, merchants, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
+import { driverDocuments, drivers, driverVehicles, fileAssets, invoiceItems, invoices, merchantBranches, merchants, orderEvents, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
@@ -103,18 +103,31 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         invoice ? db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : Promise.resolve([]),
         merchant ? db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'MERCHANT'))) : Promise.resolve([]),
       ]);
+      // Driver's selfie, shown to the customer in the chat header. Served only through this invoice's token (driverPhoto).
+      const [selfie] = order.assignedDriverId ? await db.select({ fileId: driverDocuments.fileAssetId }).from(driverDocuments).where(and(eq(driverDocuments.driverId, order.assignedDriverId), eq(driverDocuments.docType, 'SELFIE'))).limit(1) : [];
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
       const destination = order.destinationSnapshot as { address: string; region_name: string | null };
       return {
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
         pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name }, item_description: order.itemDescription, scheduled_pickup_at: order.scheduledPickupAt,
-        driver: driver ? { name: driver.name, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null, unread_messages: unread?.total ?? 0 } : null,
+        driver: driver ? { name: driver.name, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null, unread_messages: unread?.total ?? 0, photo_url: selfie?.fileId ? '/api/v1/public/orders/' + token + '/driver-photo' : null } : null,
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
         events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null },
         merchant: merchant ? { name: merchant.name, rating: { can_rate: order.status === 'COMPLETED' && !merchantRated, score: merchantRated?.score ?? null } } : null,
       };
+    },
+
+    /** The assigned driver's selfie for the chat header: only through this invoice's token, never a driver list. */
+    async driverPhoto(token: string) {
+      const order = await resolve(token);
+      if (!order.assignedDriverId) throw new AppError(404, 'NOT_FOUND', 'Foto driver belum tersedia.');
+      const [selfie] = await db.select({ fileId: driverDocuments.fileAssetId }).from(driverDocuments).where(and(eq(driverDocuments.driverId, order.assignedDriverId), eq(driverDocuments.docType, 'SELFIE'))).limit(1);
+      if (!selfie) throw new AppError(404, 'NOT_FOUND', 'Foto driver belum tersedia.');
+      const [asset] = await db.select().from(fileAssets).where(and(eq(fileAssets.id, selfie.fileId), isNull(fileAssets.deletedAt)));
+      if (!asset) throw new AppError(404, 'NOT_FOUND', 'Foto driver belum tersedia.');
+      return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };
     },
 
     /** The customer's own transfer proof, shown back to them on their own invoice — never any other order's. */

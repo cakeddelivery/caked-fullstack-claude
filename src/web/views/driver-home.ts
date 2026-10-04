@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { badge, button, card, errorState, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { authImage } from '../ui/files.js';
+import { authImage, avatarImage } from '../ui/files.js';
 import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { locationReporter } from '../ui/location-reporter.js';
@@ -21,7 +21,7 @@ type Home = {
   driver: {
     id: string; driver_code: string; full_name: string; area_name: string; status: string; verification_status: string; bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK';
     operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null; active_order_count: number; vehicle: { brand_model: string; plate_number: string; manufacture_year: number | null } | null;
-    completed_order_count: number; rating: number | null; balance: number;
+    completed_order_count: number; rating: number | null; balance: number; avatar_file_id: string | null;
   };
   business_date: string;
   attendance: { checked_in: boolean; checked_out: boolean; check_in_at: string | null; check_out_at: string | null };
@@ -114,7 +114,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
     const hero = h('section', { class: 'ce-hero' },
       h('div', { class: 'ce-hero-top' },
-        h('span', { class: 'ce-avatar ce-avatar-onbrand', 'aria-hidden': 'true' }, driver.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('')),
+        avatarImage(driver.avatar_file_id ?? undefined, driver.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''), 'ce-avatar-onbrand'),
         h('div', null, h('h1', { class: 'ce-hero-name' }, driver.full_name), h('span', { class: 'ce-hero-code' }, driver.driver_code),
           h('small', null, driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : '')))),
       h('div', { class: 'ce-hero-stats' },

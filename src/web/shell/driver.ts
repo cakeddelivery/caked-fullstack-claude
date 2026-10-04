@@ -17,6 +17,11 @@ const RIGHT: NavItem[] = [{ path: '/saldo', label: 'Saldo', icon: 'wallet' }, { 
 
 /** Mobile-first shell: bottom navigation with a centre "+" for a new order, as in the legacy driver app. */
 export function mountDriverShell(root: HTMLElement, app: AppContext): () => void {
+  // The driver portal is used with one hand on a phone: no pinch or double-tap zoom, here only. The staff portals keep
+  // their zoom (accessibility). Restored when the driver shell is left.
+  const viewport = document.querySelector('meta[name="viewport"]');
+  const originalViewport = viewport?.getAttribute('content') ?? null;
+  viewport?.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no');
   const content = h('div', { class: 'ce-driver-content', id: 'main', tabindex: -1 });
   const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });
   const buttons = new Map<string, HTMLButtonElement>();
@@ -64,5 +69,5 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
   router.start();
   // Reopening the app on any screen must resume sharing the position when the driver is still ON BID.
   void get<{ driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK' } }>('driver/home').then(({ data }) => locationReporter.sync(data.driver.bid_status), () => undefined);
-  return () => { router.stop(); locationReporter.stop(); };
+  return () => { router.stop(); locationReporter.stop(); if (viewport && originalViewport !== null) viewport.setAttribute('content', originalViewport); };
 }

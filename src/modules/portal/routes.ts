@@ -27,6 +27,10 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
     const params = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/), order_id: z.string().uuid() }).parse(request.params);
     return envelope(request, await service.historyOrder(params.token, params.order_id, request.id));
   });
+  app.get('/api/v1/public/orders/:token/driver-photo', limit, async (request, reply) => {
+    const file = await service.driverPhoto(token.parse(request.params).token);
+    return reply.header('cache-control', 'private, no-store').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
+  });
   app.get('/api/v1/public/orders/:token/payment-proof', limit, async (request, reply) => {
     const file = await service.paymentProof(token.parse(request.params).token);
     return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);

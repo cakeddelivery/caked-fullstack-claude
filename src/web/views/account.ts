@@ -379,8 +379,8 @@ const SETTINGS_MENU: { key: SettingsKey; label: string; icon: IconName }[] = [
   { key: 'devices', label: 'Perangkat', icon: 'phone' },
 ];
 
-export function renderAccount(host: HTMLElement, app: AppContext): void {
-  const { identity } = app;
+/** Pengaturan menu: one list, each item opens its own content. `onBack` returns to the page that holds the menu. */
+export function renderAccountSettings(host: HTMLElement, app: AppContext, onBack: () => void): void {
   const sessions = h('div');
   const devices = h('div');
   let entriesLoaded = false;
@@ -406,27 +406,37 @@ export function renderAccount(host: HTMLElement, app: AppContext): void {
 
   function drawSettingsMenu(): void {
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => drawMain() }), h('strong', null, 'Pengaturan')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: onBack }), h('strong', null, 'Pengaturan')),
       h('div', { class: 'ce-list' }, SETTINGS_MENU.map((item) =>
         h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawSettingsDetail(item.key) },
           h('div', { class: 'ce-row' }, icon(item.icon, { size: 18 }), h('strong', null, item.label)),
           icon('chevron', { size: 18 }))))));
   }
 
+  drawSettingsMenu();
+}
+
+/** Account page. `profile` shows the identity card (admin); `settingsTile` shows the Pengaturan entry (admin). A driver
+ * places the identity data inside its Data Driver page and the Pengaturan entry below it, so both are switched off there. */
+export function renderAccount(host: HTMLElement, app: AppContext, options: { profile?: boolean; settingsTile?: boolean } = {}): void {
+  const { identity } = app;
+  const showProfile = options.profile !== false;
+  const showSettings = options.settingsTile !== false;
+
   function drawMain(): void {
     mount(
       host,
       h('div', { class: 'ce-stack' },
-        card('Profil', keyValues([
+        showProfile ? card('Profil', keyValues([
           ['Nama', identity.display_name ?? '—'],
           ['Jenis akses', identity.user_type ? badge(identity.user_type, 'brand') : '—'],
           ['Peran', identity.roles.map((grant) => grant.role + ' (' + grant.scope + ')').join(', ') || '—'],
-          ['Status akun', identity.status ? badge(identity.status === 'ACTIVE' ? 'Aktif' : identity.status === 'INACTIVE' ? 'Nonaktif' : identity.status, identity.status === 'ACTIVE' ? 'success' : identity.status === 'INACTIVE' ? 'danger' : 'neutral') : '—'],
-        ])),
+          ['Status akun', identity.status ? badge(identity.status === 'ACTIVE' ? 'Aktif' : identity.status === 'INACTIVE' ? 'Nonaktif' : identity.status, identity.status === 'ACTIVE' ? 'success' : identity.status === 'INACTIVE' ? 'danger' : 'neutral') : '—']
+        ])) : null,
         stepUpPanel(app),
-        h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawSettingsMenu() },
+        showSettings ? h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain()) },
           h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, login, sesi, dan perangkat')),
-          icon('chevron', { size: 18 })),
+          icon('chevron', { size: 18 })) : null,
         button('Keluar', { icon: 'logout', full: true, onClick: (_event, target) => {
           void (async () => {
             const ok = await confirmDialog('Keluar', 'Anda akan keluar dari akun ini di perangkat ini.', 'Keluar', true);

@@ -941,3 +941,41 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-hub.is-detail .ce-hub-back { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--brand-primary); font: inherit; font-weight: 700; }
   .ce-hub-back .ce-icon { transform: rotate(90deg); }
 }
+
+/* Driver portal: inputs at 16px so iOS does not zoom in on focus; touch-action stops double-tap zoom. */
+.ce-shell-driver { touch-action: manipulation; }
+.ce-shell-driver input, .ce-shell-driver select, .ce-shell-driver textarea { font-size: 16px; }
+
+/* Camera frames: the picture (live video or the taken photo) fills its frame and never spills over the controls
+   below it. The attendance frame is portrait 9:16 so the photo reaches the chest. */
+.ce-camera-frame { position: relative; }
+.ce-camera-frame > .ce-camera { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Fixed height, not aspect-ratio: a ratio-only box gave the grid row no height, so the photo spilled over the controls below. */
+.ce-camera-frame-portrait { width: calc(62vh * 9 / 16); max-width: 100%; height: 62vh; justify-self: center; }
+
+/* Profile header: name on the left, rating at the far right of the same row. */
+.ce-profile-head { display: flex; align-items: center; gap: var(--space-3); }
+.ce-profile-text { display: grid; min-width: 0; flex: 1 1 auto; }
+.ce-profile-rating { flex: none; margin-left: auto; }
+.ce-profile-rating-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-primary); font: inherit; }
+.ce-profile-head { align-items: flex-start; }
+.ce-profile-rating { align-self: flex-start; }
+
+/* Chat header, WhatsApp-style: back, photo, name with the motor under it, WhatsApp icon on the far right. */
+.ce-chat-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ce-chat-head-info { display: grid; min-width: 0; flex: 1 1 auto; line-height: 1.25; }
+.ce-chat-head-info strong, .ce-chat-head-info small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-chat-head-info small { color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-chat-head-avatar { width: 40px; height: 40px; font-size: 14px; }
+.ce-chat-head .ce-icon-action { flex: none; margin-left: auto; }
+
+/* ON BID popup: the switch sits centred on its own, sized for a light dialog (the Beranda switch is for the purple hero). */
+.ce-bid-popup { justify-items: center; text-align: center; }
+.ce-bid-toggle { display: flex; justify-content: center; }
+.ce-bid-toggle .ce-switch { width: 76px; height: 42px; background: var(--border-default); }
+.ce-bid-toggle .ce-switch[aria-checked='true'] { background: var(--brand-primary); }
+.ce-bid-toggle .ce-switch-knob { top: 3px; left: 3px; width: 36px; height: 36px; }
+.ce-bid-toggle .ce-switch[aria-checked='true'] .ce-switch-knob { transform: translateX(34px); }
+
+/* "+" button: centred by an explicit offset, not by the grid's automatic position (which differs between browsers). */
+.ce-fab { left: 50%; transform: translateX(-50%); padding: 0; margin: 0; }

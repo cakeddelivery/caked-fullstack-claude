@@ -5,7 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage, avatarImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
-import { renderAccount } from './account.js';
+import { renderAccount, renderAccountSettings } from './account.js';
 import { openProfileChange, type ProfileForChange } from './driver-profile-change.js';
 
 type Profile = {
@@ -34,9 +34,14 @@ function ratingBody(): HTMLElement {
   return body;
 }
 
-/** Composite score ("Rating 3 Poin"): customer feedback, performance and professionalism over the configured period. */
-function ratingCard(): HTMLElement {
-  return card('Rating saya', ratingBody(), { collapsible: true });
+/** Rating shown on the same row as the driver's name (far right); tapping it opens the breakdown popup. */
+function ratingChip(): HTMLElement {
+  const slot = h('span', { class: 'ce-profile-rating' });
+  void get<Rating>('driver/rating').then(({ data }) => {
+    mount(slot, h('button', { type: 'button', class: 'ce-profile-rating-btn', 'aria-label': 'Rating saya', onClick: () => openRatingDialog() },
+      icon('star', { size: 16 }), h('strong', null, data.score === null ? 'Belum ada' : data.score.toFixed(1))));
+  }, () => undefined);
+  return slot;
 }
 
 /** Same breakdown as the profile card, opened as a popup — used by Beranda's compact "x/5 rating" link so tapping it doesn't need a full page navigation. */
@@ -50,8 +55,11 @@ const forChange = (data: Profile): ProfileForChange => ({ email: data.email, add
 export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   const details = h('div', { class: 'ce-stack' }, skeleton(4));
   const account = h('div', { class: 'ce-stack' });
-  mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account));
-  renderAccount(account, app);
+  const dataTile = h('div', { class: 'ce-stack' });
+  const settingsTile = h('div', { class: 'ce-stack' });
+  mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account, dataTile, settingsTile));
+  // Akun dan keamanan: only security actions here. The identity card moves into Data Driver; Pengaturan sits below it.
+  renderAccount(account, app, { profile: false, settingsTile: false });
 
   /** Data Driver + Kendaraan + Dokumen used to be three separate cards; now one summary tile opens all of it as
    * its own full page, with "Ajukan Perubahan" at the bottom — replacing the standalone "Perubahan data" section
@@ -68,6 +76,8 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     mount(host, h('div', { class: 'ce-stack' },
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => drawMain(data) }), h('strong', null, 'Data Driver')),
       card('Data driver', keyValues([
+        ['Nama', app.identity.display_name ?? '—'], ['Jenis akses', app.identity.user_type ?? '—'],
+        ['Peran', app.identity.roles.map((grant) => grant.role).join(', ') || '—'], ['Status akun', app.identity.status === 'ACTIVE' ? 'Aktif' : (app.identity.status ?? '—')],
         ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Wilayah', data.region_name ?? '—'], ['Alamat', data.address_text ?? '—'],
         ['Bergabung', dateOnly(data.joined_at)], ['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Aktif' : 'Tidak aktif'],
         ['Rekening', data.bank_name ? data.bank_name + ' ' + (data.bank_account_masked ?? '') : '—'],
@@ -87,14 +97,16 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     mount(details,
       h('section', { class: 'ce-profile-head' },
         avatarImage(selfie?.file_id, initials),
-        h('div', null, h('h1', { class: 'ce-page-title' }, data.full_name), h('small', null, data.driver_code + ' · ' + data.area_name),
-          h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status, data.status === 'ACTIVE' ? 'success' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield')))),
-      h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },
-        h('div', null, h('strong', null, 'Data Driver'), h('small', null, 'Data pribadi, kendaraan, dan dokumen')),
-        icon('chevron', { size: 18 })),
-      ratingCard(),
+        h('div', { class: 'ce-profile-text' }, h('h1', { class: 'ce-page-title' }, data.full_name), h('small', null, data.driver_code + ' · ' + data.area_name),
+          h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status, data.status === 'ACTIVE' ? 'success' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield'))), ratingChip()),
     );
-    mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account));
+    mount(dataTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },
+      h('div', null, h('strong', null, 'Data Driver'), h('small', null, 'Data pribadi, kendaraan, dan dokumen')),
+      icon('chevron', { size: 18 })));
+    mount(settingsTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain(data)) },
+      h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, login, sesi, dan perangkat')),
+      icon('chevron', { size: 18 })));
+    mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account, dataTile, settingsTile));
   }
 
   void (async () => {

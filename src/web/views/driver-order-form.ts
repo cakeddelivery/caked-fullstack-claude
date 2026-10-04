@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post } from '../ui/api.js';
-import { badge, button, capitalizeWords, card, errorState, field, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
 import { h, mount } from '../ui/dom.js';
 import { compressImage } from '../ui/files.js';
@@ -8,6 +8,7 @@ import { localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { enqueue } from '../ui/offline-queue.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
+import { switchOnBid } from './driver-bid.js';
 import { itemSizeHint, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
 import { shareLinkRow } from './order-share.js';
 
@@ -159,7 +160,16 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const familyOf = (code: string): Family => form.services.find((item) => item.code === code)?.service_family ?? 'DELIVERY';
 
     if (!form.can_create) {
-      mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order Baru'), card('ON BID diperlukan', h('p', { class: 'ce-muted' }, 'Aktifkan status ON BID di Beranda sebelum menambah order.')), button('Ke Beranda', { variant: 'primary', full: true, onClick: () => navigate('/beranda') })));
+      // A popup over the page, closable with the X (or Ke Beranda), not a full page that traps the driver.
+      mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Order Baru')));
+      // The driver switches ON here, centred in the popup; success reloads this form, closing without it goes to Beranda.
+      let finished = false;
+      const toggle: HTMLButtonElement = h('button', { type: 'button', role: 'switch', class: 'ce-switch', 'aria-checked': 'false', 'aria-label': 'Status ON BID', onClick: () => {
+        void switchOnBid(toggle, () => { finished = true; dialog.close(); renderDriverOrderForm(host, app, navigate); });
+      } }, h('span', { class: 'ce-switch-knob' }));
+      const dialog = openDialog({ title: 'ON BID diperlukan', body: h('div', { class: 'ce-stack ce-bid-popup' },
+        h('p', { class: 'ce-muted' }, 'Silahkan ON dulu sebelum mengerjakan Order'),
+        h('div', { class: 'ce-bid-toggle' }, toggle)), onClose: () => { if (!finished) navigate('/beranda'); } });
       return;
     }
 

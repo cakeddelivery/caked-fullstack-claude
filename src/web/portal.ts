@@ -12,7 +12,7 @@ type Line = { kind: string; label: string; amount: number };
 type View = {
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string;
   pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null; scheduled_pickup_at: string | null;
-  driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number } | null; payment: { method: string; status: string; has_proof: boolean };
+  driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
   events: { status: string | null; occurred_at: string }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
@@ -81,13 +81,30 @@ function driverProfileCard(view: View, onOpenChat: () => void): HTMLElement | nu
   const chatIcon = h('span', { class: 'ce-icon-action-icon is-chat' }, icon('chat', { size: 20 }));
   if (driver.unread_messages > 0) { chatIcon.classList.add('ce-chat-badge', 'has-unread'); chatIcon.setAttribute('data-count', String(driver.unread_messages)); }
   return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card' },
-    h('span', { class: 'ce-avatar', 'aria-hidden': 'true' }, initials),
+    driverAvatar(driver.photo_url, initials),
     h('div', { class: 'ce-driver-card-info' }, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
     h('div', { class: 'ce-driver-card-actions' },
       h('button', { type: 'button', class: 'ce-icon-action', onClick: onOpenChat },
         chatIcon, h('span', { class: 'ce-icon-action-label' }, 'Chat dengan Driver')),
       h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' },
         h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })), h('span', { class: 'ce-icon-action-label' }, 'WhatsApp Driver')))));
+}
+
+/** Driver photo when the invoice has one, otherwise initials. The photo is served by the invoice token only. */
+function driverAvatar(photoUrl: string | null, initials: string, extra = ''): HTMLElement {
+  return h('span', { class: 'ce-avatar ' + extra, 'aria-hidden': 'true' }, photoUrl ? h('img', { class: 'ce-avatar-photo', src: photoUrl, alt: '' }) : initials);
+}
+
+/** WhatsApp-style chat header for the customer: back, driver photo, name, and motor under the name; WhatsApp on the far right. */
+function chatHeader(view: View, onBack: () => void): HTMLElement {
+  const driver = view.driver;
+  const initials = driver ? driver.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('') : 'D';
+  return h('div', { class: 'ce-chat-head' },
+    button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: onBack }),
+    driverAvatar(driver?.photo_url ?? null, initials, 'ce-chat-head-avatar'),
+    h('div', { class: 'ce-chat-head-info' }, h('strong', null, driver?.name ?? 'Driver'), h('small', null, [driver?.vehicle, driver?.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
+    driver ? h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan driver' },
+      h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true }))) : null);
 }
 
 /** Bordered, zebra-striped line items with the total called out in its own accent box (DESIGN_SYSTEM-style invoice
@@ -237,7 +254,7 @@ function renderChatPage(view: View): void {
   // this whole page with the invoice view again mid-conversation; "Kembali" below restarts it via render(view).
   window.clearInterval(timer);
   mount(root!, h('div', { class: 'ce-stack ce-chat-page' },
-    h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => { window.clearInterval(chatTimer); render(view); } }), h('strong', null, view.driver?.name ?? 'Driver')),
+    chatHeader(view, () => { window.clearInterval(chatTimer); render(view); }),
     list, suggestions,
     h('div', { class: 'ce-chat-composer' }, input, send)));
   void loadMessages();

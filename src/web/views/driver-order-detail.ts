@@ -165,7 +165,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const suggestions = terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
       button('Minta Share Location', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
     mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }), h('strong', null, order.customer_name)),
+      h('div', { class: 'ce-chat-head' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
+        h('div', { class: 'ce-chat-head-info' }, h('strong', null, order.customer_name)),
+        h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan pelanggan' },
+          h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })))),
       list, suggestions,
       h('div', { class: 'ce-sticky-action' }, input, send)));
     void loadMessages();

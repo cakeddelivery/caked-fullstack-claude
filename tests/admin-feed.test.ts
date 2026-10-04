@@ -108,4 +108,26 @@ describe.skipIf(!databaseUrl)('Admin: manual order, notification feed and global
     expect((await call('GET', '/admin/search?q=a', ops.token)).json().data).toEqual([]);
     expect((await call('GET', '/admin/search?q=CED-', driver.token)).statusCode).toBe(403);
   });
+
+  it('turns a pasted WhatsApp chat into a draft for Admin without creating any order (AC-OPS-009)', async () => {
+    const before = (await resources.db.select({ id: orders.id }).from(orders)).length;
+    expect((await call('GET', '/admin/order-parser', ops.token)).json().data).toEqual({ enabled: true });
+    const chat = 'Kak tolong antar makanan ke ' + regionName + ' ya, bayar cod. WA 081234500077';
+    const parsed = await call('POST', '/admin/orders/parse', ops.token, { text: chat });
+    expect(parsed.statusCode).toBe(200);
+    const draft = parsed.json().data;
+    expect(draft.destination.region_name).toBe(regionName);
+    expect(draft.payment_method).toBe('CASH_COD');
+    expect(draft.customer_whatsapp).toBe('+6281234500077');
+    // What the AI could not tell is spelled out, not guessed.
+    expect(draft.missing_fields).toEqual(expect.arrayContaining(['Alamat tujuan']));
+    expect(draft.assumptions).toEqual([]);
+    expect(Array.isArray(draft.warnings)).toBe(true);
+    // Only a human confirmation (POST /admin/orders) creates the official order.
+    expect((await resources.db.select({ id: orders.id }).from(orders)).length).toBe(before);
+    // Pasting is limited to roles that may key in orders.
+    expect((await call('POST', '/admin/orders/parse', finance.token, { text: chat })).statusCode).toBe(403);
+    expect((await call('GET', '/admin/order-parser', finance.token)).statusCode).toBe(403);
+    expect((await call('POST', '/admin/orders/parse', ops.token, { text: 'pendek' })).statusCode).toBe(400);
+  });
 });
