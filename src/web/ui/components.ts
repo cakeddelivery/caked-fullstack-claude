@@ -264,6 +264,28 @@ export function card(title: Child, body: Child, options: { action?: Child; foote
   );
 }
 
+/** Page heading with its one primary action on the right. Keeps the action at its natural width instead of stretching. */
+export function pageHead(title: string, description: string, action?: Child): HTMLElement {
+  return h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, title), h('p', { class: 'ce-muted' }, description)), action ?? null);
+}
+
+export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean };
+
+/**
+ * One record per row, with the Aksi column last. On phones each row becomes a card: the first column (`title`) is the
+ * heading and every other cell shows its column label through data-label.
+ */
+export function dataTable(columns: readonly TableColumn[], rows: readonly (readonly Child[])[]): HTMLElement {
+  const cellClass = (column: TableColumn): string => [column.num ? 'is-num' : '', column.action ? 'is-action' : '', column.title ? 'is-title' : ''].filter(Boolean).join(' ');
+  return h('div', { class: 'ce-data-wrap' }, h('table', { class: 'ce-data' },
+    h('thead', null, h('tr', null, columns.map((column) => h('th', { scope: 'col', class: cellClass(column) }, column.label)))),
+    h('tbody', null, rows.map((cells) => h('tr', null, cells.map((cell, index) => {
+      const column = columns[index]!;
+      return h('td', { class: cellClass(column), 'data-label': column.label }, cell);
+    })))),
+  ));
+}
+
 export function keyValues(rows: readonly (readonly [string, Child])[]): HTMLElement {
   return h('dl', { class: 'ce-kv' }, rows.map(([label, value]) => h('div', null, h('dt', null, label), h('dd', null, value))));
 }
@@ -286,11 +308,11 @@ export function friendlyError(error: ApiError): string {
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */
-export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string; draftKey?: string }): DialogHandle {
+export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string; draftKey?: string; variant?: 'modal' | 'drawer' }): DialogHandle {
   const submit = button(options.submitLabel, { variant: 'primary', type: 'submit', icon: 'check' });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const form = h('form', { class: 'ce-form', novalidate: true }, options.intro ? h('p', { class: 'ce-muted' }, options.intro) : null, summary, options.fields.map((item) => item.root), h('div', { class: 'ce-dialog-foot' }, submit));
-  const dialog = openDialog({ title: options.title, body: form, ...(options.draftKey ? { draftKey: options.draftKey } : {}) });
+  const dialog = openDialog({ title: options.title, body: form, variant: options.variant ?? 'modal', ...(options.draftKey ? { draftKey: options.draftKey } : {}) });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     clearIssues(options.fields);

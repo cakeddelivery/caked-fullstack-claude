@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, openDialog, skeleton, withBusy } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -120,11 +120,12 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   const initialQuery = routeQuery('q') ?? '';
   let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = initialQuery ? '' : 'ACTIVE';
   let cursor: string | null = null;
+  let rows: Row[] = [];
   const search = field({ name: 'q', label: 'Cari kode order atau pelanggan', type: 'search', value: initialQuery });
-  const list = h('div', { class: 'ce-list' });
+  const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter status order' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter status order' });
   const options = [['ACTIVE', 'Aktif'], ['COMPLETED', 'Selesai'], ['CANCELLED', 'Dibatalkan'], ['', 'Semua']] as const;
   const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, label)));
   let timer = 0;
@@ -138,14 +139,22 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
       if (search.value()) params.set('q', search.value());
       if (append && cursor) params.set('cursor', cursor);
       const { data, page } = await get<Row[]>('admin/orders?' + params.toString());
-      if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('package', 'Tidak ada order', 'Belum ada order pada filter ini.'));
-      for (const row of data) {
-        list.append(h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.driver_name ?? 'Tanpa driver')), h('small', null, row.destination.address),
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('package', 'Tidak ada order', 'Belum ada order pada filter ini.'));
+      } else {
+        mount(list, dataTable(
+          [{ label: 'Kode order', title: true }, { label: 'Pelanggan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Total', num: true }, { label: 'Aksi', action: true }],
+          rows.map((row) => [
+            h('strong', null, row.order_code),
+            row.customer_name,
+            h('span', { class: 'ce-cell-clip' }, row.destination.address),
+            row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa driver'),
             h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
-            h('strong', { class: 'ce-money' }, rupiah(row.total_amount))),
-          button('Detail', { size: 'sm', icon: 'eye', onClick: () => openOrder(row, app, () => { void load(false); }) })));
+            rupiah(row.total_amount),
+            button('Detail', { size: 'sm', icon: 'eye', onClick: () => openOrder(row, app, () => { void load(false); }) }),
+          ]),
+        ));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -166,9 +175,9 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
     ]));
   }, () => undefined);
   const canCreate = app.identity.permissions.includes('orders.correct');
-  const head = h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, 'Order dan Invoice'), h('p', { class: 'ce-muted' }, 'Pantau, tugaskan driver, dan koreksi order.')),
+  const head = pageHead('Order dan Invoice', 'Pantau, tugaskan driver, dan koreksi order.',
     canCreate ? button('Order manual', { variant: 'primary', icon: 'plus', onClick: () => openAdminOrderDialog((path) => { window.location.hash = path; }, () => { void load(false); }) }) : null);
-  mount(host, h('div', { class: 'ce-stack' }, head, kpiHost, h('div', { class: 'ce-filter-row' }, search.root), tabs, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, head, kpiHost, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
   drawTabs();
   void load(false);
 }

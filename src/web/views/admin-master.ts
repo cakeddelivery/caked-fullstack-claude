@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, withBusy, type Field } from '../ui/components.js';
-import { h, mount } from '../ui/dom.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, keyValues, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import type { HubSection } from './admin-hub.js';
@@ -46,19 +46,18 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
   let cursor: string | null = null;
   let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
   const search = field({ name: 'q', label: 'Cari region', type: 'search' });
-  const type = field({ name: 'tariff_type', label: 'Tipe', options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], placeholder: 'Semua tipe' });
-  const list = h('div', { class: 'ce-list' });
+  let rows: Tariff[] = [];
+  const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const statusTabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Status tarif' });
+  const statusTabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status tarif' });
   const drawStatus = () => mount(statusTabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawStatus(); void load(false); } }, value === 'ACTIVE' ? 'Aktif' : 'Nonaktif')));
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
-  type.input.addEventListener('change', () => { void load(false); });
 
   function editTariff(row: Tariff): void {
     const amount = field({ name: 'amount', label: 'Ongkir dasar (Rp)', type: 'number', min: 1, required: true, value: String(row.amount) });
-    formDialog({ title: 'Ubah tarif · ' + row.region_name, fields: [amount], submitLabel: 'Simpan', successMessage: 'Tarif diperbarui.',
+    formDialog({ title: 'Ubah tarif · ' + row.region_name, fields: [amount], submitLabel: 'Simpan', successMessage: 'Tarif diperbarui.', variant: 'drawer',
       onSubmit: async () => { await patch('admin/setup-charges/' + row.id, { amount: Number(amount.value()) }); await load(false); } });
   }
   async function toggleTariff(row: Tariff, target: HTMLButtonElement): Promise<void> {
@@ -70,24 +69,32 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
     const name = field({ name: 'region_name', label: 'Nama region tujuan', required: true, maxlength: 120, hint: 'Contoh: Lamongan Kota. Penulisan huruf besar/kecil dan tanda baca tidak membedakan region.', capitalize: true });
     const kind = field({ name: 'tariff_type', label: 'Tipe tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }] });
     const amount = field({ name: 'amount', label: 'Ongkir dasar (Rp)', type: 'number', min: 1, required: true });
-    formDialog({ title: 'Tambah tarif ongkir', fields: [area, name, kind, amount], submitLabel: 'Tambah tarif', successMessage: 'Tarif ditambahkan.',
+    formDialog({ title: 'Tambah tarif ongkir', fields: [area, name, kind, amount], submitLabel: 'Tambah tarif', successMessage: 'Tarif ditambahkan.', variant: 'drawer',
       onSubmit: async () => { await post('admin/setup-charges', { area_id: area.value(), region_name: name.value(), tariff_type: kind.value(), amount: Number(amount.value()) }, { idempotent: true }); await load(false); } });
   }
 
   async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+    if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const params = new URLSearchParams({ limit: String(pageSize(20)), status });
       if (search.value()) params.set('q', search.value());
-      if (type.value()) params.set('tariff_type', type.value());
       if (append && cursor) params.set('cursor', cursor);
       const { data, page } = await get<Tariff[]>('admin/setup-charges?' + params.toString());
-      if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('route', 'Belum ada tarif', status === 'ACTIVE' ? 'Tambahkan tarif ongkir per region agar driver dapat membuat order.' : 'Tidak ada tarif nonaktif.'));
-      for (const row of data) {
-        list.append(h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.region_name), h('div', { class: 'ce-badges' }, badge(tariffLabel(row.tariff_type), row.tariff_type === 'LAMKOT' ? 'brand' : 'info', 'route')), h('small', null, 'Ongkir dasar ' + rupiah(row.amount))),
-          canWrite ? h('div', { class: 'ce-actions' }, button('Ubah', { size: 'sm', onClick: () => editTariff(row) }), button(row.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { size: 'sm', variant: row.status === 'ACTIVE' ? 'danger' : 'secondary', onClick: (_event, target) => { void toggleTariff(row, target); } })) : null));
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('route', 'Belum ada tarif', status === 'ACTIVE' ? 'Tambahkan tarif ongkir per region agar driver dapat membuat order.' : 'Tidak ada tarif nonaktif.',
+          canWrite && status === 'ACTIVE' ? button('Tambah tarif', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addTariff }) : undefined));
+      } else {
+        const columns = [{ label: 'Wilayah', title: true }, { label: 'Tipe' }, { label: 'Ongkir dasar', num: true }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
+        mount(list, dataTable(columns, rows.map((row) => {
+          const cells: Child[] = [h('strong', null, row.region_name), badge(tariffLabel(row.tariff_type), row.tariff_type === 'LAMKOT' ? 'brand' : 'info', 'route'), rupiah(row.amount)];
+          if (canWrite) {
+            const toggle = button(row.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan', { size: 'sm', variant: 'ghost', onClick: (_event, target) => { void toggleTariff(row, target); } });
+            if (row.status === 'ACTIVE') toggle.classList.add('ce-btn-text-danger');
+            cells.push(h('div', { class: 'ce-actions' }, button('Ubah', { size: 'sm', onClick: () => editTariff(row) }), toggle));
+          }
+          return cells;
+        })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -95,7 +102,10 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, canWrite ? button('Tambah tarif', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addTariff }) : null, h('div', { class: 'ce-filter-row' }, search.root, type.root), statusTabs, list, more);
+  mount(host,
+    pageHead('Ongkir per wilayah', 'Tarif dasar pengiriman tiap desa atau kelurahan.', canWrite ? button('Tambah tarif', { variant: 'primary', icon: 'plus', onClick: addTariff }) : null),
+    h('div', { class: 'ce-toolbar' }, statusTabs, h('div', { class: 'ce-toolbar-search' }, search.root)),
+    list, more);
   drawStatus();
   await load(false);
 }

@@ -788,6 +788,42 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-shell-admin .ce-fold-card { border-radius: 22px; }
 .ce-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 .ce-page-head p { margin: 2px 0 0; }
+.ce-page-head > .ce-btn { flex: none; }
+
+/* Admin list pages (pola pratinjau 4 Okt 2026): segmented status control at its natural width, search beside it,
+   one record per table row with Aksi last, and forms opened in a drawer instead of sitting on the page */
+.ce-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.ce-toolbar-search { flex: 1 1 240px; max-width: 360px; min-width: 0; }
+.ce-toolbar-search .ce-field { gap: 0; }
+.ce-tabs.ce-seg { display: inline-flex; width: max-content; max-width: 100%; }
+.ce-tabs.ce-seg .ce-tab { flex: 0 0 auto; }
+.ce-btn-text-danger { border-color: transparent; background: transparent; color: var(--status-danger); }
+.ce-btn-text-danger:hover { background: var(--status-danger-soft); border-color: transparent; }
+.ce-data-wrap { overflow-x: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+.ce-data { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--text-small); }
+.ce-data th { padding: var(--space-3) var(--space-4); color: var(--text-tertiary); background: var(--surface-section); border-bottom: 1px solid var(--border-default); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-align: left; text-transform: uppercase; white-space: nowrap; }
+.ce-data td { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-default); vertical-align: middle; }
+.ce-data tbody tr:last-child td { border-bottom: 0; }
+.ce-data tbody tr:hover { background: var(--surface-section); }
+.ce-data .is-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-data .is-action { width: 1%; text-align: right; white-space: nowrap; }
+.ce-data .ce-actions { flex-wrap: nowrap; justify-content: flex-end; }
+.ce-data .ce-cell-clip { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-dialog-drawer .ce-form { display: flex; flex-direction: column; gap: var(--space-4); min-height: 100%; }
+.ce-dialog-drawer .ce-form > .ce-dialog-foot { margin-top: auto; }
+@media (max-width: 767px) {
+  .ce-data-wrap { overflow: visible; border: 0; background: transparent; }
+  .ce-data { min-width: 0; }
+  .ce-data thead { display: none; }
+  .ce-data, .ce-data tbody, .ce-data tr, .ce-data td { display: block; width: 100%; }
+  .ce-data tbody tr { margin-bottom: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+  .ce-data td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: 6px 0; border: 0; text-align: right; }
+  .ce-data td::before { content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
+  .ce-data td.is-title { display: block; padding: 0 0 var(--space-2); font-size: var(--text-body); text-align: left; }
+  .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
+  .ce-data td.is-action { justify-content: flex-end; padding-top: var(--space-2); }
+  .ce-toolbar-search { max-width: none; flex-basis: 100%; }
+}
 .ce-shell-admin .ce-stat-grid > .ce-stat { padding: var(--space-3) var(--space-4); }
 
 /* Admin hub: grouped section list beside the active section (wrapping pills on a phone) */

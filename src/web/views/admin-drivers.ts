@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, emptyState, errorState, field, formDialog, keyValues, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
@@ -176,24 +176,37 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   const canManage = app.identity.permissions.includes('drivers.manage');
   let cursor: string | null = null;
   const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', value: routeQuery('q') ?? '' });
-  const list = h('div', { class: 'ce-list' });
+  const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
+  let rows: DriverRow[] = [];
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
   async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+    if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const q = search.value();
       const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('users', 'Driver tidak ditemukan', q ? 'Coba kata kunci lain.' : 'Belum ada driver terdaftar. Setujui pendaftaran untuk menambahkan driver.'));
-      for (const row of data) {
-        const bid = BID_LABEL[row.bid_status] ?? { label: row.bid_status, tone: 'neutral' as Tone };
-        list.append(h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · ' + row.whatsapp_number + ' · ' + row.area_name), h('div', { class: 'ce-badges' }, badge(row.status === 'ACTIVE' ? 'Akun aktif' : row.status, row.status === 'ACTIVE' ? 'success' : 'warning'), badge(bid.label, bid.tone))),
-          button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, () => { void load(false); }) })));
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('users', 'Driver tidak ditemukan', q ? 'Coba kata kunci lain.' : 'Belum ada driver terdaftar. Setujui pendaftaran untuk menambahkan driver.'));
+      } else {
+        mount(list, dataTable(
+          [{ label: 'Nama', title: true }, { label: 'Kode' }, { label: 'WhatsApp' }, { label: 'Area' }, { label: 'Akun' }, { label: 'Status BID' }, { label: 'Aksi', action: true }],
+          rows.map((row) => {
+            const bid = BID_LABEL[row.bid_status] ?? { label: row.bid_status, tone: 'neutral' as Tone };
+            return [
+              h('strong', null, row.full_name),
+              row.driver_code,
+              row.whatsapp_number,
+              row.area_name,
+              badge(row.status === 'ACTIVE' ? 'Akun aktif' : row.status, row.status === 'ACTIVE' ? 'success' : 'warning'),
+              badge(bid.label, bid.tone),
+              button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, () => { void load(false); }) }),
+            ];
+          }),
+        ));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -212,6 +225,6 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
       kpiCard('skin', 'power', 'OFF BID', String(d.off_bid), 'Belum atau sudah selesai bertugas'),
     ]));
   }, () => undefined);
-  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, 'Data Driver'), h('p', { class: 'ce-muted' }, 'Cari, tinjau, dan kelola driver Cak Ed.'))), kpiHost, h('div', { class: 'ce-filter-row' }, search.root), list, more));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, tinjau, dan kelola driver Cak Ed.'), kpiHost, h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
   void load(false);
 }
