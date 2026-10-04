@@ -20,6 +20,23 @@ services:
       retries: 10
     networks: [internal]
 
+  # Address suggestions (Photon, OpenStreetMap). Internal only: no published port, so only the app can reach it.
+  # Unofficial image rtuszik/photon-docker. Indonesia has no prebuilt index there, so the default region is asia;
+  # set PHOTON_REGION in .env.production to change it. The index is built on first start; check disk space first.
+  # Off by default (profile photon): a normal deploy does not start it, so the large download happens only on purpose.
+  photon:
+    image: rtuszik/photon-docker:latest
+    profiles: [photon]
+    restart: unless-stopped
+    environment:
+      IMPORT_MODE: db
+      REGION: ${PHOTON_REGION:-asia}
+      UPDATE_STRATEGY: SEQUENTIAL
+      UPDATE_INTERVAL: 720h
+    volumes:
+      - photon_data:/photon/data
+    networks: [internal]
+
   migrate:
     build: .
     image: cak-ed-app:latest
@@ -96,6 +113,7 @@ volumes:
   pgdata:
   media:
   backups:
+  photon_data:
   caddy_data:
   caddy_config:
 
