@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
 import { badge, button, card, errorState, keyValues, openDialog, progressBar, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { authImage } from '../ui/files.js';
+import { authImage, avatarImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { renderAccount } from './account.js';
@@ -15,7 +15,7 @@ type Profile = {
 };
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto motor', KTP: 'Foto KTP' };
 
-type Rating = { active: boolean; score: number; customer: number; performance: number; professional: number; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number; dresscode_measured_days: number } };
+type Rating = { active: boolean; score: number | null; customer: number | null; performance: number | null; professional: number | null; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number; dresscode_measured_days: number } };
 type Change = { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[] };
 
 /** The rating breakdown body, shared by the profile card and the popup opened from Beranda. */
@@ -23,12 +23,13 @@ function ratingBody(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   void get<Rating>('driver/rating').then(({ data }) => {
     if (!data.active) { mount(body, h('p', { class: 'ce-muted' }, 'Penilaian sedang dinonaktifkan oleh admin.')); return; }
+    if (data.score === null) { mount(body, h('p', { class: 'ce-muted' }, 'Belum ada rating. Rating mulai dihitung setelah Anda punya riwayat ON BID, order, atau absensi.')); return; }
     const row = (label: string, value: number, note: string) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, label), h('strong', null, value.toFixed(1) + ' / 5')), progressBar((value / 5) * 100, label), h('small', { class: 'ce-hint' }, note));
     mount(body,
       h('div', { class: 'ce-row-between' }, h('strong', { class: 'ce-stat-value' }, data.score.toFixed(1) + ' / 5'), h('small', null, 'Periode ' + data.period_days + ' hari terakhir')),
-      row('Penilaian pelanggan', data.customer, data.counts.rating_count ? data.counts.rating_count + ' penilaian' : 'Belum ada penilaian (netral 3.0)'),
-      row('Performa', data.performance, data.counts.on_bid_days + ' hari ON BID · ' + data.counts.completed_orders + ' order selesai · ' + data.counts.reward_days + ' hari reward'),
-      row('Profesionalitas', data.professional, 'Dresscode ungu foto absen (' + data.counts.dresscode_measured_days + ' hari terukur), absensi lengkap, dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
+      row('Penilaian pelanggan', data.customer!, data.counts.rating_count ? data.counts.rating_count + ' penilaian' : 'Belum ada penilaian (netral 3.0)'),
+      row('Performa', data.performance!, data.counts.on_bid_days + ' hari ON BID · ' + data.counts.completed_orders + ' order selesai · ' + data.counts.reward_days + ' hari reward'),
+      row('Profesionalitas', data.professional!, 'Dresscode ungu foto absen (' + data.counts.dresscode_measured_days + ' hari terukur), absensi lengkap, dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
   }, (error: unknown) => mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Rating tidak dapat dimuat.')));
   return body;
 }
@@ -82,9 +83,10 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
 
   function drawMain(data: Profile): void {
     const initials = data.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
+    const selfie = data.documents.find((doc) => doc.type === 'SELFIE');
     mount(details,
       h('section', { class: 'ce-profile-head' },
-        h('span', { class: 'ce-avatar', 'aria-hidden': 'true' }, initials),
+        avatarImage(selfie?.file_id, initials),
         h('div', null, h('h1', { class: 'ce-page-title' }, data.full_name), h('small', null, data.driver_code + ' · ' + data.area_name),
           h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status, data.status === 'ACTIVE' ? 'success' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield')))),
       h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },

@@ -1,11 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, ilike, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { buildAuthorizationUrl, exchangeCodeForIdentity, GoogleAuthError } from '../../adapters/google-oauth.js';
 import { staffOtpAllowed, whatsappOtpAllowed, type Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { accountGoogleIdentities, users } from '../../db/schema.js';
+import { accountGoogleIdentities, driverApplications, merchantApplications, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { openValue, sealValue } from '../../shared/security.js';
@@ -144,7 +144,16 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       let userId = row?.userId;
       if (!userId) {
         const registered = await authService.findRegisteredUserByEmail(identity.email);
-        if (!registered) throw new AppError(403, 'GOOGLE_NOT_REGISTERED', 'Akun Google ini belum terdaftar di Cak Ed. Gunakan akun Google dengan email yang didaftarkan ke Admin.');
+        if (!registered) {
+          // A common first login attempt: the applicant tries Google before Admin has approved them. Telling them
+          // their application is still pending (instead of the generic "not registered") matches what they expect
+          // to see, without querying anything they could not already infer from having applied with this email.
+          const [pendingDriver] = await db.select({ id: driverApplications.id }).from(driverApplications).where(and(ilike(driverApplications.email, identity.email), eq(driverApplications.status, 'PENDING')));
+          if (pendingDriver) throw new AppError(403, 'APPLICATION_PENDING', 'Pendaftaran Anda sebagai Driver sedang diverifikasi Admin. Anda dapat masuk setelah disetujui.');
+          const [pendingMerchant] = await db.select({ id: merchantApplications.id }).from(merchantApplications).where(and(ilike(merchantApplications.email, identity.email), eq(merchantApplications.status, 'PENDING')));
+          if (pendingMerchant) throw new AppError(403, 'APPLICATION_PENDING', 'Pendaftaran Merchant Anda sedang diverifikasi Admin. Anda dapat masuk setelah disetujui.');
+          throw new AppError(403, 'GOOGLE_NOT_REGISTERED', 'Akun Google ini belum terdaftar di Cak Ed. Gunakan akun Google dengan email yang didaftarkan ke Admin.');
+        }
         await linkByEmail(registered, identity, requestId);
         userId = registered;
       }
@@ -204,7 +213,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
     const q = callbackQuery.parse(request.query);
     // A failed step-up must not sign the person out: they are still logged in, so the page just reports it.
     const isStepUp = service.peekPurpose(q.state) === 'stepup';
-    if (q.error || !q.code) return reply.redirect(isStepUp ? '/?stepup_error=google_denied' : '/login?error=google_denied');
+    if (q.error || !q.code) return reply.redirect(isStepUp ? '/?stepup_error=google_denied' : '/?error=google_denied');
     try {
       const outcome = await service.callback(q.code, q.state, request.id, originOf(request), signInRoles(config, portalKindOf(config, request.headers.host)));
       if (outcome.outcome === 'stepup') return reply.redirect('/' + outcome.returnTo);
@@ -218,7 +227,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
       const code = error instanceof AppError ? error.code : 'GOOGLE_ERROR';
       if (isStepUp) return reply.redirect('/?stepup_error=' + encodeURIComponent(code));
       reply.header('set-cookie', [clearRefreshCookie(secureCookie), clearHintCookie(secureCookie)]);
-      return reply.redirect('/login?error=' + encodeURIComponent(code));
+      return reply.redirect('/?error=' + encodeURIComponent(code));
     }
   });
 

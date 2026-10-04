@@ -41,7 +41,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
   async function load(): Promise<void> {
     try {
       const [{ data }, orders, rating, announcements] = await Promise.all([
-        get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number }>('driver/rating').catch(() => null),
+        get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number | null }>('driver/rating').catch(() => null),
         get<Announcement[]>('driver/announcements').catch(() => null),
       ]);
       draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null, announcements?.data ?? []);

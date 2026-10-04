@@ -26,6 +26,7 @@ function reset(): void {
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
   google_denied: 'Masuk dengan Google dibatalkan.',
   GOOGLE_NOT_REGISTERED: 'Akun Google ini belum terdaftar di Cak Ed. Gunakan akun Google dengan email yang didaftarkan ke Admin.',
+  APPLICATION_PENDING: 'Pendaftaran Anda sedang diverifikasi Admin. Anda dapat masuk setelah disetujui.',
   STAFF_OTP_DISABLED: 'Driver dan Admin masuk memakai akun Google.',
   GOOGLE_DISABLED: 'Masuk dengan Google belum diaktifkan di server ini.',
   GOOGLE_ALREADY_LINKED: 'Akun Google ini sudah tertaut ke akun Cak Ed lain.',

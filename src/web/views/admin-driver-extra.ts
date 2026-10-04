@@ -90,7 +90,7 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
 
 // ---- Ratings ----------------------------------------------------------------------------------
 
-type Score = { id: string; driver_code: string; full_name: string; score: number; customer: number; performance: number; professional: number; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number } };
+type Score = { id: string; driver_code: string; full_name: string; score: number | null; customer: number | null; performance: number | null; professional: number | null; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number } };
 type Review = { id: string; score: number; review: string | null; created_at: string; order_code: string; customer_name: string; driver_code: string; full_name: string };
 
 const stars = (value: number): string => '★'.repeat(Math.round(value)) + '☆'.repeat(5 - Math.round(value));
@@ -120,9 +120,9 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
         for (const row of result.data) {
           list.append(h('article', { class: 'ce-list-item' },
             h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · periode ' + row.period_days + ' hari'),
-              h('small', null, 'Pelanggan ' + row.customer.toFixed(1) + ' · Performa ' + row.performance.toFixed(1) + ' · Profesional ' + row.professional.toFixed(1)),
+              row.score === null ? h('small', null, 'Belum ada rating') : h('small', null, 'Pelanggan ' + row.customer!.toFixed(1) + ' · Performa ' + row.performance!.toFixed(1) + ' · Profesional ' + row.professional!.toFixed(1)),
               h('small', null, row.counts.rating_count + ' ulasan · ' + row.counts.on_bid_days + ' hari ON BID · ' + row.counts.completed_orders + ' order selesai')),
-            h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-stat-value' }, row.score.toFixed(1)), h('small', { 'aria-label': 'Skor ' + row.score.toFixed(1) + ' dari 5' }, stars(row.score)))));
+            row.score === null ? null : h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-stat-value' }, row.score.toFixed(1)), h('small', { 'aria-label': 'Skor ' + row.score.toFixed(1) + ' dari 5' }, stars(row.score)))));
         }
         page = result.page;
       } else {

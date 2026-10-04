@@ -20,6 +20,21 @@ export function authImage(fileId: string, alt: string): HTMLElement {
   return figure;
 }
 
+/** Round avatar, same `.ce-avatar` shell used everywhere: shows initials until (and unless) a photo loads. */
+export function avatarImage(fileId: string | undefined, initials: string, className?: string): HTMLElement {
+  const avatar = h('span', { class: className ? 'ce-avatar ' + className : 'ce-avatar', 'aria-hidden': 'true' }, initials);
+  if (!fileId) return avatar;
+  void getObjectUrl('files/' + encodeURIComponent(fileId)).then(
+    (url) => { urls.add(url); mountAvatarPhoto(avatar, url); },
+    () => {},
+  );
+  return avatar;
+}
+
+function mountAvatarPhoto(avatar: HTMLElement, url: string): void {
+  avatar.replaceChildren(h('img', { src: url, alt: '', class: 'ce-avatar-photo' }));
+}
+
 export function releaseFileUrls(): void {
   for (const url of urls) URL.revokeObjectURL(url);
   urls.clear();

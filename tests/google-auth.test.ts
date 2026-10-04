@@ -50,7 +50,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     const start = await inject({ url: '/api/v1/auth/google/login/start' });
     const res = await callback({ code: 'irrelevant', state: stateFrom(start.headers.location as string) });
     expect(res.statusCode).toBe(302);
-    expect(res.headers.location).toBe('/login?error=GOOGLE_NOT_REGISTERED');
+    expect(res.headers.location).toBe('/?error=GOOGLE_NOT_REGISTERED');
   });
 
   it('requires an elevated session to start linking, and rejects an anonymous request', async () => {
@@ -91,7 +91,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     const b = await createActor(resources.db, 'FINANCE_ADMIN', 'B uji', { type: 'GLOBAL' }, { elevated: true });
     const linkB = await inject({ url: '/api/v1/auth/google/link/start', headers: authHeader(b.token) });
     const rejected = await callback({ code: 'code', state: stateFromLinkStart(linkB) });
-    expect(rejected.headers.location).toBe('/login?error=GOOGLE_ALREADY_LINKED');
+    expect(rejected.headers.location).toBe('/?error=GOOGLE_ALREADY_LINKED');
   });
 
   it('unlink requires an elevated session and makes a later Google login fail again', async () => {
@@ -109,13 +109,13 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
 
     const loginStart = await inject({ url: '/api/v1/auth/google/login/start' });
     const rejected = await callback({ code: 'code', state: stateFrom(loginStart.headers.location as string) });
-    expect(rejected.headers.location).toBe('/login?error=GOOGLE_NOT_REGISTERED');
+    expect(rejected.headers.location).toBe('/?error=GOOGLE_NOT_REGISTERED');
   });
 
   it('redirects to a denial notice when Google reports an error or withholds the code', async () => {
     const start = await inject({ url: '/api/v1/auth/google/login/start' });
     const res = await inject({ url: '/api/v1/auth/google/callback?' + new URLSearchParams({ state: stateFrom(start.headers.location as string), error: 'access_denied' }).toString() });
-    expect(res.headers.location).toBe('/login?error=google_denied');
+    expect(res.headers.location).toBe('/?error=google_denied');
   });
 
   it('surfaces a provider error without creating a session when Google refuses the code', async () => {
@@ -123,7 +123,7 @@ describe.skipIf(!databaseUrl)('Google login (backup sign-in, PostgreSQL integrat
     try {
       const start = await inject({ url: '/api/v1/auth/google/login/start' });
       const res = await callback({ code: 'bad-code', state: stateFrom(start.headers.location as string) });
-      expect(res.headers.location).toBe('/login?error=PROVIDER_ERROR');
+      expect(res.headers.location).toBe('/?error=PROVIDER_ERROR');
     } finally { tokenExchangeFails = false; }
   });
 

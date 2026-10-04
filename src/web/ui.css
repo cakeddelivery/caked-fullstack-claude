@@ -1,5 +1,7 @@
 /* Shared component layer. Values come from tokens.css only (DESIGN_SYSTEM.md §16). */
-.ce-icon { flex: none; }
+/* Inline SVG reserves descender space like text by default, nudging icons a few px below their visual centre
+   inside anything that centres them (grid place-items, flex align-items) — block removes that reserved space. */
+.ce-icon { display: block; flex: none; }
 .ce-muted { color: var(--text-secondary); }
 /** Truncates one line of text with an ellipsis; put on the flexible/long sibling in a tight row (e.g. next to a fixed badge) so it shrinks instead of wrapping or pushing the row wider than its container. */
 .ce-truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -182,7 +184,8 @@
 .ce-icon-action-icon.is-chat { color: var(--status-info); background: var(--status-info-soft); }
 .ce-icon-action-icon.is-whatsapp { color: #25d366; background: rgb(37 211 102 / 12%); }
 .ce-icon-action-label { max-width: 72px; color: var(--text-secondary); font-size: 11px; text-align: center; }
-.ce-avatar { display: grid; flex: none; place-items: center; width: 56px; height: 56px; color: var(--brand-on-primary); border-radius: 50%; background: var(--brand-primary); font-weight: 800; }
+.ce-avatar { display: grid; flex: none; place-items: center; width: 56px; height: 56px; overflow: hidden; color: var(--brand-on-primary); border-radius: 50%; background: var(--brand-primary); font-weight: 800; }
+.ce-avatar-photo { width: 100%; height: 100%; object-fit: cover; }
 .ce-auth-wide .ce-auth-card { width: min(100%, 560px); }
 .ce-auth-body .ce-card { box-shadow: none; }
 .ce-photo-preview { max-width: 100%; max-height: 180px; border: 1px solid var(--border-default); border-radius: var(--radius-control); object-fit: cover; }

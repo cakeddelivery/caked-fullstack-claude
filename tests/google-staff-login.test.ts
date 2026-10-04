@@ -5,7 +5,7 @@ import type { InjectOptions } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { accountGoogleIdentities, auditLogs, users } from '../src/db/schema.js';
-import { authHeader, createActor, createCustomer, issueSession, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { authHeader, createActor, createCustomer, idem, issueSession, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniqueNik, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -70,7 +70,7 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
   it('rejects a Google account whose email is not registered, without creating a user', async () => {
     const before = await resources.db.select({ id: users.id }).from(users);
     const res = await loginWith({ sub: 'sub-' + randomUUID(), email: 'nobody-' + randomUUID() + '@example.com', email_verified: true });
-    expect(res.headers.location).toBe('/login?error=GOOGLE_NOT_REGISTERED');
+    expect(res.headers.location).toBe('/?error=GOOGLE_NOT_REGISTERED');
     expect(res.headers['set-cookie']).toBeDefined(); // cookies are cleared, never issued
     expect((await resources.db.select({ id: users.id }).from(users)).length).toBe(before.length);
   });
@@ -82,20 +82,44 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
     // Nothing in the database forbids a case-variant duplicate, so the match must refuse to guess between the two.
     await resources.db.update(users).set({ email: shared.toUpperCase() }).where(eq(users.id, other.userId));
     const dup = await loginWith({ sub: 'sub-' + randomUUID(), email: shared, email_verified: true });
-    expect(dup.headers.location).toBe('/login?error=GOOGLE_NOT_REGISTERED');
+    expect(dup.headers.location).toBe('/?error=GOOGLE_NOT_REGISTERED');
 
     const customer = await createCustomer(resources.db);
     const customerEmail = 'cust-' + randomUUID() + '@example.com';
     await resources.db.update(users).set({ email: customerEmail }).where(eq(users.id, customer.userId));
     const res = await loginWith({ sub: 'sub-' + randomUUID(), email: customerEmail, email_verified: true });
-    expect(res.headers.location).toBe('/login?error=GOOGLE_NOT_REGISTERED');
+    expect(res.headers.location).toBe('/?error=GOOGLE_NOT_REGISTERED');
   });
 
   it('rejects a Google account whose email Google has not verified', async () => {
     const email = 'unverified-' + randomUUID() + '@example.com';
     await actorWithEmail('OWNER', email);
     const res = await loginWith({ sub: 'sub-' + randomUUID(), email, email_verified: false });
-    expect(res.headers.location).toBe('/login?error=PROVIDER_ERROR');
+    expect(res.headers.location).toBe('/?error=PROVIDER_ERROR');
+  });
+
+  // The applicant's first instinct is often to try signing in before Admin has approved them. Telling them their
+  // application is still pending (instead of the generic "not registered") matches what they actually did.
+  it('tells a driver applicant their pending application is still being reviewed, instead of the generic not-registered message', async () => {
+    const email = 'pending-driver-' + randomUUID() + '@example.com';
+    const payload = {
+      whatsapp_number: uniquePhone(), full_name: 'Calon Driver', email, nik: uniqueNik(), gender: 'L', birth_date: '1995-04-12',
+      address_text: 'Jl. Merdeka No. 10, Lamongan', region_name: 'Lamongan Kota', vehicle_brand_model: 'Honda Vario 125', plate_number: 'S 1234 AB',
+      sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), consent: true,
+    };
+    const submitted = await inject({ method: 'POST', url: '/api/v1/public/driver-applications', headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(payload) });
+    expect(submitted.statusCode).toBe(201);
+    const res2 = await loginWith({ sub: 'sub-' + randomUUID(), email, email_verified: true });
+    expect(res2.headers.location).toBe('/?error=APPLICATION_PENDING');
+  });
+
+  it('tells a merchant applicant their pending application is still being reviewed, instead of the generic not-registered message', async () => {
+    const email = 'pending-merchant-' + randomUUID() + '@example.com';
+    const payload = { owner_name: 'Ibu Sari', whatsapp_number: uniquePhone(), email, outlet_name: 'Warung Sari ' + randomUUID().slice(0, 8), merchant_type: 'FOOD', address_text: 'Jl. Pahlawan No. 5, Lamongan', region_name: 'Lamongan Kota', consent: true };
+    const submitted = await inject({ method: 'POST', url: '/api/v1/public/merchant-applications', headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(payload) });
+    expect(submitted.statusCode).toBe(201);
+    const res2 = await loginWith({ sub: 'sub-' + randomUUID(), email, email_verified: true });
+    expect(res2.headers.location).toBe('/?error=APPLICATION_PENDING');
   });
 
   it('reports Google-only capabilities and refuses staff OTP routes, while a lone Google-less server keeps OTP', async () => {

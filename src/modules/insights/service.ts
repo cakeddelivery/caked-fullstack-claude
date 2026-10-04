@@ -66,18 +66,29 @@ export function createInsightService(db: Database) {
     const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
     const complete = [...byDay.values()].filter((types) => types.has('CHECK_IN') && types.has('CHECK_OUT')).length;
 
-    const customer = (rated?.total ?? 0) > 0 ? rated!.average : 3;
     const orderCount = done?.total ?? 0;
+    const cancelled = driverCancelled?.total ?? 0;
+    const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
+    // Owner decision, 29 Sep 2026: a driver with no history at all (no rating, no ON BID day, no completed or
+    // cancelled order, no attendance) has not earned a score yet, so the UI shows "Belum ada rating" instead of a
+    // number. Neutral midpoints below only apply once the driver has SOME data to average against.
+    const hasHistory = (rated?.total ?? 0) > 0 || onBidDays > 0 || orderCount > 0 || cancelled > 0 || checkedIn > 0 || measured.length > 0;
+    if (!hasHistory) {
+      return {
+        score: null, customer: null, performance: null, professional: null, period_days: cfg.periodDays,
+        counts: { rating_count: 0, on_bid_days: 0, completed_orders: 0, reward_days: 0, driver_cancelled: 0, attendance_days: 0, attendance_complete_days: 0, dresscode_measured_days: 0 },
+      };
+    }
+
+    const customer = (rated?.total ?? 0) > 0 ? rated!.average : 3;
     const onBidScore = clamp(onBidDays / cfg.targetOnBidDays, 0, 1) * 5;
     const orderScore = clamp(orderCount / cfg.targetOrders, 0, 1) * 5;
     const rewardScore = onBidDays > 0 ? clamp((rewardDays?.total ?? 0) / onBidDays, 0, 1) * 5 : 2.5;
     const performance = 0.4 * onBidScore + 0.35 * orderScore + 0.25 * rewardScore;
     const attendanceScore = checkedIn > 0 ? (complete / checkedIn) * 5 : 2.5;
-    const cancelled = driverCancelled?.total ?? 0;
     const completionScore = orderCount + cancelled > 0 ? (orderCount / (orderCount + cancelled)) * 5 : 2.5;
     // Dresscode (Owner decision, 28 Sep 2026): half of Profesionalitas, from the purple share of each check-in photo
     // (full marks at DRESSCODE_FULL_PERCENT); days without a measurement are ignored, and no data at all is neutral.
-    const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
     const dresscodeScore = measured.length ? (measured.reduce((sum, percent) => sum + clamp(percent / DRESSCODE_FULL_PERCENT, 0, 1), 0) / measured.length) * 5 : 2.5;
     const professional = 0.5 * dresscodeScore + 0.25 * attendanceScore + 0.25 * completionScore;
     const weights = cfg.weightCustomer + cfg.weightPerformance + cfg.weightProfessional;

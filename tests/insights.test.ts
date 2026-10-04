@@ -42,11 +42,11 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('scores a driver over the configured period with neutral values when there is no data', async () => {
+  it('has no score at all for a driver with no history (Owner decision, 29 Sep 2026), then scores with neutral values once there is some data', async () => {
     const fresh = await createDriver(resources.db, areaId);
     const empty = (await call('GET', '/driver/rating', fresh.token)).json().data;
-    // customer 3.0 neutral, performance 0.25*2.5 = 0.625, professional 2.5 => (40*3 + 35*0.625 + 25*2.5) / 100 = 2.04
-    expect(empty).toMatchObject({ customer: 3, performance: 0.6, professional: 2.5, score: 2, active: true });
+    expect(empty).toMatchObject({ customer: null, performance: null, professional: null, score: null, active: true });
+    expect(empty.counts).toMatchObject({ rating_count: 0, on_bid_days: 0, completed_orders: 0, attendance_days: 0 });
 
     const driver = await createDriver(resources.db, areaId);
     await resources.db.insert(driverStatusEvents).values({ driverId: driver.driverId, fromState: 'OFF_BID', toState: 'ON_BID', source: 'DRIVER', occurredAt: new Date() });
@@ -77,11 +77,12 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     expect(partialRating.professional).toBe(round1(0.5 * 2.5 + 0.25 * 0 + 0.25 * 2.5));
   });
 
-  it('lists driver scores and customer reviews for admins only', async () => {
+  it('lists driver scores and customer reviews for admins only, with no score for a brand-new driver', async () => {
+    const stranger = await createDriver(resources.db, areaId);
     const scores = await call('GET', '/admin/ratings/drivers?limit=5', ops.token);
     expect(scores.statusCode).toBe(200);
-    expect(scores.json().data[0]).toMatchObject({ driver_code: expect.stringMatching(/^DRE-/), score: expect.any(Number) });
-    const stranger = await createDriver(resources.db, areaId);
+    // Most recently created, so first in the list — and it has no history yet, so no score either.
+    expect(scores.json().data[0]).toMatchObject({ driver_code: expect.stringMatching(/^DRE-/), score: null });
     expect((await call('GET', '/admin/ratings/drivers', stranger.token)).statusCode).toBe(403);
     expect((await call('GET', '/admin/ratings/reviews', ops.token)).statusCode).toBe(200);
   });

@@ -21,7 +21,7 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
   const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });
   const buttons = new Map<string, HTMLButtonElement>();
 
-  const fab = h('button', { type: 'button', class: 'ce-fab', 'aria-label': 'Order baru', onClick: () => router.navigate('/order-baru') }, icon('plus', { size: 28 }));
+  const fab = h('button', { type: 'button', class: 'ce-fab', 'aria-label': 'Order baru', onClick: () => router.navigate('/order-baru') }, icon('plus', { size: 32 }));
 
   function paint(item: NavItem, active: boolean): void {
     const node = buttons.get(item.path)!;

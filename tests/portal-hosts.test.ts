@@ -120,7 +120,7 @@ describe.skipIf(!databaseUrl)('Each host shows only its own portal, and sign-in 
       const state = new URL(start.headers.location as string).searchParams.get('state')!;
       return on(host, { url: '/api/v1/auth/google/callback?' + new URLSearchParams({ code: 'code', state }).toString() });
     };
-    expect((await attempt(MERCHANT)).headers.location).toBe('/login?error=PORTAL_NOT_ALLOWED');
+    expect((await attempt(MERCHANT)).headers.location).toBe('/?error=PORTAL_NOT_ALLOWED');
     const ok = await attempt(DRIVER);
     expect(ok.headers.location).toBe('/');
     expect(ok.headers['set-cookie']).toBeDefined();
