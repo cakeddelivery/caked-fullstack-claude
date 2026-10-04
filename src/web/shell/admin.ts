@@ -27,15 +27,36 @@ type NavGroup = { label: string; items: NavItem[] };
 /** Desktop collapsible sidebar; DESIGN_SYSTEM.md §8.4 collapses to bottom nav + More under 768px via CSS. */
 export function mountAdminShell(root: HTMLElement, app: AppContext): () => void {
   const can = (permission?: string | readonly string[]) => !permission || (typeof permission === 'string' ? app.identity.permissions.includes(permission) : permission.some((key) => app.identity.permissions.includes(key)));
+  // Five groups by what the admin is doing: watch the business, run the day's orders, handle drivers,
+  // handle money, and configure the system. Owner decision (4 Okt 2026 redesign review): fewer, clearer groups.
   const groups: NavGroup[] = [
-    { label: 'Ringkasan', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
-    { label: 'Operasional', items: [{ path: '/operasional', label: 'Dashboard Operasional', icon: 'gauge', permission: 'operations.read' }, { path: '/live', label: 'Live Tracking', icon: 'radar', permission: 'operations.read' }] },
-    { label: 'Order', items: [{ path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' }, { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' }] },
-    { label: 'Driver', items: [{ path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' }, { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', icon: 'shield', permission: 'drivers.applications.review' }, { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' }, { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' }, { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' }] },
-    { label: 'Keuangan', items: [{ path: '/keuangan', label: 'Keuangan', icon: 'wallet', permission: 'settlements.read.all' }, { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' }] },
-    { label: 'Master Data', items: [{ path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS }] },
-    { label: 'Pesan', items: [{ path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' }, { path: '/informasi', label: 'Informasi Driver', icon: 'bell', permission: 'notifications.manage' }] },
-    { label: 'Akun', items: [{ path: '/profil', label: 'Profil Saya', icon: 'user' }, { path: '/akses-owner', label: 'Akses Owner', icon: 'shield', permission: 'owner.users.manage' }] },
+    { label: 'Pantau', items: [
+      { path: '/dashboard', label: 'Dashboard', icon: 'grid' },
+      { path: '/operasional', label: 'Dashboard Operasional', icon: 'gauge', permission: 'operations.read' },
+      { path: '/live', label: 'Live Tracking', icon: 'radar', permission: 'operations.read' },
+    ] },
+    { label: 'Operasi', items: [
+      { path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' },
+      { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' },
+      { path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' },
+      { path: '/informasi', label: 'Informasi Driver', icon: 'bell', permission: 'notifications.manage' },
+    ] },
+    { label: 'Driver', items: [
+      { path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' },
+      { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', icon: 'shield', permission: 'drivers.applications.review' },
+      { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' },
+      { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' },
+      { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' },
+    ] },
+    { label: 'Keuangan', items: [
+      { path: '/keuangan', label: 'Keuangan', icon: 'wallet', permission: 'settlements.read.all' },
+      { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' },
+    ] },
+    { label: 'Pengaturan', items: [
+      { path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
+      { path: '/akses-owner', label: 'Akses Owner', icon: 'shield', permission: 'owner.users.manage' },
+      { path: '/profil', label: 'Profil Saya', icon: 'user' },
+    ] },
   ];
 
   const crumb = h('nav', { class: 'ce-breadcrumb', 'aria-label': 'Jejak halaman' });
@@ -101,7 +122,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // items as tappable cards.
   const showMore = () => {
     mount(body, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => router.refresh() }), h('strong', null, 'Menu Lainnya')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => router.refresh() }), h('strong', null, 'Menu')),
       groups.map((group) => {
         const visible = group.items.filter((item) => can(item.permission) && !primaryItems.includes(item));
         if (!visible.length) return null;
@@ -117,7 +138,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       navNodes.push({ item, node, size: 20 });
       return node;
     }),
-    allItems.length > primaryItems.length ? h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Lainnya')) : null);
+    allItems.length > primaryItems.length ? h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Menu')) : null);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {

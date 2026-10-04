@@ -923,3 +923,21 @@ button.ce-alert:hover { filter: brightness(.97); }
 @media (max-width: 767px) { .ce-form-row { grid-template-columns: minmax(0, 1fr); } }
 
 .ce-block { display: block; }
+
+/* Hub on a phone: sections as a grouped list of rows (not a wrapping run of pills). Tapping one opens it, with a
+   back button to the list. Desktop keeps the side list and the open section side by side. */
+.ce-hub-mobile, .ce-hub-back { display: none; }
+@media (max-width: 767px) {
+  .ce-hub-nav { display: none; }
+  .ce-hub-mobile { display: grid; gap: var(--space-4); }
+  .ce-hub-mobile-group { display: grid; overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
+  .ce-hub-mobile-label { padding: var(--space-3) var(--space-4) var(--space-1); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .ce-hub-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: 0 var(--space-4); border: 0; border-top: 1px solid var(--border-default); background: transparent; color: var(--text-primary); font: inherit; font-weight: 600; text-align: left; }
+  .ce-hub-row:first-of-type { border-top: 0; }
+  .ce-hub-row-label { flex: 1 1 auto; min-width: 0; }
+  .ce-hub-row .ce-icon:last-child { color: var(--text-tertiary); }
+  .ce-hub:not(.is-detail) .ce-hub-panel { display: none; }
+  .ce-hub.is-detail .ce-hub-mobile { display: none; }
+  .ce-hub.is-detail .ce-hub-back { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--brand-primary); font: inherit; font-weight: 700; }
+  .ce-hub-back .ce-icon { transform: rotate(90deg); }
+}
