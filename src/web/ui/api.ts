@@ -182,3 +182,15 @@ export async function getObjectUrl(path: string): Promise<string> {
   if (!response.ok) throw new ApiError('Berkas tidak dapat dimuat.', response.status, 'FILE_UNAVAILABLE');
   return URL.createObjectURL(await response.blob());
 }
+
+/** Saves an authenticated file (Excel, CSV, JPG) under the given name; the bearer token is sent like any other call. */
+export async function downloadFile(path: string, filename: string): Promise<void> {
+  const url = await getObjectUrl(path);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}

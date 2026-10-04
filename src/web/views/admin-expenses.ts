@@ -1,10 +1,10 @@
 import type { AppContext } from '../session.js';
-import { ApiError, get, post, request } from '../ui/api.js';
-import { button, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, pageHead, skeleton, toast, withBusy } from '../ui/components.js';
+import { ApiError, get, post } from '../ui/api.js';
+import { badge, button, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
-type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; created_by: string | null; created_at: string };
+type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
 const CATEGORIES = ['Gaji', 'Sewa', 'Listrik & Air', 'Internet', 'Marketing', 'Perlengkapan', 'Lainnya'];
 
@@ -34,25 +34,29 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
       } });
   }
 
+  /** VOID (AGENTS.md §8.2): the entry stays on record with its reason; the Saldo mutation is reversed; reports skip it. */
+  function voidExpense(row: Expense): void {
+    const reason = field({ name: 'reason', label: 'Alasan pembatalan', required: true, multiline: true, minlength: 3, maxlength: 300, capitalize: true, hint: 'Tercatat permanen di riwayat. Saldo dikembalikan otomatis.' });
+    formDialog({ title: 'Batalkan biaya', fields: [reason], submitLabel: 'Batalkan biaya', successMessage: 'Biaya dibatalkan (VOID).', variant: 'drawer',
+      intro: 'Biaya "' + row.category + '" ' + rupiah(row.amount) + ' akan dibatalkan. Data tetap tersimpan, tidak dihitung di laporan, dan tidak bisa dibatalkan kembali.',
+      onSubmit: async () => { await post('admin/expenses/' + row.id + '/void', { reason: reason.value() }); await load(); } });
+  }
+
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
       const { data } = await get<Expense[]>('admin/expenses?limit=100');
       if (!data.length) { mount(list, emptyState('file', 'Belum ada biaya', 'Catat biaya operasional pertama agar laporan Laba Rugi dan Arus Kas lengkap.', button('Catat biaya', { variant: 'primary', icon: 'plus', onClick: addExpense }))); return; }
       mount(list, dataTable(
-        [{ label: 'Kategori', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Dicatat oleh' }, { label: 'Aksi', action: true }],
+        [{ label: 'Kategori', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Status' }, { label: 'Dicatat oleh' }, { label: 'Aksi', action: true }],
         data.map((row) => [
           h('strong', null, row.category),
           shortDate(row.expense_date),
-          row.description ?? '—',
-          rupiah(row.amount),
+          row.voided ? h('div', null, row.description ?? '—', h('small', { class: 'ce-hint ce-block' }, 'Alasan: ' + (row.void_reason ?? '—'))) : (row.description ?? '—'),
+          h('span', { class: row.voided ? 'ce-money-out' : undefined }, rupiah(row.amount)),
+          row.voided ? badge('Dibatalkan (VOID)', 'neutral') : badge('Tercatat', 'success'),
           row.created_by ?? '—',
-          button('Hapus', { size: 'sm', variant: 'danger', onClick: (_event, target) => {
-            void (async () => {
-              if (!(await confirmDialog('Hapus biaya', 'Hapus catatan biaya "' + row.category + '" ' + rupiah(row.amount) + '?', 'Hapus', true))) return;
-              await withBusy(target, async () => { await request('DELETE', 'admin/expenses/' + row.id); toast('Biaya dihapus.', 'success'); await load(); }, (error) => toast(friendlyError(error), 'error'));
-            })();
-          } }),
+          row.voided ? '—' : button('Batalkan', { size: 'sm', variant: 'danger', onClick: () => voidExpense(row) }),
         ]),
       ));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }

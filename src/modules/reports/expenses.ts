@@ -16,23 +16,28 @@ const createSchema = z.object({
   expense_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   description: z.string().trim().max(500).optional(),
 }).strict();
+const voidSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 const listQuery = z.object({ since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), limit: z.coerce.number().int().min(1).max(200).default(50) }).strict();
 
-type ExpenseRow = { id: string; category: string; amount: number; expenseDate: string; description: string | null; createdAt: Date; createdByName: string | null };
-const view = (row: ExpenseRow) => ({ id: row.id, category: row.category, amount: row.amount, expense_date: row.expenseDate, description: row.description, created_by: row.createdByName, created_at: row.createdAt });
+type ExpenseRow = { id: string; category: string; amount: number; expenseDate: string; description: string | null; createdAt: Date; createdByName: string | null; voidedAt: Date | null; voidReason: string | null };
+const view = (row: ExpenseRow) => ({
+  id: row.id, category: row.category, amount: row.amount, expense_date: row.expenseDate, description: row.description, created_by: row.createdByName, created_at: row.createdAt,
+  voided: row.voidedAt !== null, voided_at: row.voidedAt, void_reason: row.voidReason,
+});
 
 /**
  * The only source of company overhead (gaji, sewa, dll.) — nothing else in the system tracks it. Recorded manually
  * by Finance/Owner; assumed paid in cash on `expense_date` for the Arus Kas / Laba Rugi / Neraca reports.
+ * A wrong entry is VOID-ed with a reason: the row stays on record, its Saldo mutation is reversed, and reports skip it.
  */
 export function createExpenseService(db: Database) {
   return {
     async list(principal: Principal, query: z.infer<typeof listQuery>) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
-      const rows = await db.select({ id: operatingExpenses.id, category: operatingExpenses.category, amount: operatingExpenses.amount, expenseDate: operatingExpenses.expenseDate, description: operatingExpenses.description, createdAt: operatingExpenses.createdAt, createdByName: users.displayName })
+      const rows = await db.select({ id: operatingExpenses.id, category: operatingExpenses.category, amount: operatingExpenses.amount, expenseDate: operatingExpenses.expenseDate, description: operatingExpenses.description, createdAt: operatingExpenses.createdAt, createdByName: users.displayName, voidedAt: operatingExpenses.voidedAt, voidReason: operatingExpenses.voidReason })
         .from(operatingExpenses).leftJoin(users, eq(users.id, operatingExpenses.createdBy))
         .where(and(isNull(operatingExpenses.deletedAt), query.since ? gte(operatingExpenses.expenseDate, query.since) : undefined, query.until ? lte(operatingExpenses.expenseDate, query.until) : undefined))
-        .orderBy(desc(operatingExpenses.expenseDate)).limit(query.limit);
+        .orderBy(desc(operatingExpenses.expenseDate), desc(operatingExpenses.createdAt)).limit(query.limit);
       return rows.map(view);
     },
 
@@ -43,20 +48,21 @@ export function createExpenseService(db: Database) {
         const saldoAccount = await findActiveSaldoAccount(tx);
         if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: created!.id, businessDate: input.expense_date, description: input.category });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.created', entityType: 'operating_expense', entityId: created!.id, after: { category: input.category, amount: input.amount, expense_date: input.expense_date } });
-        return view({ id: created!.id, category: created!.category, amount: created!.amount, expenseDate: created!.expenseDate, description: created!.description, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null });
+        return view({ id: created!.id, category: created!.category, amount: created!.amount, expenseDate: created!.expenseDate, description: created!.description, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null, voidedAt: null, voidReason: null });
       });
     },
 
-    async remove(principal: Principal, id: string, requestId: string) {
+    async void(principal: Principal, id: string, input: z.infer<typeof voidSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
         const [row] = await tx.select().from(operatingExpenses).where(and(eq(operatingExpenses.id, id), isNull(operatingExpenses.deletedAt)));
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Biaya tidak ditemukan.');
-        await tx.update(operatingExpenses).set({ deletedAt: new Date() }).where(eq(operatingExpenses.id, id));
+        if (row.voidedAt) throw new AppError(409, 'ALREADY_VOID', 'Biaya ini sudah dibatalkan.');
+        await tx.update(operatingExpenses).set({ voidedAt: new Date(), voidedBy: actor.user.id, voidReason: input.reason, updatedAt: new Date() }).where(eq(operatingExpenses.id, id));
         const saldoAccount = await findActiveSaldoAccount(tx);
         if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: row.amount, source: 'OPERATING_EXPENSE_REVERSAL', referenceId: id, businessDate: businessDate(), description: 'Pembatalan biaya: ' + row.category });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.deleted', entityType: 'operating_expense', entityId: id, before: { category: row.category, amount: row.amount } });
-        return { id };
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.voided', entityType: 'operating_expense', entityId: id, before: { category: row.category, amount: row.amount, expense_date: row.expenseDate }, after: { reason: input.reason } });
+        return { id, voided: true };
       });
     },
   };
@@ -70,8 +76,8 @@ export function registerExpenseRoutes(app: FastifyInstance, db: Database, authen
 
   app.get('/api/v1/admin/expenses', async (request) => envelope(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
   app.post('/api/v1/admin/expenses', async (request, reply) => reply.code(201).send(envelope(request, await service.create(await authenticate(request), createSchema.parse(request.body), request.id))));
-  app.delete('/api/v1/admin/expenses/:id', async (request) => {
+  app.post('/api/v1/admin/expenses/:id/void', async (request) => {
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
-    return envelope(request, await service.remove(await authenticate(request), id, request.id));
+    return envelope(request, await service.void(await authenticate(request), id, voidSchema.parse(request.body), request.id));
   });
 }

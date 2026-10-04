@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
@@ -53,7 +53,7 @@ function openChange(row: ChangeRow, canReview: boolean, onDecided: () => void): 
     title: row.full_name + ' · ' + row.driver_code, variant: 'drawer',
     body: h('div', { class: 'ce-stack' }, h('div', { class: 'ce-badges' }, badge(status.label, status.tone), ...row.categories.map((item) => badge(item.label, 'brand'))), h('small', null, 'Diajukan ' + dateTime(row.submitted_at)), sections,
       row.status !== 'PENDING' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
-      row.status === 'PENDING' && canReview ? card('Keputusan', h('div', { class: 'ce-form' }, note.root, button('Setujui perubahan', { variant: 'primary', icon: 'check', full: true, onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', full: true, onClick: decide('REJECT') }))) : null),
+      row.status === 'PENDING' && canReview ? card('Keputusan', h('div', { class: 'ce-form' }, note.root, button('Setujui perubahan', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -61,29 +61,36 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
   const canReview = app.identity.permissions.includes('drivers.changes.review');
   let status: ChangeRow['status'] = 'PENDING';
   let cursor: string | null = null;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter perubahan' });
-  const list = h('div', { class: 'ce-list' });
+  let rows: ChangeRow[] = [];
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter perubahan' });
+  const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, STATUS[value]!.label)));
 
   async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+    if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('shield', 'Tidak ada permintaan', status === 'PENDING' ? 'Semua perubahan data sudah diverifikasi.' : 'Belum ada data pada status ini.'));
-      for (const row of data) {
-        list.append(h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · ' + row.categories.map((item) => item.label).join(', ')), h('small', null, dateTime(row.submitted_at))),
-          button(row.status === 'PENDING' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openChange(row, canReview, () => { void load(false); }) })));
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('shield', 'Tidak ada permintaan', status === 'PENDING' ? 'Semua perubahan data sudah diverifikasi.' : 'Belum ada data pada status ini.'));
+      } else {
+        mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Perubahan' }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],
+          rows.map((row) => [
+            h('strong', null, row.full_name),
+            row.driver_code,
+            row.categories.map((item) => item.label).join(', '),
+            dateTime(row.submitted_at),
+            button(row.status === 'PENDING' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'PENDING' && canReview ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openChange(row, canReview, () => { void load(false); }) }),
+          ])));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Verifikasi Perubahan Data'), tabs, list, more));
+  mount(host, pageHead('Verifikasi Perubahan Data', 'Permintaan ubah data dari driver menunggu persetujuan sebelum berlaku.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);
 }
@@ -98,9 +105,11 @@ const stars = (value: number): string => '★'.repeat(Math.round(value)) + '☆'
 export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
   let tab: 'scores' | 'reviews' = 'scores';
   let cursor: string | null = null;
+  let scores: Score[] = [];
+  let reviews: Review[] = [];
   const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search' });
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Rating driver' });
-  const list = h('div', { class: 'ce-list' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Rating driver' });
+  const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['scores', 'reviews'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; search.root.hidden = tab === 'reviews'; drawTabs(); void load(false); } }, value === 'scores' ? 'Skor driver' : 'Ulasan pelanggan')));
@@ -108,35 +117,49 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
   async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+    if (!append) { scores = []; reviews = []; mount(list, skeleton(3)); }
     try {
       const tail = '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
       let page: PageInfo | null;
       if (tab === 'scores') {
         const q = search.value();
         const result = await get<Score[]>('admin/ratings/drivers?' + (q ? 'q=' + encodeURIComponent(q) : '') + tail);
-        if (!append) mount(list);
-        if (!result.data.length && !append) list.append(emptyState('star', 'Belum ada driver', 'Skor muncul setelah ada driver terverifikasi.'));
-        for (const row of result.data) {
-          list.append(h('article', { class: 'ce-list-item' },
-            h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code + ' · periode ' + row.period_days + ' hari'),
-              row.score === null ? h('small', null, 'Belum ada rating') : h('small', null, 'Pelanggan ' + row.customer!.toFixed(1) + ' · Performa ' + row.performance!.toFixed(1) + ' · Profesional ' + row.professional!.toFixed(1)),
-              h('small', null, row.counts.rating_count + ' ulasan · ' + row.counts.on_bid_days + ' hari ON BID · ' + row.counts.completed_orders + ' order selesai')),
-            row.score === null ? null : h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-stat-value' }, row.score.toFixed(1)), h('small', { 'aria-label': 'Skor ' + row.score.toFixed(1) + ' dari 5' }, stars(row.score)))));
+        scores = append ? scores.concat(result.data) : result.data;
+        if (!scores.length) { mount(list, emptyState('star', 'Belum ada driver', 'Skor muncul setelah ada driver terverifikasi.')); }
+        else {
+          mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Skor', num: true }, { label: 'Pelanggan / Performa / Profesional' }, { label: 'Ulasan', num: true }, { label: 'Order selesai', num: true }],
+            scores.map((row) => [
+              h('strong', null, row.full_name),
+              row.driver_code + ' · periode ' + row.period_days + ' hari',
+              row.score === null ? h('span', { class: 'ce-muted' }, 'Belum ada rating') : h('span', { 'aria-label': 'Skor ' + row.score.toFixed(1) + ' dari 5' }, h('strong', null, row.score.toFixed(1)), ' ' + stars(row.score)),
+              row.score === null ? '—' : row.customer!.toFixed(1) + ' / ' + row.performance!.toFixed(1) + ' / ' + row.professional!.toFixed(1),
+              String(row.counts.rating_count),
+              String(row.counts.completed_orders),
+            ])));
         }
         page = result.page;
       } else {
         const result = await get<Review[]>('admin/ratings/reviews?' + tail.slice(1));
-        if (!append) mount(list);
-        if (!result.data.length && !append) list.append(emptyState('star', 'Belum ada ulasan', 'Ulasan pelanggan dari halaman invoice tampil di sini.'));
-        for (const row of result.data) list.append(h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, row.full_name + ' · ' + stars(row.score)), h('small', null, row.order_code + ' · ' + row.customer_name + ' · ' + dateTime(row.created_at)), row.review ? h('span', null, row.review) : h('small', null, 'Tanpa komentar'))));
+        reviews = append ? reviews.concat(result.data) : result.data;
+        if (!reviews.length) { mount(list, emptyState('star', 'Belum ada ulasan', 'Ulasan pelanggan dari halaman invoice tampil di sini.')); }
+        else {
+          mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Order' }, { label: 'Pelanggan' }, { label: 'Nilai' }, { label: 'Ulasan' }, { label: 'Tanggal' }],
+            reviews.map((row) => [
+              h('strong', null, row.full_name),
+              row.order_code,
+              row.customer_name,
+              h('span', { 'aria-label': 'Nilai ' + row.score + ' dari 5' }, stars(row.score)),
+              row.review ?? h('span', { class: 'ce-muted' }, 'Tanpa komentar'),
+              dateTime(row.created_at),
+            ])));
+        }
         page = result.page;
       }
       cursor = page?.next_cursor ?? null;
       more.hidden = !page?.has_more || !cursor;
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Rating Driver'), tabs, h('div', { class: 'ce-filter-row' }, search.root), list, more));
+  mount(host, pageHead('Rating Driver', 'Skor gabungan tiap driver dan ulasan pelanggan.'), h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more);
   drawTabs();
   void load(false);
 }

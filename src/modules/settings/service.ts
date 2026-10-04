@@ -23,6 +23,12 @@ export type Branding = z.infer<typeof brandingSchema> & { logo_file_id: string |
 const DEFAULT_BRANDING: Branding = { business_name: 'CAK ED INDONESIA', tagline: null, footer_note: null, company_address: null, company_phone: null, transfer_accounts: [], logo_file_id: null, qris_file_id: null };
 const KEY = 'branding';
 
+/** Branding as stored, for other modules that print the company letterhead (invoice, laporan). */
+export async function loadBranding(db: Database): Promise<Branding> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, KEY));
+  return row ? { ...DEFAULT_BRANDING, ...(row.value as Partial<Branding>) } : DEFAULT_BRANDING;
+}
+
 export function createSettingsService(db: Database, storage: FileStorage) {
   async function load(): Promise<Branding> {
     const [row] = await db.select().from(appSettings).where(eq(appSettings.key, KEY));

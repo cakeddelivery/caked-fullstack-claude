@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, type ApiError } from '../ui/api.js';
-import { badge, button, confirmDialog, emptyState, errorState, friendlyError, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, confirmDialog, dataTable, emptyState, errorState, friendlyError, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 
 type Column = { name: string; required?: boolean; note?: string };
@@ -41,12 +41,12 @@ function reportRows(report: Report): HTMLElement {
   const sorted = [...report.rows].sort((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.line - b.line);
   const shown = sorted.slice(0, MAX_ROWS_SHOWN);
   return h('div', { class: 'ce-stack' },
-    h('div', { class: 'ce-list' }, shown.map((row) => h('article', { class: 'ce-list-item' },
-      h('div', null,
-        h('strong', null, 'Baris ' + row.line + ' · ' + row.label),
-        row.message ? h('small', { class: row.status === 'ERROR' ? 'ce-import-error' : '' }, row.message) : null,
-        row.changes?.length ? h('small', null, row.changes.join(' · ')) : null),
-      badge(STATUS[row.status].label, STATUS[row.status].tone)))),
+    dataTable([{ label: 'Baris', title: true }, { label: 'Keterangan' }, { label: 'Status' }],
+      shown.map((row) => [
+        h('div', null, h('strong', null, 'Baris ' + row.line + ' · ' + row.label), row.changes?.length ? h('small', { class: 'ce-hint ce-block' }, row.changes.join(' · ')) : null),
+        h('small', { class: row.status === 'ERROR' ? 'ce-import-error' : '' }, row.message ?? '—'),
+        badge(STATUS[row.status].label, STATUS[row.status].tone),
+      ])),
     sorted.length > shown.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + shown.length + ' dari ' + sorted.length + ' baris (error dan perubahan lebih dulu).') : null);
 }
 

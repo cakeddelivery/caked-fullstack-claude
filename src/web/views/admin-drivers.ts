@@ -61,7 +61,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
       const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
       if (areas.length === 1) area.input.value = areas[0]!.id;
       const note = field({ name: 'note', label: 'Catatan verifikasi', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak. Opsional saat menyetujui.', capitalize: true });
-      const approve = button('Setujui dan buat akun driver', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => {
+      const approve = button('Setujui dan buat akun driver', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         area.setError(null);
         if (!area.value()) { area.setError('Pilih area operasional.'); area.input.focus(); return; }
         void (async () => {
@@ -74,7 +74,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
           });
         })();
       } });
-      const reject = button('Tolak pendaftaran', { variant: 'danger', icon: 'cross', full: true, onClick: (_event, target) => {
+      const reject = button('Tolak pendaftaran', { variant: 'danger', icon: 'cross', onClick: (_event, target) => {
         note.setError(null);
         if (note.value().length < 3) { note.setError('Tulis alasan penolakan (minimal 3 karakter).'); note.input.focus(); return; }
         void (async () => {
@@ -97,11 +97,12 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
 
 export function renderDriverApplications(host: HTMLElement, _app: AppContext): void {
   let status: 'PENDING' | 'APPROVED' | 'REJECTED' = 'PENDING';
+  let rows: ApplicationRow[] = [];
   let cursor: string | null = null;
-  const list = h('div', { class: 'ce-list' });
+  const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter status pendaftaran' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter status pendaftaran' });
 
   function drawTabs(): void {
     mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) =>
@@ -109,15 +110,22 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
   }
 
   async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+    if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('users', 'Tidak ada pendaftaran', status === 'PENDING' ? 'Belum ada pendaftar yang menunggu verifikasi.' : 'Belum ada data pada status ini.'));
-      for (const row of data) {
-        list.append(h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.full_name), h('small', null, row.whatsapp_number + ' · ' + row.region_name), h('small', null, row.vehicle_brand_model + ' · ' + row.plate_number), h('small', null, 'Masuk ' + dateTime(row.submitted_at))),
-          button('Tinjau', { variant: 'primary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) })));
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('users', 'Tidak ada pendaftaran', status === 'PENDING' ? 'Belum ada pendaftar yang menunggu verifikasi.' : 'Belum ada data pada status ini.'));
+      } else {
+        mount(list, dataTable([{ label: 'Nama', title: true }, { label: 'WhatsApp' }, { label: 'Wilayah' }, { label: 'Kendaraan' }, { label: 'Masuk' }, { label: 'Aksi', action: true }],
+          rows.map((row) => [
+            h('strong', null, row.full_name),
+            row.whatsapp_number,
+            row.region_name,
+            row.vehicle_brand_model + ' · ' + row.plate_number,
+            dateTime(row.submitted_at),
+            button(status === 'PENDING' ? 'Tinjau' : 'Lihat', { variant: status === 'PENDING' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) }),
+          ])));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -125,7 +133,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Verifikasi Pendaftaran Driver'), tabs, list, more));
+  mount(host, pageHead('Verifikasi Pendaftaran Driver', 'Pendaftar baru menunggu verifikasi dan persetujuan sebelum akun driver dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);
 }
@@ -167,7 +175,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
         ])),
         card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const))),
         card('Dokumen', docGrid(data.documents)),
-        canManage ? card('Kelola akun', h('div', { class: 'ce-stack' }, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Terdaftar' : 'Tidak terdaftar']]), button('Ubah status atau BPJSTK', { icon: 'sliders', full: true, onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null);
+        canManage ? card('Kelola akun', h('div', { class: 'ce-stack' }, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Terdaftar' : 'Tidak terdaftar']]), button('Ubah status atau BPJSTK', { icon: 'sliders', onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null);
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
   })();
 }

@@ -10,6 +10,9 @@ import { dayRange } from '../finance/daily-close.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
+import { loadBranding } from '../settings/service.js';
+import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
+import { buildXlsx } from './xlsx.js';
 
 const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas', 'neraca']), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
@@ -243,6 +246,31 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
     return { data, meta: { request_id: request.id } };
   });
 
+  // Printable report: the letterhead comes from Branding (the same kop as the invoice); Excel and JPG both read this.
+  const documentQuery = z.object({ type: z.enum(REPORT_TYPES), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
+  async function buildDocument(principal: Principal, query: z.infer<typeof documentQuery>) {
+    const data: ReportData = query.type === 'laba-rugi' ? { 'laba-rugi': await service.labaRugi(principal, query.days) }
+      : query.type === 'arus-kas' ? { 'arus-kas': await service.arusKas(principal, query.days) }
+      : query.type === 'neraca' ? { neraca: await service.neraca(principal) }
+      : { 'topup-klaim': await service.topupKlaim(principal, query.days) };
+    const branding = await loadBranding(db);
+    return composeReportDocument(query.type as ReportType, data, {
+      days: query.days, asOf: businessDate(), generatedAt: new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' }),
+      company: { name: branding.business_name, address: branding.company_address ?? null, phone: branding.company_phone ?? null, logo_url: branding.logo_file_id ? '/api/v1/public/branding/logo' : null },
+    });
+  }
+  app.get('/api/v1/admin/reports/document', async (request) => {
+    const principal = await authenticate(request);
+    return { data: await buildDocument(principal, documentQuery.parse(request.query)), meta: { request_id: request.id } };
+  });
+  app.get('/api/v1/admin/reports/export.xlsx', async (request, reply) => {
+    const principal = await authenticate(request);
+    const query = documentQuery.parse(request.query);
+    const file = buildXlsx(await buildDocument(principal, query));
+    return reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('content-disposition', 'attachment; filename="' + query.type + '-' + new Date().toISOString().slice(0, 10) + '.xlsx"')
+      .send(file);
+  });
   app.get('/api/v1/admin/reports/pajak', async (request) => {
     const principal = await authenticate(request);
     const query = pajakQuery.parse(request.query);

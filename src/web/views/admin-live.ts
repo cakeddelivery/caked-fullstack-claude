@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, skeleton, stat } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, skeleton, stat } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
@@ -139,10 +139,9 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
     const resting = data.drivers.filter((driver) => driver.bid_status === 'BREAK');
     // Saldo at or below the block threshold pushes the driver to the bottom of the queue, red with an X, until top-up.
     const blocked = data.drivers.filter((driver) => driver.low_balance && driver.bid_status === 'BREAK');
-    const driverLine = (driver: LiveDriver) => h('article', { class: 'ce-list-item' },
-      h('div', null, h('strong', null, driver.full_name), h('small', null, driver.driver_code + ' · ' + ageText(driver.location))),
-      h('div', { class: 'ce-badges' }, stateBadge(driver), driver.location?.stale ? badge('Belum diperbarui', 'warning') : null,
-        driver.location ? h('a', { class: 'ce-btn', href: mapsLink(driver.location), target: '_blank', rel: 'noopener noreferrer' }, icon('pin', { size: 18 }), 'Peta') : null));
+    const mapAction = (driver: LiveDriver): HTMLElement | string => driver.location
+      ? h('a', { class: 'ce-btn ce-btn-sm', href: mapsLink(driver.location), target: '_blank', rel: 'noopener noreferrer' }, icon('pin', { size: 16 }), 'Peta')
+      : h('span', { class: 'ce-muted' }, 'Belum ada posisi');
 
     mount(statsHost, h('div', { class: 'ce-stat-grid' }, stat('Total driver ON', String(data.counts.on_bid), 'STAY + ON PROGRESS'), stat('STAY', String(data.counts.stay), 'Antrean'), stat('ON PROGRESS', String(data.counts.on_progress), 'Mengantar'), stat('BREAK', String(data.counts.on_break), 'Istirahat'), stat('Posisi terbaru', String(data.counts.with_location), 'dari ' + data.drivers.length + ' driver')));
 
@@ -163,15 +162,35 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
       card('Driver berdasarkan progres order', h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-stat-grid' }, STAGES.map((stage) => stat(STATUS_LABEL[stage] ?? stage, String(data.stages[stage] ?? 0)))),
         working.length
-          ? h('div', { class: 'ce-list' }, working.map((driver) => h('article', { class: 'ce-list-item' },
-            h('div', null, h('strong', null, driver.full_name + ' · ' + (driver.order?.order_code ?? '-')), h('small', null, driver.order ? (driver.order.pickup_address ?? '-') + ' → ' + (driver.order.destination_address ?? '-') : 'Order tidak ditemukan')),
-            h('div', { class: 'ce-badges' }, driver.order ? badge(STATUS_LABEL[driver.order.status] ?? driver.order.status, 'info', 'route') : null, driver.order ? badge(minutes(driver.order.minutes_in_status), 'neutral') : null))))
+          ? dataTable([{ label: 'Driver', title: true }, { label: 'Order' }, { label: 'Rute' }, { label: 'Status order' }, { label: 'Sudah di status ini', num: true }, { label: 'Aksi', action: true }],
+            working.map((driver) => [
+              h('strong', null, driver.full_name),
+              driver.order?.order_code ?? '-',
+              driver.order ? (driver.order.pickup_address ?? '-') + ' → ' + (driver.order.destination_address ?? '-') : 'Order tidak ditemukan',
+              driver.order ? badge(STATUS_LABEL[driver.order.status] ?? driver.order.status, 'info', 'route') : '-',
+              driver.order ? minutes(driver.order.minutes_in_status) : '-',
+              mapAction(driver),
+            ]))
           : h('p', { class: 'ce-muted' }, 'Tidak ada driver yang sedang mengantar.'))),
       card('Driver BREAK', resting.length
-        ? h('div', { class: 'ce-list' }, resting.map((driver) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, driver.full_name), h('small', null, driver.driver_code + ' · BREAK ' + minutes(driver.break_minutes))),
-          h('a', { class: 'ce-btn', href: 'https://wa.me/' + driver.whatsapp_number.replace(/^\+/, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 18 }), 'WhatsApp'))))
+        ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Lama BREAK', num: true }, { label: 'Aksi', action: true }],
+          resting.map((driver) => [
+            h('strong', null, driver.full_name),
+            driver.driver_code,
+            minutes(driver.break_minutes),
+            h('a', { class: 'ce-btn ce-btn-sm', href: 'https://wa.me/' + driver.whatsapp_number.replace(/^\+/, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
+          ]))
         : h('p', { class: 'ce-muted' }, 'Tidak ada driver yang sedang BREAK.')),
-      card('Semua driver ON', data.drivers.length ? h('div', { class: 'ce-list' }, data.drivers.map(driverLine)) : emptyState('users', 'Belum ada driver ON', 'Driver yang ON BID atau BREAK tampil di sini. Posisi muncul bila aplikasi driver terbuka dan izin lokasi diberikan.')));
+      card('Semua driver ON', data.drivers.length
+        ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Status' }, { label: 'Posisi terakhir' }, { label: 'Aksi', action: true }],
+          data.drivers.map((driver) => [
+            h('strong', null, driver.full_name),
+            driver.driver_code,
+            h('div', { class: 'ce-badges' }, stateBadge(driver), driver.location?.stale ? badge('Belum diperbarui', 'warning') : null),
+            ageText(driver.location),
+            mapAction(driver),
+          ]))
+        : emptyState('users', 'Belum ada driver ON', 'Driver yang ON BID atau BREAK tampil di sini. Posisi muncul bila aplikasi driver terbuka dan izin lokasi diberikan.')));
   }
 
   mount(root,

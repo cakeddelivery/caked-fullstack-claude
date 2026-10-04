@@ -1,6 +1,7 @@
 import type { AppContext } from '../session.js';
-import { get, post, put } from '../ui/api.js';
-import { badge, button, capitalizeWords, card, errorState, keyValues, progressBar, skeleton, stat, withBusy, type Tone } from '../ui/components.js';
+import { downloadFile, get, post, put } from '../ui/api.js';
+import { badge, button, capitalizeWords, card, dataTable, errorState, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { exportBar } from './report-export.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { trendChart } from './admin-dashboard.js';
@@ -40,8 +41,11 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
   try {
     const { data } = await get<Omset>('admin/reports?type=omset&days=' + days);
     mount(host, h('div', { class: 'ce-stack' },
-      card('Ringkasan ' + data.days + ' hari terakhir', h('div', { class: 'ce-stat-grid' },
-        stat('Order selesai', String(data.total.completed)), stat('Omset (ongkir + charge)', rupiah(data.total.omset)), stat('Komisi', rupiah(data.total.commission)), stat('Total nilai order', rupiah(data.total.revenue)))),
+      card('Ringkasan ' + data.days + ' hari terakhir', kpiGrid([
+        kpiCard('purple', 'check', 'Order selesai', String(data.total.completed), data.days + ' hari terakhir'),
+        kpiCard('mint', 'chart', 'Omset (ongkir + charge)', rupiah(data.total.omset)),
+        kpiCard('orange', 'wallet', 'Komisi', rupiah(data.total.commission), 'Dari ongkos kirim'),
+        kpiCard('skin', 'package', 'Total nilai order', rupiah(data.total.revenue))])),
       card('Komposisi cara bayar', data.by_payment.length
         ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' order · ' + rupiah(row.amount))),
           progressBar((row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, PAYMENT_LABEL[row.method] ?? row.method))))
@@ -56,12 +60,12 @@ async function setoranTab(host: HTMLElement, days: number): Promise<void> {
     const { data } = await get<Setoran>('admin/reports?type=setoran&days=' + days);
     mount(host, h('div', { class: 'ce-stack' },
       card('Setoran per driver · ' + data.days + ' hari terakhir', data.drivers.length
-        ? h('div', { class: 'ce-list' }, data.drivers.map((row) => h('article', { class: 'ce-list-item' },
-            h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code)),
-            keyValues([['Iuran', rupiah(row.dues)], ['Denda', rupiah(row.penalty)], ['BPJSTK', rupiah(row.bpjstk)], ['Reward', rupiah(row.reward)], ['Net', rupiah(row.net)]]))))
+        ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Iuran', num: true }, { label: 'Denda', num: true }, { label: 'BPJSTK', num: true }, { label: 'Reward', num: true }, { label: 'Net', num: true }],
+          data.drivers.map((row) => [h('strong', null, row.full_name), row.driver_code, rupiah(row.dues), rupiah(row.penalty), rupiah(row.bpjstk), rupiah(row.reward), rupiah(row.net)]))
         : h('p', { class: 'ce-muted' }, 'Belum ada setoran tercatat pada periode ini.')),
       card('Driver bersaldo minus (risiko)', data.negative_balance_drivers.length
-        ? h('div', { class: 'ce-list' }, data.negative_balance_drivers.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, row.full_name + ' · ' + row.driver_code), h('strong', { class: 'ce-money-out' }, rupiah(row.balance)))))
+        ? dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Saldo', num: true }],
+          data.negative_balance_drivers.map((row) => [h('strong', null, row.full_name), row.driver_code, h('strong', { class: 'ce-money-out' }, rupiah(row.balance))]))
         : h('p', { class: 'ce-muted' }, 'Tidak ada driver bersaldo minus.'))));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan setoran tidak dapat dimuat.', () => { void setoranTab(host, days); })); }
 }
@@ -70,11 +74,21 @@ async function topupKlaimTab(host: HTMLElement, days: number): Promise<void> {
   mount(host, skeleton(3));
   try {
     const { data } = await get<TopupKlaim>('admin/reports?type=topup-klaim&days=' + days);
-    const row = (label: Record<string, { label: string; tone: Tone }>, entries: Record<string, StatusCount>) =>
-      Object.entries(entries).map(([status, value]) => h('div', { class: 'ce-row-between' }, badge(label[status]?.label ?? status, label[status]?.tone ?? 'neutral'), h('strong', null, value.count + ' · ' + rupiah(value.amount))));
-    mount(host, h('div', { class: 'ce-stack' },
-      card('Top-up saldo · ' + data.days + ' hari terakhir', h('div', { class: 'ce-list' }, row(DEPOSIT_LABEL, data.deposits))),
-      card('Klaim transfer · ' + data.days + ' hari terakhir', h('div', { class: 'ce-list' }, row(CLAIM_LABEL, data.claims)))));
+    let view: 'topup' | 'klaim' = 'topup';
+    const body = h('div', { class: 'ce-stack' });
+    const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'tablist', 'aria-label': 'Jenis laporan' });
+    const table = (labels: Record<string, { label: string; tone: Tone }>, entries: Record<string, StatusCount>) => dataTable(
+      [{ label: 'Status', title: true }, { label: 'Jumlah', num: true }, { label: 'Nominal', num: true }],
+      Object.entries(entries).map(([status, value]) => [badge(labels[status]?.label ?? status, labels[status]?.tone ?? 'neutral'), String(value.count), rupiah(value.amount)]),
+    );
+    const draw = (): void => {
+      mount(tabs, ([['topup', 'Top-up saldo'], ['klaim', 'Klaim transfer']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', role: 'tab', 'aria-selected': String(view === value), 'aria-pressed': String(view === value), onClick: () => { view = value; draw(); } }, label)));
+      mount(body, view === 'topup'
+        ? card('Top-up saldo · ' + data.days + ' hari terakhir', table(DEPOSIT_LABEL, data.deposits))
+        : card('Klaim transfer · ' + data.days + ' hari terakhir', table(CLAIM_LABEL, data.claims)));
+    };
+    draw();
+    mount(host, h('div', { class: 'ce-stack' }, exportBar('topup-klaim', days), tabs, body));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan top-up/klaim tidak dapat dimuat.', () => { void topupKlaimTab(host, days); })); }
 }
 
@@ -84,9 +98,15 @@ async function performaTab(host: HTMLElement, days: number): Promise<void> {
     const { data } = await get<Performa>('admin/reports?type=performa&days=' + days);
     const peak = Math.max(1, ...data.drivers.map((row) => row.completed));
     mount(host, card('Performa driver · ' + data.days + ' hari terakhir', data.drivers.length
-      ? h('div', { class: 'ce-list' }, data.drivers.map((row, index) => h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, (index + 1) + '. ' + row.full_name), h('small', null, row.driver_code + ' · ' + (row.rating_count ? '★ ' + row.rating_average.toFixed(1) + ' (' + row.rating_count + ')' : 'Belum ada rating'))),
-          h('div', { class: 'ce-stack' }, h('div', { class: 'ce-ledger-amount' }, h('strong', null, row.completed + ' order'), h('small', null, rupiah(row.omset))), progressBar((row.completed / peak) * 100, row.full_name + ' ' + row.completed + ' order')))))
+      ? dataTable([{ label: 'Peringkat', title: true }, { label: 'Kode' }, { label: 'Rating' }, { label: 'Order', num: true }, { label: 'Omset', num: true }, { label: 'Dibandingkan driver teratas' }],
+        data.drivers.map((row, index) => [
+          h('strong', null, (index + 1) + '. ' + row.full_name),
+          row.driver_code,
+          row.rating_count ? '★ ' + row.rating_average.toFixed(1) + ' (' + row.rating_count + ')' : 'Belum ada rating',
+          String(row.completed),
+          rupiah(row.omset),
+          progressBar((row.completed / peak) * 100, row.full_name + ' ' + row.completed + ' order'),
+        ]))
       : h('p', { class: 'ce-muted' }, 'Belum ada driver dengan order selesai pada periode ini.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan performa tidak dapat dimuat.', () => { void performaTab(host, days); })); }
 }
@@ -96,9 +116,13 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
   try {
     const { data } = await get<LabaRugi>('admin/reports?type=laba-rugi&days=' + days);
     mount(host, h('div', { class: 'ce-stack' },
+      exportBar('laba-rugi', days),
       h('p', { class: 'ce-muted' }, 'Model akuntansi sederhana dari data sistem, bukan pembukuan bersertifikat akuntan.'),
-      card('Laba Rugi · ' + data.days + ' hari terakhir', h('div', { class: 'ce-stat-grid' },
-        stat('Pendapatan (komisi + iuran + denda)', rupiah(data.revenue)), stat('Biaya reward', rupiah(data.reward_expense)), stat('Biaya operasional', rupiah(data.operating_expense)), stat('Laba bersih', rupiah(data.net)))),
+      card('Laba Rugi · ' + data.days + ' hari terakhir', kpiGrid([
+        kpiCard('purple', 'chart', 'Pendapatan', rupiah(data.revenue), 'Komisi + iuran + denda'),
+        kpiCard('orange', 'wallet', 'Biaya reward', rupiah(data.reward_expense)),
+        kpiCard('orange', 'file', 'Biaya operasional', rupiah(data.operating_expense)),
+        kpiCard('mint', 'gauge', 'Laba bersih', rupiah(data.net))])),
       card('Biaya operasional per kategori', data.operating_expense_by_category.length
         ? h('div', { class: 'ce-list' }, data.operating_expense_by_category.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, row.category), h('strong', null, rupiah(row.amount)))))
         : h('p', { class: 'ce-muted' }, 'Belum ada biaya operasional tercatat pada periode ini.'))));
@@ -110,10 +134,11 @@ async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
   try {
     const { data } = await get<ArusKas>('admin/reports?type=arus-kas&days=' + days);
     mount(host, h('div', { class: 'ce-stack' },
-      card('Arus Kas Operasi · ' + data.days + ' hari terakhir', h('div', { class: 'ce-list' },
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Kas masuk (top-up driver)'), h('strong', null, rupiah(data.operating.cash_in.driver_topup))),
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Kas keluar (biaya operasional)'), h('strong', { class: 'ce-money-out' }, rupiah(data.operating.cash_out.operating_expense))),
-        h('div', { class: 'ce-row-between' }, h('strong', null, 'Arus kas bersih'), h('strong', null, rupiah(data.net_cash_flow))))),
+      exportBar('arus-kas', days),
+      card('Arus Kas Operasi · ' + data.days + ' hari terakhir', kpiGrid([
+        kpiCard('purple', 'wallet', 'Kas masuk', rupiah(data.operating.cash_in.driver_topup), 'Top-up driver'),
+        kpiCard('orange', 'file', 'Kas keluar', rupiah(data.operating.cash_out.operating_expense), 'Biaya operasional'),
+        kpiCard('mint', 'chart', 'Arus kas bersih', rupiah(data.net_cash_flow))])),
       h('p', { class: 'ce-muted' }, 'Klaim TF tidak masuk di sini karena uangnya lewat rekening Klaim TF terpisah, bukan rekening kas perusahaan. Tidak ada data aktivitas investasi atau pendanaan di sistem ini.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan arus kas tidak dapat dimuat.', () => { void arusKasTab(host, days); })); }
 }
@@ -123,7 +148,13 @@ async function neracaTab(host: HTMLElement): Promise<void> {
   try {
     const { data } = await get<Neraca>('admin/reports?type=neraca');
     mount(host, h('div', { class: 'ce-stack' },
+      exportBar('neraca', 7),
       h('p', { class: 'ce-muted' }, data.note),
+      kpiGrid([
+        kpiCard('purple', 'chart', 'Total aset', rupiah(data.assets.total)),
+        kpiCard('orange', 'file', 'Total kewajiban', rupiah(data.liabilities.total)),
+        kpiCard('mint', 'shield', 'Laba ditahan', rupiah(data.equity.retained_earnings)),
+        kpiCard('skin', 'alert', 'Selisih belum terekonsiliasi', rupiah(data.unreconciled_difference), data.unreconciled_difference === 0 ? 'Sudah cocok' : 'Perlu dicek')]),
       card('Neraca per ' + data.as_of, h('div', { class: 'ce-list' },
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Aset')),
         h('div', { class: 'ce-row-between' }, h('span', null, 'Kas'), h('span', null, rupiah(data.assets.cash))),
@@ -164,11 +195,10 @@ async function pajakTab(host: HTMLElement, month: number, year: number): Promise
       card('Peringatan', h('p', null, badge('Estimasi, bukan nasihat pajak resmi', 'danger'), h('br'), 'Dihitung berdasarkan struktur umum SPT Masa PPh Final PP 23/2018 (tarif 0,5% dari peredaran bruto). WAJIB diverifikasi konsultan pajak atau aplikasi Coretax resmi sebelum diunggah/dibayarkan.')),
       card('Profil Wajib Pajak', h('div', { class: 'ce-stack' }, nameInput, npwpInput, h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', onClick: () => { void saveProfile(); } }, 'Simpan profil'))),
       card('Pajak PPh Final UMKM', h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-list' },
-          h('div', { class: 'ce-row-between' }, h('span', null, 'Peredaran bruto (komisi + iuran + denda)'), h('strong', null, rupiah(data.gross_turnover))),
-          h('div', { class: 'ce-row-between' }, h('span', null, 'Tarif'), h('span', null, (data.rate * 100).toFixed(2) + '%')),
-          h('div', { class: 'ce-row-between' }, h('strong', null, 'PPh terutang'), h('strong', null, rupiah(data.tax_due)))),
-        h('a', { class: 'ce-btn ce-btn-secondary', href: '/api/v1/admin/reports/pajak/export?month=' + month + '&year=' + year, target: '_blank', rel: 'noopener' }, 'Unduh CSV untuk Coretax')))));
+        kpiGrid([kpiCard('purple', 'chart', 'Peredaran bruto', rupiah(data.gross_turnover), 'Komisi + iuran + denda'), kpiCard('mint', 'key', 'Tarif', (data.rate * 100).toFixed(2) + '%'), kpiCard('orange', 'wallet', 'PPh terutang', rupiah(data.tax_due))]),
+        button('Unduh CSV untuk Coretax', { variant: 'secondary', icon: 'download', onClick: (_event, target) => {
+          void withBusy(target, () => downloadFile('admin/reports/pajak/export?month=' + month + '&year=' + year, 'pajak-pph-final-' + year + '-' + String(month).padStart(2, '0') + '.csv'), (error) => toast(error.message, 'error'));
+        } })))));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan pajak tidak dapat dimuat.', () => { void pajakTab(host, month, year); })); }
 }
 
@@ -176,11 +206,10 @@ async function bulananTab(host: HTMLElement): Promise<void> {
   mount(host, skeleton(3));
   try {
     const { data } = await get<RingkasanBulanan>('admin/reports/bulanan?months=12');
-    const statusTone: Tone = data.status === 'LABA' ? 'success' : data.status === 'RUGI' ? 'danger' : 'neutral';
     const monthLabel = (point: MonthlyPoint) => String(point.month).padStart(2, '0') + '/' + point.year;
     mount(host, h('div', { class: 'ce-stack' },
       card('Bulan ini (' + monthLabel(data.current) + ')', h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-row-between' }, badge(data.status, statusTone), h('strong', null, rupiah(data.current.net))),
+        kpiGrid([kpiCard('purple', 'gauge', 'Laba bersih bulan ini', rupiah(data.current.net), data.status === 'LABA' ? 'Laba' : data.status === 'RUGI' ? 'Rugi' : 'Impas'), kpiCard('mint', 'chart', 'Pendapatan bulan ini', rupiah(data.current.revenue))]),
         data.previous && data.delta !== null
           ? h('p', { class: 'ce-muted' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' dari bulan lalu (' + rupiah(data.previous.net) + ').')
           : h('p', { class: 'ce-muted' }, 'Belum ada data bulan lalu untuk dibandingkan.'))),

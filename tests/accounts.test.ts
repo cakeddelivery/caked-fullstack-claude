@@ -72,13 +72,13 @@ describe.skipIf(!databaseUrl)('Company accounts: Saldo (real cash) and Klaim TF 
     expect(passThrough.balance).toBe(0);
   });
 
-  it('reverses the Saldo mutation exactly when an operating expense is deleted', async () => {
+  it('reverses the Saldo mutation exactly when an operating expense is voided', async () => {
     const before = (await call('GET', '/admin/accounts', owner.token)).json().data.find((row: { type: string }) => row.type === 'SALDO');
     const expense = (await call('POST', '/admin/expenses', finance.token, { category: 'Internet', amount: 200000, expense_date: new Date().toISOString().slice(0, 10) }, idem())).json().data;
     const afterCreate = (await call('GET', '/admin/accounts', owner.token)).json().data.find((row: { type: string }) => row.type === 'SALDO');
     expect(afterCreate.balance).toBe(before.balance - 200000);
 
-    await call('DELETE', '/admin/expenses/' + expense.id, finance.token);
+    await call('POST', '/admin/expenses/' + expense.id + '/void', finance.token, { reason: 'Salah input' });
     const afterDelete = (await call('GET', '/admin/accounts', owner.token)).json().data.find((row: { type: string }) => row.type === 'SALDO');
     expect(afterDelete.balance).toBe(before.balance);
   });

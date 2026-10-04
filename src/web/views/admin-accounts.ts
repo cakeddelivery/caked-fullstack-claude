@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, skeleton, type Tone } from '../ui/components.js';
+import { badge, button, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
@@ -12,6 +12,8 @@ const SOURCE_LABEL: Record<string, string> = {
   OPENING_BALANCE: 'Saldo awal', DRIVER_DEPOSIT: 'Top-up driver', OPERATING_EXPENSE: 'Biaya operasional', OPERATING_EXPENSE_REVERSAL: 'Pembatalan biaya',
   CLAIM_RECEIVED: 'Transfer pelanggan (klaim TF)', CLAIM_PAYOUT: 'Bayar klaim TF ke driver', MANUAL: 'Koreksi manual',
 };
+/** Add and edit forms open as a drawer so the list stays the main thing on the page. */
+const drawerForm = (options: Parameters<typeof formDialog>[0]) => formDialog({ ...options, variant: 'drawer' });
 
 function openAccountDialog(onSaved: () => void): void {
   const name = field({ name: 'name', label: 'Nama rekening', required: true, placeholder: 'mis. BRI CV Pradipta', capitalize: true });
@@ -19,7 +21,7 @@ function openAccountDialog(onSaved: () => void): void {
   const bankName = field({ name: 'bank_name', label: 'Nama bank', placeholder: 'mis. BRI', capitalize: true });
   const accountNumber = field({ name: 'account_number', label: 'Nomor rekening' });
   const openingBalance = field({ name: 'opening_balance', label: 'Saldo awal (Rp)', type: 'number', min: 0, value: '0' });
-  formDialog({
+  drawerForm({
     title: 'Tambah rekening', fields: [name, type, bankName, accountNumber, openingBalance], submitLabel: 'Simpan', successMessage: 'Rekening ditambahkan.',
     intro: 'Rekening Saldo hanya boleh satu aktif — dipakai untuk top-up driver dan biaya operasional. Rekening Klaim TF bisa lebih dari satu, dipakai untuk lacak transfer pelanggan yang diteruskan ke driver.',
     onSubmit: async () => {
@@ -36,7 +38,7 @@ function openEditDialog(account: Account, onSaved: () => void): void {
   const openingBalance = field({ name: 'opening_balance', label: 'Saldo awal (Rp)', type: 'number', min: 0, value: String(account.opening_balance) });
   const status = field({ name: 'status', label: 'Status', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] });
   status.input.value = account.status;
-  formDialog({
+  drawerForm({
     title: 'Ubah rekening', fields: [name, bankName, accountNumber, openingBalance, status], submitLabel: 'Simpan', successMessage: 'Rekening diperbarui.',
     onSubmit: async () => {
       await put('admin/accounts/' + account.id, { name: name.value(), bank_name: bankName.value() || null, account_number: accountNumber.value() || null, opening_balance: Number(openingBalance.value()) || 0, status: status.value() });
@@ -49,7 +51,7 @@ function openManualEntryDialog(account: Account, onSaved: () => void): void {
   const direction = field({ name: 'direction', label: 'Arah', required: true, options: [{ value: 'IN', label: 'Masuk' }, { value: 'OUT', label: 'Keluar' }] });
   const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
   const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, placeholder: 'mis. biaya admin bank, koreksi selisih', capitalize: true });
-  formDialog({
+  drawerForm({
     title: 'Koreksi manual — ' + account.name, fields: [direction, amount, reason], submitLabel: 'Simpan', successMessage: 'Koreksi tercatat.',
     onSubmit: async () => {
       await post('admin/accounts/' + account.id + '/manual-entry', { direction: direction.value(), amount: Number(amount.value()), reason: reason.value() });
@@ -58,20 +60,23 @@ function openManualEntryDialog(account: Account, onSaved: () => void): void {
   });
 }
 
-function transactionHistory(host: HTMLElement, account: Account): void {
-  const list = h('div', { class: 'ce-list' });
+/** Mutasi of one account, opened from its row so the account table stays one row per account. */
+function openHistory(account: Account): void {
+  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  openDialog({ title: 'Mutasi · ' + account.name, body, variant: 'drawer' });
   async function load(): Promise<void> {
-    mount(list, skeleton(3));
+    mount(body, skeleton(3));
     try {
       const { data } = await get<AccountTx[]>('admin/accounts/' + account.id + '/transactions?limit=50');
-      if (!data.length) { mount(list, emptyState('history', 'Belum ada mutasi', 'Mutasi otomatis muncul saat ada top-up, biaya operasional, atau klaim TF yang melibatkan rekening ini.')); return; }
-      mount(list, data.map((row) => h('article', { class: 'ce-list-item' },
-        h('div', null, h('strong', null, SOURCE_LABEL[row.source] ?? row.source), h('small', null, row.business_date + (row.created_by ? ' · ' + row.created_by : ''))),
-        row.description ? h('small', { class: 'ce-hint' }, row.description) : null,
-        h('strong', { class: row.direction === 'IN' ? 'ce-money-in' : 'ce-money-out' }, (row.direction === 'IN' ? '+ ' : '- ') + rupiah(row.amount)))));
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void load(); })); }
+      if (!data.length) { mount(body, emptyState('history', 'Belum ada mutasi', 'Mutasi otomatis muncul saat ada top-up, biaya operasional, atau klaim TF yang melibatkan rekening ini.')); return; }
+      mount(body, dataTable([{ label: 'Keterangan', title: true }, { label: 'Tanggal' }, { label: 'Jumlah', num: true }],
+        data.map((row) => [
+          h('div', null, h('strong', null, SOURCE_LABEL[row.source] ?? row.source), row.description ? h('small', { class: 'ce-hint ce-block' }, row.description) : null, row.created_by ? h('small', { class: 'ce-hint ce-block' }, row.created_by) : null),
+          row.business_date,
+          h('strong', { class: row.direction === 'IN' ? 'ce-money-in' : 'ce-money-out' }, (row.direction === 'IN' ? '+ ' : '- ') + rupiah(row.amount)),
+        ])));
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void load(); })); }
   }
-  mount(host, list);
   void load();
 }
 
@@ -85,29 +90,25 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
     try {
       const { data } = await get<Account[]>('admin/accounts');
       if (!data.length) { mount(list, emptyState('wallet', 'Belum ada rekening', 'Tambah rekening Saldo dan/atau rekening Klaim TF untuk mulai mencatat mutasi.')); return; }
-      mount(list, data.map((account) => {
-        const historyHost = h('div', { hidden: true });
-        const toggle = button('Riwayat', { size: 'sm', icon: 'history', onClick: (_event, target) => {
-          historyHost.hidden = !historyHost.hidden;
-          if (!historyHost.hidden) transactionHistory(historyHost, account);
-          target.textContent = historyHost.hidden ? 'Riwayat' : 'Sembunyikan';
-        } });
-        return card(account.name, h('div', { class: 'ce-stack' },
-          h('div', { class: 'ce-row-between' }, badge(TYPE_LABEL[account.type] ?? account.type, account.type === 'SALDO' ? 'brand' : 'info' as Tone), account.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral')),
-          h('small', { class: 'ce-hint' }, [account.bank_name, account.account_number].filter(Boolean).join(' · ') || 'Belum ada info bank'),
-          h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo berjalan'), h('strong', null, rupiah(account.balance))),
-          canManage ? h('div', { class: 'ce-row' }, toggle,
-            button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }),
-            button('Koreksi', { size: 'sm', icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) })) : toggle,
-          historyHost));
-      }));
+      mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank dan nomor' }, { label: 'Saldo berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
+        data.map((account) => [
+          h('strong', null, account.name),
+          badge(TYPE_LABEL[account.type] ?? account.type, account.type === 'SALDO' ? 'brand' : 'info' as Tone),
+          [account.bank_name, account.account_number].filter(Boolean).join(' · ') || h('span', { class: 'ce-muted' }, 'Belum ada info bank'),
+          h('strong', null, rupiah(account.balance)),
+          account.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'),
+          h('div', { class: 'ce-actions' },
+            button('Riwayat', { size: 'sm', icon: 'history', onClick: () => openHistory(account) }),
+            canManage ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }) : null,
+            canManage ? button('Koreksi', { size: 'sm', icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) }) : null),
+        ])));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
 
   mount(host, h('div', { class: 'ce-stack' },
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
-    h('p', { class: 'ce-muted' }, 'Rekening Saldo adalah kas riil perusahaan (top-up driver masuk, biaya operasional keluar). Rekening Klaim TF hanya tempat lewat uang pelanggan sebelum diteruskan ke driver — bukan uang perusahaan.'),
-    canManage ? button('Tambah Rekening', { variant: 'primary', size: 'sm', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null,
+    pageHead('Rekening', 'Rekening Saldo adalah kas riil perusahaan (top-up driver masuk, biaya operasional keluar). Rekening Klaim TF hanya tempat lewat uang pelanggan sebelum diteruskan ke driver — bukan uang perusahaan.',
+      canManage ? button('Tambah rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
     list));
   void load();
 }

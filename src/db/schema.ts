@@ -723,6 +723,10 @@ export const operatingExpenses = pgTable('operating_expenses', {
   expenseDate: text('expense_date').notNull(),
   description: text('description'),
   createdBy: uuid('created_by').references(() => users.id),
+  // VOID (AGENTS.md §8.2): a wrong entry is cancelled with a reason and kept on record; it never counts in reports.
+  voidedAt: time('voided_at'),
+  voidedBy: uuid('voided_by').references(() => users.id),
+  voidReason: text('void_reason'),
   ...timestamps(),
 }, (t) => [
   index('operating_expenses_date_index').on(t.expenseDate),

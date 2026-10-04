@@ -107,9 +107,9 @@ function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
         card('Pembayaran', [keyValues([['Metode', PAYMENT_LABEL[data.payment_method] ?? data.payment_method], ['Status', PAYMENT_STATUS_LABEL[data.payment_status] ?? data.payment_status]]), data.payment?.proof_file_id ? authImage(data.payment.proof_file_id, 'Bukti transfer') : null]),
         !['COMPLETED', 'CANCELLED', 'FAILED'].includes(data.status) && (app.identity.permissions.includes('orders.cancel.all') || app.identity.permissions.includes('orders.correct'))
           ? card('Tindakan admin', h('div', { class: 'ce-stack' },
-            data.status === 'WAITING_ADMIN' && app.identity.permissions.includes('orders.correct') ? button('Tugaskan driver', { icon: 'user', full: true, onClick: () => openAssignDriver(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null,
-            app.identity.permissions.includes('orders.correct') ? button('Koreksi data order', { icon: 'sliders', full: true, onClick: () => openCorrection(data, () => { dialog.close(); onChanged(); }) }) : null,
-            app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan order', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
+            data.status === 'WAITING_ADMIN' && app.identity.permissions.includes('orders.correct') ? button('Tugaskan driver', { icon: 'user', onClick: () => openAssignDriver(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null,
+            app.identity.permissions.includes('orders.correct') ? button('Koreksi data order', { icon: 'sliders', onClick: () => openCorrection(data, () => { dialog.close(); onChanged(); }) }) : null,
+            app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan order', { variant: 'danger', icon: 'cross', onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
           : null,
         card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), event.metadata.note ? h('small', null, event.metadata.note) : null))))));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Order tidak dapat dimuat.')); }

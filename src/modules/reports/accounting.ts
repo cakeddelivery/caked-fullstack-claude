@@ -25,7 +25,7 @@ export async function rewardExpenseOf(db: Database, since: string, until: string
 }
 export async function operatingExpenseOf(db: Database, since: string, until: string): Promise<{ total: number; by_category: { category: string; amount: number }[] }> {
   const raw = await db.select({ category: operatingExpenses.category, amount: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses)
-    .where(and(sql`${operatingExpenses.deletedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until))).groupBy(operatingExpenses.category);
+    .where(and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until))).groupBy(operatingExpenses.category);
   const rows = raw.map((row) => ({ category: row.category, amount: Number(row.amount) }));
   return { total: rows.reduce((sum, row) => sum + row.amount, 0), by_category: rows };
 }

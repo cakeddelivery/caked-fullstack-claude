@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, patch } from '../ui/api.js';
-import { badge, button, card, confirmDialog, emptyState, field, formDialog, keyValues, openDialog, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -15,6 +15,8 @@ type Submission = {
 const STATUS: Record<Submission['status'], { label: string; tone: Tone }> = { SUBMITTED: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
 const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
+/** Add and edit forms open as a drawer so the list stays the main thing on the page. */
+const drawerForm = (options: Parameters<typeof formDialog>[0]) => formDialog({ ...options, variant: 'drawer' });
 
 function openPlacement(placement: Placement | null, onSaved: () => void): void {
   const name = field({ name: 'name', label: 'Nama penempatan', required: true, maxlength: 120, value: placement?.name ?? '', capitalize: true, hint: 'Mis. "Banner Utama Beranda 7 Hari".' });
@@ -23,7 +25,7 @@ function openPlacement(placement: Placement | null, onSaved: () => void): void {
   const duration = field({ name: 'duration_days', label: 'Durasi tayang (hari)', type: 'number', required: true, min: 1, value: String(placement?.duration_days ?? '') });
   const status = placement ? withValue(field({ name: 'status', label: 'Status', buttons: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] }), placement.status) : null;
   const fields = [name, description, price, duration, status].filter((item): item is Field => item !== null);
-  formDialog({
+  drawerForm({
     title: placement ? 'Ubah opsi penempatan' : 'Tambah opsi penempatan', fields, submitLabel: 'Simpan', successMessage: 'Opsi penempatan disimpan.',
     onSubmit: async () => {
       const body = { name: name.value(), description: description.value() || undefined, price: Number(price.value()), duration_days: Number(duration.value()) };
@@ -37,13 +39,18 @@ function openPlacement(placement: Placement | null, onSaved: () => void): void {
 async function renderPlacements(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<Placement[]>('admin/banner-placements');
   const reload = () => { void renderPlacements(host, canWrite); };
-  mount(host, h('div', { class: 'ce-stack' },
-    canWrite ? button('Tambah opsi penempatan', { variant: 'primary', icon: 'plus', full: true, onClick: () => openPlacement(null, reload) }) : null,
-    data.length ? h('div', { class: 'ce-list' }, data.map((row) => h('article', { class: 'ce-list-item' },
-      h('div', null, h('strong', null, row.name), h('small', null, rupiah(row.price) + ' / ' + row.duration_days + ' hari'), row.description ? h('small', null, row.description) : null),
-      h('div', { class: 'ce-row' }, badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
-        canWrite ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openPlacement(row, reload) }) : null))))
-      : emptyState('star', 'Belum ada opsi penempatan', 'Tambahkan opsi agar Merchant bisa mengajukan banner.')));
+  const add = canWrite ? button('Tambah opsi penempatan', { variant: 'primary', icon: 'plus', onClick: () => openPlacement(null, reload) }) : null;
+  mount(host, pageHead('Opsi penempatan', 'Pilihan tempat dan durasi banner yang bisa diajukan Merchant.', add),
+    data.length
+      ? dataTable([{ label: 'Penempatan', title: true }, { label: 'Harga', num: true }, { label: 'Durasi' }, { label: 'Status' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])],
+        data.map((row) => [
+          h('div', null, h('strong', null, row.name), row.description ? h('small', { class: 'ce-hint ce-block' }, row.description) : null),
+          rupiah(row.price),
+          row.duration_days + ' hari',
+          badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
+          ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => openPlacement(row, reload) })] : []),
+        ]))
+      : emptyState('star', 'Belum ada opsi penempatan', 'Tambahkan opsi agar Merchant bisa mengajukan banner.', add ?? undefined));
 }
 
 function openSubmission(row: Submission, canReview: boolean, onDecided: () => void): void {
@@ -71,27 +78,31 @@ function openSubmission(row: Submission, canReview: boolean, onDecided: () => vo
       card('Gambar banner', authImage(row.banner_image_id, 'Gambar banner')),
       card('Bukti transfer', authImage(row.payment_proof_id, 'Bukti transfer')),
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Status', status.label], ['Alasan', row.rejection_reason ?? '—']])) : null,
-      row.status === 'SUBMITTED' && canReview ? card('Keputusan', h('div', { class: 'ce-form' }, reason.root, button('Setujui', { variant: 'primary', icon: 'check', full: true, onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', full: true, onClick: decide('REJECT') }))) : null),
+      row.status === 'SUBMITTED' && canReview ? card('Keputusan', h('div', { class: 'ce-form' }, reason.root, button('Setujui', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
 async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise<void> {
   let status: Submission['status'] = 'SUBMITTED';
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter status pengajuan' });
-  const list = h('div', { class: 'ce-list' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter status pengajuan' });
+  const list = h('div', { class: 'ce-stack' });
   const drawTabs = () => mount(tabs, (['SUBMITTED', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, STATUS[value].label)));
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     const { data } = await get<Submission[]>('admin/banner-submissions?status=' + status);
-    mount(list);
-    if (!data.length) { list.append(emptyState('shield', 'Tidak ada pengajuan', status === 'SUBMITTED' ? 'Semua pengajuan sudah diverifikasi.' : 'Belum ada data pada status ini.')); return; }
-    for (const row of data) {
-      list.append(h('article', { class: 'ce-list-item' },
-        h('div', null, h('strong', null, row.merchant_name ?? '—'), h('small', null, (row.placement_name ?? '—') + ' · ' + rupiah(row.price_amount)), h('small', null, dateTime(row.created_at))),
-        button(row.status === 'SUBMITTED' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'SUBMITTED' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openSubmission(row, canReview, () => { void load(); }) })));
-    }
+    if (!data.length) { mount(list, emptyState('shield', 'Tidak ada pengajuan', status === 'SUBMITTED' ? 'Semua pengajuan sudah diverifikasi.' : 'Belum ada data pada status ini.')); return; }
+    mount(list, dataTable(
+      [{ label: 'Merchant', title: true }, { label: 'Penempatan' }, { label: 'Harga', num: true }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],
+      data.map((row) => [
+        h('strong', null, row.merchant_name ?? '—'),
+        row.placement_name ?? '—',
+        rupiah(row.price_amount),
+        dateTime(row.created_at),
+        button(row.status === 'SUBMITTED' && canReview ? 'Tinjau' : 'Lihat', { variant: row.status === 'SUBMITTED' && canReview ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openSubmission(row, canReview, () => { void load(); }) }),
+      ]),
+    ));
   }
-  mount(host, h('div', { class: 'ce-stack' }, tabs, list));
+  mount(host, pageHead('Pengajuan Merchant', 'Banner dari Merchant. Setujui setelah bukti transfer dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list);
   drawTabs();
   void load();
 }

@@ -281,6 +281,13 @@
       "when": 1790588241131,
       "tag": "0039_closed_blackheart",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1791099940228,
+      "tag": "0040_operating_expense_void",
+      "breakpoints": true
     }
   ]
 }

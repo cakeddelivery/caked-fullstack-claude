@@ -30,7 +30,8 @@ const QUEUES: { key: string; label: string; icon: IconName; path: string }[] = [
   { key: 'claims', label: 'Klaim transfer menunggu', icon: 'file', path: '/keuangan' },
   { key: 'messages_failed', label: 'Pesan WhatsApp gagal terkirim', icon: 'bell', path: '/pesan' },
 ];
-const SERVICE_COLORS = ['#51159b', '#eb9436', '#b2dcc3', '#f6c62d', '#7b999a'];
+// Monokrom: satu keluarga ungu dari gelap ke terang, dibedakan lewat legenda bertulisan.
+const SERVICE_COLORS = ['#51159b', '#7a4fb5', '#a48bcf', '#cbbde6', '#6b6478'];
 const TABS: { key: string; label: string; match: (status: string) => boolean }[] = [
   { key: 'all', label: 'Semua', match: () => true },
   { key: 'waiting', label: 'Menunggu admin', match: (status) => status === 'WAITING_ADMIN' },
@@ -146,7 +147,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       const alertCard = card('Perlu perhatian', h('div', { class: 'ce-alert-list' }, alerts.length
         ? alerts.map((item) => h('button', { type: 'button', class: 'ce-alert ce-alert-' + item.tone, onClick: () => navigate(item.path) }, h('span', { class: 'ce-alert-icon' }, icon(item.icon, { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, item.title), h('small', null, item.note))))
         : [h('div', { class: 'ce-alert ce-alert-success' }, h('span', { class: 'ce-alert-icon' }, icon('check', { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, 'Semua aman'), h('small', null, 'Tidak ada yang perlu ditangani saat ini.')))]),
-      { footer: wantsLive ? button('Buka Live Tracking', { variant: 'primary', icon: 'radar', full: true, onClick: () => navigate('/live') }) : null });
+      { footer: wantsLive ? button('Buka Live Tracking', { variant: 'primary', icon: 'radar', onClick: () => navigate('/live') }) : null });
 
       if (live && data.today) {
         const t = data.today;

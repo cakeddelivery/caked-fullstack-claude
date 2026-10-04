@@ -1,5 +1,5 @@
 import { get, post } from '../ui/api.js';
-import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy, openDialog, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, keyValues, pageHead, skeleton, toast, withBusy, openDialog, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 
@@ -31,7 +31,7 @@ function review(row: Application, onDecided: () => void): void {
       const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
       if (areas.length === 1) area.input.value = areas[0]!.id;
       const note = field({ name: 'note', label: 'Catatan verifikasi', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak. Opsional saat menyetujui.', capitalize: true });
-      const approve = button('Setujui dan buat akun merchant', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => {
+      const approve = button('Setujui dan buat akun merchant', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         area.setError(null);
         if (!area.value()) { area.setError('Pilih area operasional.'); area.input.focus(); return; }
         void (async () => {
@@ -44,7 +44,7 @@ function review(row: Application, onDecided: () => void): void {
           });
         })();
       } });
-      const reject = button('Tolak pendaftaran', { variant: 'danger', icon: 'cross', full: true, onClick: (_event, target) => {
+      const reject = button('Tolak pendaftaran', { variant: 'danger', icon: 'cross', onClick: (_event, target) => {
         note.setError(null);
         if (note.value().length < 3) { note.setError('Tulis alasan penolakan (minimal 3 karakter).'); note.input.focus(); return; }
         void (async () => {
@@ -66,8 +66,8 @@ function review(row: Application, onDecided: () => void): void {
 
 export function merchantApplicationsTab(panel: HTMLElement, canReview: boolean): void {
   let status: 'PENDING' | 'APPROVED' | 'REJECTED' = 'PENDING';
-  const list = h('div', { class: 'ce-list' });
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter status pendaftaran' });
+  const list = h('div', { class: 'ce-stack' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter status pendaftaran' });
   function drawTabs(): void {
     mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, STATUS[value]!.label)));
   }
@@ -75,16 +75,22 @@ export function merchantApplicationsTab(panel: HTMLElement, canReview: boolean):
     mount(list, skeleton(3));
     try {
       const { data } = await get<Application[]>('admin/merchant-applications?status=' + status + '&limit=50');
-      mount(list);
-      if (!data.length) { list.append(emptyState('shop', 'Tidak ada pendaftaran', status === 'PENDING' ? 'Belum ada merchant yang menunggu verifikasi.' : 'Belum ada data pada status ini.')); return; }
-      for (const row of data) {
-        list.append(h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, row.outlet_name), h('small', null, row.owner_name + ' · ' + row.whatsapp_number), h('small', null, TYPE_LABEL[row.merchant_type] + ' · ' + row.region_name), h('small', null, 'Masuk ' + dateTime(row.submitted_at))),
-          button(canReview ? 'Tinjau' : 'Lihat', { variant: 'primary', size: 'sm', icon: 'eye', onClick: () => review(row, () => { void load(); }) })));
-      }
+      if (!data.length) { mount(list, emptyState('shop', 'Tidak ada pendaftaran', status === 'PENDING' ? 'Belum ada merchant yang menunggu verifikasi.' : 'Belum ada data pada status ini.')); return; }
+      mount(list, dataTable(
+        [{ label: 'Outlet', title: true }, { label: 'Pemilik' }, { label: 'WhatsApp' }, { label: 'Jenis' }, { label: 'Region' }, { label: 'Masuk' }, { label: 'Aksi', action: true }],
+        data.map((row) => [
+          h('strong', null, row.outlet_name),
+          row.owner_name,
+          row.whatsapp_number,
+          TYPE_LABEL[row.merchant_type],
+          row.region_name,
+          dateTime(row.submitted_at),
+          button(canReview ? 'Tinjau' : 'Lihat', { size: 'sm', icon: 'eye', variant: canReview && status === 'PENDING' ? 'primary' : 'secondary', onClick: () => review(row, () => { void load(); }) }),
+        ]),
+      ));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
-  mount(panel, h('div', { class: 'ce-stack' }, tabs, list));
+  mount(panel, pageHead('Pendaftaran Merchant', 'Pendaftar menunggu persetujuan Admin sebelum akun merchant dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list);
   drawTabs();
   void load();
 }

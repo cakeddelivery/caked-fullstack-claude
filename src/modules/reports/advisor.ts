@@ -23,7 +23,7 @@ export function createAdvisorService(db: Database, advisor: FinanceAdvisor | nul
         db.select({ driver_code: drivers.driverCode, full_name: users.displayName, balance: drivers.balanceAmount }).from(drivers).innerJoin(users, sql`${users.id} = ${drivers.userId}`)
           .where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`)).orderBy(asc(drivers.balanceAmount)).limit(5),
         db.select({ category: operatingExpenses.category, total: sql<number>`coalesce(sum(${operatingExpenses.amount}), 0)::int` }).from(operatingExpenses)
-          .where(and(isNull(operatingExpenses.deletedAt), sql`${operatingExpenses.expenseDate} >= ${businessDate().slice(0, 7) + '-01'}`)).groupBy(operatingExpenses.category).orderBy(sql`2 desc`).limit(5),
+          .where(and(isNull(operatingExpenses.deletedAt), isNull(operatingExpenses.voidedAt), sql`${operatingExpenses.expenseDate} >= ${businessDate().slice(0, 7) + '-01'}`)).groupBy(operatingExpenses.category).orderBy(sql`2 desc`).limit(5),
       ]);
       const snapshot = { current_month: series.at(-1), previous_month: series.at(-2) ?? null, cash_balance: cash, negative_balance_drivers: negativeDrivers, top_operating_expenses_this_month: topExpenses };
       let answer: string;

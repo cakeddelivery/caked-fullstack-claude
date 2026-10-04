@@ -1,0 +1,87 @@
+/**
+ * One printable document per report: the same content feeds the Excel file (server) and the JPG (browser), so the
+ * two never disagree. Amounts stay numeric here; each side formats them for its own output.
+ */
+
+export const REPORT_TYPES = ['laba-rugi', 'arus-kas', 'neraca', 'topup-klaim'] as const;
+export type ReportType = (typeof REPORT_TYPES)[number];
+
+export type ReportCell = string | number;
+export type ReportColumn = { label: string; kind: 'text' | 'idr' | 'count' };
+export type ReportRow = { cells: ReportCell[]; strong?: boolean };
+export type ReportTable = { title: string; columns: ReportColumn[]; rows: ReportRow[] };
+export type ReportDocument = {
+  type: ReportType; title: string; period: string; generated_at: string;
+  company: { name: string; address: string | null; phone: string | null; logo_url: string | null };
+  tables: ReportTable[];
+};
+
+export type LabaRugiData = { revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
+export type ArusKasData = { operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number } }; net_cash_flow: number };
+export type NeracaData = {
+  as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
+  equity: { retained_earnings: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
+};
+export type TopupKlaimData = { deposits: Record<string, { count: number; amount: number }>; claims: Record<string, { count: number; amount: number }> };
+
+const DEPOSIT_LABEL: Record<string, string> = { PENDING_REVIEW: 'Menunggu verifikasi', APPROVED: 'Terverifikasi', REJECTED: 'Ditolak' };
+const CLAIM_LABEL: Record<string, string> = { SUBMITTED: 'Diajukan', PAID_OUT: 'Dibayar', REJECTED: 'Ditolak' };
+const TITLES: Record<ReportType, string> = { 'laba-rugi': 'Laporan Laba Rugi', 'arus-kas': 'Laporan Arus Kas', neraca: 'Neraca', 'topup-klaim': 'Laporan Top-up dan Klaim Transfer' };
+
+type Meta = { days: number; company: ReportDocument['company']; generatedAt: string; asOf: string };
+export type ReportData = { 'laba-rugi'?: LabaRugiData; 'arus-kas'?: ArusKasData; neraca?: NeracaData; 'topup-klaim'?: TopupKlaimData };
+
+const periodOf = (days: number, asOf: string): string => days + ' hari terakhir, s.d. ' + asOf;
+
+export function composeReportDocument(type: ReportType, data: ReportData, meta: Meta): ReportDocument {
+  const base = { type, title: TITLES[type], generated_at: meta.generatedAt, company: meta.company };
+  if (type === 'laba-rugi') {
+    const d = data['laba-rugi']!;
+    return { ...base, period: periodOf(meta.days, meta.asOf), tables: [{
+      title: 'Laba rugi', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }],
+      rows: [
+        { cells: ['Pendapatan (komisi + iuran + denda)', d.revenue] },
+        { cells: ['Biaya reward', -d.reward_expense] },
+        ...d.operating_expense_by_category.map((row) => ({ cells: ['   Biaya operasional: ' + row.category, -row.amount] })),
+        { cells: ['Total biaya operasional', -d.operating_expense], strong: true },
+        { cells: ['Laba bersih', d.net], strong: true },
+      ],
+    }] };
+  }
+  if (type === 'arus-kas') {
+    const d = data['arus-kas']!;
+    return { ...base, period: periodOf(meta.days, meta.asOf), tables: [{
+      title: 'Arus kas operasi', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }],
+      rows: [
+        { cells: ['Kas masuk (top-up driver)', d.operating.cash_in.driver_topup] },
+        { cells: ['Kas keluar (biaya operasional)', -d.operating.cash_out.operating_expense] },
+        { cells: ['Arus kas bersih', d.net_cash_flow], strong: true },
+      ],
+    }] };
+  }
+  if (type === 'neraca') {
+    const d = data.neraca!;
+    return { ...base, period: 'Per ' + d.as_of, tables: [
+      { title: 'Aset', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }], rows: [
+        { cells: ['Kas', d.assets.cash] }, { cells: ['Piutang driver', d.assets.receivable_from_drivers] }, { cells: ['Total aset', d.assets.total], strong: true },
+      ] },
+      { title: 'Kewajiban dan ekuitas', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }], rows: [
+        { cells: ['Utang ke driver', d.liabilities.payable_to_drivers] }, { cells: ['Utang klaim TF', d.liabilities.payable_transfer_claims] },
+        { cells: ['Total kewajiban', d.liabilities.total], strong: true }, { cells: ['Laba ditahan (ekuitas)', d.equity.retained_earnings] },
+        { cells: ['Selisih belum terekonsiliasi', d.unreconciled_difference], strong: true },
+      ] },
+      { title: 'Rekening Klaim TF (pass-through)', columns: [{ label: 'Rekening', kind: 'text' }, { label: 'Saldo (Rp)', kind: 'idr' }], rows: d.pass_through_accounts.length
+        ? d.pass_through_accounts.map((row) => ({ cells: [row.name, row.balance] }))
+        : [{ cells: ['Belum ada rekening Klaim TF', 0] }] },
+    ] };
+  }
+  const d = data['topup-klaim']!;
+  const table = (title: string, labels: Record<string, string>, entries: Record<string, { count: number; amount: number }>): ReportTable => ({
+    title, columns: [{ label: 'Status', kind: 'text' }, { label: 'Jumlah', kind: 'count' }, { label: 'Nominal (Rp)', kind: 'idr' }],
+    rows: Object.entries(entries).map(([status, value]) => ({ cells: [labels[status] ?? status, value.count, value.amount] })),
+  });
+  return { ...base, period: periodOf(meta.days, meta.asOf), tables: [
+    table('Top-up saldo driver', DEPOSIT_LABEL, d.deposits),
+    table('Klaim transfer', CLAIM_LABEL, d.claims),
+  ] };
+}

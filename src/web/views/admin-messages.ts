@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, type PageInfo } from '../ui/api.js';
-import { badge, button, emptyState, errorState, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, dataTable, emptyState, errorState, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -16,25 +16,33 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
 export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
   let status: Message['status'] = 'FAILED';
   let cursor: string | null = null;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Status pesan' });
-  const list = h('div', { class: 'ce-list' });
+  let rows: Message[] = [];
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status pesan' });
+  const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['FAILED', 'PENDING', 'SENT', 'EXPIRED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, STATUS[value]!.label)));
 
   async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+    if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<Message[]>('admin/notifications?status=' + status + '&limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('bell', 'Tidak ada pesan', status === 'FAILED' ? 'Tidak ada pesan gagal. Semua terkirim dengan baik.' : 'Belum ada pesan pada status ini.'));
-      for (const row of data) {
-        const info = STATUS[row.status]!;
-        list.append(h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, KIND_LABEL[row.kind] ?? row.kind), h('small', null, row.recipient + ' · ' + dateTime(row.created_at)),
-            h('small', null, row.status === 'SENT' ? 'Terkirim ' + dateTime(row.sent_at) : row.attempts + ' percobaan' + (row.next_attempt_at ? ' · berikutnya ' + dateTime(row.next_attempt_at) : '')),
-            row.last_error ? h('small', { class: 'ce-hint' }, row.last_error) : null, badge(info.label, info.tone)),
-          row.can_retry ? button('Kirim ulang', { size: 'sm', icon: 'refresh', onClick: (_event, target) => { void withBusy(target, async () => { await post('admin/notifications/' + row.id + '/retry', {}); toast('Pesan dijadwalkan ulang.', 'success'); await load(false); }); } }) : null));
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('bell', 'Tidak ada pesan', status === 'FAILED' ? 'Tidak ada pesan gagal. Semua terkirim dengan baik.' : 'Belum ada pesan pada status ini.'));
+      } else {
+        mount(list, dataTable([{ label: 'Pesan', title: true }, { label: 'Penerima' }, { label: 'Dibuat' }, { label: 'Status' }, { label: 'Percobaan' }, { label: 'Aksi', action: true }],
+          rows.map((row) => {
+            const info = STATUS[row.status]!;
+            return [
+              h('div', null, h('strong', null, KIND_LABEL[row.kind] ?? row.kind), row.last_error ? h('small', { class: 'ce-hint ce-block' }, row.last_error) : null),
+              row.recipient,
+              dateTime(row.created_at),
+              badge(info.label, info.tone),
+              row.status === 'SENT' ? 'Terkirim ' + dateTime(row.sent_at) : row.attempts + 'x' + (row.next_attempt_at ? ' · berikutnya ' + dateTime(row.next_attempt_at) : ''),
+              row.can_retry ? button('Kirim ulang', { size: 'sm', icon: 'refresh', onClick: (_event, target) => { void withBusy(target, async () => { await post('admin/notifications/' + row.id + '/retry', {}); toast('Pesan dijadwalkan ulang.', 'success'); await load(false); }); } }) : '—',
+            ];
+          })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -42,8 +50,8 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Pesan WhatsApp'),
-    h('p', { class: 'ce-muted' }, 'Invoice pelanggan dan kabar untuk driver dikirim otomatis. Pesan yang gagal dicoba ulang beberapa kali; jika tetap gagal, periksa apakah perangkat WhatsApp di Fonnte masih terhubung lalu kirim ulang.'), tabs, list, more));
+  mount(host, pageHead('Pesan WhatsApp', 'Invoice pelanggan dan kabar untuk driver dikirim otomatis. Pesan yang gagal dicoba ulang beberapa kali; jika tetap gagal, periksa apakah perangkat WhatsApp di Fonnte masih terhubung lalu kirim ulang.'),
+    h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);
 }

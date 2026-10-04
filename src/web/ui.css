@@ -890,3 +890,36 @@ button.ce-alert:hover { filter: brightness(.97); }
 .rbac .notice.success { color: var(--status-success); background: var(--status-success-soft); }
 .rbac .field-error { color: var(--status-danger); }
 .rbac pre { max-width: 100%; overflow-x: auto; padding: var(--space-2); border-radius: var(--radius-control); background: var(--surface-section); font-size: var(--text-caption); white-space: pre-wrap; word-break: break-word; }
+
+/* ---- Admin monokrom (4 Okt 2026): Dashboard, Live Tracking, dan daftar Master Data memakai satu warna brand
+   dan netral. Warna status tetap dipakai hanya pada badge bertulisan (Aktif, STAY, BREAK) dan pin peta, karena
+   keduanya membawa arti status (AGENTS.md §9.18: warna + ikon + label). */
+.ce-shell-admin .ce-card { border-color: var(--border-default); }
+.ce-shell-admin .ce-stat-grid > .ce-stat,
+.ce-shell-admin .ce-stat-grid > .ce-stat:nth-child(n) { background: var(--surface-card); border: 1px solid var(--border-default); }
+.ce-shell-admin .ce-queue-grid > .ce-queue,
+.ce-shell-admin .ce-queue-grid > .ce-queue.is-pending { background: var(--surface-card); border-color: var(--border-default); }
+.ce-state-mint, .ce-state-purple, .ce-state-orange { background: var(--surface-section); }
+.ce-state-mint strong, .ce-state-purple strong, .ce-state-orange strong { color: var(--text-primary); }
+.ce-mini-mint, .ce-mini-purple, .ce-mini-red { background: var(--surface-section); color: var(--brand-primary); }
+.ce-alert-warning, .ce-alert-danger, .ce-alert-info, .ce-alert-success { background: var(--surface-section); }
+.ce-alert-warning .ce-alert-icon, .ce-alert-danger .ce-alert-icon, .ce-alert-info .ce-alert-icon, .ce-alert-success .ce-alert-icon { color: var(--brand-primary); }
+.ce-dash-order:hover { background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--brand-primary); }
+.ce-dash-order { background: var(--surface-section); }
+.ce-progress-bar { background: var(--surface-section); }
+.ce-queue-list li.is-blocked { background: var(--surface-section); border-color: var(--border-default); color: var(--text-primary); }
+.is-blocked .ce-queue-no { color: var(--text-primary); border-color: var(--border-default); }
+.ce-legend-dot { background: #51159b; }
+.ce-legend-dot[data-color="1"] { background: #7a4fb5; }
+.ce-legend-dot[data-color="2"] { background: #a48bcf; }
+.ce-legend-dot[data-color="3"] { background: #cbbde6; }
+.ce-legend-dot[data-color="4"] { background: #6b6478; }
+
+/* Pengaturan (form tunggal): lebar dibatasi agar tidak melebar penuh, field berpasangan dua kolom */
+.ce-settings { max-width: 720px; }
+.ce-settings .ce-btn:not(.ce-btn-full) { justify-self: start; align-self: flex-start; width: auto; }
+.ce-form-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.ce-form-row > .ce-field { min-width: 0; }
+@media (max-width: 767px) { .ce-form-row { grid-template-columns: minmax(0, 1fr); } }
+
+.ce-block { display: block; }

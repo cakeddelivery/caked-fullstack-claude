@@ -122,10 +122,11 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(expense).toMatchObject({ category: 'Sewa', amount: 500000, expense_date: businessDate() });
     const list = await call('GET', '/admin/expenses?limit=50', owner.token);
     expect(list.json().data.some((row: { id: string }) => row.id === expense.id)).toBe(true);
-    const removed = await call('DELETE', '/admin/expenses/' + expense.id, finance.token);
-    expect(removed.statusCode).toBe(200);
-    const afterDelete = await call('GET', '/admin/expenses?limit=50', owner.token);
-    expect(afterDelete.json().data.some((row: { id: string }) => row.id === expense.id)).toBe(false);
+    expect((await call('POST', '/admin/expenses/' + expense.id + '/void', finance.token, { reason: 'x' })).statusCode).toBe(400);
+    const voided = await call('POST', '/admin/expenses/' + expense.id + '/void', finance.token, { reason: 'Salah input nominal' });
+    expect(voided.statusCode).toBe(200);
+    const afterVoid = await call('GET', '/admin/expenses?limit=50', owner.token);
+    expect(afterVoid.json().data.find((row: { id: string }) => row.id === expense.id)).toMatchObject({ voided: true, void_reason: 'Salah input nominal' });
   });
 
   it('computes laba rugi from revenue (commission+dues+penalty), reward expense, and operating expenses', async () => {
