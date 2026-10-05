@@ -34,7 +34,8 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   attachRegionCombobox(destination, () => regions);
   attachRegionCombobox(origin, () => regions);
 
-  const originBlock = h('div', { class: 'ce-stack' }, origin.root, route.root);
+  // Route is always shown, all three (Owner, 5 Okt 2026). Origin only for NO LAMKOT.
+  const originBlock = h('div', { class: 'ce-stack' }, origin.root);
   const dimensions = h('div', { class: 'ce-stack' }, h('div', { class: 'ce-three' }, length.root, width.root, height.root), weight.root);
   const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' });
 
@@ -64,7 +65,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       : undefined;
     try {
       const { data } = await post<CheckResult>('admin/shipping-check', {
-        service_code: service.value(), tariff_type: tariff.value(), route: noLamkot ? route.value() : 'BEDA_ARAH', destination_region: dest,
+        service_code: service.value(), tariff_type: tariff.value(), route: route.value(), destination_region: dest,
         ...(noLamkot ? { origin_region: origin.value().trim() } : {}),
         order_count: Number(count.value()) || 0, rain: rain.value() === 'yes', round_trip: roundTrip.value() === 'yes',
         ...(dims ? { item_check: dims } : {}),
@@ -88,7 +89,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
 
   const form = h('form', { class: 'ce-form', novalidate: true },
     card('Layanan', [service.root]),
-    card('Alamat tujuan', [destination.root, tariff.root, originBlock]),
+    card('Alamat tujuan', [destination.root, tariff.root, originBlock, route.root]),
     card('Detail Barang & Charge Khusus', h('div', { class: 'ce-stack' }, count.root, dimensions, rain.root, roundTrip.root)),
   );
   originBlock.hidden = true;

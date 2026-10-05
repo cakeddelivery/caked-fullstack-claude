@@ -36,9 +36,9 @@ describe.skipIf(!databaseUrl)('Cek Ongkir for Ops Admin (read-only price check, 
   it('prices a destination for Ops Admin without saving anything', async () => {
     const res = await call(ops.token, { service_code: 'ED_FOOD', tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan Kota', order_count: 0, rain: false, round_trip: false });
     expect(res.statusCode).toBe(200);
-    const data = res.json().data as { delivery_fee: number; total_amount: number; lines: { code: string }[]; window: { night: boolean; out_of_operation: boolean } };
+    const data = res.json().data as { delivery_fee: number; total_amount: number; lines: { code: string; amount: number }[]; window: { night: boolean; out_of_operation: boolean } };
     expect(data.delivery_fee).toBeGreaterThan(0);
-    expect(data.total_amount).toBe(data.lines.reduce((sum, line) => sum + (line as { amount: number }).amount, 0));
+    expect(data.total_amount).toBe(data.lines.reduce((sum, line) => sum + line.amount, 0));
     expect(typeof data.window.night).toBe('boolean');
   });
 

@@ -11,6 +11,7 @@ import { DATA_HUB_PERMISSIONS, renderAdminDataHub } from '../views/admin-data-hu
 import { renderDriverApplications, renderDriverDirectory } from '../views/admin-drivers.js';
 import { renderAdminCustomers } from '../views/admin-customers.js';
 import { renderAdminShippingCheck } from '../views/admin-shipping-check.js';
+import { renderOwnerPeople } from '../views/owner-people.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
@@ -56,7 +57,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     ] },
     { label: 'Pengaturan', items: [
       { path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
-      { path: '/akses-owner', label: 'Akses Owner', icon: 'shield', permission: 'owner.users.manage' },
+      { path: '/akses-owner', label: 'Data Pengguna', icon: 'shield', permission: 'owner.users.manage' },
       { path: '/profil', label: 'Profil Saya', icon: 'user' },
     ] },
   ];
@@ -168,6 +169,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
 
   const ownerAccessHost = h('section', { class: 'ce-stack', id: 'owner-access' });
+  const ownerPeopleHost = h('section', { class: 'ce-stack', id: 'owner-people' });
   const ownerAccess = createOwnerAccess(ownerAccessHost, () => credentials.token, () => { void app.logout(); });
   const setOwnerAccessIdentity = () => ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
 
@@ -203,8 +205,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
         renderAccount(accountHost, app);
       }),
       '/akses-owner': guarded('/akses-owner', 'owner.users.manage', (host) => {
-        mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Akses Owner'), h('p', { class: 'ce-muted' }, 'Persetujuan dan perubahan peran.'), ownerAccessHost));
+        mount(host, h('div', { class: 'ce-stack' }, ownerPeopleHost, h('h2', { class: 'ce-section-title' }, 'Peran dan persetujuan akses'), h('p', { class: 'ce-muted' }, 'Perubahan peran lewat persetujuan.'), ownerAccessHost));
         setOwnerAccessIdentity();
+        renderOwnerPeople(ownerPeopleHost, app);
       }),
     },
     '/dashboard',
