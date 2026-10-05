@@ -132,7 +132,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   function openProgress(order: Detail, next: string): void {
-    if (next === 'PICKED_UP') { void openPickupFlow(order); return; }
+    // The nota popup is for Ed Food, Ed Shop, and Ed Send only (Owner, 5 Okt 2026). Ed Bike and Ed Car keep the plain step.
+    if (next === 'PICKED_UP' && (order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND')) { void openPickupFlow(order); return; }
     const photoLabel = next === 'COMPLETED' ? 'Foto serah terima (opsional)' : pickupPhotoLabel(order.service_family);
     // Nota and serah terima photos are taken live with the camera only (Owner decision, 4 Okt 2026): no gallery file.
     const evidence = cameraField({ label: photoLabel, hint: 'Ambil foto langsung dari kamera. Foto dari galeri tidak diterima.' });
