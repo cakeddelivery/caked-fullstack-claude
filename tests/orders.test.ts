@@ -63,7 +63,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
   it('quotes on the server and refuses what it cannot price', async () => {
     const quote = { service_code: 'ED_SEND', tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan Kota', order_count: 1, night: false, rain: true };
     const ok = (await call('POST', '/driver/orders/quote', driver.token, quote)).json().data;
-    expect(ok).toMatchObject({ delivery_fee: 10000, additional_charge: 4000 + 3000, total_amount: 17000, commission_amount: 1500 });
+    expect(ok).toMatchObject({ delivery_fee: 10000, additional_charge: 4000 + 3000, total_amount: 17000, commission_amount: 2550 });
     expect(ok.lines.map((line: { code: string }) => line.code)).toEqual(['DELIVERY_FEE', 'ORDER', 'RAIN']);
     const unknown = await call('POST', '/driver/orders/quote', driver.token, { ...quote, destination_region: 'Surabaya' });
     expect(unknown.statusCode).toBe(422);
@@ -76,7 +76,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect(response.statusCode).toBe(201);
     const order = response.json().data;
     expect(order.order_code).toMatch(/^CED-\d{6}-\d{4}$/);
-    expect(order).toMatchObject({ status: 'ASSIGNED', next_progress: 'GOING_TO_PICKUP', delivery_fee: 10000, additional_charge: 4000, total_amount: 14000, payment_method: 'CASH_COD', payment_status: 'PENDING', commission_percent: 15, commission_amount: 1500 });
+    expect(order).toMatchObject({ status: 'ASSIGNED', next_progress: 'GOING_TO_PICKUP', delivery_fee: 10000, additional_charge: 4000, total_amount: 14000, payment_method: 'CASH_COD', payment_status: 'PENDING', commission_percent: 15, commission_amount: 2100 });
     expect(order.invoice.number).toMatch(/^INV-\d{6}-\d{4}$/);
     expect(order.invoice.status).toBe('DRAFT');
     expect(order.portal_url).toMatch(/^\/portal\/[A-Za-z0-9_-]{43}$/);
@@ -234,8 +234,8 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect(opsView).not.toHaveProperty('commission_amount');
     expect(opsView.driver_code).toMatch(/^DRE-/);
     const financeView = (await call('GET', '/admin/orders/' + created.id, finance.token)).json().data;
-    expect(financeView.commission_amount).toBe(1500);
-    expect((await call('GET', '/admin/orders/' + created.id, owner.token)).json().data.commission_amount).toBe(1500);
+    expect(financeView.commission_amount).toBe(2100);
+    expect((await call('GET', '/admin/orders/' + created.id, owner.token)).json().data.commission_amount).toBe(2100);
     const list = (await call('GET', '/admin/orders?status=ACTIVE&q=' + created.order_code, ops.token)).json();
     expect(list.data).toHaveLength(1);
     expect(list.data[0]).not.toHaveProperty('commission_amount');

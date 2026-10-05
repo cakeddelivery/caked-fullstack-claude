@@ -169,6 +169,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function renderChatPage(order: Detail): void {
     const list = h('div', { class: 'ce-list ce-chat-list ce-chat-list-full' });
     const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk pelanggan…' });
+    // Tempel: paste from the clipboard into the message box. If the browser refuses clipboard access, the driver can still long-press and paste.
+    const pasteButton = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel dari papan klip', onClick: () => {
+      navigator.clipboard.readText().then((text) => { input.value = (input.value + text).slice(0, 1000); input.focus(); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom pesan lalu pilih Tempel.', 'info'));
+    } });
     input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
     const send = button('Kirim', { variant: 'primary', icon: 'check', full: true });
     async function loadMessages(): Promise<void> {
@@ -197,7 +201,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan pelanggan' },
           h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })))),
       list, suggestions,
-      h('div', { class: 'ce-sticky-action' }, input, send)));
+      h('div', { class: 'ce-sticky-action' }, input, pasteButton, send)));
     void loadMessages();
     window.clearInterval(chatPollTimer);
     chatPollTimer = window.setInterval(() => { void loadMessages(); }, 5_000);
@@ -293,9 +297,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       card('Alamat', keyValues([['Jemput', order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026). Both come from the same invoice lines.
+      order.lines.some((line) => line.kind === 'PRODUCT') ? card('Pembelian', keyValues(order.lines.filter((line) => line.kind === 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const))) : null,
+      card('Rincian Charge dan Biaya Tambahan', keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : [])])),
       itemCheckCard(order.item_check),
       card('Tagihan pelanggan', [
-        keyValues([...order.lines.map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : []), ['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),
+        keyValues([['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),
         h('small', { class: 'ce-hint' }, 'Komisi Anda ' + order.commission_percent + '% dari ongkos kirim = ' + rupiah(order.commission_amount) + '.'),
       ]),
       card('Pembayaran', [

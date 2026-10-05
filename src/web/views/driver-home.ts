@@ -158,4 +158,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
   }
 
   void load();
+  // Balance and status change outside this screen (a top-up verified by Finance, an Admin override). Refresh while the
+  // page is visible, and at once when the driver comes back to it, so the numbers are never stale for long.
+  const refresh = window.setInterval(() => {
+    if (!host.isConnected) { window.clearInterval(refresh); document.removeEventListener('visibilitychange', onVisible); return; }
+    if (!document.hidden) void load();
+  }, 5_000);
+  const onVisible = (): void => { if (!document.hidden && host.isConnected) void load(); };
+  document.addEventListener('visibilitychange', onVisible);
 }

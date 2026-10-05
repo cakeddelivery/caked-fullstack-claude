@@ -29,7 +29,7 @@ export function createMasterService(db: Database) {
   });
   const chargeView = (row: typeof additionalCharges.$inferSelect) => ({
     id: row.id, code: row.code, name: row.name, calculation: row.calculation, ratio_percent: row.ratioPercent === null ? null : Number(row.ratioPercent), minimum_amount: row.minimumAmount,
-    fixed_amount: row.fixedAmount, threshold_amount: row.thresholdAmount, status: row.status,
+    fixed_amount: row.fixedAmount, threshold_amount: row.thresholdAmount, threshold_minutes: row.thresholdMinutes, status: row.status,
   });
   const setupView = (row: typeof setupCharges.$inferSelect) => ({ id: row.id, area_id: row.areaId, region_name: row.regionName, tariff_type: row.tariffType, amount: row.amount, status: row.status, effective_start: row.effectiveStart, updated_at: row.updatedAt });
 
@@ -140,7 +140,7 @@ export function createMasterService(db: Database) {
       await read(principal);
       return (await db.select().from(additionalCharges).orderBy(asc(additionalCharges.code))).map(chargeView);
     },
-    async updateCharge(principal: Principal, code: string, input: { name?: string | undefined; ratio_percent?: number | undefined; minimum_amount?: number | undefined; fixed_amount?: number | undefined; threshold_amount?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+    async updateCharge(principal: Principal, code: string, input: { name?: string | undefined; ratio_percent?: number | undefined; minimum_amount?: number | undefined; fixed_amount?: number | undefined; threshold_amount?: number | undefined; threshold_minutes?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [row] = await tx.select().from(additionalCharges).where(eq(additionalCharges.code, code)).for('update');
@@ -149,10 +149,10 @@ export function createMasterService(db: Database) {
         if (row.calculation === 'RATIO' && input.fixed_amount !== undefined) throw new AppError(422, 'CHARGE_KIND_MISMATCH', 'Biaya ini berbasis persentase; ubah persentase dan minimumnya.');
         const next = {
           name: input.name ?? row.name, ratioPercent: input.ratio_percent === undefined ? row.ratioPercent : String(input.ratio_percent), minimumAmount: input.minimum_amount ?? row.minimumAmount,
-          fixedAmount: input.fixed_amount ?? row.fixedAmount, thresholdAmount: input.threshold_amount ?? row.thresholdAmount, status: input.status ?? row.status,
+          fixedAmount: input.fixed_amount ?? row.fixedAmount, thresholdAmount: input.threshold_amount ?? row.thresholdAmount, thresholdMinutes: input.threshold_minutes ?? row.thresholdMinutes, status: input.status ?? row.status,
         };
         const [updated] = await tx.update(additionalCharges).set({ ...next, updatedAt: new Date() }).where(eq(additionalCharges.code, code)).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.additional_charge.updated', entityType: 'additional_charge', entityId: row.id, ...changed({ name: row.name, ratioPercent: row.ratioPercent, minimumAmount: row.minimumAmount, fixedAmount: row.fixedAmount, thresholdAmount: row.thresholdAmount, status: row.status }, next) });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.additional_charge.updated', entityType: 'additional_charge', entityId: row.id, ...changed({ name: row.name, ratioPercent: row.ratioPercent, minimumAmount: row.minimumAmount, fixedAmount: row.fixedAmount, thresholdAmount: row.thresholdAmount, thresholdMinutes: row.thresholdMinutes, status: row.status }, next) });
         return chargeView(updated!);
       });
     },

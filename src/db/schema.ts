@@ -311,10 +311,12 @@ export const additionalCharges = pgTable('additional_charges', {
   minimumAmount: integer('minimum_amount').notNull().default(0),
   fixedAmount: integer('fixed_amount'),
   thresholdAmount: integer('threshold_amount'),
+  /** WAITING only: minutes of waiting that are free before each fixed block is charged (Owner, 4 Okt 2026). */
+  thresholdMinutes: integer('threshold_minutes'),
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
-  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP')`),
+  check('additional_charges_code_valid', sql`${t.code} in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING')`),
   check('additional_charges_calculation_valid', sql`${t.calculation} in ('RATIO', 'FIXED')`),
   check('additional_charges_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('additional_charges_amounts_valid', sql`${t.minimumAmount} >= 0 and (${t.ratioPercent} is null or ${t.ratioPercent} between 0 and 100)`),

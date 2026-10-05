@@ -37,6 +37,8 @@ export const chargeUpdateSchema = z
     minimum_amount: money.optional(),
     fixed_amount: money.optional(),
     threshold_amount: money.optional(),
+    /** WAITING only: free minutes per block before the fixed amount applies (Owner, 4 Okt 2026). */
+    threshold_minutes: z.number().int().min(1).max(480).optional(),
     status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
   })
   .strict()

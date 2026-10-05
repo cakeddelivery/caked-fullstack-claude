@@ -104,8 +104,8 @@ describe.skipIf(!databaseUrl)('Catalog: outlets, products and priced order items
     // A later price change never touches an existing order.
     await call('PATCH', '/admin/products/' + nasi.id, ops.token, { price: 99000 });
     expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.total_amount).toBe(quote.total_amount);
-    // Commission stays on the delivery fee only.
-    expect(order.commission_amount).toBe(Math.round(quote.delivery_fee * 0.15));
+    // Commission is taken from the ongkir plus biaya tambahan, never from purchases (Owner, 4 Okt 2026).
+    expect(order.commission_amount).toBe(Math.round((quote.delivery_fee + quote.additional_charge) * 0.15));
   });
 
   it('requires either an outlet or an address for the pickup point', async () => {

@@ -350,7 +350,7 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     for (const step of DRIVER_PROGRESS_CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step });
 
     const afterComplete = await call('GET', '/public/orders/' + portalToken, null);
-    expect(afterComplete.json().data.merchant.rating).toEqual({ can_rate: true, score: null });
+    expect(afterComplete.json().data.merchant.rating).toEqual({ can_rate: true, score: null, review: null });
 
     const rate = await call('POST', '/public/orders/' + portalToken + '/rating/merchant', null, { score: 5, review: 'Enak dan cepat' });
     expect(rate.statusCode).toBe(200);

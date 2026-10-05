@@ -136,8 +136,9 @@ describe('pricing: quantity tiers (biaya jumlah order per layanan)', () => {
 });
 
 describe('pricing: commission and snapshot', () => {
-  it('takes the commission from the delivery fee only, per service rule', () => {
-    expect(computeQuote(input({ destination_region: 'Paciran', order_count: 1 }), RATES, rules({}, 15)).commissionAmount).toBe(3000);
+  it('takes the commission from the delivery fee plus biaya tambahan, never from parking (Owner, 4 Okt 2026)', () => {
+    // Paciran Rp20.000 + biaya per order Rp6.000 = Rp26.000 x 15%.
+    expect(computeQuote(input({ destination_region: 'Paciran', order_count: 1 }), RATES, rules({}, 15)).commissionAmount).toBe(3900);
     expect(computeQuote(input({ destination_region: 'Babat' }), RATES, rules({}, 12.5)).commissionAmount).toBe(1875);
     expect(computeQuote(input(), RATES, rules({}, 0)).commissionAmount).toBe(0);
   });
@@ -145,7 +146,7 @@ describe('pricing: commission and snapshot', () => {
     const quote = computeQuote(input({ destination_region: 'Babat', order_count: 1 }), RATES, rules({ fareRatio: 1.1 }, 15));
     expect(quote.snapshot).toMatchObject({
       service: { code: 'ED_SEND', fare_ratio: 1.1 }, base_amount: 15000, delivery_fee: 17000,
-      rates: { destination: { region: 'Babat', tariff_type: 'NO_LAMKOT', amount: 15000 } }, commission: { percent: 15, amount: 2550 },
+      rates: { destination: { region: 'Babat', tariff_type: 'NO_LAMKOT', amount: 15000 } }, commission: { percent: 15, amount: 3450 },
     });
     expect((quote.snapshot.charges as { code: string }[]).map((item) => item.code)).toEqual(['ORDER']);
   });

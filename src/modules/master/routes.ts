@@ -77,7 +77,7 @@ export function registerMasterRoutes(app: FastifyInstance, db: Database, authent
   app.get('/api/v1/admin/additional-charges', async (request) => envelope(request, await service.listCharges(await authenticate(request))));
   app.patch('/api/v1/admin/additional-charges/:code', async (request) => {
     const principal = await authenticate(request);
-    const { code } = z.object({ code: z.enum(['ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP']) }).parse(request.params);
+    const { code } = z.object({ code: z.enum(['ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING']) }).parse(request.params);
     return envelope(request, await service.updateCharge(principal, code, chargeUpdateSchema.parse(request.body), request.id));
   });
 

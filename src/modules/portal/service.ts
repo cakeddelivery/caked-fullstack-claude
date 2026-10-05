@@ -96,7 +96,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         // rule — never any other driver's number, and this page is per-order so it can only ever be this driver's.
         order.assignedDriverId ? db.select({ name: users.displayName, whatsapp: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : Promise.resolve([]),
         order.assignedDriverId ? db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : Promise.resolve([]),
-        db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER'))),
+        db.select({ score: ratings.score, review: ratings.review }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER'))),
         order.merchantBranchId
           ? db.select({ id: merchants.id, name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId))
           : Promise.resolve([]),
@@ -107,7 +107,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       // still-parallel wave rather than appended one-by-one.
       const [lines, [merchantRated]] = await Promise.all([
         invoice ? db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : Promise.resolve([]),
-        merchant ? db.select({ score: ratings.score }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'MERCHANT'))) : Promise.resolve([]),
+        merchant ? db.select({ score: ratings.score, review: ratings.review }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'MERCHANT'))) : Promise.resolve([]),
       ]);
       // Driver's selfie, shown to the customer in the chat header. Served only through this invoice's token (driverPhoto).
       const [selfie] = order.assignedDriverId ? await db.select({ fileId: driverDocuments.fileAssetId }).from(driverDocuments).where(and(eq(driverDocuments.driverId, order.assignedDriverId), eq(driverDocuments.docType, 'SELFIE'))).limit(1) : [];
@@ -126,8 +126,8 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
-        events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null },
-        merchant: merchant ? { name: merchant.name, rating: { can_rate: order.status === 'COMPLETED' && !merchantRated, score: merchantRated?.score ?? null } } : null,
+        events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null, review: rated?.review ?? null },
+        merchant: merchant ? { name: merchant.name, rating: { can_rate: order.status === 'COMPLETED' && !merchantRated, score: merchantRated?.score ?? null, review: merchantRated?.review ?? null } } : null,
       };
     },
 

@@ -21,7 +21,7 @@ export const SERVICE_DEFAULTS = [
 export const CHARGE_DEFAULTS = [
   { code: 'ORDER', name: 'Biaya per order', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 4000, fixedAmount: null, thresholdAmount: null },
   { code: 'EXTRA_STOP', name: 'Tambah tempat', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 4000, thresholdAmount: null },
-  { code: 'WAITING', name: 'Waktu tunggu (per 30 menit)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 5000, thresholdAmount: null },
+  { code: 'WAITING', name: 'Waktu tunggu (per 30 menit)', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 5000, thresholdAmount: null, thresholdMinutes: 30 },
   { code: 'NIGHT', name: 'Charge malam', calculation: 'RATIO', ratioPercent: '20', minimumAmount: 0, fixedAmount: null, thresholdAmount: 20000 },
   { code: 'RAIN', name: 'Charge hujan', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 3000, fixedAmount: null, thresholdAmount: null },
   { code: 'OUT_OF_OPERATION', name: 'Luar jam operasional', calculation: 'RATIO', ratioPercent: '30', minimumAmount: 5000, fixedAmount: null, thresholdAmount: null },

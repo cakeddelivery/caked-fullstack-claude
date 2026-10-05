@@ -19,8 +19,8 @@ type View = {
   nota_url: string | null;
   events: { status: string | null; occurred_at: string }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
-  rating: { can_rate: boolean; score: number | null };
-  merchant: { name: string; rating: { can_rate: boolean; score: number | null } } | null;
+  rating: { can_rate: boolean; score: number | null; review: string | null };
+  merchant: { name: string; rating: { can_rate: boolean; score: number | null; review: string | null } } | null;
 };
 
 const root = document.querySelector<HTMLElement>('#portal');
@@ -120,10 +120,11 @@ function invoiceTable(lines: Line[], total: number): HTMLElement {
 }
 
 /** Lihat Nota: the driver's pickup photo in a popup, so the customer never leaves the invoice. */
-function openNota(url: string): void {
+/** A photo in a popup on the invoice, so the customer never leaves the page (Lihat Nota, bukti transfer). */
+function openPhoto(title: string, url: string, alt: string): void {
   const dialog = openDialog({
-    title: 'Nota', variant: 'modal',
-    body: [h('img', { class: 'ce-photo-preview', src: url, alt: 'Foto nota pengambilan', loading: 'lazy' })],
+    title, variant: 'modal',
+    body: [h('img', { class: 'ce-photo-preview', src: url, alt, loading: 'lazy' })],
     footer: button('Tutup', { variant: 'ghost', onClick: () => dialog.close() }),
   });
 }
@@ -137,7 +138,7 @@ function timeline(view: View): HTMLElement {
     return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
       h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
       h('div', null, h('strong', null, STATUS_LABEL[step] ?? step), event ? h('small', null, dateTime(event.occurred_at)) : null,
-        step === 'PICKED_UP' && view.nota_url ? button('Lihat Nota', { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openNota(view.nota_url!) }) : null));
+        step === 'PICKED_UP' && view.nota_url ? button('Lihat Nota', { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openPhoto('Nota', view.nota_url!, 'Foto nota pengambilan') }) : null));
   }));
 }
 
@@ -164,8 +165,9 @@ function rewardCard(view: View): HTMLElement | null {
     ));
 }
 
-function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boolean; score: number | null }): HTMLElement | null {
-  if (rating.score !== null) return card('Penilaian Anda', h('p', null, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score) + ' · terima kasih atas penilaiannya.'), { collapsible: true });
+function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boolean; score: number | null; review: string | null }): HTMLElement | null {
+  // Own rating, shown large and centred in gold, with the review text the customer wrote (other customers' reviews are never shown here).
+  if (rating.score !== null) return card('Penilaian Anda', h('div', { class: 'ce-rating-own' }, h('span', { class: 'ce-rating-own-stars', 'aria-label': rating.score + ' dari 5 bintang' }, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score)), h('small', { class: 'ce-hint' }, 'Terima kasih atas penilaiannya.'), rating.review ? h('blockquote', { class: 'ce-rating-own-review' }, rating.review) : null), { collapsible: true });
   if (!rating.can_rate) return null;
   let score = 0;
   const stars = h('div', { class: 'ce-stars', role: 'radiogroup', 'aria-label': 'Beri bintang' });
@@ -369,7 +371,8 @@ function render(view: View): void {
     invoice ? card('Rincian tagihan', [
       invoiceTable(invoice.lines, invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
-      view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: api('/payment-proof'), target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
+      // The image URL needs the full /api/v1 path: api() alone is relative to the page and loaded as a broken image.
+      view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('button', { type: 'button', class: 'ce-doc-open', onClick: () => openPhoto('Bukti transfer', '/api/v1/' + api('/payment-proof'), 'Bukti transfer') }, h('img', { src: '/api/v1/' + api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
       view.item_check ? itemCheckCard(view.item_check) : null,
       view.status === 'COMPLETED' ? button('Unduh invoice (JPG)', { icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     ], { collapsible: true, open: true }) : null,
@@ -380,7 +383,7 @@ function render(view: View): void {
     historyCard,
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);
-  if (!TERMINAL.includes(view.status)) timer = window.setInterval(() => { void load(true); }, 30_000);
+  if (!TERMINAL.includes(view.status)) timer = window.setInterval(() => { void load(true); }, 5_000);
 }
 
 async function load(quiet = false): Promise<void> {

@@ -1,0 +1,3 @@
+ALTER TABLE "additional_charges" DROP CONSTRAINT "additional_charges_code_valid";--> statement-breakpoint
+ALTER TABLE "additional_charges" ADD COLUMN "threshold_minutes" integer;--> statement-breakpoint
+ALTER TABLE "additional_charges" ADD CONSTRAINT "additional_charges_code_valid" CHECK ("additional_charges"."code" in ('ORDER', 'EXTRA_STOP', 'WAITING', 'NIGHT', 'RAIN', 'OUT_OF_OPERATION', 'ROUND_TRIP', 'PARKING'));

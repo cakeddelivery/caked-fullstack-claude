@@ -16,6 +16,8 @@ const pricingFields = {
   order_count: z.number().int().min(0).max(10_000).default(0),
   extra_stops: z.number().int().min(0).max(1_000).default(0),
   waiting_minutes: z.number().int().min(0).max(1_440).default(0),
+  /** Parkir nominal chosen by the driver (Owner, 4 Okt 2026): 0 when none. Capped to keep it a plausible parking fee. */
+  parking_amount: z.number().int().min(0).max(50_000).default(0),
   night: z.boolean().default(false),
   rain: z.boolean().default(false),
   out_of_operation: z.boolean().default(false),

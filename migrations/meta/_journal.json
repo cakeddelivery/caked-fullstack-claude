@@ -288,6 +288,13 @@
       "when": 1791099940228,
       "tag": "0040_operating_expense_void",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1791159606304,
+      "tag": "0041_charge_auto_parking",
+      "breakpoints": true
     }
   ]
 }

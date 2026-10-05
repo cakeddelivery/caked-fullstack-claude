@@ -29,29 +29,19 @@ type CustomerHit = { name: string; whatsapp: string; address: string | null; reg
 type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; invoice: { number: string }; portal_url: string; portal_expires_at: string };
 
 const DRAFT_KEY = 'driver-order-form';
-const WAITING_OPTIONS = [{ value: '30', label: '30 mnt' }, { value: '60', label: '1 jam' }, { value: '90', label: '1,5 jam' }, { value: '120', label: '2 jam' }, { value: '150', label: '2,5 jam' }, { value: '180', label: '3 jam' }];
 const PICKUP_LABEL: Record<Family, string> = { RIDE: 'Alamat Jemput', MARKETPLACE: 'Alamat Pembelian', DELIVERY: 'Alamat Pengambilan' };
 const STOP_LABEL: Record<Family, string> = { RIDE: 'Titik', MARKETPLACE: 'Outlet', DELIVERY: 'Titik' };
 const ADD_STOP_LABEL: Record<Family, string> = { RIDE: 'Tambah tempat', MARKETPLACE: 'Tambah Outlet/Toko', DELIVERY: 'Tambah tempat' };
 const OUTLET_LABEL = 'Nama Toko/Resto';
 const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Item', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
-const CHARGE_SWITCHES = [{ code: 'NIGHT', flag: 'night', label: 'Charge malam' }, { code: 'RAIN', flag: 'rain', label: 'Charge hujan' }, { code: 'OUT_OF_OPERATION', flag: 'out_of_operation', label: 'Luar jam operasional' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
+// Malam dan luar jam dihitung otomatis dari jam operasional (server); waktu tunggu diukur saat pickup. Hujan dan PP tetap manual.
+const CHARGE_SWITCHES = [{ code: 'RAIN', flag: 'rain', label: 'Charge hujan' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
+const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
 const MAX_STOPS = 10;
-const minutes = (value: string): number => { const [h1, m1] = value.split(':').map(Number); return (h1 ?? 0) * 60 + (m1 ?? 0); };
 const PHONE_RE = /^(\+62|62|0)8\d{7,12}$/;
 
 /** Compares WhatsApp numbers regardless of how they are typed: 0812…, 62812…, +62812…. */
 const phoneDigits = (value: string): string => { const digits = value.replace(/\D/g, ''); return digits.startsWith('0') ? '62' + digits.slice(1) : digits; };
-
-/** True when the clock is inside the configured night window (used only to suggest the night charge). */
-function insideNight(window: FormData['night_window']): boolean {
-  if (!window) return false;
-  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
-  const now = minutes(parts);
-  const start = minutes(window.starts_at);
-  const end = minutes(window.ends_at);
-  return start <= end ? now >= start && now < end : now >= start || now < end;
-}
 
 /** A number field flanked by −/+ buttons. Never goes negative; `step` sets the increment (e.g. 1000 for prices). */
 function stepperField(options: { name: string; label: string; value: number; step?: number; max?: number; money?: boolean; hint?: string }): Field {
@@ -187,8 +177,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       payment_method: field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
     };
     const order_count = stepperField({ name: 'order_count', label: 'Jumlah Pesanan', value: 0, max: 10000 });
-    const waiting_minutes = field({ name: 'waiting_minutes', label: 'Waktu tunggu', buttons: true, options: WAITING_OPTIONS, value: '30' });
-    waiting_minutes.root.querySelector('.ce-tabs')?.classList.add('ce-tabs-six');
+    const parkingChoice = field({ name: 'parking', label: 'Parkir', buttons: true, options: PARKING_OPTIONS, value: '0' });
+    const parkingCustom = stepperField({ name: 'parking_custom', label: 'Nominal parkir lain', value: 0, step: 1000, money: true, max: 50_000 });
+    parkingCustom.root.hidden = true;
+    const parkingAmount = (): number => (parkingChoice.value() === 'custom' ? Number(parkingCustom.value()) || 0 : Number(parkingChoice.value()) || 0);
 
     attachRegionCombobox(f.destination_region, () => form.regions);
 
@@ -235,7 +227,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       return h('div', { class: 'ce-switch-item' }, h('span', { class: 'ce-switch-item-label' }, label), btn, amount);
     }
     const flags = h('div', { class: 'ce-switch-group ce-switch-grid' }, CHARGE_SWITCHES.filter((item) => active.has(item.code)).map((item) =>
-      makeSwitch(item.code, item.flag, item.label, item.code === 'NIGHT' ? insideNight(form.night_window) : false)));
+      makeSwitch(item.code, item.flag, item.label)));
 
     // Transfer proof: the driver may take it with the camera or pick it from the gallery (Owner decision, 4 Okt 2026).
     const proofCamera = cameraField({ label: 'Bukti transfer', hint: 'Foto bukti transfer pelanggan (JPG/PNG). Ambil dari kamera atau pilih dari galeri.', allowGallery: true });
@@ -246,7 +238,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
     const stats = { pembelian: h('div', { class: 'ce-stat' }), ongkir: h('div', { class: 'ce-stat' }), charge: h('div', { class: 'ce-stat' }), tagihan: h('div', { class: 'ce-stat ce-stat-tagihan' }) };
     const statBlock = (target: HTMLElement, label: string, value: string) => mount(target, h('span', { class: 'ce-stat-label' }, label), h('span', { class: 'ce-stat-value' }, value));
-    const quoteDetails = h('details', { class: 'ce-fold' }, h('summary', null, 'Rincian lengkap'), h('div', { class: 'ce-quote', 'aria-live': 'polite' }));
+    // The charge breakdown is always visible under Pembelian (Owner, 4 Okt 2026), not hidden behind a fold.
+    const chargeBox = h('div', { class: 'ce-quote', 'aria-live': 'polite' });
+    const chargeCard = card('Rincian Charge dan Biaya Tambahan', h('div', { class: 'ce-stack' }, parkingChoice.root, parkingCustom.root, chargeBox));
     const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check' });
 
     // ---- Alamat: one block per place on the route (Tambah Outlet/Toko) ------------------------------------
@@ -351,13 +345,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const flagValue = (name: string): boolean => flagInputs.get(name)?.getAttribute('aria-checked') === 'true';
     const purchaseTotal = (): number => (familyNow() === 'MARKETPLACE' ? stops.reduce((sum, stop) => sum + (Number(stop.purchase.value()) || 0), 0) : 0);
     const pricing = () => ({
-      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: Number(order_count.value()) || 0, extra_stops: stops.length - 1, waiting_minutes: Number(waiting_minutes.value()) || 0,
-      night: flagValue('night'), rain: flagValue('rain'), out_of_operation: flagValue('out_of_operation'), round_trip: flagValue('round_trip'),
+      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: Number(order_count.value()) || 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
+      rain: flagValue('rain'), round_trip: flagValue('round_trip'),
     });
     const itemNumbers = () => (itemCheck && f.service_code.value() === 'ED_SEND' ? { length_cm: itemCheck.length_cm, width_cm: itemCheck.width_cm, height_cm: itemCheck.height_cm, weight_kg: itemCheck.weight_kg } : null);
 
     function drawQuote(quote: Quote | ApiError | null): void {
-      const box = quoteDetails.lastElementChild as HTMLElement;
+      const box = chargeBox;
       if (!quote) {
         // Without a destination the server cannot quote delivery yet, but the item-size charge is already known locally.
         const itemCharge = itemHint && !itemHint.error ? itemHint.charge : 0;
@@ -394,7 +388,6 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     }
     for (const item of [f.service_code, f.tariff_type, f.route, f.destination_region] as Field[]) { item.input.addEventListener('input', scheduleQuote); item.input.addEventListener('change', scheduleQuote); }
     order_count.input.addEventListener('input', scheduleQuote);
-    waiting_minutes.input.addEventListener('change', scheduleQuote);
 
     // ---- Pelanggan: WhatsApp suggestions from 4 digits, green/orange hint, autofill and reset -------------
     const clearCustomerFields = () => {
@@ -489,14 +482,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     f.service_code.input.addEventListener('change', syncFamily);
 
     // A function, not a static array: f.order_unit is replaced whenever the service family changes (fresh button options), so this must always read the current one.
-    const allFields = (): Field[] => [customerPhone, f.customer_name, f.destination_address, f.destination_region, f.service_code, f.tariff_type, f.route, ...stops.map((stop) => stop.address), order_count, f.order_unit, waiting_minutes, f.item_description, f.notes, f.payment_method];
+    const allFields = (): Field[] => [customerPhone, f.customer_name, f.destination_address, f.destination_region, f.service_code, f.tariff_type, f.route, ...stops.map((stop) => stop.address), order_count, f.order_unit, parkingChoice, parkingCustom, f.item_description, f.notes, f.payment_method];
     const extrasFold = h('details', { class: 'ce-fold ce-fold-card' },
-      h('summary', null, 'Rincian charge & biaya tambahan'),
+      h('summary', null, 'Detail barang & charge khusus'),
       h('div', { class: 'ce-stack' },
         checkBlock,
         f.item_description.root,
         h('div', { class: 'ce-two' }, order_count.root, f.order_unit.root),
-        waiting_minutes.root,
         flags));
     const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf order sebelumnya dipulihkan.'),
       button('Mulai dari awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
@@ -506,10 +498,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]),
       pickupCard,
       purchaseCard,
+      chargeCard,
       extrasFold,
       card('Pembayaran', [f.payment_method.root, proofField]),
       card('Catatan', [f.notes.root]),
-      quoteDetails,
     );
     submit.type = 'button';
     submit.addEventListener('click', () => formNode.requestSubmit());

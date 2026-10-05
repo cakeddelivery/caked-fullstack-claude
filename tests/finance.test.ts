@@ -82,7 +82,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 10000 });
     for (let index = 0; index < 2; index += 1) await finish(driver.token, (await order(driver.token)).json().data.id);
     const wallet = (await call('GET', '/driver/wallet', driver.token)).json().data;
-    expect(wallet.today).toMatchObject({ completed_orders: 2, omset: 2 * 14000, commission: 2 * 1500 });
+    expect(wallet.today).toMatchObject({ completed_orders: 2, omset: 2 * 14000, commission: 2 * 2100 });
     // 2 orders reach the Tes level (10% of omset) while both fine targets (6 orders, Rp60.000) are still missed.
     expect(wallet.close_preview).toMatchObject({ dues: 5000, bpjstk: 1000, penalty: 10000, reward: 2800, net: 2800 - 5000 - 1000 - 10000 });
     expect((await call('GET', '/driver/wallet', ops.token)).statusCode).toBe(403);
@@ -96,10 +96,10 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const blocked = await order(driver.token);
     expect(blocked.statusCode).toBe(422);
     expect(blocked.json().error.code).toBe('INSUFFICIENT_BALANCE');
-    expect(blocked.json().error.details).toMatchObject({ balance: -2000, required: 1500 });
-    const poor = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 1499 });
+    expect(blocked.json().error.details).toMatchObject({ balance: -2000, required: 2100 });
+    const poor = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 2099 });
     expect((await order(poor.token)).json().error.code).toBe('INSUFFICIENT_BALANCE');
-    const exact = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 1500 });
+    const exact = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 2100 });
     expect((await order(exact.token)).statusCode).toBe(201);
 
     const submitted = await call('POST', '/driver/deposits', driver.token, { amount: 50000, proof: tinyJpeg(3), note: 'TF BCA' }, idem());
@@ -163,7 +163,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const workerEntries = await entriesOf(worker.driverId);
     const kinds = workerEntries.map((row) => row.entryType).sort();
     expect(kinds).toEqual(['DAILY_BPJSTK', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_REWARD', 'ORDER_COMMISSION', 'ORDER_COMMISSION']);
-    expect(await balanceOf(worker.driverId)).toBe(100000 - 3000 - 5000 - 10000 - 1000 + 2800);
+    expect(await balanceOf(worker.driverId)).toBe(100000 - 4200 - 5000 - 10000 - 1000 + 2800);
     expect((await resources.db.select().from(drivers).where(eq(drivers.id, worker.driverId)))[0]!.bidStatus).toBe('OFF_BID');
 
     // lazy: ON but no orders -> dues + the fine (both targets missed), no BPJSTK (not enrolled), no reward.
@@ -182,7 +182,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
 
     const replay = await call('POST', '/admin/finance/daily-close', financeElevated.token, {});
     expect(replay.json().data.already_done).toBe(true);
-    expect(await balanceOf(worker.driverId)).toBe(100000 - 3000 - 5000 - 10000 - 1000 + 2800);
+    expect(await balanceOf(worker.driverId)).toBe(100000 - 4200 - 5000 - 10000 - 1000 + 2800);
     expect(await balanceOf(lazy.driverId)).toBe(100000 - 5000 - 10000);
     expect((await call('POST', '/admin/finance/daily-close', financeElevated.token, { business_date: '2999-01-01' })).statusCode).toBe(422);
   }, 180_000);

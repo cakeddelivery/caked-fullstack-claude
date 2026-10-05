@@ -155,7 +155,7 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     expect(early.statusCode).toBe(422);
     expect((await view(order.portal_url)).json().data.rating.can_rate).toBe(false);
     await complete(order.id);
-    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: true, score: null });
+    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: true, score: null, review: null });
     expect((await call('POST', path, null, { score: 0 })).statusCode).toBe(400);
     expect((await call('POST', path, null, { score: 6 })).statusCode).toBe(400);
     expect((await call('POST', path, null, { score: 4, extra: 'x' })).statusCode).toBe(400);
@@ -164,7 +164,7 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     const twice = await call('POST', path, null, { score: 1 });
     expect(twice.statusCode).toBe(409);
     expect(twice.json().error.code).toBe('RATING_ALREADY_SUBMITTED');
-    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: false, score: 4 });
+    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: false, score: 4, review: 'Cepat dan ramah' });
     const [row] = await resources.db.select().from(drivers).where(eq(drivers.id, driver.driverId));
     expect((row!.ratingSummary as { count: number }).count).toBeGreaterThanOrEqual(1);
     const home = (await call('GET', '/driver/home', driver.token)).json().data.driver;

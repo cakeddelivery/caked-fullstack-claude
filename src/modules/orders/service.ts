@@ -20,6 +20,7 @@ import { syncDriverState } from '../drivers/operations.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext } from '../pricing/context.js';
+import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { postEntry } from '../finance/ledger.js';
 import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
@@ -40,7 +41,9 @@ export const NEXT_PROGRESS: Record<string, string | undefined> = {
 const toQuoteInput = (input: QuoteRequest, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
   destination_tariff_type: input.destination_tariff_type, origin_tariff_type: input.origin_tariff_type, order_count: input.order_count, extra_stops: input.extra_stops,
-  waiting_minutes: input.waiting_minutes, night: input.night, rain: input.rain, out_of_operation: input.out_of_operation, round_trip: input.round_trip,
+  // Night and out-of-hours are set by the server clock (serviceWindow), not by the client, so they are not copied here.
+  // Waiting time is measured from Tiba di Pickup to Pesanan Diambil (settleWaiting), never typed in at order time.
+  waiting_minutes: 0, night: false, rain: input.rain, out_of_operation: false, round_trip: input.round_trip, parking_amount: input.parking_amount,
 });
 
 export type OrderService = ReturnType<typeof createOrderService>;
@@ -200,7 +203,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    */
   async function marketplaceComputeQuote(store: Store, merchantAreaId: string, merchantType: string, destinationRegion: string) {
     const context = await loadPricingContext(store, merchantAreaId, marketplaceServiceCode(merchantType));
-    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, context.rates, context.rules);
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
     return quote;
   }
 
@@ -217,7 +220,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * judge SEARAH/SEJALAN/BEDA_ARAH, so the fare comes from the destination region's LAMKOT rate alone. */
   async function serviceComputeQuote(store: Store, areaId: string, serviceCode: string, destinationRegion: string) {
     const context = await loadPricingContext(store, areaId, serviceCode);
-    return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, context.rates, context.rules);
+    return computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: destinationRegion, order_count: 0, extra_stops: 0, waiting_minutes: 0, rain: false, round_trip: false, ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
   }
 
   /** Ed Send "Validasi Barang": the server recomputes the size/weight charge, the client never supplies an amount. */
@@ -229,6 +232,37 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   const sizeCharge = (size: ItemSizeResult | null): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => (size && size.charge > 0
     ? { item_size_charge: size.charge, item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
     : {});
+
+  /** Waiting time is measured, not typed: from Tiba di Pickup to Pesanan Diambil. The first block is free and each
+   * further block adds the master WAITING fixed amount (block length = the rule's thresholdMinutes, default 30).
+   * Replaces the previous waiting line on the draft invoice and keeps the order, payment, and commission in step. */
+  async function settleWaiting(tx: Transaction, order: typeof orders.$inferSelect, areaId: string, requestId: string, now: Date): Promise<void> {
+    const [arrived] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'ARRIVED_PICKUP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+    const minutes = arrived ? Math.max(0, Math.floor((now.getTime() - new Date(arrived.at).getTime()) / 60_000)) : 0;
+    const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
+    const context = await loadPricingContext(tx, areaId, serviceCode);
+    const rule = context.rules.charges.WAITING;
+    const blockMinutes = rule?.active && rule.thresholdMinutes && rule.thresholdMinutes > 0 ? rule.thresholdMinutes : 30;
+    const blocks = rule?.active ? Math.max(0, Math.floor(minutes / blockMinutes) - 1) : 0;
+    const amount = blocks * (rule?.fixedAmount ?? 0);
+    const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
+    if (!invoice) return;
+    const items = await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id));
+    const previous = items.filter((item) => item.label.startsWith('Waktu tunggu'));
+    const oldWaiting = previous.reduce((sum, item) => sum + item.amount, 0);
+    const parking = items.filter((item) => item.label === 'Parkir').reduce((sum, item) => sum + item.amount, 0);
+    const delta = amount - oldWaiting;
+    if (delta === 0 && previous.length === (amount > 0 ? 1 : 0)) return;
+    if (previous.length) await tx.delete(invoiceItems).where(and(eq(invoiceItems.invoiceId, invoice.id), sql`${invoiceItems.label} like 'Waktu tunggu%'`));
+    if (amount > 0) await tx.insert(invoiceItems).values({ invoiceId: invoice.id, kind: 'ADDITIONAL_CHARGE', label: 'Waktu tunggu (' + blocks + ' blok, ' + minutes + ' menit)', amount, sortOrder: 60 });
+    const additional = order.additionalChargeAmount + delta;
+    const total = order.totalAmount + delta;
+    const commissionAmount = Math.round((order.deliveryFeeAmount + additional - parking) * (Number(order.commissionPercent) / 100));
+    await tx.update(invoices).set({ totalAmount: invoice.totalAmount + delta, updatedAt: now }).where(eq(invoices.id, invoice.id));
+    await tx.update(orders).set({ additionalChargeAmount: additional, totalAmount: total, commissionAmount, updatedAt: now }).where(eq(orders.id, order.id));
+    await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
+    await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.waiting_settled', entityType: 'order', entityId: order.id, before: { waiting_amount: oldWaiting }, after: { waiting_minutes: minutes, waiting_amount: amount, total_amount: total } });
+  }
 
   const ownOrder = async (store: Store, orderId: string, driverId: string, lock = false) => {
     const query = store.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.assignedDriverId, driverId), isNull(orders.deletedAt)));
@@ -326,18 +360,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
       const context = await loadPricingContext(db, driver.areaId, input.service_code);
       const size = await itemSizeFor(db, input.service_code, input.item_check);
-      const quote = computeQuote({ ...toQuoteInput(input), ...sizeCharge(size) }, context.rates, context.rules);
-      const gross = quote.deliveryFee + quote.additionalCharge;
+      const quote = computeQuote({ ...toQuoteInput(input), ...sizeCharge(size), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
+      const billable = quote.deliveryFee + quote.additionalCharge;
+      // Parking is billed but never reduces by the reward, so the reward base leaves it out.
+      const rewardBase = billable - quote.parkingAmount;
       let discount = 0;
       if (input.customer_whatsapp) {
         const [customer] = await db.select({ id: customers.id }).from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
-        if (customer) discount = (await pickClaimedReward(db, customer.id, gross))?.discount ?? 0;
+        if (customer) discount = (await pickClaimedReward(db, customer.id, rewardBase))?.discount ?? 0;
       }
       const productLines = await priceItems(db, input.items);
       const purchase = input.purchase_amount ?? 0;
       const productTotal = productLines.reduce((sum, line) => sum + line.amount, 0) + purchase;
       const lines = [...quote.lines, ...productLines, ...(purchase > 0 ? [{ kind: 'PRODUCT', code: 'PURCHASE', label: 'Total pembelian', amount: purchase }] : []), ...(discount > 0 ? [{ kind: 'DISCOUNT', code: 'REWARD', label: 'Diskon gratis ongkir', amount: discount }] : [])];
-      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productTotal, reward_discount: discount, total_amount: gross + productTotal - discount, lines, commission_percent: quote.commissionPercent, commission_amount: quote.commissionAmount, item_size: size };
+      return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productTotal, reward_discount: discount, total_amount: billable + productTotal - discount, lines, commission_percent: quote.commissionPercent, commission_amount: quote.commissionAmount, item_size: size };
     },
 
     // ---- Creation -----------------------------------------------------------------------------------
@@ -373,7 +409,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0) + purchaseSubtotal;
         const size = await itemSizeFor(tx, input.service_code, input.item_check);
         const context = await loadPricingContext(tx, driver.areaId, input.service_code);
-        const quote = computeQuote({ ...toQuoteInput({ ...input, extra_stops: extraStops, destination_region: input.destination.region_name }, pickupRegion), ...sizeCharge(size) }, context.rates, context.rules);
+        const quote = computeQuote({ ...toQuoteInput({ ...input, extra_stops: extraStops, destination_region: input.destination.region_name }, pickupRegion), ...sizeCharge(size), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
         // Prepaid saldo: the order's commission must be covered before it exists, so completing it can never push the driver below zero.
         if (driver.balanceAmount < quote.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo tidak cukup untuk komisi order ini. Top-up saldo terlebih dahulu.', { balance: driver.balanceAmount, required: quote.commissionAmount });
         let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
@@ -384,7 +420,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         // A claimed free-shipping reward is spent by the customer's next order, never beyond ongkir plus charges.
         await expireDue(tx, customer!.id);
-        const applied = await pickClaimedReward(tx, customer!.id, quote.deliveryFee + quote.additionalCharge, true);
+        const applied = await pickClaimedReward(tx, customer!.id, quote.deliveryFee + quote.additionalCharge - quote.parkingAmount, true);
         const rewardDiscount = applied?.discount ?? 0;
         const totalAmount = quote.deliveryFee + quote.additionalCharge + productSubtotal - rewardDiscount;
 
@@ -706,6 +742,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (input.latitude !== undefined && input.longitude !== undefined) {
           await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, evidenceAssetId: evidence, recordedAt: now });
         }
+        if (input.progress_type === 'PICKED_UP') await settleWaiting(tx, order, driver.areaId, requestId, now);
         if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
         // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.
         if (completed && order.paymentMethod === 'CASH_COD') {

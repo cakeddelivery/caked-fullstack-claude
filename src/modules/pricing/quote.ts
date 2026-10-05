@@ -3,7 +3,7 @@ import { regionKey } from '../master/region.js';
 
 export type TariffType = 'LAMKOT' | 'NO_LAMKOT';
 export type RouteType = 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH';
-export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP';
+export type ChargeCode = 'ORDER' | 'EXTRA_STOP' | 'WAITING' | 'NIGHT' | 'RAIN' | 'OUT_OF_OPERATION' | 'ROUND_TRIP' | 'PARKING';
 
 export type QuoteInput = {
   tariff_type: TariffType;
@@ -19,13 +19,15 @@ export type QuoteInput = {
   rain: boolean;
   out_of_operation: boolean;
   round_trip: boolean;
+  /** Parkir: the nominal the driver chose (Rp2.000/3.000/5.000 or other). Billed to the customer, never part of commission or reward. */
+  parking_amount?: number | undefined;
   /** Ed Send validated item charge, computed by the server from item_size_tiers before pricing (never a client amount). */
   item_size_charge?: number | undefined;
   item_size_label?: string | undefined;
 };
 
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
-export type ChargeRule = { code: ChargeCode; name: string; calculation: 'RATIO' | 'FIXED'; ratioPercent: number | null; minimumAmount: number; fixedAmount: number | null; thresholdAmount: number | null; active: boolean };
+export type ChargeRule = { code: ChargeCode; name: string; calculation: 'RATIO' | 'FIXED'; ratioPercent: number | null; minimumAmount: number; fixedAmount: number | null; thresholdAmount: number | null; thresholdMinutes?: number | null; active: boolean };
 export type QuantityTier = { minQty: number; maxQty: number | null; ratioPercent: number };
 export type PricingRules = {
   service: { id: string; code: string; name: string; fareRatio: number; minimumFare: number; sameDirectionSurcharge: number; active: boolean };
@@ -38,6 +40,8 @@ export type QuoteLine = { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE'; code: stri
 export type Quote = {
   deliveryFee: number;
   additionalCharge: number;
+  /** Parkir inside additionalCharge; callers exclude it from the reward base. */
+  parkingAmount: number;
   lines: QuoteLine[];
   commissionPercent: number;
   commissionAmount: number;
@@ -115,7 +119,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const stopRule = usable('EXTRA_STOP');
   if (input.extra_stops > 0 && stopRule) add('EXTRA_STOP', input.extra_stops * (stopRule.fixedAmount ?? 0), ' (' + input.extra_stops + ' titik)');
   const waitingRule = usable('WAITING');
-  const waitingBlocks = Math.max(0, Math.floor(input.waiting_minutes / WAITING_BLOCK_MINUTES) - 1);
+  // Waiting is free for the first block (the master threshold, default 30 minutes), then one fixed charge per further block.
+  const blockMinutes = waitingRule?.thresholdMinutes && waitingRule.thresholdMinutes > 0 ? waitingRule.thresholdMinutes : WAITING_BLOCK_MINUTES;
+  const waitingBlocks = Math.max(0, Math.floor(input.waiting_minutes / blockMinutes) - 1);
   if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)');
   const nightRule = usable('NIGHT');
   if (input.night && nightRule && deliveryFee >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, deliveryFee));
@@ -132,13 +138,18 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     if (quantityChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order', amount: quantityChargeAmount });
   }
 
+  const parkingAmount = Math.max(0, Math.round(input.parking_amount ?? 0));
+  if (parkingAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'PARKING', label: 'Parkir', amount: parkingAmount });
+
   const itemSizeAmount = Math.max(0, input.item_size_charge ?? 0);
   if (itemSizeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_SIZE', label: input.item_size_label ?? 'Charge ukuran/berat barang', amount: itemSizeAmount });
 
-  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemSizeAmount;
-  const commissionAmount = Math.round(deliveryFee * (rules.commission.percent / 100));
+  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemSizeAmount + parkingAmount;
+  // Commission is taken from the ongkir plus every biaya tambahan, but never from parking (Owner decision, 4 Okt 2026).
+  const commissionBase = deliveryFee + additionalCharge - parkingAmount;
+  const commissionAmount = Math.round(commissionBase * (rules.commission.percent / 100));
   return {
-    deliveryFee, additionalCharge, lines, commissionPercent: rules.commission.percent, commissionAmount,
+    deliveryFee, additionalCharge, parkingAmount, lines, commissionPercent: rules.commission.percent, commissionAmount,
     snapshot: {
       service: { id: rules.service.id, code: rules.service.code, fare_ratio: rules.service.fareRatio, minimum_fare: rules.service.minimumFare, same_direction_surcharge: rules.service.sameDirectionSurcharge },
       inputs: input,

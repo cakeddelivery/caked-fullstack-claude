@@ -995,3 +995,13 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-map-pin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-map-pin-queue { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--brand-accent); color: var(--text-inverse); text-align: center; }
 .ce-map-pin.is-stale { opacity: .55; }
+
+/* Customer's own rating: big gold stars, centred, with the review text under them. */
+.ce-rating-own { display: grid; justify-items: center; gap: var(--space-2); text-align: center; }
+.ce-rating-own-stars { color: var(--status-warning); font-size: 40px; line-height: 1; letter-spacing: 4px; }
+.ce-rating-own-review { margin: 0; max-width: 100%; padding: var(--space-3) var(--space-4); border-left: 3px solid var(--status-warning); background: var(--surface-section); border-radius: var(--radius-control); text-align: left; overflow-wrap: anywhere; }
+
+/* Tap-to-open photo on the invoice (bukti transfer): looks like a plain frame, opens the popup on click. */
+.ce-doc-open { display: block; width: 100
+/* Tap-to-open photo on the invoice (bukti transfer): looks like the plain frame, opens the popup on click. */
+.ce-doc-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
