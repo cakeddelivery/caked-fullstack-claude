@@ -107,6 +107,21 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
 
   return {
     /** Everything the driver Beranda needs in one read. Order and reward figures join in with their modules. */
+    /** Antrian Stay in the driver's own area, first come first served. Shows at most five rows centred on the caller's place,
+     * with names only (no driver codes), so another driver's details never leave this list (Owner, 5 Okt 2026). */
+    async stayQueue(principal: Principal) {
+      const { driver } = await requireOwn(principal, 'drivers.profile.read.own');
+      const waiting = await db.select({ id: drivers.id, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(eq(drivers.areaId, driver.areaId), eq(drivers.status, 'ACTIVE'), isNull(drivers.deletedAt), eq(drivers.currentOperationalState, 'STAY'), eq(drivers.bidStatus, 'ON_BID')))
+        .orderBy(drivers.staySince, drivers.id);
+      const total = waiting.length;
+      const mine = waiting.findIndex((row) => row.id === driver.id);
+      // Five rows: when the caller is at place p, show p-2 .. p+2 (kept inside the queue); otherwise the first five.
+      const start = mine < 0 ? 1 : Math.max(1, Math.min(mine + 1 - 2, total - 4));
+      const rows = waiting.slice(start - 1, start - 1 + 5).map((row, index) => ({ position: start + index, name: row.name, is_me: row.id === driver.id }));
+      return { total, my_position: mine < 0 ? null : mine + 1, rows };
+    },
+
     async home(principal: Principal) {
       const { driver } = await requireOwn(principal, 'drivers.profile.read.own');
       const today = businessDate();

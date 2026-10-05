@@ -73,6 +73,7 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
   });
 
   app.get('/api/v1/driver/home', async (request) => envelope(request, await operations.home(await authenticate(request))));
+  app.get('/api/v1/driver/stay-queue', async (request) => envelope(request, await operations.stayQueue(await authenticate(request))));
   app.post('/api/v1/driver/status', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await operations.changeStatus(principal, statusSchema.parse(request.body), request.id));

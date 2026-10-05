@@ -1020,3 +1020,11 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-hero-balance { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; align-self: flex-start; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.16); color: inherit; font: inherit; cursor: pointer; }
 .ce-hero-balance strong { font-size: var(--text-body); white-space: nowrap; }
 .ce-hero-balance.is-low { background: var(--status-warning-soft); color: var(--status-warning); }
+
+/* Antrian Stay on the driver home: up to five rows, the caller's row highlighted. */
+.ce-queue-list { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.ce-queue-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--surface-section); }
+.ce-queue-row.is-me { background: var(--brand-primary); color: var(--brand-on-primary); }
+.ce-queue-pos { min-width: 28px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.ce-queue-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-queue-you { flex: none; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--brand-accent); color: var(--text-inverse); font-size: var(--text-caption); font-weight: 700; }

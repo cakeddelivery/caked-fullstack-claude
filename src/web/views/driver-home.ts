@@ -35,16 +35,29 @@ function statusBadge(home: Home['driver']): { label: string; tone: Tone; icon: I
   return home.operational_state === 'ON_PROGRESS' ? { label: 'ON PROGRESS', tone: 'info', icon: 'progress' } : { label: 'STAY', tone: 'success', icon: 'stay' };
 }
 
+type StayQueue = { total: number; my_position: number | null; rows: { position: number; name: string; is_me: boolean }[] };
+
+/** Antrian Stay: up to five rows around this driver's place (the driver is marked "Anda"). Names only. */
+function stayQueueCard(queue: StayQueue | null): HTMLElement {
+  if (!queue || queue.total === 0) return card('Antrian Stay', h('p', { class: 'ce-muted' }, 'Belum ada driver yang menunggu di area Anda.'));
+  const rows = queue.rows.map((row) => h('li', { class: 'ce-queue-row' + (row.is_me ? ' is-me' : '') },
+    h('span', { class: 'ce-queue-pos' }, String(row.position)),
+    h('span', { class: 'ce-queue-name' }, row.name),
+    row.is_me ? h('span', { class: 'ce-queue-you' }, 'Anda') : null));
+  return card('Antrian Stay', [h('ol', { class: 'ce-queue-list' }, rows), h('small', { class: 'ce-hint' }, queue.total + ' driver menunggu di area Anda.')]);
+}
+
 export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
 
   async function load(): Promise<void> {
     try {
-      const [{ data }, orders, rating, announcements] = await Promise.all([
+      const [{ data }, orders, rating, announcements, queue] = await Promise.all([
         get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number | null }>('driver/rating').catch(() => null),
         get<Announcement[]>('driver/announcements').catch(() => null),
+        get<StayQueue>('driver/stay-queue').catch(() => null),
       ]);
-      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null, announcements?.data ?? []);
+      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null, announcements?.data ?? [], queue?.data ?? null);
     } catch (error) {
       mount(host, errorState(error instanceof Error ? error.message : 'Beranda tidak dapat dimuat.', () => renderDriverHome(host, app, navigate)));
     }
@@ -90,7 +103,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     });
   }
 
-  function draw(data: Home, activeOrders: OrderRow[], score: number | null, announcements: Announcement[]): void {
+  function draw(data: Home, activeOrders: OrderRow[], score: number | null, announcements: Announcement[], queue: StayQueue | null): void {
     const { driver, attendance, geofence } = data;
     locationReporter.sync(driver.bid_status);
     const state = statusBadge(driver);
@@ -151,7 +164,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       attendance.checked_in ? null : h('small', { class: 'ce-hint' }, 'Absen masuk otomatis dengan foto saat Anda menyalakan ON BID.'),
     ]);
 
-    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, summary, informationCard(announcements)));
+    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, summary, informationCard(announcements), stayQueueCard(queue)));
   }
 
   void load();
