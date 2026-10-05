@@ -10,6 +10,7 @@ import { renderAdminAttendance } from '../views/admin-attendance.js';
 import { DATA_HUB_PERMISSIONS, renderAdminDataHub } from '../views/admin-data-hub.js';
 import { renderDriverApplications, renderDriverDirectory } from '../views/admin-drivers.js';
 import { renderAdminCustomers } from '../views/admin-customers.js';
+import { renderAdminShippingCheck } from '../views/admin-shipping-check.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
@@ -38,6 +39,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Operasi', items: [
       { path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' },
       { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' },
+      { path: '/cek-ongkir', label: 'Cek Ongkir', icon: 'search', permission: 'orders.read.all' },
       { path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' },
       { path: '/informasi', label: 'Informasi Driver', icon: 'bell', permission: 'notifications.manage' },
     ] },
@@ -181,6 +183,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
       '/pelanggan': guarded('/pelanggan', 'orders.read.all', (host) => renderAdminCustomers(host, app)),
+      '/cek-ongkir': guarded('/cek-ongkir', 'orders.read.all', (host) => renderAdminShippingCheck(host, app)),
       '/master': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app)),
       '/master/ongkir': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'ongkir')),
       '/master/katalog': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'outlets')),

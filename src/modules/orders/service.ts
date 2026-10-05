@@ -27,7 +27,7 @@ import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/trigge
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, type QuoteInput } from '../pricing/quote.js';
-import type { AdminOrderRequest, AdminQuoteRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
+import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 
 type Store = Database | Transaction;
 export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
@@ -643,6 +643,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Admin manual order ("Order manual") ------------------------------------------------------------
+    /** Cek Ongkir: the same engine as a driver quote, read-only, with the area's operating hours applied by the clock. */
+    async shippingCheck(principal: Principal, input: ShippingCheckRequest) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const area = await loadServiceArea(db);
+      const context = await loadPricingContext(db, area.id, input.service_code);
+      const size = await itemSizeFor(db, input.service_code, input.item_check);
+      const window = serviceWindow(context.hours, new Date());
+      const quote = computeQuote({
+        tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: input.origin_region,
+        order_count: input.order_count, extra_stops: 0, waiting_minutes: 0, rain: input.rain, round_trip: input.round_trip, parking_amount: 0, ...window, ...sizeCharge(size),
+      }, context.rates, context.rules);
+      return {
+        delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge,
+        lines: quote.lines, window, item_size: size ? { size_class_hint: size.basis, charge: size.charge, volumetric_kg: size.volumetric_kg } : null,
+      };
+    },
+
     async adminQuote(principal: Principal, input: AdminQuoteRequest) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
       const area = await loadServiceArea(db);

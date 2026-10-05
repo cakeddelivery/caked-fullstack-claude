@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { adminOrderListQuery, adminOrderSchema, paymentChangeSchema, pickupPlaceSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { adminOrderListQuery, adminOrderSchema, paymentChangeSchema, pickupPlaceSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -101,6 +101,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     return paged(request, await service.adminList(principal, adminOrderListQuery.parse(request.query)));
   });
   app.post('/api/v1/admin/orders/quote', async (request) => envelope(request, await service.adminQuote(await authenticate(request), adminQuoteSchema.parse(request.body))));
+  app.post('/api/v1/admin/shipping-check', async (request) => envelope(request, await service.shippingCheck(await authenticate(request), shippingCheckSchema.parse(request.body))));
   app.post('/api/v1/admin/orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
     const principal = await authenticate(request);
     const input = adminOrderSchema.parse(request.body);

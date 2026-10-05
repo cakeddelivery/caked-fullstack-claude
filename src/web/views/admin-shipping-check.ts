@@ -1,0 +1,100 @@
+import { get, post } from '../ui/api.js';
+import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
+import { button, card, field, pageHead } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { rupiah } from '../ui/format.js';
+import { type AppContext } from '../session.js';
+
+type CheckLine = { kind: string; label: string; amount: number };
+type CheckResult = { delivery_fee: number; additional_charge: number; total_amount: number; lines: CheckLine[]; window: { night: boolean; out_of_operation: boolean } };
+
+const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_CAR', label: 'Ed Car' }];
+const ROUTES = [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }];
+
+/**
+ * Cek Ongkir for Ops Admin (Owner, 5 Okt 2026): a read-only price check. Asks for the service, the destination (plus origin
+ * and route for NO LAMKOT), and the Detail Barang & Charge Khusus section, already open. Nothing is saved, and payment,
+ * notes, customer, and the chat are not asked. The result appears under the form.
+ */
+export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): void {
+  let regions: RegionOption[] = [];
+  const service = field({ name: 'service_code', label: 'Layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
+  const destination = field({ name: 'destination_region', label: 'Region tujuan', required: true, maxlength: 120, placeholder: 'Ketik lalu pilih dari daftar' });
+  const tariff = field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' });
+  const origin = field({ name: 'origin_region', label: 'Region asal', maxlength: 120, placeholder: 'Wajib untuk NO LAMKOT' });
+  const route = field({ name: 'route', label: 'Rute', buttons: true, options: ROUTES, value: 'BEDA_ARAH' });
+  const count = field({ name: 'order_count', label: 'Jumlah order', type: 'number', inputmode: 'numeric', min: 0, value: '0' });
+  const length = field({ name: 'length_cm', label: 'Panjang (cm)', type: 'number', inputmode: 'decimal', min: 0 });
+  const width = field({ name: 'width_cm', label: 'Lebar (cm)', type: 'number', inputmode: 'decimal', min: 0 });
+  const height = field({ name: 'height_cm', label: 'Tinggi (cm)', type: 'number', inputmode: 'decimal', min: 0 });
+  const weight = field({ name: 'weight_kg', label: 'Berat (kg)', type: 'number', inputmode: 'decimal', min: 0 });
+  const rain = field({ name: 'rain', label: 'Charge hujan', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
+  const roundTrip = field({ name: 'round_trip', label: 'Pulang-pergi (PP)', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
+
+  attachRegionCombobox(destination, () => regions);
+  attachRegionCombobox(origin, () => regions);
+
+  const originBlock = h('div', { class: 'ce-stack' }, origin.root, route.root);
+  const dimensions = h('div', { class: 'ce-stack' }, h('div', { class: 'ce-three' }, length.root, width.root, height.root), weight.root);
+  const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' });
+
+  const sync = (): void => {
+    const noLamkot = tariff.value() === 'NO_LAMKOT';
+    originBlock.hidden = !noLamkot;
+    dimensions.hidden = service.value() !== 'ED_SEND';
+    scheduleCheck();
+  };
+  tariff.input.addEventListener('change', sync);
+  service.input.addEventListener('change', sync);
+
+  let timer = 0;
+  let token = 0;
+  function scheduleCheck(): void {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => { void runCheck(); }, 350);
+  }
+  async function runCheck(): Promise<void> {
+    const mine = ++token;
+    const dest = destination.value().trim();
+    if (dest.length < 2) { mount(result, h('p', { class: 'ce-muted' }, 'Isi region tujuan untuk melihat ongkir dan charge.')); return; }
+    const noLamkot = tariff.value() === 'NO_LAMKOT';
+    if (noLamkot && origin.value().trim().length < 2) { mount(result, h('p', { class: 'ce-muted' }, 'Isi region asal untuk tarif NO LAMKOT.')); return; }
+    const dims = service.value() === 'ED_SEND' && length.value() && width.value() && height.value() && weight.value()
+      ? { length_cm: Number(length.value()), width_cm: Number(width.value()), height_cm: Number(height.value()), weight_kg: Number(weight.value()) }
+      : undefined;
+    try {
+      const { data } = await post<CheckResult>('admin/shipping-check', {
+        service_code: service.value(), tariff_type: tariff.value(), route: noLamkot ? route.value() : 'BEDA_ARAH', destination_region: dest,
+        ...(noLamkot ? { origin_region: origin.value().trim() } : {}),
+        order_count: Number(count.value()) || 0, rain: rain.value() === 'yes', round_trip: roundTrip.value() === 'yes',
+        ...(dims ? { item_check: dims } : {}),
+      });
+      if (mine !== token) return;
+      const timing = [data.window.night ? 'jam malam berlaku' : 'bukan jam malam', data.window.out_of_operation ? 'di luar jam operasional' : 'dalam jam operasional'].join(', ');
+      mount(result, card('Hasil cek ongkir', h('div', { class: 'ce-stack' },
+        h('div', { class: 'ce-quote' }, data.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, line.label), h('strong', null, rupiah(line.amount))))),
+        h('div', { class: 'ce-quote-total' }, h('span', null, 'Total tagihan pelanggan'), h('strong', null, rupiah(data.total_amount))),
+        h('small', { class: 'ce-hint' }, timing + '. Jam dihitung dari jam server (WIB). Cek ini tidak menyimpan order.'))));
+    } catch (error) {
+      if (mine !== token) return;
+      mount(result, h('div', { class: 'ce-quote-error' }, error instanceof Error ? error.message : 'Ongkir belum dapat dihitung.'));
+    }
+  }
+
+  for (const item of [destination, origin, route, count, length, width, height, weight, rain, roundTrip]) {
+    item.input.addEventListener('input', scheduleCheck);
+    item.input.addEventListener('change', scheduleCheck);
+  }
+
+  const form = h('form', { class: 'ce-form', novalidate: true },
+    card('Layanan', [service.root]),
+    card('Alamat tujuan', [destination.root, tariff.root, originBlock]),
+    card('Detail Barang & Charge Khusus', h('div', { class: 'ce-stack' }, count.root, dimensions, rain.root, roundTrip.root)),
+  );
+  originBlock.hidden = true;
+  dimensions.hidden = true;
+
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Cek Ongkir', 'Hitung ongkir dan charge tanpa membuat order.', button('Hapus isian', { variant: 'ghost', icon: 'refresh', onClick: () => { destination.input.value = ''; origin.input.value = ''; count.input.value = '0'; scheduleCheck(); } })), form, result));
+  mount(result, h('p', { class: 'ce-muted' }, 'Isi region tujuan untuk melihat ongkir dan charge.'));
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regions = data; }, () => undefined);
+}

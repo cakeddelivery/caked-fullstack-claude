@@ -154,6 +154,19 @@ export type ServiceOrderRequest = z.infer<typeof serviceOrderSchema>;
 export const ADMIN_SERVICE_CODES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'] as const;
 export const adminQuoteSchema = z.object({ service_code: z.enum(ADMIN_SERVICE_CODES), destination_region: text(120, 2), purchase_amount: purchaseAmount.optional() }).strict();
 export type AdminQuoteRequest = z.infer<typeof adminQuoteSchema>;
+/** Cek Ongkir (Owner, 5 Okt 2026): a read-only price check for Ops Admin. Nothing is saved. */
+export const shippingCheckSchema = z.object({
+  service_code: z.enum(ADMIN_SERVICE_CODES),
+  tariff_type: tariffType,
+  route: z.enum(['SEARAH', 'SEJALAN', 'BEDA_ARAH']),
+  destination_region: text(120, 2),
+  origin_region: text(120, 2).optional(),
+  order_count: z.number().int().min(0).max(10_000).default(0),
+  rain: z.boolean().default(false),
+  round_trip: z.boolean().default(false),
+  item_check: itemCheckQuote.optional(),
+}).strict();
+export type ShippingCheckRequest = z.infer<typeof shippingCheckSchema>;
 export const adminOrderSchema = z.object({
   service_code: z.enum(ADMIN_SERVICE_CODES), customer_name: text(120), customer_whatsapp: phone,
   pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
