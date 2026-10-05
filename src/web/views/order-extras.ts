@@ -6,9 +6,16 @@ import { rupiah } from '../ui/format.js';
 export type ExtraPlace = { outlet_name: string | null; address: string; region_name: string | null; purchase_amount: number };
 export type ItemCheckView = { photo_file_id?: string; photo_url?: string | null; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number; volumetric_kg: number; charge_amount: number };
 
+/** What the first pickup place is called on an order: Food says Outlet, Shop says Toko (Owner, 5 Okt 2026). */
+export function pickupWord(serviceCode: string | null | undefined, family?: string | null): string {
+  if (serviceCode === 'ED_FOOD') return 'Outlet';
+  if (serviceCode === 'ED_SHOP') return 'Toko';
+  return family === 'DELIVERY' ? 'Ambil' : 'Jemput';
+}
+
 /** Rows for the additional places of a multi-outlet order (the first place is already the order's main pickup). */
-export function extraPlaceRows(pickup: { additional?: ExtraPlace[] | undefined } | null | undefined): (readonly [string, string])[] {
-  return (pickup?.additional ?? []).map((place, index) => ['Jemput ' + (index + 2), (place.outlet_name ? place.outlet_name + ' — ' : '') + place.address + (place.region_name ? ' (' + place.region_name + ')' : '')] as const);
+export function extraPlaceRows(pickup: { additional?: ExtraPlace[] | undefined } | null | undefined, word = 'Jemput'): (readonly [string, string])[] {
+  return (pickup?.additional ?? []).map((place, index) => [word + ' ' + (index + 2), (place.outlet_name ? place.outlet_name + ' — ' : '') + place.address + (place.region_name ? ' (' + place.region_name + ')' : '')] as const);
 }
 
 /** Ed Send "Validasi Barang" record: the driver's camera photo plus what was measured and charged. Staff load the photo with their session; a customer's invoice passes a token-scoped photo_url instead. */

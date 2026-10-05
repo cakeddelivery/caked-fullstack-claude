@@ -883,6 +883,6 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [check] = await store.select().from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
     const itemCheck = check ? { photo_file_id: check.photoAssetId, size_class: check.sizeClass, length_cm: Number(check.lengthCm), width_cm: Number(check.widthCm), height_cm: Number(check.heightCm), weight_kg: Number(check.weightKg), volumetric_kg: Number(check.volumetricKg), dimension_charge: check.dimensionCharge, weight_charge: check.weightCharge, charge_amount: check.chargeAmount } : null;
     const customerLocation = order.customerSharedAt ? { latitude: Number(order.customerSharedLat), longitude: Number(order.customerSharedLng), shared_at: order.customerSharedAt } : null;
-    return { ...shaped, service_family: service?.service_family ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    return { ...shaped, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

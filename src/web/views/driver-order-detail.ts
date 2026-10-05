@@ -10,14 +10,14 @@ import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } from '../ui/offline-queue.js';
 import { readPosition, type Position } from './attendance-dialog.js';
 import { chatBubble, type ChatMessage } from './chat-ui.js';
-import { extraPlaceRows, itemCheckCard, type ExtraPlace, type ItemCheckView } from './order-extras.js';
+import { extraPlaceRows, itemCheckCard, pickupWord, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { address: string; region_name: string | null; notes: string | null; additional?: ExtraPlace[] }; item_check?: ItemCheckView | null; destination: { address: string; region_name: string | null; notes: string | null };
-  item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
+  service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
@@ -169,10 +169,6 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function renderChatPage(order: Detail): void {
     const list = h('div', { class: 'ce-list ce-chat-list ce-chat-list-full' });
     const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk pelanggan…' });
-    // Tempel: paste from the clipboard into the message box. If the browser refuses clipboard access, the driver can still long-press and paste.
-    const pasteButton = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel dari papan klip', onClick: () => {
-      navigator.clipboard.readText().then((text) => { input.value = (input.value + text).slice(0, 1000); input.focus(); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom pesan lalu pilih Tempel.', 'info'));
-    } });
     input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
     const send = button('Kirim', { variant: 'primary', icon: 'check', full: true });
     async function loadMessages(): Promise<void> {
@@ -196,12 +192,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const suggestions = terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
       button('Minta Share Location', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
     mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
-      h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'chevron', label: 'Kembali', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
+      h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
         h('div', { class: 'ce-chat-head-info' }, h('strong', null, order.customer_name)),
         h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan pelanggan' },
           h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })))),
       list, suggestions,
-      h('div', { class: 'ce-sticky-action' }, input, pasteButton, send)));
+      h('div', { class: 'ce-sticky-action' }, input, send)));
     void loadMessages();
     window.clearInterval(chatPollTimer);
     chatPollTimer = window.setInterval(() => { void loadMessages(); }, 5_000);
@@ -273,7 +269,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       void withBusy(target, async () => { const { message } = await freshLink(); window.open(whatsappUrl(order.customer_whatsapp, message), '_blank', 'noopener,noreferrer'); });
     } });
 
-    const cancelBtn = button('Batalkan order', { icon: 'cross', onClick: () => openCancel(order) });
+    const cancelBtn = button('Cancel', { icon: 'cross', onClick: () => openCancel(order) });
     cancelBtn.classList.add('ce-btn-danger-solid');
     const nextControl = !next ? h('span') : queuedProgress
       ? badge(queuedProgress.status === 'conflict' ? 'Gagal disinkron — buka Antrian offline' : 'Menunggu koneksi untuk mengirim progress', queuedProgress.status === 'conflict' ? 'danger' : 'info', queuedProgress.status === 'conflict' ? 'alert' : 'progress')
@@ -285,7 +281,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
       h('h1', { class: 'ce-page-title' }, order.order_code),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya pembatalan', rupiah(order.cancellation_fee)]])) : null,
       card('Progress', stepper(order)),
@@ -296,7 +292,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
-      card('Alamat', keyValues([['Jemput', order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
       // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026). Both come from the same invoice lines.
       order.lines.some((line) => line.kind === 'PRODUCT') ? card('Pembelian', keyValues(order.lines.filter((line) => line.kind === 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const))) : null,
       card('Rincian Charge dan Biaya Tambahan', keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : [])])),

@@ -5,7 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage, avatarImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
-import { renderAccount, renderAccountSettings } from './account.js';
+import { logoutButton, renderAccount, renderAccountSettings } from './account.js';
 import { openProfileChange, type ProfileForChange } from './driver-profile-change.js';
 
 type Profile = {
@@ -57,9 +57,10 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   const account = h('div', { class: 'ce-stack' });
   const dataTile = h('div', { class: 'ce-stack' });
   const settingsTile = h('div', { class: 'ce-stack' });
-  mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account, dataTile, settingsTile));
+  // Keluar sits at the very bottom of the profile (Owner, 5 Okt 2026), after Data Driver and Pengaturan.
+  mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account, dataTile, settingsTile, logoutButton(app)));
   // Akun dan keamanan: only security actions here. The identity card moves into Data Driver; Pengaturan sits below it.
-  renderAccount(account, app, { profile: false, settingsTile: false });
+  renderAccount(account, app, { profile: false, settingsTile: false, logout: false });
 
   /** Data Driver + Kendaraan + Dokumen used to be three separate cards; now one summary tile opens all of it as
    * its own full page, with "Ajukan Perubahan" at the bottom — replacing the standalone "Perubahan data" section
@@ -74,7 +75,7 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     }, () => mount(pendingBanner, button('Ajukan Perubahan', { variant: 'primary', icon: 'sliders', full: true, onClick: () => openProfileChange(forChange(data), () => drawDataPage(data)) })));
 
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => drawMain(data) }), h('strong', null, 'Data Driver')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => drawMain(data) }), h('strong', null, 'Data Driver')),
       card('Data driver', keyValues([
         ['Nama', app.identity.display_name ?? '—'], ['Jenis akses', app.identity.user_type ?? '—'],
         ['Peran', app.identity.roles.map((grant) => grant.role).join(', ') || '—'], ['Status akun', app.identity.status === 'ACTIVE' ? 'Aktif' : (app.identity.status ?? '—')],

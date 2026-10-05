@@ -982,7 +982,6 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 /* Chat header back: an icon only, the arrow pointing out of the chat. */
 .ce-chat-head > .ce-btn { padding: 0; width: 40px; min-width: 40px; }
-.ce-chat-head > .ce-btn .ce-icon { transform: rotate(90deg); }
 /* Quantity/price stepper: one compact box, the buttons flush with the price, the price fully visible. */
 .ce-stepper { gap: 0; border: 1px solid var(--border-default); border-radius: var(--radius-control); overflow: hidden; background: var(--surface-card); }
 .ce-stepper input { flex: 1 1 0; min-width: 0; border: 0; border-radius: 0; }
@@ -1005,3 +1004,19 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-doc-open { display: block; width: 100
 /* Tap-to-open photo on the invoice (bukti transfer): looks like the plain frame, opens the popup on click. */
 .ce-doc-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+
+/* Paste button sits on the right of the customer chat box in the order form. */
+.ce-paste-row { display: flex; align-items: flex-start; gap: var(--space-2); }
+.ce-paste-field { flex: 1 1 auto; min-width: 0; }
+
+/* "Nominal lain" tab while it is picked: the same size as the other tabs, showing an amount input. */
+.ce-tab-input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: center; font: inherit; color: inherit; }
+
+/* Chat header: a coloured bar pinned to the top of the page while the chat scrolls underneath. */
+.ce-chat-head { position: sticky; top: 0; z-index: 5; margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) 0; padding: var(--space-3) var(--space-4); background: var(--brand-primary); color: var(--brand-on-primary); box-shadow: var(--shadow-overlay); }
+.ce-chat-head .ce-btn, .ce-chat-head .ce-btn .ce-icon, .ce-chat-head small, .ce-chat-head strong { color: var(--brand-on-primary); }
+
+/* Driver hero: balance in the top-right corner, icon and amount only. */
+.ce-hero-balance { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; align-self: flex-start; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.16); color: inherit; font: inherit; cursor: pointer; }
+.ce-hero-balance strong { font-size: var(--text-body); white-space: nowrap; }
+.ce-hero-balance.is-low { background: var(--status-warning-soft); color: var(--status-warning); }

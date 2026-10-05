@@ -400,13 +400,13 @@ export function renderAccountSettings(host: HTMLElement, app: AppContext, onBack
   function drawSettingsDetail(key: SettingsKey): void {
     const item = SETTINGS_MENU.find((entry) => entry.key === key)!;
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => drawSettingsMenu() }), h('strong', null, item.label)),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => drawSettingsMenu() }), h('strong', null, item.label)),
       settingsDetail(key)));
   }
 
   function drawSettingsMenu(): void {
     mount(host, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: onBack }), h('strong', null, 'Pengaturan')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: onBack }), h('strong', null, 'Pengaturan')),
       h('div', { class: 'ce-list' }, SETTINGS_MENU.map((item) =>
         h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawSettingsDetail(item.key) },
           h('div', { class: 'ce-row' }, icon(item.icon, { size: 18 }), h('strong', null, item.label)),
@@ -418,10 +418,22 @@ export function renderAccountSettings(host: HTMLElement, app: AppContext, onBack
 
 /** Account page. `profile` shows the identity card (admin); `settingsTile` shows the Pengaturan entry (admin). A driver
  * places the identity data inside its Data Driver page and the Pengaturan entry below it, so both are switched off there. */
-export function renderAccount(host: HTMLElement, app: AppContext, options: { profile?: boolean; settingsTile?: boolean } = {}): void {
+/** The Keluar button. Pages can place it themselves (the driver profile puts it at the very bottom). */
+export function logoutButton(app: AppContext): HTMLElement {
+  return button('Keluar', { icon: 'logout', full: true, onClick: (_event, target) => {
+    void (async () => {
+      const ok = await confirmDialog('Keluar', 'Anda akan keluar dari akun ini di perangkat ini.', 'Keluar', true);
+      if (!ok) return;
+      await withBusy(target, () => app.logout());
+    })();
+  } });
+}
+
+export function renderAccount(host: HTMLElement, app: AppContext, options: { profile?: boolean; settingsTile?: boolean; logout?: boolean } = {}): void {
   const { identity } = app;
   const showProfile = options.profile !== false;
   const showSettings = options.settingsTile !== false;
+  const showLogout = options.logout !== false;
 
   function drawMain(): void {
     mount(
@@ -437,13 +449,7 @@ export function renderAccount(host: HTMLElement, app: AppContext, options: { pro
         showSettings ? h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain()) },
           h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, login, sesi, dan perangkat')),
           icon('chevron', { size: 18 })) : null,
-        button('Keluar', { icon: 'logout', full: true, onClick: (_event, target) => {
-          void (async () => {
-            const ok = await confirmDialog('Keluar', 'Anda akan keluar dari akun ini di perangkat ini.', 'Keluar', true);
-            if (!ok) return;
-            await withBusy(target, () => app.logout());
-          })();
-        } }),
+        showLogout ? logoutButton(app) : null,
       ),
     );
   }

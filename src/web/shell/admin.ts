@@ -122,7 +122,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // items as tappable cards.
   const showMore = () => {
     mount(body, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => router.refresh() }), h('strong', null, 'Menu')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => router.refresh() }), h('strong', null, 'Menu')),
       groups.map((group) => {
         const visible = group.items.filter((item) => can(item.permission) && !primaryItems.includes(item));
         if (!visible.length) return null;

@@ -114,6 +114,8 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
     const hero = h('section', { class: 'ce-hero' },
       h('div', { class: 'ce-hero-top' },
+        // Balance sits in the card's top-right corner as just an icon and the amount (Owner, 5 Okt 2026); tapping it opens Saldo.
+        h('button', { type: 'button', class: 'ce-hero-balance' + (driver.balance <= 0 ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 16 }), h('strong', null, rupiah(driver.balance))),
         avatarImage(driver.avatar_file_id ?? undefined, driver.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''), 'ce-avatar-onbrand'),
         h('div', null, h('h1', { class: 'ce-hero-name' }, driver.full_name), h('span', { class: 'ce-hero-code' }, driver.driver_code),
           h('small', null, driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : '')))),
@@ -126,11 +128,6 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
           h('div', { class: 'ce-hero-status' }, h('span', { class: 'ce-hero-label' }, 'STATUS ON/OFF BID'), badge(state.label + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count : ''), state.tone, state.icon)),
           toggle)),
     );
-
-    const walletCard = h('button', { type: 'button', class: 'ce-wallet-strip' + (driver.balance <= 0 ? ' is-low' : ''), onClick: () => navigate('/saldo') },
-      icon('wallet', { size: 22 }),
-      h('span', { class: 'ce-wallet-info' }, h('small', null, 'Saldo saya'), h('strong', null, rupiah(driver.balance))),
-      driver.balance < 0 ? badge('Minus — top-up', 'danger', 'alert') : driver.balance === 0 ? badge('Top-up dulu', 'warning', 'alert') : icon('chevron', { size: 18 }));
 
     const lowBalanceWarning = driver.balance > LOW_BALANCE_WARNING ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance <= LOW_BALANCE_BLOCK ? 'danger' : 'warning'), role: 'alert' },
       icon('alert', { size: 18 }),
@@ -154,7 +151,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       attendance.checked_in ? null : h('small', { class: 'ce-hint' }, 'Absen masuk otomatis dengan foto saat Anda menyalakan ON BID.'),
     ]);
 
-    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, walletCard, summary, informationCard(announcements)));
+    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, summary, informationCard(announcements)));
   }
 
   void load();

@@ -30,6 +30,8 @@ type Created = { id: string; order_code: string; total_amount: number; customer_
 
 const DRAFT_KEY = 'driver-order-form';
 const PICKUP_LABEL: Record<Family, string> = { RIDE: 'Alamat Jemput', MARKETPLACE: 'Alamat Pembelian', DELIVERY: 'Alamat Pengambilan' };
+/** The address title follows the service: Food is an Outlet, Shop is a Toko (Owner, 5 Okt 2026). */
+const pickupTitleFor = (serviceCode: string, family: Family): string => (serviceCode === 'ED_FOOD' ? 'Alamat Outlet' : serviceCode === 'ED_SHOP' ? 'Alamat Toko' : PICKUP_LABEL[family]);
 const STOP_LABEL: Record<Family, string> = { RIDE: 'Titik', MARKETPLACE: 'Outlet', DELIVERY: 'Titik' };
 const ADD_STOP_LABEL: Record<Family, string> = { RIDE: 'Tambah tempat', MARKETPLACE: 'Tambah Outlet/Toko', DELIVERY: 'Tambah tempat' };
 const OUTLET_LABEL = 'Nama Toko/Resto';
@@ -178,9 +180,16 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     };
     const order_count = stepperField({ name: 'order_count', label: 'Jumlah Pesanan', value: 0, max: 10000 });
     const parkingChoice = field({ name: 'parking', label: 'Parkir', buttons: true, options: PARKING_OPTIONS, value: '0' });
-    const parkingCustom = stepperField({ name: 'parking_custom', label: 'Nominal parkir lain', value: 0, step: 1000, money: true, max: 50_000 });
-    parkingCustom.root.hidden = true;
-    const parkingAmount = (): number => (parkingChoice.value() === 'custom' ? Number(parkingCustom.value()) || 0 : Number(parkingChoice.value()) || 0);
+    // "Nominal lain" is a tab; while it is picked, the tab itself becomes the amount input. Any other tab puts it back.
+    const customTab = parkingChoice.root.querySelector('[data-value="custom"]') as HTMLElement;
+    const parkingInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal parkir lain (Rp)', class: 'ce-tab ce-tab-input' }) as HTMLInputElement;
+    parkingInput.addEventListener('input', () => scheduleQuote());
+    parkingChoice.input.addEventListener('change', () => {
+      const picked = parkingChoice.value() === 'custom';
+      if (picked && customTab.isConnected) { customTab.replaceWith(parkingInput); parkingInput.focus(); }
+      else if (!picked && parkingInput.isConnected) parkingInput.replaceWith(customTab);
+    });
+    const parkingAmount = (): number => (parkingChoice.value() === 'custom' ? Number(parkingInput.value) || 0 : Number(parkingChoice.value()) || 0);
 
     attachRegionCombobox(f.destination_region, () => form.regions);
 
@@ -240,7 +249,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const statBlock = (target: HTMLElement, label: string, value: string) => mount(target, h('span', { class: 'ce-stat-label' }, label), h('span', { class: 'ce-stat-value' }, value));
     // The charge breakdown is always visible under Pembelian (Owner, 4 Okt 2026), not hidden behind a fold.
     const chargeBox = h('div', { class: 'ce-quote', 'aria-live': 'polite' });
-    const chargeCard = card('Rincian Charge dan Biaya Tambahan', h('div', { class: 'ce-stack' }, parkingChoice.root, parkingCustom.root, chargeBox));
+    const chargeCard = card('Rincian Charge dan Biaya Tambahan', h('div', { class: 'ce-stack' }, parkingChoice.root, chargeBox));
     const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check' });
 
     // ---- Alamat: one block per place on the route (Tambah Outlet/Toko) ------------------------------------
@@ -285,7 +294,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           scheduleQuote();
         },
       });
-      const address = addressSuggestions(field({ name: 'stop' + id + '.address', label: PICKUP_LABEL[familyNow()], required: true, multiline: true, maxlength: 500, capitalize: true }));
+      const address = addressSuggestions(field({ name: 'stop' + id + '.address', label: pickupTitleFor(f.service_code.value(), familyNow()), required: true, multiline: true, maxlength: 500, capitalize: true }));
       const region = field({ name: 'stop' + id + '.region', label: 'Region asal', maxlength: 120, capitalize: true });
       attachRegionCombobox(region, () => form.regions);
       const regionUpdate = regionStatus(region, 'Ketik atau pilih region asal pengambilan barang.');
@@ -326,7 +335,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     function paintStops(): void {
       const family = familyNow();
-      pickupCardTitle.textContent = PICKUP_LABEL[family];
+      pickupCardTitle.textContent = pickupTitleFor(f.service_code.value(), family);
       addStopButton.lastChild!.textContent = ADD_STOP_LABEL[family];
       stops.forEach((stop, index) => {
         stop.heading.textContent = STOP_LABEL[family] + ' ' + (index + 1);
@@ -334,7 +343,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         stop.removeButton.hidden = index === 0;
         stop.outlet.root.hidden = family !== 'MARKETPLACE';
         const addressLabel = stop.address.root.querySelector('label');
-        if (addressLabel) addressLabel.firstChild!.textContent = PICKUP_LABEL[family];
+        if (addressLabel) addressLabel.firstChild!.textContent = pickupTitleFor(f.service_code.value(), family);
       });
       mount(stopsHost, stops.map((stop) => stop.root));
       purchaseCard.hidden = family !== 'MARKETPLACE';
@@ -441,7 +450,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         toast('Form terisi otomatis. Periksa kembali sebelum membuat order.', 'success');
       }, (error) => { parseNote.hidden = false; parseNote.textContent = error.message; });
     } });
-    const parserCard = extras.parser ? card('Isi dari chat pelanggan (AI)', [parseText.root, parseButton, parseNote, h('small', { class: 'ce-hint' }, 'AI hanya membantu mengisi form. Chat tidak disimpan.')]) : null;
+    // Tempel sits to the right of the chat box: it pastes the clipboard into the box (Owner, 5 Okt 2026).
+    const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel chat dari papan klip', onClick: () => {
+      navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = (area.value + text).slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom chat lalu pilih Tempel.', 'info'));
+    } });
+    const chatRow = h('div', { class: 'ce-paste-row' }, h('div', { class: 'ce-paste-field' }, parseText.root), pasteChat);
+    const parserCard = extras.parser ? card('Isi dari chat pelanggan (AI)', [chatRow, parseButton, parseNote, h('small', { class: 'ce-hint' }, 'AI hanya membantu mengisi form. Chat tidak disimpan.')]) : null;
 
     // ---- Ed Send: Validasi Barang -----------------------------------------------------------------------
     const checkSummary = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
@@ -482,7 +496,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     f.service_code.input.addEventListener('change', syncFamily);
 
     // A function, not a static array: f.order_unit is replaced whenever the service family changes (fresh button options), so this must always read the current one.
-    const allFields = (): Field[] => [customerPhone, f.customer_name, f.destination_address, f.destination_region, f.service_code, f.tariff_type, f.route, ...stops.map((stop) => stop.address), order_count, f.order_unit, parkingChoice, parkingCustom, f.item_description, f.notes, f.payment_method];
+    const allFields = (): Field[] => [customerPhone, f.customer_name, f.destination_address, f.destination_region, f.service_code, f.tariff_type, f.route, ...stops.map((stop) => stop.address), order_count, f.order_unit, parkingChoice, f.item_description, f.notes, f.payment_method];
     const extrasFold = h('details', { class: 'ce-fold ce-fold-card' },
       h('summary', null, 'Detail barang & charge khusus'),
       h('div', { class: 'ce-stack' },
@@ -618,7 +632,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
       // The bottom nav is hidden on this page (its raised FAB collides with the sticky action bar below), so this
       // is the only way back; the draft is already auto-saved, so leaving loses nothing.
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'chevron', onClick: () => navigate('/beranda') }), h('h1', { class: 'ce-page-title' }, 'Order Baru')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') }), h('h1', { class: 'ce-page-title' }, 'Order Baru')),
       formNode, actionBar));
     syncFamily();
     drawItemCheck();

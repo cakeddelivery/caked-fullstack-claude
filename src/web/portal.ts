@@ -103,7 +103,7 @@ function chatHeader(view: View, onBack: () => void): HTMLElement {
   const driver = view.driver;
   const initials = driver ? driver.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('') : 'D';
   return h('div', { class: 'ce-chat-head' },
-    button('', { variant: 'ghost', icon: 'chevron', label: 'Kembali', onClick: onBack }),
+    button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: onBack }),
     driverAvatar(driver?.photo_url ?? null, initials, 'ce-chat-head-avatar'),
     h('div', { class: 'ce-chat-head-info' }, h('strong', null, driver?.name ?? 'Driver'), h('small', null, [driver?.vehicle, driver?.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
     driver ? h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan driver' },
