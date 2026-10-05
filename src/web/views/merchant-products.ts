@@ -3,6 +3,7 @@ import { ApiError, del, get, patch, post } from '../ui/api.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, openDialog, skeleton, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import { openPhotosDialog, openVariantsDialog } from './merchant-variants.js';
 
 type Branch = { id: string; name: string };
 type Product = { id: string; branch_id: string; name: string; category: string | null; price: number; description: string | null; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
@@ -95,7 +96,8 @@ export function renderMerchantProducts(host: HTMLElement, _app: AppContext): voi
         products.length ? products.map((row) => h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, [showBranchName ? branchName.get(row.branch_id) : null, row.category].filter(Boolean).join(' · '))),
           h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.price)), row.status === 'INACTIVE' ? badge('Nonaktif', 'neutral') : null,
-            button('Varian', { size: 'sm', icon: 'sliders', onClick: () => openVariants(row) }), button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openProduct(branches, row, load) })),
+            button('Variasi & harga', { size: 'sm', icon: 'sliders', onClick: () => openVariantsDialog(row, load) }), button('Foto', { size: 'sm', icon: 'camera', onClick: () => openPhotosDialog(row, load) }),
+            button('Pilihan tambahan', { size: 'sm', onClick: () => openVariants(row) }), button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openProduct(branches, row, load) })),
         )) : emptyState('package', 'Belum ada produk', 'Tambah produk supaya usaha Anda siap tampil di marketplace.'));
       mount(host, h('div', { class: 'ce-stack' },
         h('h1', { class: 'ce-page-title' }, 'Produk'),

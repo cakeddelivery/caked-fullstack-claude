@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, exists, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { merchantBranches, merchantBranchHours, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants } from '../../db/schema.js';
+import { merchantBranches, merchantBranchHours, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants , merchantProductPhotos, merchantProductSkus, merchantProductVariantGroups, merchantProductVariantOptions } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import { listRegionOptions } from '../pricing/regions.js';
@@ -70,10 +70,31 @@ export function createMarketplaceService(db: Database) {
       const groups = productIds.length ? await db.select().from(merchantProductOptionGroups).where(and(inArray(merchantProductOptionGroups.merchantProductId, productIds), isNull(merchantProductOptionGroups.deletedAt))).orderBy(asc(merchantProductOptionGroups.sortOrder)) : [];
       const groupIds = groups.map((group) => group.id);
       const choices = groupIds.length ? await db.select().from(merchantProductOptionChoices).where(and(inArray(merchantProductOptionChoices.optionGroupId, groupIds), eq(merchantProductOptionChoices.status, 'ACTIVE'))).orderBy(asc(merchantProductOptionChoices.sortOrder)) : [];
+      // Variations (Owner, 5 Okt 2026): each product's groups, options, and every combination with its price and status.
+      const variantGroups = productIds.length ? await db.select().from(merchantProductVariantGroups).where(and(inArray(merchantProductVariantGroups.merchantProductId, productIds), isNull(merchantProductVariantGroups.deletedAt))).orderBy(asc(merchantProductVariantGroups.sortOrder)) : [];
+      const variantOptions = variantGroups.length ? await db.select().from(merchantProductVariantOptions).where(inArray(merchantProductVariantOptions.groupId, variantGroups.map((group) => group.id))).orderBy(asc(merchantProductVariantOptions.sortOrder)) : [];
+      const skus = productIds.length ? await db.select().from(merchantProductSkus).where(and(inArray(merchantProductSkus.merchantProductId, productIds), isNull(merchantProductSkus.deletedAt))).orderBy(asc(merchantProductSkus.comboKey)) : [];
+      const photos = productIds.length ? await db.select({ id: merchantProductPhotos.id, productId: merchantProductPhotos.merchantProductId }).from(merchantProductPhotos).where(inArray(merchantProductPhotos.merchantProductId, productIds)).orderBy(asc(merchantProductPhotos.sortOrder)) : [];
       const overrides = await todaysHoursOverrides(db, [branchId]);
+      const merchantId = row.merchant.id;
       return {
-        merchant: shapeMerchant(row.merchant), branch: shapeBranch(row.branch, overrides.get(branchId)),
-        products: products.map((product) => shapeProduct(product, groups.filter((group) => group.merchantProductId === product.id).map((group) => shapeGroup(group, choices.filter((choice) => choice.optionGroupId === group.id))))),
+        merchant: { ...shapeMerchant(row.merchant), logo_url: row.merchant.logoAssetId ? '/api/v1/public/merchants/' + merchantId + '/photos/logo' : null, cover_url: row.merchant.frontPhotoAssetId ? '/api/v1/public/merchants/' + merchantId + '/photos/front' : null },
+        branch: shapeBranch(row.branch, overrides.get(branchId)),
+        products: products.map((product) => {
+          const productGroups = variantGroups.filter((group) => group.merchantProductId === product.id);
+          const productSkus = skus.filter((sku) => sku.merchantProductId === product.id);
+          const productPhotos = photos.filter((photo) => photo.productId === product.id).map((photo) => '/api/v1/public/merchant-products/' + product.id + '/photos/' + photo.id);
+          return {
+            ...shapeProduct(product, groups.filter((group) => group.merchantProductId === product.id).map((group) => shapeGroup(group, choices.filter((choice) => choice.optionGroupId === group.id)))),
+            photo_urls: productPhotos,
+            variants: productSkus.length ? {
+              groups: productGroups.map((group) => ({ name: group.name, options: variantOptions.filter((option) => option.groupId === group.id).map((option) => option.name) })),
+              skus: productSkus.map((sku) => ({ key: sku.comboKey, label: sku.label, price: sku.price, status: sku.status })),
+            } : null,
+            // Cheapest combination that is still sold, so a card can say "Mulai dari" correctly.
+            from_price: productSkus.length ? (productSkus.some((sku) => sku.status === 'ACTIVE') ? Math.min(...productSkus.filter((sku) => sku.status === 'ACTIVE').map((sku) => sku.price)) : null) : product.price,
+          };
+        }),
       };
     },
 

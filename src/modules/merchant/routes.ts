@@ -4,6 +4,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Database } from '../../db/client.js';
 import type { Principal } from '../auth/service.js';
 import { createMerchantService } from './service.js';
+import { createVariantService, variantSchema } from './variants.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
@@ -81,6 +82,26 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, stora
   app.get('/api/v1/merchant/branches/:branch_id/hours', async (request) => envelope(request, await service.listBranchHours(await authenticate(request), branchId(request.params))));
   app.put('/api/v1/merchant/branches/:branch_id/hours', async (request) => envelope(request, await service.setBranchHours(await authenticate(request), branchId(request.params), setBranchHoursSchema.parse(request.body), request.id)));
 
+  // Variasi (up to 3 groups, every combination priced) and product photos (up to 9), Owner decisions 5 Okt 2026.
+  const variants = createVariantService(db, storage);
+  const photoId = (params: unknown): string => z.object({ photo_id: z.string().uuid() }).parse(params).photo_id;
+  app.get('/api/v1/merchant/products/:product_id/variants', async (request) => envelope(request, await variants.getVariants(await authenticate(request), productId(request.params))));
+  app.put('/api/v1/merchant/products/:product_id/variants', async (request) => envelope(request, await variants.saveVariants(await authenticate(request), productId(request.params), variantSchema.parse(request.body), request.id)));
+  app.get('/api/v1/merchant/products/:product_id/photos', async (request) => envelope(request, await variants.listPhotos(await authenticate(request), productId(request.params))));
+  app.get('/api/v1/merchant/products/:product_id/photos/:photo_id/file', async (request, reply) => {
+    const file = await variants.photoFile(await authenticate(request), productId(request.params), photoId(request.params));
+    return reply.header('cache-control', 'private, no-store').header('x-content-type-options', 'nosniff').type(file.mimeType).send(file.bytes);
+  });
+  app.post('/api/v1/merchant/products/:product_id/photos', { bodyLimit: 1_200_000 }, async (request) => {
+    const { photo } = z.object({ photo: z.string().min(64).max(700_000) }).strict().parse(request.body);
+    return envelope(request, await variants.addPhoto(await authenticate(request), productId(request.params), photo, request.id));
+  });
+  app.delete('/api/v1/merchant/products/:product_id/photos/:photo_id', async (request) => envelope(request, await variants.deletePhoto(await authenticate(request), productId(request.params), photoId(request.params), request.id)));
+  // Public product photo: only when the product and its merchant are active and the photo is PUBLIC.
+  app.get('/api/v1/public/merchant-products/:product_id/photos/:photo_id', { config: { rateLimit: { max: 240, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const file = await variants.publicPhoto(productId(request.params), photoId(request.params));
+    return reply.header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff').type(file.mimeType).send(file.bytes);
+  });
   app.post('/api/v1/merchant/products', async (request) => envelope(request, await service.createProduct(await authenticate(request), createProductSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/products', async (request) => envelope(request, await service.listProducts(await authenticate(request), listProductsQuery.parse(request.query))));
   app.patch('/api/v1/merchant/products/:product_id', async (request) => envelope(request, await service.updateProduct(await authenticate(request), productId(request.params), updateProductSchema.parse(request.body), request.id)));

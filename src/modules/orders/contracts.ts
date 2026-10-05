@@ -102,7 +102,8 @@ export const progressSchema = z
 export const cancelSchema = z.object({ reason_code: z.string().regex(/^[A-Z_]{3,40}$/), note: text(500).optional() }).strict();
 export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).strict();
 
-const marketplaceItemsField = z.array(z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(999), option_choice_ids: z.array(z.string().uuid()).max(50).optional() }).strict()).min(1).max(50);
+/** sku_key: the variant combination picked (option names in group order, e.g. "Goreng|Pedas"). Required for a product that has variants. */
+const marketplaceItemsField = z.array(z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(999), option_choice_ids: z.array(z.string().uuid()).max(50).optional(), sku_key: z.string().min(1).max(400).optional() }).strict()).min(1).max(50);
 export const marketplaceQuoteSchema = z.object({ merchant_branch_id: z.string().uuid(), items: marketplaceItemsField, destination_region: text(120, 2) }).strict();
 export type MarketplaceQuoteRequest = z.infer<typeof marketplaceQuoteSchema>;
 export const marketplaceOrderSchema = z.object({

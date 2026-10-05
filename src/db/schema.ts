@@ -1174,6 +1174,48 @@ export const merchantProductOptionChoices = pgTable('merchant_product_option_cho
   check('merchant_product_option_choices_delta_valid', sql`${t.priceDelta} >= 0`),
 ]);
 
+/** Variasi produk (Owner decision, 5 Okt 2026): up to 3 groups per product (e.g. VARIAN, LEVEL, SERIES), each with options. */
+export const merchantProductVariantGroups = pgTable('merchant_product_variant_groups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantProductId: uuid('merchant_product_id').notNull().references(() => merchantProducts.id),
+  name: text('name').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [index('merchant_product_variant_groups_product_index').on(t.merchantProductId)]);
+
+export const merchantProductVariantOptions = pgTable('merchant_product_variant_options', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  groupId: uuid('group_id').notNull().references(() => merchantProductVariantGroups.id),
+  name: text('name').notNull(),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [index('merchant_product_variant_options_group_index').on(t.groupId)]);
+
+/** One sellable combination of a product's variant options. Every combination of the groups has a row: a combination that
+ * is not sold is INACTIVE (nonaktif or habis), never missing. `combo_key` is the sorted option ids joined by '|'. */
+export const merchantProductSkus = pgTable('merchant_product_skus', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantProductId: uuid('merchant_product_id').notNull().references(() => merchantProducts.id),
+  comboKey: text('combo_key').notNull(),
+  label: text('label').notNull(),
+  price: integer('price').notNull(),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('merchant_product_skus_combo_unique').on(t.merchantProductId, t.comboKey),
+  check('merchant_product_skus_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('merchant_product_skus_price_valid', sql`${t.price} >= 0`),
+]);
+
+/** Up to nine photos per product (Owner, 5 Okt 2026). The first one is the product's main photo. */
+export const merchantProductPhotos = pgTable('merchant_product_photos', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantProductId: uuid('merchant_product_id').notNull().references(() => merchantProducts.id),
+  photoAssetId: uuid('photo_asset_id').notNull().references(() => fileAssets.id),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [index('merchant_product_photos_product_index').on(t.merchantProductId, t.sortOrder)]);
+
 /** A Merchant's own promo (Owner decision, 27 Sep 2026: percent-or-fixed discount, no Admin approval — Merchant is
  * already trusted to self-manage products/branches at this stage). Automatic at checkout when a matching order
  * qualifies, never a code the Customer types in. Always product-or-branch scoped to one branch: a Marketplace order

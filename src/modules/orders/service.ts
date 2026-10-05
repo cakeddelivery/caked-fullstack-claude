@@ -5,7 +5,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  areas, cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  areas, cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, serviceUnits, setupCharges, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -124,7 +124,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
    * driver catalog, every item must also belong to the one branch being ordered from — no mixing branches.
    * Chosen option choices (size, topping, add-on — AC-MER-002) adjust the unit price server-side; a required
    * SINGLE group with no matching choice, or more than one choice picked from a SINGLE group, is rejected. */
-  async function priceMerchantItems(store: Store, branchId: string, items: { product_id: string; quantity: number; option_choice_ids?: string[] | undefined }[]) {
+  async function priceMerchantItems(store: Store, branchId: string, items: { product_id: string; quantity: number; option_choice_ids?: string[] | undefined; sku_key?: string | undefined }[]) {
     const rows = await store.select().from(merchantProducts).where(and(inArray(merchantProducts.id, items.map((item) => item.product_id)), eq(merchantProducts.merchantBranchId, branchId), eq(merchantProducts.status, 'ACTIVE'), isNull(merchantProducts.deletedAt)));
     const missing = items.filter((item) => !rows.some((row) => row.id === item.product_id));
     if (missing.length) throw new AppError(422, 'PRODUCT_NOT_FOUND', 'Sebagian produk tidak tersedia atau sudah nonaktif.', { product_ids: missing.map((item) => item.product_id) });
@@ -134,8 +134,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const groupIds = groups.map((group) => group.id);
     const choices = groupIds.length ? await store.select().from(merchantProductOptionChoices).where(and(inArray(merchantProductOptionChoices.optionGroupId, groupIds), eq(merchantProductOptionChoices.status, 'ACTIVE'))) : [];
 
+    // Variants (Owner, 5 Okt 2026): a product with variants is sold per combination; only an ACTIVE combination can be ordered.
+    const skus = productIds.length ? await store.select().from(merchantProductSkus).where(and(inArray(merchantProductSkus.merchantProductId, productIds), isNull(merchantProductSkus.deletedAt))) : [];
     return items.map((item) => {
       const product = rows.find((row) => row.id === item.product_id)!;
+      const productSkus = skus.filter((sku) => sku.merchantProductId === product.id);
+      const sku = productSkus.length ? productSkus.find((row) => row.comboKey === item.sku_key) : undefined;
+      if (productSkus.length && (!sku || sku.status !== 'ACTIVE')) throw new AppError(422, 'SKU_UNAVAILABLE', 'Pilihan "' + product.name + '" ini tidak tersedia. Pilih kombinasi lain.', { product_id: product.id });
+      if (!productSkus.length && item.sku_key) throw new AppError(422, 'SKU_INVALID', 'Produk ini tidak memiliki variasi.', { product_id: product.id });
       const productGroups = groups.filter((group) => group.merchantProductId === product.id);
       const chosenIds = new Set(item.option_choice_ids ?? []);
       const chosenChoices = choices.filter((choice) => chosenIds.has(choice.id) && productGroups.some((group) => group.id === choice.optionGroupId));
@@ -146,8 +152,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (group.required && picked.length === 0) throw new AppError(422, 'OPTION_REQUIRED', 'Pilihan "' + group.name + '" wajib diisi.', { group_id: group.id });
       }
       const optionsTotal = chosenChoices.reduce((sum, choice) => sum + choice.priceDelta, 0);
-      const unitPrice = product.price + optionsTotal;
-      const label = product.name + (chosenChoices.length ? ' (' + chosenChoices.map((choice) => choice.name).join(', ') + ')' : '') + ' × ' + item.quantity;
+      const unitPrice = (sku ? sku.price : product.price) + optionsTotal;
+      const label = product.name + (sku ? ' [' + sku.label + ']' : '') + (chosenChoices.length ? ' (' + chosenChoices.map((choice) => choice.name).join(', ') + ')' : '') + ' × ' + item.quantity;
       return { kind: 'PRODUCT' as const, code: 'PRODUCT', label, amount: unitPrice * item.quantity, product, quantity: item.quantity, unitPrice, chosenChoices };
     });
   }

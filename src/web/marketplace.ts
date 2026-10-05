@@ -8,12 +8,13 @@ import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 
-type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number } };
+type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
 type OptionChoice = { id: string; name: string; price_delta: number };
 type OptionGroup = { id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: OptionChoice[] };
-type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[] };
-type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number };
+type Variants = { groups: { name: string; options: string[] }[]; skus: { key: string; label: string; price: number; status: 'ACTIVE' | 'INACTIVE' }[] };
+type Product = { id: string; name: string; category: string | null; price: number; description: string | null; option_groups: OptionGroup[]; photo_urls: string[]; variants: Variants | null; from_price: number | null };
+type CartLine = { product: Product; quantity: number; chosenChoices: OptionChoice[]; unitPrice: number; sku: { key: string; label: string } | null };
 type QuoteLine = { kind: string; label: string; amount: number };
 type Quote = { delivery_fee: number; product_subtotal: number; promo_discount: number; promo_name: string | null; total_amount: number; lines: QuoteLine[] };
 type Banner = { id: string; image_url: string; merchant: Merchant };
@@ -28,10 +29,10 @@ let currentBranch: Branch | null = null;
 // Keyed by product id + the sorted chosen choice ids, so "Es Kopi Susu (Large)" and "Es Kopi Susu (Regular)" are
 // separate lines — quantity alone cannot tell two different customizations of the same product apart.
 const cart = new Map<string, CartLine>();
-const cartKey = (productId: string, choiceIds: string[]): string => productId + '|' + [...choiceIds].sort().join(',');
+const cartKey = (productId: string, choiceIds: string[], skuKey = ''): string => productId + '|' + skuKey + '|' + [...choiceIds].sort().join(',');
 const cartCount = (): number => [...cart.values()].reduce((sum, line) => sum + line.quantity, 0);
 const cartSubtotal = (): number => [...cart.values()].reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
-const cartItemsPayload = () => [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity, ...(line.chosenChoices.length ? { option_choice_ids: line.chosenChoices.map((choice) => choice.id) } : {}) }));
+const cartItemsPayload = () => [...cart.values()].map((line) => ({ product_id: line.product.id, quantity: line.quantity, ...(line.sku ? { sku_key: line.sku.key } : {}), ...(line.chosenChoices.length ? { option_choice_ids: line.chosenChoices.map((choice) => choice.id) } : {}) }));
 function resetCart(): void { cart.clear(); currentMerchant = null; currentBranch = null; }
 
 function header(title: string, onBack?: () => void): HTMLElement {
@@ -45,7 +46,7 @@ function hoursBadge(branch: Branch): ReturnType<typeof badge> | null {
 
 function cartBar(onOpen: () => void): HTMLElement | null {
   if (!cart.size) return null;
-  return h('div', { class: 'ce-sticky-action' }, h('div', { class: 'ce-sticky-action-row' },
+  return h('div', { class: 'ce-sticky-action ce-cart-float' }, h('div', { class: 'ce-sticky-action-row' },
     h('div', { class: 'ce-stack' }, h('small', null, cartCount() + ' item'), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
     button('Lihat Keranjang', { variant: 'primary', icon: 'package', onClick: onOpen })));
 }
@@ -203,11 +204,13 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
   currentBranch = branch;
   mount(body, skeleton(4));
   try {
-    const { data } = await get<{ products: Product[] }>('marketplace/branches/' + branch.id + '/products', { anonymous: true });
+    const { data } = await get<{ merchant: Merchant; products: Product[] }>('marketplace/branches/' + branch.id + '/products', { anonymous: true });
     const categories = [...new Set(data.products.map((product) => product.category).filter((category): category is string => Boolean(category)))].sort();
     let activeCategory: string | null = null;
     const chips = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Kategori produk' });
-    const list = h('div', { class: 'ce-list' });
+    const list = h('div', { class: viewMode === 'grid' ? 'ce-product-grid' : 'ce-list' });
+    const modeSwitch = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Tampilan produk' });
+    const drawMode = () => mount(modeSwitch, [['grid', 'Grid'], ['list', 'List']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(viewMode === value), onClick: () => { setViewMode(value as 'grid' | 'list'); list.className = viewMode === 'grid' ? 'ce-product-grid' : 'ce-list'; drawMode(); drawList(); } }, label)));
     const drawChips = () => mount(chips, [null, ...categories].map((category) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(activeCategory === category), onClick: () => { activeCategory = category; drawChips(); drawList(); } }, category ?? 'Semua')));
     const drawList = () => {
       const filtered = activeCategory ? data.products.filter((product) => product.category === activeCategory) : data.products;
@@ -215,34 +218,134 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
       if (!filtered.length) list.append(emptyState('package', 'Belum ada produk', 'Cabang ini belum menambahkan produk.'));
       for (const product of filtered) list.append(productRow(product, () => mount(bar, cartBar(() => void showCart()))));
     };
-    mount(body, h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, branch.address), hoursBadge(branch)), categories.length > 1 ? chips : null, list);
+    mount(body,
+      storeHeader(data.merchant, branch),
+      h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, branch.address), hoursBadge(branch)),
+      categories.length > 1 ? chips : null,
+      h('div', { class: 'ce-row-between' }, h('small', { class: 'ce-hint' }, 'Tampilan'), modeSwitch),
+      list);
+    drawMode();
     if (categories.length > 1) drawChips();
     drawList();
     mount(bar, cartBar(() => void showCart()));
   } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
 }
 
-/** A product with no option groups keeps the plain quantity stepper; one with groups (size, topping, add-on —
- * AC-MER-002) opens a customize dialog instead, since quantity alone can no longer identify a single cart line. */
+/** Facebook-style store top: cover photo (the merchant's front photo), round profile photo (the logo), name, and category. */
+function storeHeader(merchant: Merchant & { logo_url?: string | null; cover_url?: string | null }, branch: Branch): HTMLElement {
+  const cover = merchant.cover_url ? h('img', { class: 'ce-store-cover-img', src: merchant.cover_url, alt: '' }) : h('div', { class: 'ce-store-cover-fallback', 'aria-hidden': 'true' });
+  const logo = merchant.logo_url ? h('img', { src: merchant.logo_url, alt: '' }) : h('span', null, merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''));
+  return h('section', { class: 'ce-store' },
+    h('div', { class: 'ce-store-cover' }, cover),
+    h('div', { class: 'ce-store-id' },
+      h('div', { class: 'ce-store-avatar' }, logo),
+      h('div', { class: 'ce-store-name' }, h('h2', null, merchant.name), h('small', null, (merchant.merchant_type === 'FOOD' ? 'Ed Food' : 'Ed Shop') + ' · ' + branch.name), ratingBadge(merchant.rating_summary))));
+}
+
+const VIEW_MODE_KEY = 'cak-ed-store-view';
+let viewMode: 'grid' | 'list' = (() => { try { return sessionStorage.getItem(VIEW_MODE_KEY) === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } })();
+function setViewMode(mode: 'grid' | 'list'): void {
+  viewMode = mode;
+  try { sessionStorage.setItem(VIEW_MODE_KEY, mode); } catch { /* the visitor's choice only lasts this visit when storage is blocked */ }
+}
+
+/** The quantity stepper: one box with − and + flush against the number (Owner decision, 5 Okt 2026). */
+function quantityBox(current: number, onChange: (next: number) => void): HTMLElement {
+  const qty = h('strong', { 'aria-live': 'polite' }, String(current));
+  const box = h('div', { class: 'ce-stepper ce-qty-box' },
+    button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => onChange(Number(qty.textContent) - 1) }),
+    qty,
+    button(icon('plus', { size: 16 }), { size: 'sm', variant: 'primary', label: 'Tambah', onClick: () => onChange(Number(qty.textContent) + 1) }));
+  return box;
+}
+
+/** A product card or row. Plain products get the quantity box straight away; products with variations open the
+ * combination picker, since the price and the cart line depend on the chosen combination. */
 function productRow(product: Product, onChange: () => void): HTMLElement {
-  if (product.option_groups.length) {
-    return h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openCustomize(product, onChange) },
-      h('div', null, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('small', null, 'Mulai dari ' + rupiah(product.price))),
-      button('Pilih', { size: 'sm', variant: 'primary', icon: 'plus', onClick: (event) => { event.stopPropagation(); openCustomize(product, onChange); } }));
-  }
+  const hasVariants = Boolean(product.variants && product.variants.skus.length);
+  const photo = product.photo_urls[0];
+  const image = photo ? h('img', { class: 'ce-product-photo', src: photo, alt: '', loading: 'lazy' }) : h('div', { class: 'ce-product-photo ce-product-photo-empty', 'aria-hidden': 'true' }, icon('package', { size: 24 }));
+  const shownPrice = hasVariants ? product.from_price : product.price;
+  const priceText = hasVariants ? (shownPrice === null ? 'Habis' : 'Mulai dari ' + rupiah(shownPrice)) : rupiah(product.price);
   const plainKey = cartKey(product.id, []);
-  const qty = h('strong', null, String(cart.get(plainKey)?.quantity ?? 0));
-  const set = (next: number) => {
-    if (next <= 0) cart.delete(plainKey); else cart.set(plainKey, { product, quantity: next, chosenChoices: [], unitPrice: product.price });
-    qty.textContent = String(next);
+  const plainStepper = () => quantityBox(cart.get(plainKey)?.quantity ?? 0, (next) => {
+    if (next <= 0) cart.delete(plainKey); else cart.set(plainKey, { product, quantity: next, chosenChoices: [], unitPrice: product.price, sku: null });
+    mount(stepperHost, plainStepper());
     onChange();
+  });
+  const stepperHost = h('div', { class: 'ce-product-action' }, hasVariants
+    ? button('Pilih varian', { size: 'sm', variant: 'primary', icon: 'plus', full: viewMode === 'grid', onClick: (event) => { event.stopPropagation(); openVariantPicker(product, onChange); } })
+    : product.option_groups.length
+      ? button('Pilih', { size: 'sm', variant: 'primary', icon: 'plus', full: viewMode === 'grid', onClick: (event) => { event.stopPropagation(); openCustomize(product, onChange); } })
+      : plainStepper());
+  if (hasVariants || product.option_groups.length) {
+    return h('article', { class: viewMode === 'grid' ? 'ce-product-card' : 'ce-product-row', role: 'button', tabindex: '0', onClick: () => hasVariants ? openVariantPicker(product, onChange) : openCustomize(product, onChange) },
+      image, h('div', { class: 'ce-product-text' }, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('strong', { class: 'ce-money' }, priceText)), stepperHost);
+  }
+  return h('article', { class: viewMode === 'grid' ? 'ce-product-card' : 'ce-product-row' },
+    image, h('div', { class: 'ce-product-text' }, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('strong', { class: 'ce-money' }, priceText)), stepperHost);
+}
+
+/** Variation picker: one group of options at a time per row, the price of the chosen combination, unsold combinations
+ * shown as Habis and not selectable. Adds one cart line per combination and quantity. */
+function openVariantPicker(product: Product, onAdded: () => void): void {
+  const variants = product.variants!;
+  const picks = new Map<string, string>();
+  const quantity = { value: 1 };
+  const priceNode = h('strong', { class: 'ce-money' });
+  const note = h('small', { class: 'ce-hint', role: 'status' });
+  const addButton = button('Tambah ke keranjang', { variant: 'primary', icon: 'plus', full: true });
+  const groupHost = h('div', { class: 'ce-stack' });
+  const qtyHost = h('div');
+
+  const comboKey = (): string | null => (variants.groups.every((group) => picks.has(group.name)) ? variants.groups.map((group) => picks.get(group.name)!).join('|') : null);
+  const sku = () => { const key = comboKey(); return key ? variants.skus.find((row) => row.key === key) ?? null : null; };
+  const refresh = (): void => {
+    const current = sku();
+    if (!comboKey()) { priceNode.textContent = '—'; note.textContent = 'Pilih satu opsi di setiap grup.'; addButton.toggleAttribute('disabled', true); }
+    else if (!current || current.status !== 'ACTIVE') { priceNode.textContent = 'Habis'; note.textContent = 'Kombinasi ini tidak tersedia. Pilih kombinasi lain.'; addButton.toggleAttribute('disabled', true); }
+    else { priceNode.textContent = rupiah(current.price); note.textContent = current.label; addButton.toggleAttribute('disabled', false); }
+    // Options are shown as they are sold: a combination that is not available shows "Habis" for the option that would make it.
+    for (const group of variants.groups) {
+      const others = variants.groups.filter((item) => item !== group).map((item) => picks.get(item.name));
+      const row = groupHost.querySelector('[data-group="' + group.name + '"]');
+      row?.querySelectorAll<HTMLButtonElement>('button[data-option]').forEach((button) => {
+        const option = button.dataset.option!;
+        const combo = variants.groups.map((item) => (item === group ? option : picks.get(item.name) ?? '')).join('|');
+        const entry = variants.skus.find((item) => item.key === combo);
+        const soldOut = !entry || entry.status !== 'ACTIVE';
+        button.setAttribute('aria-pressed', String(picks.get(group.name) === option));
+        const decided = others.every((value) => value !== undefined);
+        button.classList.toggle('is-soldout', soldOut && decided);
+        // A combination that is not sold cannot be picked once the other groups are decided.
+        (button as HTMLButtonElement).disabled = soldOut && decided;
+      });
+    }
   };
-  return h('article', { class: 'ce-list-item' },
-    h('div', null, h('strong', null, product.name), product.category ? h('small', null, product.category) : null, h('strong', { class: 'ce-money' }, rupiah(product.price))),
-    h('div', { class: 'ce-qty-stepper' },
-      button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => set((cart.get(plainKey)?.quantity ?? 0) - 1) }),
-      qty,
-      button(icon('plus', { size: 16 }), { size: 'sm', variant: 'primary', label: 'Tambah', onClick: () => set((cart.get(plainKey)?.quantity ?? 0) + 1) })));
+  mount(groupHost, variants.groups.map((group) => h('div', { class: 'ce-variant-group', 'data-group': group.name },
+    h('h3', null, group.name),
+    h('div', { class: 'ce-tabs', role: 'group', 'aria-label': group.name }, group.options.map((option) => h('button', { type: 'button', class: 'ce-tab', 'data-option': option, 'aria-pressed': 'false', onClick: () => {
+      picks.set(group.name, option);
+      refresh();
+    } }, option)))),
+  ));
+  const renderQty = (): void => mount(qtyHost, quantityBox(quantity.value, (next) => { quantity.value = Math.max(1, next); renderQty(); }));
+  renderQty();
+  addButton.addEventListener('click', () => {
+    const current = sku();
+    if (!current || current.status !== 'ACTIVE') return;
+    const key = cartKey(product.id, [], current.key);
+    const existing = cart.get(key);
+    cart.set(key, { product, quantity: (existing?.quantity ?? 0) + quantity.value, chosenChoices: [], unitPrice: current.price, sku: { key: current.key, label: current.label } });
+    toast('Ditambahkan ke keranjang.', 'success');
+    onAdded();
+  });
+  openDialog({
+    title: product.name, variant: 'sheet',
+    body: [groupHost, h('div', { class: 'ce-row-between' }, h('span', null, 'Harga'), priceNode), note, qtyHost],
+    footer: addButton,
+  });
+  refresh();
 }
 
 /** Radio buttons for a SINGLE group (native <select> would hide the price delta per option), checkboxes for
@@ -284,7 +387,7 @@ function openCustomize(product: Product, onAdded: () => void): void {
     const key = cartKey(product.id, chosen.map((choice) => choice.id));
     const existing = cart.get(key);
     const unitPrice = product.price + chosen.reduce((sum, choice) => sum + choice.price_delta, 0);
-    cart.set(key, { product, quantity: (existing?.quantity ?? 0) + quantity.value, chosenChoices: chosen, unitPrice });
+    cart.set(key, { product, quantity: (existing?.quantity ?? 0) + quantity.value, chosenChoices: chosen, unitPrice, sku: null });
     dialog.close();
     onAdded();
   });
