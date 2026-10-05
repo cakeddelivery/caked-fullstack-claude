@@ -511,11 +511,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       card('Pelanggan', [customerPhone.root, f.customer_name.root, f.destination_address.root, f.destination_region.root]),
       card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]),
       pickupCard,
-      purchaseCard,
-      chargeCard,
-      extrasFold,
-      card('Pembayaran', [f.payment_method.root, proofField]),
-      card('Catatan', [f.notes.root]),
+      // Pembelian, parkir, detail barang, pembayaran, and catatan are entered when the order reaches Pesanan Diambil (Owner, 5 Okt 2026).
+      // They stay in the DOM, hidden, so the draft and the pricing still read their defaults; nothing here is shown on a new order.
+      h('div', { hidden: true }, purchaseCard, chargeCard, extrasFold, card('Pembayaran', [f.payment_method.root, proofField]), card('Catatan', [f.notes.root])),
     );
     submit.type = 'button';
     submit.addEventListener('click', () => formNode.requestSubmit());

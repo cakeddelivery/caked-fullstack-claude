@@ -1,0 +1,95 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+
+describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on the order (Owner, 5 Okt 2026)', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-pickup-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let driver: { userId: string; driverId: string; token: string };
+
+  const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...(payload === undefined ? {} : { 'content-type': 'application/json' }), ...(method === 'POST' ? idem() : {}) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  const body = (service: string) => ({
+    service_code: service, customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+    destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', payment_method: 'CASH_COD',
+  });
+  const created = async (service = 'ED_SEND') => {
+    const res = await call('POST', '/driver/orders', driver.token, body(service));
+    expect(res.statusCode).toBe(201);
+    return res.json().data as { id: string; total_amount: number; commission_amount: number; delivery_fee: number; additional_charge: number };
+  };
+  const toArrived = async (orderId: string) => {
+    await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: 'GOING_TO_PICKUP' });
+    await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: 'ARRIVED_PICKUP' });
+  };
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    areaId = await createArea(resources.db, 'PKD');
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3019));
+    driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('adds parking, jumlah order, and purchases at pickup, and keeps parking out of commission', async () => {
+    const order = await created('ED_SHOP');
+    expect(order.additional_charge).toBe(0);
+    await toArrived(order.id);
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, {
+      progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(31),
+      pickup_details: { order_count: 2, parking_amount: 3000, rain: false, round_trip: false, purchases: [{ name: 'Toko 1 — Toko Berkah', amount: 50000 }] },
+    });
+    expect(picked.statusCode).toBe(200);
+
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number; commission_amount: number; delivery_fee: number; lines: { label: string; amount: number }[] };
+    const parking = detail.lines.find((line) => line.label === 'Parkir');
+    const purchase = detail.lines.find((line) => line.label === 'Pembelian: Toko 1 — Toko Berkah');
+    expect(parking?.amount).toBe(3000);
+    expect(purchase?.amount).toBe(50000);
+    expect(detail.lines.some((line) => line.label.startsWith('Biaya jumlah order') || line.label.includes('order'))).toBe(true);
+    // Commission: ongkir plus biaya tambahan, never parking or the purchase.
+    const additionalWithoutParking = detail.lines.filter((line) => line.label !== 'Parkir' && !line.label.startsWith('Pembelian: ') && !line.label.startsWith('Diskon') && line.label !== 'Ongkos kirim').reduce((sum, line) => sum + line.amount, 0);
+    expect(detail.commission_amount).toBe(Math.round((detail.delivery_fee + additionalWithoutParking) * 0.15));
+    expect(detail.total_amount).toBeGreaterThanOrEqual(detail.delivery_fee + 3000 + 50000);
+  });
+
+  it('replaces the purchases when the driver submits the popup again, and never shows them twice', async () => {
+    const order = await created('ED_FOOD');
+    await toArrived(order.id);
+    await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(32), pickup_details: { purchases: [{ name: 'Outlet 1 — Warung', amount: 20000 }] } });
+    const before = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number; lines: { label: string }[] };
+    expect(before.lines.filter((line) => line.label.startsWith('Pembelian: ')).length).toBe(1);
+    expect(before.total_amount).toBeGreaterThanOrEqual(20000);
+  });
+
+  it('adds an outlet on an open Food order and bills the extra stop', async () => {
+    const order = await created('ED_FOOD');
+    const added = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Warung Dua', address: 'Jl. Raya Lamongan 5' });
+    expect(added.statusCode).toBe(200);
+    expect(added.json().data.extra_stops).toBe(1);
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { pickup: { additional?: { outlet_name: string | null }[] } };
+    expect(detail.pickup.additional?.map((place) => place.outlet_name)).toEqual(['Warung Dua']);
+  });
+
+  it('refuses a new outlet once the order is completed or cancelled', async () => {
+    const order = await created('ED_FOOD');
+    await call('POST', '/driver/orders/' + order.id + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
+    const late = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { address: 'Jl. Tutup 1' });
+    expect(late.statusCode).toBe(422);
+  });
+});

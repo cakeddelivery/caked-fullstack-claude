@@ -19,11 +19,12 @@ import { createLocalStorage, createObjectStorage, createR2Client } from './adapt
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
-import { createClaudeParser, createFallbackParser, type OrderParser } from './adapters/order-parser.js';
+import { createFallbackParser, createGeminiParser, type OrderParser } from './adapters/order-parser.js';
 import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-advisor.js';
 import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
-import { registerParserRoutes } from './modules/orders/parser.js';
+import { registerItemAssessRoutes, registerParserRoutes } from './modules/orders/parser.js';
+import { createGeminiItemAssessor, disabledItemAssessor } from './adapters/item-photo-assessor.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerReportRoutes } from './modules/reports/service.js';
 import { registerExpenseRoutes } from './modules/reports/expenses.js';
@@ -267,12 +268,16 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
   // AI extraction is better when it works, but must never be the only way to fill the form: any failure (bad key,
   // provider outage, timeout) falls back to the rule-based parser instead of leaving the driver stuck.
-  const orderParser = options.orderParser ?? (config.aiApiKey
-    ? createFallbackParser(createClaudeParser({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001', ...(config.aiWorkspaceId ? { workspaceId: config.aiWorkspaceId } : {}) }), createRuleParser())
+  // The order parser runs on Gemini now (Claude is kept only for the finance advisor). Without a Gemini key it uses the rule-based parser.
+  const orderParser = options.orderParser ?? (config.geminiApiKey
+    ? createFallbackParser(createGeminiParser({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }), createRuleParser())
     : createRuleParser());
   const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate);
+  // Ed Send photo check: advice from Gemini only (Owner, 5 Okt 2026); the driver's own measurement stays the record.
+  const itemAssessor = config.geminiApiKey ? createGeminiItemAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledItemAssessor;
+  registerItemAssessRoutes(app, resources.db, itemAssessor, authenticate);
   registerFinanceRoutes(app, resources.db, storage, authenticate);
   registerClaimRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);

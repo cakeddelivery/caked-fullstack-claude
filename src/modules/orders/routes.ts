@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { adminOrderListQuery, adminOrderSchema, paymentChangeSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { adminOrderListQuery, adminOrderSchema, paymentChangeSchema, pickupPlaceSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -52,6 +52,10 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const principal = await authenticate(request);
     const orderId = id(request.params);
     return envelope(request, await service.changePayment(principal, orderId, paymentChangeSchema.parse(request.body), request.id));
+  });
+  app.post('/api/v1/driver/orders/:order_id/pickups', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.addPickupPlace(principal, id(request.params), pickupPlaceSchema.parse(request.body), request.id));
   });
   app.post('/api/v1/driver/orders/:order_id/progress', { bodyLimit: 1_200_000 }, async (request, reply) => {
     const principal = await authenticate(request);

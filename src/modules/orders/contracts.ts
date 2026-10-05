@@ -70,6 +70,19 @@ export const paymentChangeSchema = z
     if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
   });
 
+/** Entered when the order reaches Pesanan Diambil (Owner, 5 Okt 2026): the nota popup. Everything is optional. */
+export const pickupDetailsSchema = z.object({
+  order_count: z.number().int().min(0).max(10_000).optional(),
+  rain: z.boolean().optional(),
+  round_trip: z.boolean().optional(),
+  parking_amount: z.number().int().min(0).max(50_000).optional(),
+  item_description: text(1000).optional(),
+  item_check: itemCheckSchema.optional(),
+  purchases: z.array(z.object({ name: text(160), amount: purchaseAmount }).strict()).max(10).optional(),
+}).strict();
+
+export const pickupPlaceSchema = z.object({ outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional() }).strict();
+
 export const progressSchema = z
   .object({
     progress_type: z.enum(PROGRESS_TYPES),
@@ -79,6 +92,7 @@ export const progressSchema = z
     accuracy_m: z.number().int().min(0).max(100_000).optional(),
     evidence_photo: photo.optional(),
     expected_version: z.number().int().min(1).optional(),
+    pickup_details: pickupDetailsSchema.optional(),
   })
   .strict()
   .superRefine((value, context) => {

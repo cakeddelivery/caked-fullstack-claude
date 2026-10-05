@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import { z } from 'zod';
 import { OrderParserError, type OrderParser } from '../../adapters/order-parser.js';
+import { ItemAssessorError, type ItemPhotoAssessor } from '../../adapters/item-photo-assessor.js';
 import type { Database } from '../../db/client.js';
 import { aiParserLogs, areas, customers, outlets, products, serviceTypes, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
@@ -123,5 +124,26 @@ export function registerParserRoutes(app: FastifyInstance, db: Database, parser:
   app.post('/api/v1/admin/orders/parse', { bodyLimit: 16_384, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.parseForAdmin(principal, parseSchema.parse(request.body), request.id));
+  });
+}
+
+/** Ed Send item photo: an advisory size class from Gemini, shown beside the driver's own measurement. Not stored. */
+export function registerItemAssessRoutes(app: FastifyInstance, db: Database, assessor: ItemPhotoAssessor, authenticate: Authenticate) {
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  app.get('/api/v1/driver/item-check/assessor', async (request) => {
+    await authenticate(request);
+    return envelope(request, { enabled: assessor.enabled });
+  });
+  app.post('/api/v1/driver/item-check/assess', { bodyLimit: 1_200_000, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (request) => {
+    const principal = await authenticate(request);
+    await requireOwnDriver(db, principal, 'orders.progress.own');
+    const { photo } = z.object({ photo: z.string().min(64).max(700_000) }).strict().parse(request.body);
+    if (!assessor.enabled) throw new AppError(503, 'ASSESSOR_UNAVAILABLE', 'Penilaian foto belum tersedia. Ukur barang secara manual.');
+    try {
+      return envelope(request, await assessor.assess(photo));
+    } catch (error) {
+      if (error instanceof ItemAssessorError) throw new AppError(503, 'ASSESSOR_UNAVAILABLE', 'Penilaian foto belum tersedia. Ukur barang secara manual.');
+      throw error;
+    }
   });
 }

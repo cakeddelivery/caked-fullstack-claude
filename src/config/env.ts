@@ -27,6 +27,9 @@ const envSchema = z.object({
   R2_SECRET_ACCESS_KEY: z.string().min(16).optional(),
   TRUST_PROXY: z.enum(['true', 'false']).default('false'),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
+  /** Google AI Studio key for the order parser and the Ed Send item photo check (Owner, 5 Okt 2026). */
+  GEMINI_API_KEY: z.string().min(10).optional(),
+  GEMINI_MODEL: z.string().min(3).default('gemini-1.5-flash'),
   AI_PARSER_MODEL: z.string().min(3).default('claude-haiku-4-5-20251001'),
   /** Only required when ANTHROPIC_API_KEY is an organization-level key not scoped to one workspace (Anthropic then
    * rejects every request with "not scoped to a workspace" unless this header is supplied). */
@@ -86,6 +89,8 @@ export interface Config {
   storageDir?: string;
   /** Enables the AI order parser when set. Without it the feature reports itself as inactive. */
   aiApiKey?: string;
+  geminiApiKey?: string;
+  geminiModel?: string;
   /** See ANTHROPIC_WORKSPACE_ID above. */
   aiWorkspaceId?: string;
   /** Set all four to store media in Cloudflare R2 (or any S3-compatible bucket) instead of the local folder. */
@@ -159,6 +164,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
     trustProxy: value.TRUST_PROXY === 'true',
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
+    ...(value.GEMINI_API_KEY ? { geminiApiKey: value.GEMINI_API_KEY } : {}),
+    geminiModel: value.GEMINI_MODEL,
     ...(value.ANTHROPIC_WORKSPACE_ID ? { aiWorkspaceId: value.ANTHROPIC_WORKSPACE_ID } : {}),
     aiParserModel: value.AI_PARSER_MODEL,
     map: { styleUrl: value.MAP_STYLE_URL, attribution: value.MAP_ATTRIBUTION },

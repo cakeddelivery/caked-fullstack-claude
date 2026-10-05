@@ -11,6 +11,9 @@ import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } fro
 import { readPosition, type Position } from './attendance-dialog.js';
 import { chatBubble, type ChatMessage } from './chat-ui.js';
 import { extraPlaceRows, itemCheckCard, pickupWord, type ExtraPlace, type ItemCheckView } from './order-extras.js';
+import { openPickupDialog, type PickupDetails } from './pickup-dialog.js';
+import { type SizeTier } from './item-check-dialog.js';
+import { addressSuggestions } from '../ui/address-suggest.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 
@@ -74,11 +77,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   /** Progress path for this order, used both to submit and to look this order up in the offline queue. */
   const progressPath = (order: Detail) => 'driver/orders/' + order.id + '/progress';
 
-  async function submitProgress(order: Detail, next: string, photo = ''): Promise<void> {
+  async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails): Promise<void> {
     const position = await tryPosition();
     const body = {
       progress_type: next, expected_version: order.state_version,
       ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
+      ...(details ? { pickup_details: details } : {}),
     };
     if (!navigator.onLine) {
       enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family));
@@ -102,7 +106,33 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   /** Only PICKED_UP (non-RIDE) and COMPLETED show a dialog, and it now holds nothing but the evidence photo — no notes field, per Owner request. */
+  /** Pesanan diambil opens the nota popup: parkir, jumlah order, pembelian per outlet, and the Ed Send check (Owner, 5 Okt 2026). */
+  async function openPickupFlow(order: Detail): Promise<void> {
+    const tiers = await get<{ item_size_tiers: SizeTier[] }>('driver/order-form').then(({ data }) => data.item_size_tiers).catch(() => [] as SizeTier[]);
+    openPickupDialog({ order, tiers, onConfirm: (details, photo) => submitProgress(order, 'PICKED_UP', photo, details) });
+  }
+
+  /** Tambah outlet or shop on an order that is still open. Its purchase is entered when the order is picked up. */
+  function openAddPlace(order: Detail): void {
+    const word = pickupWord(order.service_code, order.service_family);
+    const name = field({ name: 'outlet_name', label: word + ' (nama)', maxlength: 160, capitalize: true });
+    const address = addressSuggestions(field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, capitalize: true }));
+    const region = field({ name: 'region_name', label: 'Region', maxlength: 120, hint: 'Opsional.' });
+    const save = button('Tambah ' + word.toLowerCase(), { variant: 'primary', icon: 'plus', full: true });
+    const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [name.root, address.root, region.root], footer: save });
+    save.addEventListener('click', () => {
+      if (!address.value().trim()) { address.setError('Isi alamat ' + word.toLowerCase() + ' ini.'); return; }
+      void withBusy(save, async () => {
+        await post('driver/orders/' + order.id + '/pickups', { ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}) }, { idempotent: true });
+        dialog.close();
+        toast(word + ' ditambahkan. Tagihan ikut diperbarui.', 'success');
+        await load();
+      });
+    });
+  }
+
   function openProgress(order: Detail, next: string): void {
+    if (next === 'PICKED_UP') { void openPickupFlow(order); return; }
     const photoLabel = next === 'COMPLETED' ? 'Foto serah terima (opsional)' : pickupPhotoLabel(order.service_family);
     // Nota and serah terima photos are taken live with the camera only (Owner decision, 4 Okt 2026): no gallery file.
     const evidence = cameraField({ label: photoLabel, hint: 'Ambil foto langsung dari kamera. Foto dari galeri tidak diterima.' });
@@ -293,6 +323,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      order.service_family === 'MARKETPLACE' && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
+        ? h('div', { class: 'ce-actions-row' }, button('Tambah ' + pickupWord(order.service_code, order.service_family).toLowerCase(), { icon: 'plus', onClick: () => openAddPlace(order) }))
+        : null,
       // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026). Both come from the same invoice lines.
       order.lines.some((line) => line.kind === 'PRODUCT') ? card('Pembelian', keyValues(order.lines.filter((line) => line.kind === 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const))) : null,
       card('Rincian Charge dan Biaya Tambahan', keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : [])])),
