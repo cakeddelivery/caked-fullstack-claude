@@ -1,0 +1,97 @@
+import { button, type Field } from './components.js';
+import { h } from './dom.js';
+import { icon } from './icons.js';
+import { loadLibrary } from './live-map.js';
+
+export type LatLng = { latitude: number; longitude: number };
+export type LocationPickerField = Field & { input: HTMLInputElement; value: () => string; current: () => LatLng | null };
+
+// Lamongan is the default view when the phone gives no location (Owner, 5 Okt 2026: the pin starts at the phone's location).
+const FALLBACK_CENTER: LatLng = { latitude: -7.1194, longitude: 112.4094 };
+
+type PickerMap = {
+  on(event: string, handler: () => void): void;
+  getCenter(): { lat: number; lng: number };
+  jumpTo(options: { center: [number, number]; zoom?: number }): void;
+  remove(): void;
+};
+
+/**
+ * Pin on a map: the map moves under a fixed centre pin, and the centre is the outlet's location. It starts at the phone's
+ * current location, with a button to jump back to it. Without a map (no WebGL, or the library fails) it falls back to
+ * two number boxes, so registration never stops on the map.
+ */
+export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null }): LocationPickerField {
+  let current: LatLng | null = null;
+  let map: PickerMap | null = null;
+  const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik lokasi belum dipilih.');
+  const errorNode = h('small', { class: 'ce-field-error' });
+  const hidden = h('input', { type: 'hidden', name: 'pin' }) as HTMLInputElement;
+
+  const setCurrent = (point: LatLng | null): void => {
+    current = point;
+    hidden.value = point ? point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6) : '';
+    status.textContent = point ? 'Titik: ' + point.latitude.toFixed(6) + ', ' + point.longitude.toFixed(6) : 'Titik lokasi belum dipilih.';
+  };
+
+  const mapHost = h('div', { class: 'ce-location-map' });
+  const centerPin = h('span', { class: 'ce-location-center', 'aria-hidden': 'true' }, icon('pin', { size: 32 }));
+  const numbers = h('div', { class: 'ce-location-numbers', hidden: true });
+  const latBox = h('input', { type: 'number', step: 'any', inputmode: 'decimal', 'aria-label': 'Lintang' }) as HTMLInputElement;
+  const lngBox = h('input', { type: 'number', step: 'any', inputmode: 'decimal', 'aria-label': 'Bujur' }) as HTMLInputElement;
+  const applyNumbers = (): void => {
+    if (latBox.value && lngBox.value) setCurrent({ latitude: Number(latBox.value), longitude: Number(lngBox.value) });
+  };
+  latBox.addEventListener('change', applyNumbers);
+  lngBox.addEventListener('change', applyNumbers);
+  numbers.append(h('label', null, 'Lintang', latBox), h('label', null, 'Bujur', lngBox));
+
+  const moveTo = (point: LatLng): void => {
+    if (map) map.jumpTo({ center: [point.longitude, point.latitude], zoom: 16 });
+    setCurrent(point);
+    latBox.value = String(point.latitude); lngBox.value = String(point.longitude);
+  };
+
+  const useMyLocation = (): void => {
+    if (!navigator.geolocation) { status.textContent = 'Lokasi tidak tersedia di perangkat ini. Isi koordinat secara manual.'; numbers.hidden = false; return; }
+    status.textContent = 'Mencari lokasi Anda…';
+    navigator.geolocation.getCurrentPosition(
+      (position) => moveTo({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+      () => { status.textContent = 'Lokasi belum diizinkan. Geser peta ke posisi outlet, atau isi koordinat.'; },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 },
+    );
+  };
+  const locateButton = button('Pakai lokasi saya', { variant: 'secondary', icon: 'pin', full: true, onClick: () => useMyLocation() });
+
+  // Start at the phone's location; without permission the map still opens at the fallback centre.
+  const start = async (): Promise<void> => {
+    try {
+      if (!options.styleUrl) throw new Error('no style');
+      const library = await loadLibrary();
+      const center = FALLBACK_CENTER;
+      const created = new library.Map({ container: mapHost, style: options.styleUrl, center: [center.longitude, center.latitude], zoom: 14, attributionControl: { compact: true, customAttribution: options.attribution ?? undefined } }) as unknown as PickerMap;
+      map = created;
+      created.on('moveend', () => { const point = created.getCenter(); setCurrent({ latitude: point.lat, longitude: point.lng }); latBox.value = String(point.lat); lngBox.value = String(point.lng); });
+      useMyLocation();
+    } catch {
+      numbers.hidden = false;
+      status.textContent = 'Peta belum tersedia. Isi koordinat outlet, atau pakai lokasi saya.';
+    }
+  };
+
+  const root = h('div', { class: 'ce-field ce-location-field' },
+    h('label', null, options.label),
+    h('div', { class: 'ce-location-box' }, mapHost, centerPin),
+    numbers,
+    locateButton,
+    status, hidden, errorNode,
+    h('small', { class: 'ce-hint' }, options.hint));
+  void start();
+
+  return {
+    root, input: hidden, name: 'pin',
+    value: () => hidden.value,
+    current: () => current,
+    setError(message) { errorNode.textContent = message ?? ''; },
+  } as LocationPickerField;
+}

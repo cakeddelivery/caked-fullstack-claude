@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { merchants, roles, userRoles, users } from '../src/db/schema.js';
+import { merchantCategories, merchants, roles, userRoles, users } from '../src/db/schema.js';
 import { authHeader, createActor, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniqueNik, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -24,13 +24,15 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
   };
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId: string;
+  let categoryId = '';
   let ops: { userId: string; token: string };
   let ip = 0;
 
   const tag = () => randomUUID().slice(0, 8);
   const merchantBody = (overrides: Record<string, unknown> = {}) => ({
     owner_name: 'Ibu Sari', whatsapp_number: uniquePhone(), email: 'sari-' + randomUUID() + '@example.com', outlet_name: 'Warung Sari ' + tag(), merchant_type: 'FOOD',
-    address_text: 'Jl. Pahlawan No. 5, Lamongan', region_name: 'Lamongan Kota', consent: true, ...overrides,
+    address_text: 'Jl. Pahlawan No. 5, Lamongan', region_name: 'Lamongan Kota', consent: true,
+    category_id: categoryId, logo: tinyJpeg(41), front_photo: tinyJpeg(42), ...overrides,
   });
   const submitMerchant = (body: unknown, headers: Record<string, string> = idem()) =>
     app.inject({ method: 'POST', url: '/api/v1/public/merchant-applications', remoteAddress: '10.40.30.' + (++ip), headers: { 'content-type': 'application/json', ...headers }, payload: JSON.stringify(body) });
@@ -44,6 +46,8 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
 
   beforeAll(async () => {
     ({ areaId } = await prepareDatabase(resources.db));
+    const [category] = await resources.db.select({ id: merchantCategories.id }).from(merchantCategories).where(eq(merchantCategories.merchantType, 'FOOD')).limit(1);
+    categoryId = category!.id;
     app = await buildApp({ ...testConfig(databaseUrl!, storageDir, 3096), google }, { googleFetcher: fetcher });
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops pendaftaran merchant');
   });

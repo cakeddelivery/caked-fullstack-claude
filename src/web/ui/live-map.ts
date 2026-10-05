@@ -16,7 +16,7 @@ type MapLike = {
   on(event: string, handler: () => void): void; addSource(id: string, source: unknown): void; addLayer(layer: unknown): void; getSource(id: string): { setData(data: unknown): void } | undefined;
   fitBounds(bounds: [LngLat, LngLat], options: unknown): void; easeTo(options: unknown): void; resize(): void; remove(): void; addControl(control: unknown, position?: string): void;
 };
-type Library = {
+export type Library = {
   Map: new (options: unknown) => MapLike; Marker: new (options: unknown) => Marker; Popup: new (options: unknown) => { setDOMContent(node: Node): unknown };
   NavigationControl: new (options?: unknown) => unknown; ScaleControl: new (options?: unknown) => unknown;
 };
@@ -24,7 +24,7 @@ type Library = {
 const BASE = '/vendor/maplibre/';
 let loading: Promise<Library> | null = null;
 
-function loadLibrary(): Promise<Library> {
+export function loadLibrary(): Promise<Library> {
   loading ??= (async () => {
     if (!document.querySelector('link[data-maplibre]')) {
       const link = document.createElement('link');

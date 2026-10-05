@@ -265,7 +265,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerNotificationRoutes(app, resources.db, authenticate);
   registerAnnouncementRoutes(app, resources.db, storage, authenticate);
   registerMerchantRoutes(app, resources.db, storage, authenticate);
-  registerMerchantApplicationRoutes(app, resources.db, authenticate);
+  registerMerchantApplicationRoutes(app, resources.db, authenticate, storage);
+  // Map style for the public registration pin (no login needed; the style itself is public).
+  app.get('/api/v1/public/map-config', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request) => ({ data: config.map ? { style_url: config.map.styleUrl, attribution: config.map.attribution } : null, meta: { request_id: request.id } }));
   registerMarketplaceRoutes(app, resources.db);
   // Without an Anthropic key, paste-WhatsApp still works via plain keyword/regex extraction instead of being fully disabled.
   // AI extraction is better when it works, but must never be the only way to fill the form: any failure (bad key,

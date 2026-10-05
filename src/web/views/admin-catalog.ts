@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { merchantCategoriesTab } from './admin-merchant-categories.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
 import { badge, button, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
@@ -227,5 +228,6 @@ export function catalogSections(app: AppContext): HubSection[] {
     { id: 'products', label: 'Produk', group, icon: 'package', render: (panel) => { productsTab(panel, canWrite); } },
     { id: 'merchant-applications', label: 'Pendaftaran Merchant', group, icon: 'shield', render: (panel) => { merchantApplicationsTab(panel, canWrite); } },
     { id: 'merchant-branches', label: 'Cabang Merchant', group, icon: 'pin', render: (panel) => { merchantBranchesTab(panel, canWrite); } },
+    { id: 'merchant-categories', label: 'Kategori merchant', group, icon: 'sliders', render: (panel) => { merchantCategoriesTab(panel, canWrite); } },
   ];
 }

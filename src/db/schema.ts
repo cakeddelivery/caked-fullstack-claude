@@ -1015,6 +1015,20 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
 // owner account per merchant (no staff yet) — `merchant_staff` is created now so inviting staff later is an
 // additive row, not a schema migration, but nothing writes to it until that feature ships.
 
+/** Kategori usaha Merchant per jenis (FOOD atau SHOP), dikelola Owner di master data (Owner, 5 Okt 2026). */
+export const merchantCategories = pgTable('merchant_categories', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  merchantType: text('merchant_type').notNull(),
+  name: text('name').notNull(),
+  status: text('status').notNull().default('ACTIVE'),
+  sortOrder: integer('sort_order').notNull().default(0),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('merchant_categories_type_name_unique').on(t.merchantType, t.name).where(sql`${t.deletedAt} is null`),
+  check('merchant_categories_type_valid', sql`${t.merchantType} in ('FOOD', 'SHOP')`),
+  check('merchant_categories_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
 export const merchants = pgTable('merchants', {
   id: uuid('id').primaryKey().defaultRandom(),
   ownerId: uuid('owner_id').notNull().references(() => users.id).unique(),
@@ -1023,6 +1037,11 @@ export const merchants = pgTable('merchants', {
   slug: text('slug').notNull(),
   merchantType: text('merchant_type').notNull(),
   logoAssetId: uuid('logo_asset_id').references(() => fileAssets.id),
+  // Foto depan outlet: shown as the store's cover on the Marketplace and helps the Driver find the place (Owner, 5 Okt 2026).
+  frontPhotoAssetId: uuid('front_photo_asset_id').references(() => fileAssets.id),
+  categoryId: uuid('category_id').references(() => merchantCategories.id),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }),
   contactReference: text('contact_reference'),
   status: text('status').notNull().default('ACTIVE'),
   verificationStatus: text('verification_status').notNull().default('PENDING'),
@@ -1270,6 +1289,11 @@ export const merchantApplications = pgTable('merchant_applications', {
   merchantType: text('merchant_type').notNull(),
   addressText: text('address_text').notNull(),
   regionName: text('region_name').notNull(),
+  categoryId: uuid('category_id').references(() => merchantCategories.id),
+  logoAssetId: uuid('logo_asset_id').references(() => fileAssets.id),
+  frontPhotoAssetId: uuid('front_photo_asset_id').references(() => fileAssets.id),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }),
   contactReference: text('contact_reference'),
   consentAcceptedAt: time('consent_accepted_at').notNull(),
   submittedAt: time('submitted_at').notNull().defaultNow(),

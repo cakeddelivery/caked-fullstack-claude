@@ -1,9 +1,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, drivers, merchantApplications, merchants, roles, userRoles, users } from '../../db/schema.js';
+import { areas, driverApplications, drivers, fileAssets, merchantApplications, merchantCategories, merchants, roles, userRoles, users } from '../../db/schema.js';
+import type { FileStorage } from '../../adapters/storage.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
@@ -27,8 +29,14 @@ export const merchantApplicationSchema = z.object({
   address_text: text(500, 5),
   region_name: text(120, 2),
   contact_reference: text(160).optional(),
+  // Owner decision, 5 Okt 2026: the logo and the front photo are required; the pin is set on a map.
+  category_id: z.string().uuid(),
+  logo: z.string().min(64).max(700_000),
+  front_photo: z.string().min(64).max(700_000),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
   consent: z.literal(true),
-}).strict();
+}).strict().refine((value) => (value.latitude === undefined) === (value.longitude === undefined), { message: 'Lintang dan bujur dikirim bersamaan.', path: ['latitude'] });
 const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING'), limit: z.coerce.number().int().min(1).max(100).default(50) }).strict();
 const approveSchema = z.object({ area_id: z.string().uuid(), note: text(500).optional() }).strict();
 const rejectSchema = z.object({ note: text(500, 3) }).strict();
@@ -62,9 +70,18 @@ const lockKeys = (tx: Transaction, keys: string[]) => Promise.all([...keys].sort
 const shape = (row: typeof merchantApplications.$inferSelect) => ({
   id: row.id, status: row.status, owner_name: row.ownerName, whatsapp_number: row.whatsappNumber, email: row.email, outlet_name: row.outletName, merchant_type: row.merchantType,
   address_text: row.addressText, region_name: row.regionName, contact_reference: row.contactReference, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, merchant_id: row.merchantId,
+  category_id: row.categoryId, logo_asset_id: row.logoAssetId, front_photo_asset_id: row.frontPhotoAssetId, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude),
 });
 
-export function createMerchantApplicationService(db: Database) {
+/** Stores a public merchant photo (logo or front) as a PUBLIC asset, so the Marketplace can show it without a login. */
+async function storePublicPhoto(tx: Transaction, storage: FileStorage, image: string, label: string, ownerType: string, uploadedBy: string | null): Promise<string> {
+  const decoded = decodeImageDataUrl(image, label);
+  const stored = await storage.put(decoded.bytes, decoded.extension, 'merchants');
+  const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType, ownerId: null, uploadedBy, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
+  return asset!.id;
+}
+
+export function createMerchantApplicationService(db: Database, storage: FileStorage) {
   return {
     async submit(input: z.infer<typeof merchantApplicationSchema>, requestId: string) {
       const outletNormalized = normalizeName(input.outlet_name);
@@ -73,9 +90,15 @@ export function createMerchantApplicationService(db: Database) {
         const conflict = await findConflict(tx, { whatsapp: input.whatsapp_number, email: input.email, outletNormalized });
         if (conflict === 'IDENTITY') throw IDENTITY_TAKEN();
         if (conflict === 'OUTLET') throw OUTLET_TAKEN();
+        const [category] = await tx.select({ id: merchantCategories.id }).from(merchantCategories).where(and(eq(merchantCategories.id, input.category_id), eq(merchantCategories.merchantType, input.merchant_type), eq(merchantCategories.status, 'ACTIVE'), isNull(merchantCategories.deletedAt)));
+        if (!category) throw new AppError(422, 'CATEGORY_INVALID', 'Kategori tidak tersedia untuk jenis usaha ini. Pilih kategori lain.');
+        const logoAssetId = await storePublicPhoto(tx, storage, input.logo, 'logo', 'MERCHANT_APPLICATION', null);
+        const frontPhotoAssetId = await storePublicPhoto(tx, storage, input.front_photo, 'front_photo', 'MERCHANT_APPLICATION', null);
         const [created] = await tx.insert(merchantApplications).values({
           ownerName: input.owner_name, whatsappNumber: input.whatsapp_number, email: input.email, outletName: input.outlet_name, outletNameNormalized: outletNormalized,
           merchantType: input.merchant_type, addressText: input.address_text, regionName: input.region_name, contactReference: input.contact_reference ?? null, consentAcceptedAt: new Date(),
+          categoryId: category.id, logoAssetId, frontPhotoAssetId,
+          latitude: input.latitude === undefined ? null : String(input.latitude), longitude: input.longitude === undefined ? null : String(input.longitude),
         }).returning({ id: merchantApplications.id, status: merchantApplications.status, submittedAt: merchantApplications.submittedAt });
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'merchant_application.submitted', entityType: 'merchant_application', entityId: created!.id, after: { outlet_name: input.outlet_name, merchant_type: input.merchant_type } });
         return { id: created!.id, status: created!.status, submitted_at: created!.submittedAt };
@@ -108,6 +131,8 @@ export function createMerchantApplicationService(db: Database) {
         if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Peran MERCHANT belum tersedia. Jalankan seed RBAC.');
         await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'SELF', scopeId: merchant.id, assignedBy: actor.user.id, reason: 'Pendaftaran merchant disetujui', effectiveFrom: now });
         await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
+        // The photos, pin, and category travel with the outlet; the application keeps its own copy as the record.
+        await tx.update(merchants).set({ categoryId: application.categoryId, logoAssetId: application.logoAssetId, frontPhotoAssetId: application.frontPhotoAssetId, latitude: application.latitude, longitude: application.longitude, updatedAt: now }).where(eq(merchants.id, merchant.id));
         await tx.update(merchantApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, merchantId: merchant.id }).where(eq(merchantApplications.id, application.id));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant_application.approved', entityType: 'merchant_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', merchant_id: merchant.id } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: 'MERCHANT', scope: 'SELF', scope_id: merchant.id } });
@@ -129,8 +154,8 @@ export function createMerchantApplicationService(db: Database) {
   };
 }
 
-export function registerMerchantApplicationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate): void {
-  const service = createMerchantApplicationService(db);
+export function registerMerchantApplicationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate, storage: FileStorage): void {
+  const service = createMerchantApplicationService(db, storage);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const idParam = (params: unknown) => z.object({ application_id: z.string().uuid() }).parse(params).application_id;
   const key = (request: FastifyRequest): string | undefined => { const value = request.headers['idempotency-key']; return typeof value === 'string' ? value : undefined; };
@@ -145,6 +170,62 @@ export function registerMerchantApplicationRoutes(app: FastifyInstance, db: Data
       status: 201, body: envelope(request, await service.submit(input, request.id)),
     }));
     return send(reply, request, result);
+  });
+  // Kategori usaha for the registration form (active ones only) and the master data screen (Owner, 5 Okt 2026).
+  app.get('/api/v1/public/merchant-categories', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (request) => {
+    const { merchant_type } = z.object({ merchant_type: z.enum(['FOOD', 'SHOP']) }).parse(request.query);
+    const rows = await db.select({ id: merchantCategories.id, name: merchantCategories.name }).from(merchantCategories)
+      .where(and(eq(merchantCategories.merchantType, merchant_type), eq(merchantCategories.status, 'ACTIVE'), isNull(merchantCategories.deletedAt)))
+      .orderBy(asc(merchantCategories.sortOrder), asc(merchantCategories.name));
+    return envelope(request, rows);
+  });
+  // Logo or front photo of an ACTIVE merchant, only when the asset is PUBLIC. No other photo of the merchant is reachable here.
+  app.get('/api/v1/public/merchants/:merchant_id/photos/:kind', { config: { rateLimit: { max: 240, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const { merchant_id, kind } = z.object({ merchant_id: z.string().uuid(), kind: z.enum(['logo', 'front']) }).parse(request.params);
+    const [row] = await db.select({ logo: merchants.logoAssetId, front: merchants.frontPhotoAssetId }).from(merchants).where(and(eq(merchants.id, merchant_id), eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt)));
+    const assetId = kind === 'logo' ? row?.logo : row?.front;
+    if (!assetId) throw new AppError(404, 'NOT_FOUND', 'Foto belum tersedia.');
+    const [asset] = await db.select().from(fileAssets).where(and(eq(fileAssets.id, assetId), eq(fileAssets.visibility, 'PUBLIC'), isNull(fileAssets.deletedAt)));
+    if (!asset) throw new AppError(404, 'NOT_FOUND', 'Foto belum tersedia.');
+    const bytes = await storage.read(asset.objectKey);
+    return reply.header('cache-control', 'public, max-age=3600').header('x-content-type-options', 'nosniff').type(asset.mimeType).send(bytes);
+  });
+  app.get('/api/v1/admin/merchant-categories', async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+    const rows = await db.select().from(merchantCategories).where(isNull(merchantCategories.deletedAt)).orderBy(asc(merchantCategories.merchantType), asc(merchantCategories.sortOrder), asc(merchantCategories.name));
+    return envelope(request, rows.map((row) => ({ id: row.id, merchant_type: row.merchantType, name: row.name, status: row.status, sort_order: row.sortOrder })));
+  });
+  const categoryWrite = z.object({ merchant_type: z.enum(['FOOD', 'SHOP']).optional(), name: text(80, 2).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), sort_order: z.number().int().min(0).max(999).optional() }).strict();
+  app.post('/api/v1/admin/merchant-categories', async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+    const input = z.object({ merchant_type: z.enum(['FOOD', 'SHOP']), name: text(80, 2), sort_order: z.number().int().min(0).max(999).default(0) }).strict().parse(request.body);
+    const [taken] = await db.select({ id: merchantCategories.id }).from(merchantCategories).where(and(eq(merchantCategories.merchantType, input.merchant_type), eq(merchantCategories.name, input.name), isNull(merchantCategories.deletedAt)));
+    if (taken) throw new AppError(409, 'CATEGORY_TAKEN', 'Kategori dengan nama ini sudah ada untuk jenis usaha itu.');
+    const [row] = await db.insert(merchantCategories).values({ merchantType: input.merchant_type, name: input.name, sortOrder: input.sort_order }).returning({ id: merchantCategories.id });
+    return envelope(request, { id: row!.id });
+  });
+  app.patch('/api/v1/admin/merchant-categories/:category_id', async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+    const { category_id } = z.object({ category_id: z.string().uuid() }).parse(request.params);
+    const input = categoryWrite.refine((value) => Object.keys(value).length > 0, 'Tidak ada perubahan.').parse(request.body);
+    const [current] = await db.select().from(merchantCategories).where(and(eq(merchantCategories.id, category_id), isNull(merchantCategories.deletedAt)));
+    if (!current) throw new AppError(404, 'NOT_FOUND', 'Kategori tidak ditemukan.');
+    await db.update(merchantCategories).set({
+      ...(input.merchant_type !== undefined ? { merchantType: input.merchant_type } : {}), ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}), ...(input.sort_order !== undefined ? { sortOrder: input.sort_order } : {}), updatedAt: new Date(),
+    }).where(eq(merchantCategories.id, category_id));
+    return envelope(request, { id: category_id });
+  });
+  app.delete('/api/v1/admin/merchant-categories/:category_id', async (request) => {
+    const principal = await authenticate(request);
+    await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+    const { category_id } = z.object({ category_id: z.string().uuid() }).parse(request.params);
+    // Soft delete: outlets already in this category keep their history; the category just stops being offered.
+    await db.update(merchantCategories).set({ deletedAt: new Date(), updatedAt: new Date() }).where(and(eq(merchantCategories.id, category_id), isNull(merchantCategories.deletedAt)));
+    return envelope(request, { id: category_id, deleted: true });
   });
   app.get('/api/v1/admin/merchant-applications', async (request) => envelope(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
   app.post('/api/v1/admin/merchant-applications/:application_id/approve', async (request, reply) => {
