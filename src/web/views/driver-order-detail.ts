@@ -30,6 +30,7 @@ type Detail = {
   purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
+const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car' };
 type Message = ChatMessage;
 
 /** PICKED_UP and COMPLETED are the only steps that ever show a dialog (they collect an evidence photo); everything else auto-advances on tap. RIDE orders have nothing to photograph at pickup, so PICKED_UP auto-advances for them too. */
@@ -239,7 +240,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
   /** Driver switches cash to transfer (or back) with its proof. Finance still verifies the transfer (Owner, 4 Okt 2026). */
   function openPaymentDialog(order: Detail): void {
-    const method = field({ name: 'payment_method', label: 'Metode pembayaran', options: [{ value: 'CASH_COD', label: 'Tunai saat diantar' }, { value: 'BANK_TRANSFER', label: 'Transfer' }] });
+    const method = field({ name: 'payment_method', label: 'Metode pembayaran', buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai saat diantar' }, { value: 'BANK_TRANSFER', label: 'Transfer' }] });
     method.input.value = order.payment_method === 'BANK_TRANSFER' ? 'BANK_TRANSFER' : 'CASH_COD';
     const proof = cameraField({ label: 'Bukti transfer', hint: 'Foto bukti transfer pelanggan. Ambil dari kamera atau pilih dari galeri.', allowGallery: true });
     const syncProof = (): void => { proof.root.hidden = method.value() !== 'BANK_TRANSFER'; if (proof.root.hidden) proof.stop(); };
@@ -439,17 +440,17 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
-      h('h1', { class: 'ce-page-title' }, order.order_code),
+      h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), h('span', { class: 'ce-hint' }, SERVICE_LABEL[order.service_code ?? ''] ?? order.service_code ?? '')),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya pembatalan', rupiah(order.cancellation_fee)]])) : null,
       card('Progress', [stepper(order), order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, 'Outlet diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null]),
       card('Pelanggan', [
-        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp]]),
+        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')]]),
         h('div', { class: 'ce-actions ce-actions-row' },
           chatButton(order),
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
-      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
       order.service_family === 'MARKETPLACE' && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
         ? h('div', { class: 'ce-actions-row' }, button('Tambah ' + pickupWord(order.service_code, order.service_family).toLowerCase(), { icon: 'plus', onClick: () => void openAddPlace(order) }))
         : null,
