@@ -95,7 +95,8 @@ export function createParserService(db: Database, parser: OrderParser) {
 
       return {
         service_code: service?.code ?? null, customer_name: raw.customer_name ?? known?.name ?? null, customer_whatsapp: whatsapp, customer_known: Boolean(known),
-        pickup: { outlet_id: outlet?.id ?? null, outlet_name: outlet?.name ?? null, address: raw.pickup_address ?? outlet?.address ?? null },
+        // The name written in the chat is the outlet name even when it is not in master data; the address stays separate (Owner, 6 Okt 2026).
+        pickup: { outlet_id: outlet?.id ?? null, outlet_name: raw.pickup_outlet_name?.trim() || outlet?.name || null, address: raw.pickup_address ?? outlet?.address ?? null },
         destination: { address: raw.destination_address ?? null, region_name: regionName },
         items, item_description: raw.item_description ?? null, payment_method: raw.payment_method ?? null, notes: raw.notes ?? null, confidence, warnings,
       };

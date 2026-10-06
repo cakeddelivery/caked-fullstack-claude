@@ -21,7 +21,7 @@ type FormData = {
 type Outlet = { id: string; name: string; address: string; region_name: string | null };
 type Extras = { outlets: Outlet[]; parser: boolean };
 type Parsed = {
-  service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; customer_known: boolean; pickup: { outlet_id: string | null; address: string | null };
+  service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; customer_known: boolean; pickup: { outlet_id: string | null; outlet_name?: string | null; address: string | null };
   destination: { address: string | null; region_name: string | null }; items: { product_id: string; quantity: number }[]; item_description: string | null; payment_method: string | null; notes: string | null; confidence: number | null; warnings: string[];
 };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal?: number; total_amount: number; lines: { code: string; label: string; amount: number }[]; commission_percent: number; commission_amount: number };
@@ -439,6 +439,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         if (data.service_code) { f.service_code.input.value = data.service_code; syncFamily(); }
         if (data.customer_name) f.customer_name.input.value = capitalizeWords(data.customer_name);
         if (data.customer_whatsapp) { customerPhone.input.value = localPhone(data.customer_whatsapp); customerPhone.input.dispatchEvent(new Event('input', { bubbles: true })); }
+        // Nama tempat beli goes to Nama Toko/Resto, the street address to Alamat Outlet (Owner, 6 Okt 2026).
+        if (data.pickup.outlet_name) { stops[0]!.outlet.input.value = capitalizeWords(data.pickup.outlet_name); stops[0]!.resolvedOutletId = data.pickup.outlet_id; }
         if (data.pickup.address) stops[0]!.address.input.value = capitalizeWords(data.pickup.address);
         if (data.destination.address) f.destination_address.input.value = capitalizeWords(data.destination.address);
         if (data.destination.region_name) f.destination_region.input.value = data.destination.region_name;

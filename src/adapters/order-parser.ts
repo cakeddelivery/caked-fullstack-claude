@@ -14,6 +14,7 @@ export const rawParseSchema = z.object({
   customer_name: z.string().max(120).nullable().optional(),
   customer_whatsapp: z.string().max(40).nullable().optional(),
   pickup_outlet_id: z.string().max(60).nullable().optional(),
+  pickup_outlet_name: z.string().max(160).nullable().optional(),
   pickup_address: z.string().max(500).nullable().optional(),
   destination_address: z.string().max(500).nullable().optional(),
   destination_region: z.string().max(120).nullable().optional(),
@@ -73,6 +74,7 @@ const TOOL = {
       customer_name: { type: ['string', 'null'] },
       customer_whatsapp: { type: ['string', 'null'], description: 'Phone number of the customer as written.' },
       pickup_outlet_id: { type: ['string', 'null'], description: 'id of a provided outlet only when the chat clearly names it, otherwise null.' },
+      pickup_outlet_name: { type: ['string', 'null'], description: 'The name of the shop or restaurant to buy from or pick up at (e.g. "Restu Bundo"), exactly as written. Never put it in pickup_address. Null when none is named.' },
       pickup_address: { type: ['string', 'null'] },
       destination_address: { type: ['string', 'null'] },
       destination_region: { type: ['string', 'null'], description: 'Exactly one of the provided region names, or null.' },
@@ -138,7 +140,7 @@ export function createGeminiParser(options: { apiKey: string; model: string; fet
         'Destination region must be exactly one of: ' + (context.regions.length ? context.regions.join(' | ') : '(none)') + '.',
         'Outlets (id, name, address): ' + JSON.stringify(context.outlets),
         'Products (id, name, price): ' + JSON.stringify(context.products),
-        'Return null instead of guessing. Answer only with one JSON object with these keys: service_code, customer_name, customer_whatsapp, pickup_outlet_id, pickup_address, destination_address, destination_region, items (array of {product_id, quantity}), item_description, payment_method (CASH_COD, BANK_TRANSFER or null), notes, confidence (0 to 1).',
+        'Return null instead of guessing. Answer only with one JSON object with these keys: service_code, customer_name, customer_whatsapp, pickup_outlet_id, pickup_outlet_name, pickup_address, destination_address, destination_region, items (array of {product_id, quantity}), item_description, payment_method (CASH_COD, BANK_TRANSFER or null), notes, confidence (0 to 1).',
       ].join('\n');
       let response: Response;
       try {

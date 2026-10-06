@@ -198,6 +198,12 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     expect(bad.warnings).toHaveLength(3);
   });
 
+  it('puts the shop name in the outlet name and never in the pickup address (Owner, 6 Okt 2026)', async () => {
+    next = async () => ({ service_code: 'ED_FOOD', customer_name: 'Anggit', customer_whatsapp: uniquePhone().replace('+62', '0'), pickup_outlet_name: 'Restu Bundo', pickup_address: null, destination_address: 'SDN 4 Made', items: [], confidence: 0.9 });
+    const data = (await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'Alamat dan Nama tempat pembelian : restu bundo - rendang daging(4)' })).json().data;
+    expect(data.pickup).toMatchObject({ outlet_name: 'Restu Bundo', address: null });
+  });
+
   it('logs outcomes without storing the chat and maps provider failures to clear errors', async () => {
     next = async () => { throw new OrderParserError('TIMEOUT', 'lambat'); };
     const timeout = await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'ini chat rahasia pelanggan 08123456789' });
