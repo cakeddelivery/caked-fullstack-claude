@@ -26,7 +26,7 @@ import { postEntry } from '../finance/ledger.js';
 import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
-import { computeQuote, type QuoteInput } from '../pricing/quote.js';
+import { computeQuote, rateInfo, type QuoteInput } from '../pricing/quote.js';
 import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 
 type Store = Database | Transaction;
@@ -39,7 +39,7 @@ export const NEXT_PROGRESS: Record<string, string | undefined> = {
 };
 
 export type PickupPlace = { outlet_name?: string | undefined; address: string; region_name?: string | undefined };
-export type PickupDetails = { order_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number }[] | undefined };
+export type PickupDetails = { order_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined };
 
 const toQuoteInput = (input: QuoteRequest, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -246,8 +246,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   type PickupChange = {
     actorId: string; order_count?: number | undefined; extra_stops?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined;
     item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined;
-    purchases?: { name: string; amount: number }[] | undefined;
+    purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined;
   };
+  /** Statuses in which the driver may still change the pickup charges: after Pesanan Diambil, before Completed. */
+  const CHARGE_EDITABLE = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'];
 
   /** Re-prices an order from its stored inputs plus what changed. Waiting is measured from Tiba di Pickup to Pesanan
    * Diambil; night and out-of-hours come from the clock; the draft invoice lines are rebuilt so the bill, the payment
@@ -280,19 +282,27 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // Purchases per outlet: a pickup submission replaces them; otherwise the stored rows stand.
     if (change.purchases) {
       await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
-      if (change.purchases.length) await tx.insert(orderItems).values(change.purchases.map((row) => ({ orderId: order.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: 1, unitPrice: row.amount, subtotal: row.amount })));
+      if (change.purchases.length) await tx.insert(orderItems).values(change.purchases.map((row) => ({ orderId: order.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: row.quantity ?? 1, unit: row.unit ?? null, unitPrice: Math.round(row.amount / (row.quantity ?? 1)), subtotal: row.amount })));
     }
     const itemRows = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
     const purchaseRows = itemRows.filter((row) => row.productType === 'PURCHASE');
     const catalogRows = itemRows.filter((row) => row.productType !== 'PURCHASE');
 
+    // Extra places are priced from the stored list (each with its own tariff, Owner 6 Okt 2026); the parking and flags the driver
+    // set earlier stay unless this change sends new ones, so a later step never resets them to zero.
+    const storedStops = (order.pickupSnapshot as { additional?: { stop_amount?: number }[] } | null)?.additional;
+    const fixedStop = context.rules.charges.EXTRA_STOP?.fixedAmount ?? 0;
+    const extraCount = Array.isArray(storedStops) ? storedStops.length : (change.extra_stops ?? base.extra_stops ?? 0);
+    const extraAmount = Array.isArray(storedStops) ? storedStops.reduce((sum, stop) => sum + (stop.stop_amount ?? fixedStop), 0) : undefined;
+    const purchaseQty = change.purchases ? change.purchases.reduce((sum, row) => sum + (row.quantity ?? 1), 0) : undefined;
     const quoteInput: QuoteInput = {
       ...(base as QuoteInput),
-      order_count: change.order_count ?? base.order_count ?? 0,
-      extra_stops: change.extra_stops ?? base.extra_stops ?? 0,
+      order_count: change.order_count ?? purchaseQty ?? base.order_count ?? 0,
+      extra_stops: extraCount,
+      extra_stop_amount: extraAmount,
       rain: change.rain ?? base.rain ?? false,
       round_trip: change.round_trip ?? base.round_trip ?? false,
-      parking_amount: change.parking_amount ?? 0,
+      parking_amount: change.parking_amount ?? base.parking_amount ?? 0,
       waiting_minutes: waitingMinutes,
       ...serviceWindow(context.hours, now),
       ...sizeInput,
@@ -812,11 +822,34 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Outlet tidak dapat ditambah setelah order selesai atau dibatalkan.', { current_status: order.status });
         const now = new Date();
         const pickup = order.pickupSnapshot as Record<string, unknown> & { additional?: unknown[] };
-        const additional = [...(pickup.additional ?? []), { outlet_id: null, outlet_name: place.outlet_name ?? null, address: place.address, region_name: place.region_name ?? null, purchase_amount: 0 }];
+        // The place's tariff and charge come from master data here, never from the client (Owner, 6 Okt 2026): LAMKOT pays the
+        // master's Tambah Tempat amount, NO LAMKOT pays that region's ongkir.
+        const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
+        const context = await loadPricingContext(tx, order.areaId, serviceCode);
+        const info = place.region_name ? rateInfo(context.rates, place.region_name, undefined) : null;
+        const noLamkot = info?.selected?.tariffType === 'NO_LAMKOT';
+        const tariffType = noLamkot ? 'NO_LAMKOT' : 'LAMKOT';
+        const stopAmount = noLamkot && info?.selected ? info.selected.amount : (context.rules.charges.EXTRA_STOP?.fixedAmount ?? 0);
+        const additional = [...(pickup.additional ?? []), { outlet_id: null, outlet_name: place.outlet_name ?? null, address: place.address, region_name: place.region_name ?? null, tariff_type: tariffType, stop_amount: stopAmount, purchase_amount: 0 }];
         const nextPickup = { ...pickup, additional };
         await tx.update(orders).set({ pickupSnapshot: nextPickup, updatedAt: now }).where(eq(orders.id, order.id));
         await settleOrderCharges(tx, { ...order, pickupSnapshot: nextPickup }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length });
         return { order_id: order.id, extra_stops: additional.length };
+      });
+    },
+
+    /** The driver edits the pickup charges after Pesanan Diambil: rain, PP, parking, jumlah, and the purchase per outlet. */
+    async updatePickupDetails(principal: Principal, orderId: string, details: PickupDetails, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if (!CHARGE_EDITABLE.includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rincian charge hanya bisa diubah setelah pesanan diambil.', { current_status: order.status });
+        const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
+        if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
+        const now = new Date();
+        if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, item_check: details.item_check, purchases: details.purchases });
+        return { order_id: order.id };
       });
     },
 
@@ -974,6 +1007,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   async function orderDetail(store: Store, order: typeof orders.$inferSelect, includeCommission: boolean) {
     const [invoice] = await store.select().from(invoices).where(eq(invoices.orderId, order.id));
     const items = invoice ? await store.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
+    const purchases = await store.select({ name: orderItems.nameSnapshot, quantity: orderItems.quantity, unit: orderItems.unit, amount: orderItems.subtotal }).from(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
     const events = await store.select({ id: orderEvents.id, event_type: orderEvents.eventType, from_status: orderEvents.fromStatus, to_status: orderEvents.toStatus, actor_type: orderEvents.actorType, occurred_at: orderEvents.occurredAt, metadata: orderEvents.metadata })
       .from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
     const [payment] = await store.select({ status: payments.status, method: payments.method, proof_file_id: payments.proofAssetId, claim_status: payments.claimStatus }).from(payments).where(eq(payments.orderId, order.id));
@@ -983,6 +1017,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [check] = await store.select().from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
     const itemCheck = check ? { photo_file_id: check.photoAssetId, size_class: check.sizeClass, length_cm: Number(check.lengthCm), width_cm: Number(check.widthCm), height_cm: Number(check.heightCm), weight_kg: Number(check.weightKg), volumetric_kg: Number(check.volumetricKg), dimension_charge: check.dimensionCharge, weight_charge: check.weightCharge, charge_amount: check.chargeAmount } : null;
     const customerLocation = order.customerSharedAt ? { latitude: Number(order.customerSharedLat), longitude: Number(order.customerSharedLng), shared_at: order.customerSharedAt } : null;
-    return { ...shaped, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    // Rain, PP and parking as last saved, so the order detail's charge card shows the right switches (Owner, 6 Okt 2026).
+    const savedInputs = ((order.pricingSnapshot as { inputs?: { rain?: boolean; round_trip?: boolean; parking_amount?: number } } | null)?.inputs) ?? {};
+    const chargeFlags = { rain: Boolean(savedInputs.rain), round_trip: Boolean(savedInputs.round_trip), parking_amount: savedInputs.parking_amount ?? 0 };
+    return { ...shaped, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

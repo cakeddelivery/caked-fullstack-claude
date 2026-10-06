@@ -69,7 +69,7 @@ type SuggestField<T> = Field & { results(): Suggestion<T>[]; setTone(tone: 'foun
  * to `onMatch` so the rest of the form fills in immediately; emptying the field calls `onCleared` so it resets again.
  * Uses a custom dropdown (not <datalist>) so it can float above the sticky action bar and show the hint colours.
  */
-function suggestField<T>(options: {
+export function suggestField<T>(options: {
   name: string; label: string; type?: string; inputmode?: string; placeholder?: string; hint?: string; required?: boolean; capitalize?: boolean; maxlength?: number;
   measure?: (typed: string) => number; minChars: number; search: (typed: string) => Promise<Suggestion<T>[]>; isExact: (typed: string, item: Suggestion<T>) => boolean;
   foundText: string; newText: string; onMatch: (item: Suggestion<T>, picked: boolean) => void; onCleared: () => void; display?: (item: Suggestion<T>) => string;

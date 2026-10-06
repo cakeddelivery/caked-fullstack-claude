@@ -11,7 +11,9 @@ import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } fro
 import { readPosition, type Position } from './attendance-dialog.js';
 import { chatBubble, type ChatMessage } from './chat-ui.js';
 import { extraPlaceRows, itemCheckCard, pickupWord, type ExtraPlace, type ItemCheckView } from './order-extras.js';
-import { openPickupDialog, type PickupDetails } from './pickup-dialog.js';
+import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
+import { suggestField } from './driver-order-form.js';
+import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
@@ -25,6 +27,7 @@ type Detail = {
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
+  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 type Message = ChatMessage;
@@ -105,19 +108,84 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     await load();
   }
 
-  /** Only PICKED_UP (non-RIDE) and COMPLETED show a dialog, and it now holds nothing but the evidence photo — no notes field, per Owner request. */
-  /** Pesanan diambil opens the nota popup: parkir, jumlah order, pembelian per outlet, and the Ed Send check (Owner, 5 Okt 2026). */
-  async function openPickupFlow(order: Detail): Promise<void> {
-    const tiers = await get<{ item_size_tiers: SizeTier[] }>('driver/order-form').then(({ data }) => data.item_size_tiers).catch(() => [] as SizeTier[]);
-    openPickupDialog({ order, tiers, onConfirm: (details, photo) => submitProgress(order, 'PICKED_UP', photo, details) });
+  /** Pembelian and the charge card can change from Pesanan Diambil until the order completes (Owner, 6 Okt 2026). */
+  const CHARGE_EDITABLE_STATUSES = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'];
+  function chargesEditable(order: Detail): boolean { return CHARGE_EDITABLE_STATUSES.includes(order.status) && order.invoice?.status !== 'FINAL'; }
+
+  /** Saves a change to the pickup charges on an order that is already picked up. The server re-prices it. */
+  async function saveCharges(order: Detail, details: PickupDetails): Promise<void> {
+    await post('driver/orders/' + order.id + '/pickup-details', details, { idempotent: true });
+    toast('Rincian charge diperbarui.', 'success');
+    await load();
   }
 
-  /** Tambah outlet or shop on an order that is still open. Its purchase is entered when the order is picked up. */
-  function openAddPlace(order: Detail): void {
+  /** Pesanan diambil opens the nota popup (mode 'pickup'); Ubah pembelian reuses it after pickup without a new nota (mode 'edit'). */
+  async function openPickupFlow(order: Detail, mode: 'pickup' | 'edit' = 'pickup'): Promise<void> {
+    const context = await get<{ item_size_tiers: SizeTier[]; units: { service_family: Family; name: string }[] }>('driver/order-form').then(({ data }) => data).catch(() => ({ item_size_tiers: [] as SizeTier[], units: [] as { service_family: Family; name: string }[] }));
+    const units = context.units.filter((unit) => unit.service_family === order.service_family).map((unit) => unit.name);
+    openPickupDialog({ order: { ...order, units, purchases: order.purchases ?? [] }, tiers: context.item_size_tiers, mode,
+      onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details) : submitProgress(order, 'PICKED_UP', photo, details)) });
+  }
+
+  /** Pembelian card: one block per outlet or shop on the route (a new outlet shows up here as soon as it is added). */
+  function purchaseCard(order: Detail): HTMLElement | null {
     const word = pickupWord(order.service_code, order.service_family);
-    const name = field({ name: 'outlet_name', label: word + ' (nama)', maxlength: 160, capitalize: true });
+    const showPlaces = order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND';
+    const otherProducts = order.lines.filter((line) => line.kind === 'PRODUCT' && !line.label.startsWith('Pembelian: '));
+    const stored = order.purchases ?? [];
+    if (!showPlaces && !otherProducts.length && !stored.length) return null;
+    const places = [order.pickup.address, ...(order.pickup.additional ?? []).map((place) => place.outlet_name ?? place.address)];
+    const rows = places.map((placeName, index) => {
+      const row = stored.find((item) => item.name === word + ' ' + (index + 1) + ' — ' + placeName);
+      return h('div', { class: 'ce-purchase-block' }, h('strong', null, word + ' ' + (index + 1) + ' — ' + placeName),
+        row ? h('div', { class: 'ce-purchase-line-read' }, h('span', null, row.quantity + ' ' + (row.unit ?? '—')), h('strong', null, rupiah(row.amount)))
+          : h('small', { class: 'ce-hint' }, 'Belum diisi.'));
+    });
+    const total = stored.reduce((sum, row) => sum + row.amount, 0);
+    return card('Pembelian', [
+      showPlaces ? h('div', { class: 'ce-stack' }, rows, h('div', { class: 'ce-row-between' }, h('span', null, 'Total pembelian'), h('strong', null, rupiah(total)))) : null,
+      otherProducts.length ? keyValues(otherProducts.map((line) => [line.label, rupiah(line.amount)] as const)) : null,
+      showPlaces && chargesEditable(order) ? h('div', { class: 'ce-actions-row' }, button('Ubah pembelian', { variant: 'secondary', icon: 'sliders', onClick: () => void openPickupFlow(order, 'edit') })) : null,
+    ]);
+  }
+
+  /** Rincian Charge: the charge lines, and the two switches the driver can change here (charge hujan, PP). */
+  function chargeCard(order: Detail): HTMLElement {
+    const flags = order.charge_flags ?? { rain: false, round_trip: false, parking_amount: 0 };
+    const editable = chargesEditable(order);
+    const rain = switchRow('Charge hujan', flags.rain);
+    const roundTrip = switchRow('Pulang-pergi (PP)', flags.round_trip);
+    const save = (details: PickupDetails) => { saveCharges(order, details).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Rincian belum tersimpan.', 'error')); };
+    rain.button.disabled = !editable;
+    roundTrip.button.disabled = !editable;
+    rain.button.addEventListener('click', () => save({ rain: rain.on() }));
+    roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
+    return card('Rincian Charge dan Biaya Tambahan', [
+      keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : [])]),
+      h('div', { class: 'ce-stack' }, rain.root, roundTrip.root),
+      editable ? null : h('small', { class: 'ce-hint' }, 'Charge hujan dan PP bisa diubah setelah pesanan diambil.'),
+    ]);
+  }
+
+  /** Tambah outlet or shop on an order that is still open. Name and region come from master data; the charge is priced on the server. */
+  async function openAddPlace(order: Detail): Promise<void> {
+    const word = pickupWord(order.service_code, order.service_family);
+    const regions = await get<{ regions: { name: string; tariff_types: string[] }[] }>('driver/order-form').then(({ data }) => data.regions).catch(() => [] as { name: string; tariff_types: string[] }[]);
+    type OutletHit = { id: string; name: string; address: string; region_name: string | null };
+    const name = suggestField<OutletHit>({
+      name: 'outlet_name', label: word + ' (nama)', placeholder: 'Ketik nama, pilih yang ada atau buat baru', capitalize: true, minChars: 2,
+      search: async (typed) => {
+        const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed));
+        return data.map((row) => ({ label: row.name, data: row }));
+      },
+      isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
+      foundText: 'Toko ditemukan.', newText: 'Toko baru nih.',
+      onMatch: (item) => { if (item.data.address) address.input.value = item.data.address; if (item.data.region_name) region.input.value = item.data.region_name; },
+      onCleared: () => { address.input.value = ''; region.input.value = ''; },
+    });
     const address = addressSuggestions(field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, capitalize: true }));
-    const region = field({ name: 'region_name', label: 'Region', maxlength: 120, hint: 'Opsional.' });
+    const region = field({ name: 'region_name', label: 'Region', maxlength: 120, hint: 'Pilih dari master. LAMKOT memakai Tambah Tempat; NO LAMKOT memakai ongkir region.' });
+    attachRegionCombobox(region, () => regions);
     const save = button('Tambah ' + word.toLowerCase(), { variant: 'primary', icon: 'plus', full: true });
     const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [name.root, address.root, region.root], footer: save });
     save.addEventListener('click', () => {
@@ -325,11 +393,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
       order.service_family === 'MARKETPLACE' && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
-        ? h('div', { class: 'ce-actions-row' }, button('Tambah ' + pickupWord(order.service_code, order.service_family).toLowerCase(), { icon: 'plus', onClick: () => openAddPlace(order) }))
+        ? h('div', { class: 'ce-actions-row' }, button('Tambah ' + pickupWord(order.service_code, order.service_family).toLowerCase(), { icon: 'plus', onClick: () => void openAddPlace(order) }))
         : null,
-      // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026). Both come from the same invoice lines.
-      order.lines.some((line) => line.kind === 'PRODUCT') ? card('Pembelian', keyValues(order.lines.filter((line) => line.kind === 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const))) : null,
-      card('Rincian Charge dan Biaya Tambahan', keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : [])])),
+      // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026; per outlet 6 Okt 2026).
+      purchaseCard(order),
+      chargeCard(order),
       itemCheckCard(order.item_check),
       card('Tagihan pelanggan', [
         keyValues([['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),

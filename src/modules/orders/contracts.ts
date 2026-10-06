@@ -78,7 +78,7 @@ export const pickupDetailsSchema = z.object({
   parking_amount: z.number().int().min(0).max(50_000).optional(),
   item_description: text(1000).optional(),
   item_check: itemCheckSchema.optional(),
-  purchases: z.array(z.object({ name: text(160), amount: purchaseAmount }).strict()).max(10).optional(),
+  purchases: z.array(z.object({ name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
 }).strict();
 
 export const pickupPlaceSchema = z.object({ outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional() }).strict();

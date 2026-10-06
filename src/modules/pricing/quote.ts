@@ -14,6 +14,8 @@ export type QuoteInput = {
   origin_tariff_type?: TariffType | undefined;
   order_count: number;
   extra_stops: number;
+  /** Sum of the charge for every extra place (LAMKOT: master fixed amount; NO LAMKOT: that region's ongkir). Falls back to count × fixed. */
+  extra_stop_amount?: number | undefined;
   waiting_minutes: number;
   night: boolean;
   rain: boolean;
@@ -64,7 +66,7 @@ function findRate(rates: readonly Rate[], key: string, type: TariffType): Rate |
   return partial[0] ?? null;
 }
 
-function rateInfo(rates: readonly Rate[], region: string, hint: TariffType | undefined) {
+export function rateInfo(rates: readonly Rate[], region: string, hint: TariffType | undefined) {
   const key = regionKey(region);
   const noLamkot = findRate(rates, key, 'NO_LAMKOT');
   const lamkot = findRate(rates, key, 'LAMKOT');
@@ -117,7 +119,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const orderRule = usable('ORDER');
   if (input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, deliveryFee), ' (' + input.order_count + ' order)');
   const stopRule = usable('EXTRA_STOP');
-  if (input.extra_stops > 0 && stopRule) add('EXTRA_STOP', input.extra_stops * (stopRule.fixedAmount ?? 0), ' (' + input.extra_stops + ' titik)');
+  if (input.extra_stops > 0 && stopRule) add('EXTRA_STOP', input.extra_stop_amount ?? input.extra_stops * (stopRule.fixedAmount ?? 0), ' (' + input.extra_stops + ' titik)');
   const waitingRule = usable('WAITING');
   // Waiting is free for the first block (the master threshold, default 30 minutes), then one fixed charge per further block.
   const blockMinutes = waitingRule?.thresholdMinutes && waitingRule.thresholdMinutes > 0 ? waitingRule.thresholdMinutes : WAITING_BLOCK_MINUTES;

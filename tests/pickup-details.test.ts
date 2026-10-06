@@ -92,4 +92,27 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     const late = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { address: 'Jl. Tutup 1' });
     expect(late.statusCode).toBe(422);
   });
+it('keeps parking when another place is added, and edits the purchases and rain after pickup (Owner, 6 Okt 2026)', async () => {
+    const order = await created('ED_FOOD');
+    await toArrived(order.id);
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(32), pickup_details: { parking_amount: 2000, purchases: [{ name: 'Outlet 1 — Warung', amount: 40000, quantity: 2, unit: 'Porsi' }] } });
+    expect(picked.statusCode).toBe(200);
+
+    // A new place must not reset the parking the driver already chose.
+    const added = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Outlet 2', address: 'Jl. Kedua 2', region_name: 'Lamongan Kota' });
+    expect(added.statusCode).toBe(200);
+    type Detail = { lines: { label: string; amount: number }[]; purchases: { name: string; quantity: number; unit: string | null; amount: number }[]; charge_flags: { rain: boolean; parking_amount: number } };
+    let detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
+    expect(detail.lines.find((line) => line.label === 'Parkir')?.amount).toBe(2000);
+    expect(detail.purchases).toEqual([expect.objectContaining({ name: 'Outlet 1 — Warung', quantity: 2, unit: 'Porsi', amount: 40000 })]);
+    expect(detail.charge_flags.parking_amount).toBe(2000);
+
+    // After pickup the driver can change the rain flag and the purchase of an outlet.
+    const edited = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { rain: true, purchases: [{ name: 'Outlet 1 — Warung', amount: 50000, quantity: 3, unit: 'Porsi' }] });
+    expect(edited.statusCode).toBe(200);
+    detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
+    expect(detail.charge_flags.rain).toBe(true);
+    expect(detail.lines.find((line) => line.label === 'Parkir')?.amount).toBe(2000);
+    expect(detail.purchases).toEqual([expect.objectContaining({ quantity: 3, amount: 50000 })]);
+  });
 });
