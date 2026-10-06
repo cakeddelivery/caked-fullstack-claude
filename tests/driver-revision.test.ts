@@ -183,7 +183,10 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
 
   it('suggests customers from 4 digits of their WhatsApp number with their last destination', async () => {
     const driver = await createDriver(resources.db, areaId);
-    const customer = await createCustomer(resources.db);
+    // A distinctive number: six random digits no other test uses, so other customers in the shared database cannot push
+    // this one out of the search's top 5 (a timestamp-based number could share the 4 digits searched here).
+    const distinct = '+6289' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0');
+    const customer = await createCustomer(resources.db, { whatsappNumber: distinct });
     const digits = customer.whatsappNumber.replace(/\D/g, '');
     const tail = digits.slice(-6, -2);
     expect((await call('GET', '/driver/customers/search?q=' + digits.slice(-3), driver.token)).json().data).toEqual([]);
