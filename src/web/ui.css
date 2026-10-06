@@ -262,7 +262,7 @@
 .ce-summary-order { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); width: 100%; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-control); background: var(--surface-section); color: inherit; font: inherit; text-align: left; }
 .ce-summary-order span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-small); }
 .ce-summary-divider { height: 1px; background: var(--border-default); }
-.ce-camera-frame { display: grid; place-items: center; width: 100%; align-self: start; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-control); background: var(--surface-inverse); }
+.ce-camera-frame { display: grid; place-items: center; width: 100%; max-width: 320px; justify-self: center; align-self: start; aspect-ratio: 9 / 16; overflow: hidden; border-radius: var(--radius-control); background: var(--surface-inverse); }
 .ce-camera { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
 img.ce-camera { transform: none; }
 .ce-location { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; color: var(--text-secondary); font-size: var(--text-small); }
@@ -310,6 +310,8 @@ img.ce-camera { transform: none; }
 .ce-sticky-action { position: fixed; z-index: calc(var(--layer-sticky) + 1); right: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); left: 0; display: grid; gap: var(--space-2); max-width: 480px; margin: 0 auto; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; background: var(--surface-card); box-shadow: var(--shadow-overlay); }
 .ce-sticky-action-row { display: grid; grid-template-columns: 1fr 3fr; gap: var(--space-2); align-items: stretch; }
 .ce-sticky-action-row > .ce-btn { height: 100%; }
+/* The order form keeps its last buttons clear of the sticky totals bar (poin 4, 6 Okt 2026). */
+.ce-order-form { padding-bottom: 150px; }
 /* A page that hides the bottom nav (order detail) needs its sticky bar to sit at the true bottom instead of
  * leaving the space the (now invisible) nav would have occupied. */
 .ce-shell-driver.is-nav-hidden .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
@@ -405,7 +407,8 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-chat-badge { position: relative; }
 .ce-chat-badge.has-unread::after { content: attr(data-count); position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; background: var(--status-danger); color: #fff; font-size: 10px; font-weight: 800; line-height: 1; }
 .ce-chat-suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.ce-chat-suggestions .ce-btn { flex: none; }
+.ce-chat-suggestions .ce-btn { flex: 1 1 100%; }
+/* The share-location request is a full-width button, not a bare text link (Owner, 6 Okt 2026). */
 .ce-chat-suggestions-end { justify-content: flex-end; }
 /* Full-page chat (driver order detail, customer portal): the list fills the space between the header and the
  * sticky composer instead of being capped like the old inline-card version. */
@@ -821,7 +824,8 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-data td::before { content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
   .ce-data td.is-title { display: block; padding: 0 0 var(--space-2); font-size: var(--text-body); text-align: left; }
   .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
-  .ce-data td.is-action { justify-content: flex-end; padding-top: var(--space-2); }
+  /* The action cell keeps the full card width on phones; a 1% width here pushed Detail/Mutasi off the left edge (6 Okt 2026). */
+  .ce-data td.is-action { justify-content: flex-end; width: 100%; padding-top: var(--space-2); }
   .ce-toolbar-search { max-width: none; flex-basis: 100%; }
 }
 .ce-shell-admin .ce-stat-grid > .ce-stat { padding: var(--space-3) var(--space-4); }
@@ -1006,8 +1010,10 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-doc-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 
 /* Paste button sits on the right of the customer chat box in the order form. */
-.ce-paste-row { display: flex; align-items: flex-start; gap: var(--space-2); }
-.ce-paste-field { flex: 1 1 auto; min-width: 0; }
+.ce-paste-field { position: relative; min-width: 0; }
+.ce-paste-field textarea { padding-bottom: 48px; }
+/* The paste icon sits inside the chat box, bottom right (Owner, 5 Okt 2026). */
+.ce-paste-inside { position: absolute; right: var(--space-2); bottom: var(--space-2); }
 
 /* "Nominal lain" tab while it is picked: the same size as the other tabs, showing an amount input. */
 .ce-tab-input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: center; font: inherit; color: inherit; }
@@ -1017,7 +1023,8 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-chat-head .ce-btn, .ce-chat-head .ce-btn .ce-icon, .ce-chat-head small, .ce-chat-head strong { color: var(--brand-on-primary); }
 
 /* Driver hero: balance in the top-right corner, icon and amount only. */
-.ce-hero-balance { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; align-self: flex-start; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.16); color: inherit; font: inherit; cursor: pointer; }
+.ce-hero-who { min-width: 0; flex: 1 1 auto; }
+.ce-hero-balance { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; align-self: flex-start; flex: 0 0 auto; white-space: nowrap; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.16); color: inherit; font: inherit; cursor: pointer; }
 .ce-hero-balance strong { font-size: var(--text-body); white-space: nowrap; }
 .ce-hero-balance.is-low { background: var(--status-warning-soft); color: var(--status-warning); }
 

@@ -60,12 +60,19 @@ export async function compressImage(file: File, maxSide = 1280, targetBytes = 42
 }
 
 /** Grabs the current camera frame as a compact JPEG (longest side 960px). */
+/** Every live camera is 9:16 portrait (Owner, 6 Okt 2026): the frame is centre-cropped to that ratio, so the saved photo matches what the viewfinder shows. */
 export function frameToDataUrl(video: HTMLVideoElement, maxSide = 960, quality = 0.75): string {
-  const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+  const sw = video.videoWidth;
+  const sh = video.videoHeight;
+  const cropW = Math.min(sw, (sh * 9) / 16);
+  const cropH = Math.min(sh, (sw * 16) / 9);
+  const sx = (sw - cropW) / 2;
+  const sy = (sh - cropH) / 2;
+  const scale = Math.min(1, maxSide / cropH);
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-  canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.width = Math.max(1, Math.round(cropW * scale));
+  canvas.height = Math.max(1, Math.round(cropH * scale));
+  canvas.getContext('2d')?.drawImage(video, sx, sy, cropW, cropH, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', quality);
 }
 

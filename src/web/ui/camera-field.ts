@@ -44,7 +44,9 @@ export function cameraField(options: { label: string; hint: string; allowGallery
     }
   }
 
-  const open = button('Buka kamera', { icon: 'camera', variant: 'secondary', full: true, onClick: () => { void startCamera(); } });
+  // The camera opens by itself once the field is on screen (Owner, 6 Okt 2026); this button only appears when the browser refused it.
+  const open = button('Coba lagi', { icon: 'camera', variant: 'secondary', full: true, onClick: () => { void startCamera(); } });
+  open.hidden = true;
   const take = button('Ambil foto', { icon: 'camera', variant: 'primary', full: true, onClick: () => {
     if (!video.videoWidth) { toast('Kamera belum siap. Tunggu sebentar.', 'info'); return; }
     showPhoto(frameToDataUrl(video));
@@ -55,6 +57,9 @@ export function cameraField(options: { label: string; hint: string; allowGallery
     void startCamera();
   } });
   take.hidden = true; retake.hidden = true;
+  // Starts the camera the first time the field is actually visible, so a hidden section does not ask for the camera early.
+  let autoStarted = false;
+  const autoStart = (): void => { if (autoStarted) return; autoStarted = true; void startCamera(); };
 
   let gallery: HTMLButtonElement | null = null;
   const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: true });
@@ -76,5 +81,10 @@ export function cameraField(options: { label: string; hint: string; allowGallery
     frame, note,
     h('div', { class: 'ce-actions-row' }, open, take, retake, gallery),
     picker);
+  if (typeof IntersectionObserver === 'undefined') queueMicrotask(autoStart);
+  else {
+    const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); autoStart(); } });
+    queueMicrotask(() => observer.observe(root));
+  }
   return { root, value: () => photo, stop };
 }

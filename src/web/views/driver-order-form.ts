@@ -429,7 +429,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     // AI helper: the proposal only pre-fills the form; the driver still reviews everything before submitting.
     const parseText = field({ name: 'chat', label: 'Chat pelanggan', multiline: true, maxlength: 4000, placeholder: 'Tempel chat WhatsApp pelanggan di sini…' });
     const parseNote = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
-    const parseButton = button('Isi form otomatis', { icon: 'star', full: true, onClick: (_event, target) => {
+    // Parsing runs by itself once chat is pasted (Owner, 6 Okt 2026): no separate "Isi form otomatis" button.
+    const runParse = (target: HTMLButtonElement | null): void => {
       const text = parseText.value();
       parseText.setError(null);
       if (text.length < 10) { parseText.setError('Tempel chat minimal 10 karakter.'); return; }
@@ -449,13 +450,15 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         parseNote.textContent = 'Form terisi dari chat' + (data.confidence === null ? '' : ' (keyakinan ' + Math.round(data.confidence * 100) + '%)') + '. Periksa semua isian sebelum membuat order.' + (data.warnings.length ? ' ' + data.warnings.join(' ') : '');
         toast('Form terisi otomatis. Periksa kembali sebelum membuat order.', 'success');
       }, (error) => { parseNote.hidden = false; parseNote.textContent = error.message; });
-    } });
+    };
     // Tempel sits to the right of the chat box: it pastes the clipboard into the box (Owner, 5 Okt 2026).
     const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel chat dari papan klip', onClick: () => {
-      navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = (area.value + text).slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom chat lalu pilih Tempel.', 'info'));
+      navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = (area.value + text).slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); runParse(pasteChat); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom chat lalu pilih Tempel.', 'info'));
     } });
-    const chatRow = h('div', { class: 'ce-paste-row' }, h('div', { class: 'ce-paste-field' }, parseText.root), pasteChat);
-    const parserCard = extras.parser ? card('Isi dari chat pelanggan (AI)', [chatRow, parseButton, parseNote, h('small', { class: 'ce-hint' }, 'AI hanya membantu mengisi form. Chat tidak disimpan.')]) : null;
+    // A paste into the box (long-press Tempel) parses straight away too.
+    parseText.input.addEventListener('input', (event) => { if ((event as InputEvent).inputType === 'insertFromPaste') setTimeout(() => runParse(null), 0); });
+    const chatRow = h('div', { class: 'ce-paste-field' }, parseText.root, h('div', { class: 'ce-paste-inside' }, pasteChat));
+    const parserCard = extras.parser ? card('Isi dari chat pelanggan (AI)', [chatRow, parseNote, h('small', { class: 'ce-hint' }, 'Form terisi otomatis saat chat ditempel. AI hanya membantu mengisi form; chat tidak disimpan.')]) : null;
 
     // ---- Ed Send: Validasi Barang -----------------------------------------------------------------------
     const checkSummary = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
@@ -506,7 +509,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         flags));
     const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf order sebelumnya dipulihkan.'),
       button('Mulai dari awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
-    const formNode = h('form', { class: 'ce-form', novalidate: true },
+    const formNode = h('form', { class: 'ce-form ce-order-form', novalidate: true },
       draftNotice, summary, parserCard,
       card('Pelanggan', [customerPhone.root, f.customer_name.root, f.destination_address.root, f.destination_region.root]),
       card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]),

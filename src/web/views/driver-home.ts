@@ -127,11 +127,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
     const hero = h('section', { class: 'ce-hero' },
       h('div', { class: 'ce-hero-top' },
-        // Balance sits in the card's top-right corner as just an icon and the amount (Owner, 5 Okt 2026); tapping it opens Saldo.
-        h('button', { type: 'button', class: 'ce-hero-balance' + (driver.balance <= 0 ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 16 }), h('strong', null, rupiah(driver.balance))),
         avatarImage(driver.avatar_file_id ?? undefined, driver.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''), 'ce-avatar-onbrand'),
-        h('div', null, h('h1', { class: 'ce-hero-name' }, driver.full_name), h('span', { class: 'ce-hero-code' }, driver.driver_code),
-          h('small', null, driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : '')))),
+        h('div', { class: 'ce-hero-who' }, h('h1', { class: 'ce-hero-name' }, driver.full_name), h('span', { class: 'ce-hero-code' }, driver.driver_code),
+          h('small', null, driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : ''))),
+        // Saldo sits in the card's top-right corner on one line (Owner, 6 Okt 2026); tapping it opens Saldo.
+        h('button', { type: 'button', class: 'ce-hero-balance' + (driver.balance <= 0 ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 16 }), h('strong', null, rupiah(driver.balance)))),
       h('div', { class: 'ce-hero-stats' },
         h('span', null, icon('check', { size: 14 }), driver.completed_order_count + ' order selesai'),
         h('button', { type: 'button', class: 'ce-hero-stat-link', onClick: () => openRatingDialog() }, icon('star', { size: 14 }), score === null ? 'Belum ada rating' : score.toFixed(1) + '/5 rating')),

@@ -106,6 +106,7 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     ],
     footer: save,
   });
+  void startCamera();
   save.addEventListener('click', () => {
     const values = numbers();
     if (!photo || !sizeClass) return;

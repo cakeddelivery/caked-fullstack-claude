@@ -469,6 +469,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (!customer) {
           [customer] = await tx.insert(customers).values({ whatsappNumber: input.customer_whatsapp, name: input.customer_name }).returning();
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.created', entityType: 'customer', entityId: customer!.id, after: { source: 'DRIVER_SELF_INPUT' } });
+        } else if (customer.name !== input.customer_name) {
+          // The name typed on the latest order becomes the master name for the next order (Owner, 6 Okt 2026).
+          const before = { name: customer.name };
+          [customer] = await tx.update(customers).set({ name: input.customer_name }).where(eq(customers.id, customer.id)).returning();
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.updated', entityType: 'customer', entityId: customer!.id, before, after: { name: input.customer_name, source: 'DRIVER_SELF_INPUT' } });
         }
 
         // A claimed free-shipping reward is spent by the customer's next order, never beyond ongkir plus charges.
@@ -688,6 +693,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (!customer) {
           [customer] = await tx.insert(customers).values({ whatsappNumber: input.customer_whatsapp, name: input.customer_name }).returning();
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.created', entityType: 'customer', entityId: customer!.id, after: { source: 'ADMIN_INPUT' } });
+        } else if (customer.name !== input.customer_name) {
+          // The name typed on the latest order becomes the master name for the next order (Owner, 6 Okt 2026).
+          const before = { name: customer.name };
+          [customer] = await tx.update(customers).set({ name: input.customer_name }).where(eq(customers.id, customer.id)).returning();
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.updated', entityType: 'customer', entityId: customer!.id, before, after: { name: input.customer_name, source: 'ADMIN_INPUT' } });
         }
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const recipientNote = input.recipient ? 'Penerima: ' + input.recipient.name + ' (' + input.recipient.whatsapp + ')' : null;

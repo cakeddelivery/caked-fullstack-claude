@@ -87,6 +87,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
     ],
     footer: submit,
   });
+  void startCamera();
 
   async function startCamera(): Promise<void> {
     try {

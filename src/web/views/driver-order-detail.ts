@@ -221,7 +221,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // Moved here from a standalone page button: requesting the customer's location is now part of the conversation
     // itself, visible to both sides as a chat message. Hidden once the customer has already shared it once.
     const suggestions = terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
-      button('Minta Share Location', { variant: 'ghost', icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
+      button('Minta Share Location', { variant: 'secondary', full: true, icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
     mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
       h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
         h('div', { class: 'ce-chat-head-info' }, h('strong', null, order.customer_name)),
