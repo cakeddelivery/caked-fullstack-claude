@@ -57,6 +57,9 @@ export function cameraField(options: { label: string; hint: string; allowGallery
     void startCamera();
   } });
   take.hidden = true; retake.hidden = true;
+  // The shutter sits inside the viewfinder, white with purple text (Owner, 6 Okt 2026).
+  take.classList.add('ce-camera-take');
+  frame.append(take);
   // Starts the camera the first time the field is actually visible, so a hidden section does not ask for the camera early.
   let autoStarted = false;
   const autoStart = (): void => { if (autoStarted) return; autoStarted = true; void startCamera(); };
@@ -79,7 +82,7 @@ export function cameraField(options: { label: string; hint: string; allowGallery
   const root = h('div', { class: 'ce-field' },
     h('label', null, options.label),
     frame, note,
-    h('div', { class: 'ce-actions-row' }, open, take, retake, gallery),
+    h('div', { class: 'ce-actions-row' }, open, retake, gallery),
     picker);
   if (typeof IntersectionObserver === 'undefined') queueMicrotask(autoStart);
   else {

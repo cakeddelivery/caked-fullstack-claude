@@ -15,6 +15,9 @@ import { customerRewardSummary } from '../rewards/service.js';
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const round1 = (value: number) => Math.round(value * 10) / 10;
+/** Completed orders a driver needs before a rating is shown (Owner, 6 Okt 2026). */
+const RATING_MIN_ORDERS = 50;
+
 /** Purple share of the check-in photo that earns the full dresscode score (Owner decision, 28 Sep 2026). */
 export const DRESSCODE_FULL_PERCENT = 40;
 
@@ -66,6 +69,9 @@ export function createInsightService(db: Database) {
     const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
     const complete = [...byDay.values()].filter((types) => types.has('CHECK_IN') && types.has('CHECK_OUT')).length;
 
+    // Owner, 6 Okt 2026: a driver with fewer than 50 completed orders in all has no rating yet.
+    const [lifetime] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'COMPLETED')));
+    const ratedEnough = (lifetime?.total ?? 0) >= RATING_MIN_ORDERS;
     const orderCount = done?.total ?? 0;
     const cancelled = driverCancelled?.total ?? 0;
     const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
@@ -94,7 +100,8 @@ export function createInsightService(db: Database) {
     const weights = cfg.weightCustomer + cfg.weightPerformance + cfg.weightProfessional;
     const score = weights > 0 ? clamp((cfg.weightCustomer * customer + cfg.weightPerformance * performance + cfg.weightProfessional * professional) / weights, 0, 5) : 0;
     return {
-      score: round1(score), customer: round1(customer), performance: round1(performance), professional: round1(professional), period_days: cfg.periodDays,
+      // Under 50 completed orders the score is withheld and the driver sees "Belum ada rating" (Owner, 6 Okt 2026).
+      score: ratedEnough ? round1(score) : null, customer: round1(customer), performance: round1(performance), professional: round1(professional), period_days: cfg.periodDays,
       counts: { rating_count: rated?.total ?? 0, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDays?.total ?? 0, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete, dresscode_measured_days: measured.length },
     };
   }

@@ -67,13 +67,17 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const family = order.service_family;
   const isMarketplace = family === 'MARKETPLACE';
   const isSend = code === 'ED_SEND';
-  const hasPlaces = isMarketplace || isSend;
+  // Purchases and the per-outlet parkir are Food and Shop only; Send has one place and one parkir (Owner, 6 Okt 2026).
+  const hasPlaces = isMarketplace;
   const required = PURCHASE_REQUIRED.has(code);
   const word = pickupWord(code, family);
   const units = order.units?.length ? order.units : ['Pcs'];
 
   const nota = cameraField({ label: 'Foto nota', hint: 'Ambil foto nota langsung dari kamera.' });
-  const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, value: '0' });
+  const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, value: '' });
+  count.input.setAttribute('placeholder', '0');
+  // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
+  const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
   const description = field({ name: 'item_description', label: 'Deskripsi barang', multiline: true, maxlength: 1000, capitalize: true, value: order.item_description ?? '' });
 
   // Validasi Barang for Ed Send: the same camera check the form used to show, now done at pickup.
@@ -106,11 +110,14 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const placeBlocks = shown.map((index) => {
     const place = places[index]!;
     const name = word + ' ' + (index + 1) + ' — ' + place.label;
-    const previous = stored.get(name);
+    // Rows saved before the outlet name was added match by their place order.
+    const previous = stored.get(name) ?? (order.purchases ?? [])[index];
     const qty = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '10000', step: '1', class: 'ce-tab-input', 'aria-label': 'Jumlah pesanan ' + place.label }) as HTMLInputElement;
-    qty.value = String(previous?.quantity ?? 0);
+    qty.value = previous ? String(previous.quantity) : '';
+    qty.placeholder = '0';
     const amount = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total pembelian ' + place.label }) as HTMLInputElement;
-    amount.value = String(previous?.amount ?? 0);
+    amount.value = previous ? String(previous.amount) : '';
+    amount.placeholder = '0';
     const unit = unitSelect(previous?.unit && units.includes(previous.unit) ? previous.unit : units[0]!);
     const parking = parkingPicker(place.parking);
     amount.addEventListener('input', refreshTotal);
@@ -134,10 +141,10 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     body: [
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total pembelian'), totalRow))) : null,
-      editing ? null : nota.root,
+      editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian order'), h('div', { class: 'ce-stack' },
-        isMarketplace ? null : h('div', { class: 'ce-field' }, count.root),
+        isMarketplace ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
         isMarketplace ? null : description.root,
         isSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)),
     ],
@@ -156,6 +163,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       parking_amount: parkingTotal,
       ...(hasPlaces ? { parking_by_place: parkingByPlace } : {}),
       ...(isMarketplace ? {} : { order_count: Number(count.input.value) || 0 }),
+      ...(isSend ? { order_unit: unitField.value() } : {}),
+      ...(editing && hasPlaces ? { purchases_replace: true } : {}),
       ...(!isMarketplace && description.value().trim() ? { item_description: description.value().trim() } : {}),
       ...(isSend && check ? { item_check: check } : {}),
       ...(hasPlaces ? { purchases: rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value })).filter((row) => row.amount > 0 || required) } : {}),

@@ -139,7 +139,8 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const tier = rules.quantityTiers.find((row) => Boolean(row.unit) && row.unit === input.order_unit && inTierRange(row)) ?? rules.quantityTiers.find((row) => !row.unit && inTierRange(row));
   let quantityChargeAmount = 0;
   if (tier && tier.ratioPercent > 0) {
-    quantityChargeAmount = Math.round(ceilToThousand(deliveryFee) * (tier.ratioPercent / 100));
+    // Rasio × ongkir, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 2.100 becomes 3.000.
+    quantityChargeAmount = ceilToThousand(ceilToThousand(deliveryFee) * (tier.ratioPercent / 100));
     if (quantityChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order', amount: quantityChargeAmount });
   }
 

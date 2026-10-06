@@ -119,11 +119,11 @@ describe('pricing: quantity tiers (biaya jumlah order per layanan)', () => {
     const withTiers = rules();
     withTiers.charges.ORDER = { ...withTiers.charges.ORDER!, active: false };
     withTiers.quantityTiers = [{ minQty: 1, maxQty: 10, ratioPercent: 0 }, { minQty: 11, maxQty: 20, ratioPercent: 30 }];
-    // Sukodadi delivery fee is 8000 already a multiple of 1000; 30% of it is 2400.
+    // Sukodadi delivery fee is 8000 already a multiple of 1000; 30% of it is 2400, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 3000.
     expect(computeQuote(input({ destination_region: 'Sukodadi', order_count: 5 }), RATES, withTiers).additionalCharge).toBe(0);
     const quote = computeQuote(input({ destination_region: 'Sukodadi', order_count: 15 }), RATES, withTiers);
-    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')).toMatchObject({ amount: 2400 });
-    expect(quote.additionalCharge).toBe(2400);
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')).toMatchObject({ amount: 3000 });
+    expect(quote.additionalCharge).toBe(3000);
   });
   it('charges nothing when no tier matches the order count', () => {
     const withTiers = rules();

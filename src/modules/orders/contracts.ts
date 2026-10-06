@@ -78,6 +78,9 @@ export const pickupDetailsSchema = z.object({
   parking_amount: z.number().int().min(0).max(50_000).optional(),
   /** Parkir per outlet, in the order of the pickup places (the first is the order's own pickup) (Owner, 6 Okt 2026). */
   parking_by_place: z.array(z.number().int().min(0).max(50_000)).max(10).optional(),
+  /** Satuan of the order (Send: Jumlah barang). Purchases: when true, every purchase row is replaced (Ubah pembelian). */
+  order_unit: text(40).optional(),
+  purchases_replace: z.boolean().optional(),
   item_description: text(1000).optional(),
   item_check: itemCheckSchema.optional(),
   purchases: z.array(z.object({ name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),

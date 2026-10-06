@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { ApiError, get, post } from '../ui/api.js';
 import { cameraField } from '../ui/camera-field.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
-import { h, mount } from '../ui/dom.js';
+import { h, mount, type Child } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
@@ -16,7 +16,7 @@ import { suggestField } from './driver-order-form.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
-import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
+import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
@@ -89,7 +89,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       ...(details ? { pickup_details: details } : {}),
     };
     if (!navigator.onLine) {
-      enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family));
+      enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code));
       toast('Tidak ada koneksi. Progress disimpan dan akan terkirim otomatis saat online.', 'info');
       draw(order);
       return;
@@ -98,7 +98,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       await post(progressPath(order), body, { idempotent: true, timeoutMs: 45_000 });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'NETWORK') {
-        enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family));
+        enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code));
         toast('Tidak ada koneksi. Progress disimpan dan akan terkirim otomatis saat online.', 'info');
         draw(order);
         return;
@@ -207,8 +207,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   /** The button label for the next step; with several outlets it names the one the driver goes to next (Owner, 6 Okt 2026). */
   function stepLabel(order: Detail, next: string): string {
     const total = order.pickup_stops?.total ?? 1;
-    if (total > 1 && next === 'GOING_TO_PICKUP') return nextActionLabel(next, order.service_family) + ' ' + ((order.pickup_stops?.picked ?? 0) + 1) + ' dari ' + total;
-    return nextActionLabel(next, order.service_family);
+    if (total > 1 && next === 'GOING_TO_PICKUP') return nextActionLabel(next, order.service_family, order.service_code) + ' ' + ((order.pickup_stops?.picked ?? 0) + 1) + ' dari ' + total;
+    return nextActionLabel(next, order.service_family, order.service_code);
   }
 
   function openProgress(order: Detail, next: string): void {
@@ -318,7 +318,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     if (!order.invoice) return;
     const branding = await get<{ business_name: string; tagline: string | null; company_address: string | null; company_phone: string | null; logo_url: string | null }>('public/branding', { anonymous: true }).then((result) => result.data, () => null);
     await downloadInvoiceImage({
-      invoice_number: order.invoice.number, order_code: order.order_code, status_label: statusLabel(order.status, order.service_family), customer_name: order.customer_name,
+      invoice_number: order.invoice.number, order_code: order.order_code, status_label: statusLabel(order.status, order.service_family, order.service_code), customer_name: order.customer_name,
       issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
       payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
     }, branding);
@@ -352,7 +352,6 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function stepper(order: Detail): HTMLElement {
     const total = order.pickup_stops?.total ?? 1;
     if (total <= 1) return plainStepper(order);
-    const word = pickupWord(order.service_code, order.service_family);
     const picked = order.pickup_stops?.picked ?? 0;
     const items: { status: string; outlet?: number }[] = [{ status: 'ASSIGNED' }];
     for (let outlet = 1; outlet <= total; outlet += 1) {
@@ -387,7 +386,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       seen.set(item.status, occurrence + 1);
       const event = eventsByStatus.get(item.status)?.[occurrence];
       const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : order.status === 'COMPLETED' || index < current ? 'done' : index === current ? 'current' : 'idle';
-      const title = statusLabel(item.status, order.service_family) + (item.outlet ? ' · ' + (order.pickup_stops?.labels?.[item.outlet - 1] ?? word + ' ' + item.outlet) : '');
+      const title = statusLabel(item.status, order.service_family, order.service_code) + (item.outlet ? ' · Outlet ' + item.outlet : '');
       return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
         h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
         h('div', null, h('strong', null, title), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
@@ -396,14 +395,33 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
   function plainStepper(order: Detail): HTMLElement {
     const reached = new Map(order.events.filter((event) => event.to_status).map((event) => [event.to_status!, event]));
-    const currentIndex = STEPS.indexOf(order.status as (typeof STEPS)[number]);
-    return h('ol', { class: 'ce-steps' }, STEPS.map((step, index) => {
+    const steps: readonly string[] = order.service_family === 'RIDE' ? RIDE_STEPS : STEPS;
+    const currentIndex = steps.indexOf(order.status);
+    return h('ol', { class: 'ce-steps' }, steps.map((step, index) => {
       const event = reached.get(step);
       const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : index < currentIndex || order.status === 'COMPLETED' ? 'done' : index === currentIndex ? 'current' : 'idle';
       return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
         h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
-        h('div', null, h('strong', null, statusLabel(step, order.service_family)), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
+        h('div', null, h('strong', null, statusLabel(step, order.service_family, order.service_code)), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
     }));
+  }
+
+  /** Progress can be folded away to save room (Owner, 6 Okt 2026). Open by default. */
+  function progressCard(order: Detail): HTMLElement {
+    const count = order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, 'Outlet diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null;
+    return h('details', { class: 'ce-card ce-fold', open: true },
+      h('summary', { class: 'ce-fold-summary' }, h('strong', null, 'Progress'), count),
+      stepper(order));
+  }
+
+  /** Barang: the goods of every outlet, e.g. "Geprek Sai - 10 Porsi - Rp30.000"; falls back to the note of the order. */
+  function goodsText(order: Detail): Child {
+    const rows = (order.purchases ?? []).map((row) => {
+      const name = row.name.replace(/^[^—]*— /, '');
+      return h('div', null, name + ' - ' + row.quantity + ' ' + (row.unit ?? '') + ' - ' + rupiah(row.amount));
+    });
+    if (rows.length) return h('div', { class: 'ce-stack' }, rows);
+    return order.item_description ?? '—';
   }
 
   function draw(order: Detail): void {
@@ -439,10 +457,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
       h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), h('span', { class: 'ce-hint' }, SERVICE_LABEL[order.service_code ?? ''] ?? order.service_code ?? '')),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya pembatalan', rupiah(order.cancellation_fee)]])) : null,
-      card('Progress', [stepper(order), order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, 'Outlet diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null]),
+      progressCard(order),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')]]),
         h('div', { class: 'ce-actions ce-actions-row' },
@@ -450,7 +468,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
-      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Barang', order.item_description ?? '—'], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Barang', goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
       order.service_family === 'MARKETPLACE' && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
         ? h('div', { class: 'ce-actions-row' }, button('Tambah ' + pickupWord(order.service_code, order.service_family).toLowerCase(), { icon: 'plus', onClick: () => void openAddPlace(order) }))
         : null,

@@ -633,7 +633,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
       // The bottom nav is hidden on this page (its raised FAB collides with the sticky action bar below), so this
       // is the only way back; the draft is already auto-saved, so leaving loses nothing.
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') }), h('h1', { class: 'ce-page-title' }, 'Order Baru')),
+      h('div', { class: 'ce-row-between ce-form-head' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') }), h('h1', { class: 'ce-page-title' }, 'Order Baru')),
       formNode, actionBar));
     syncFamily();
     drawItemCheck();

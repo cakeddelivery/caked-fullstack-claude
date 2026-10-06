@@ -14,6 +14,8 @@ export const NEXT_ACTION_LABEL: Record<string, string> = {
   GOING_TO_PICKUP: 'Mulai menuju pickup', ARRIVED_PICKUP: 'Tiba di pickup', PICKED_UP: 'Pesanan sudah diambil', GOING_TO_CUSTOMER: 'Menuju customer', ARRIVED_CUSTOMER: 'Tiba di customer', COMPLETED: 'Selesaikan pesanan',
 };
 export const STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'] as const;
+/** Bike and Car (Owner, 6 Okt 2026): no Pesanan diambil and no customer arrival step. */
+export const RIDE_STEPS = ['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'GOING_TO_CUSTOMER', 'COMPLETED'] as const;
 
 export const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
 export const PAYMENT_STATUS_LABEL: Record<string, string> = { PENDING: 'Belum dibayar', INSTRUCTION_SENT: 'Instruksi terkirim', SUBMITTED: 'Menunggu verifikasi', VERIFIED: 'Terverifikasi', FAILED: 'Gagal', REFUNDED: 'Dikembalikan' };
@@ -22,14 +24,26 @@ export const PAYMENT_STATUS_LABEL: Record<string, string> = { PENDING: 'Belum di
 export type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE';
 const PICKUP_WORD: Record<Family, string> = { RIDE: 'Jemput', MARKETPLACE: 'Beli', DELIVERY: 'Ambil' };
 
-export function statusLabel(status: string, family?: Family | null): string {
-  if (family && status === 'GOING_TO_PICKUP') return 'Menuju Alamat ' + PICKUP_WORD[family];
-  if (family && status === 'ARRIVED_PICKUP') return 'Tiba di Alamat ' + PICKUP_WORD[family];
+/** One word per service for the pickup place (Owner, 6 Okt 2026): the progress, the buttons, and the popup name it the same way. */
+export function progressWord(serviceCode?: string | null, family?: Family | null): string {
+  if (serviceCode === 'ED_FOOD') return 'Outlet';
+  if (serviceCode === 'ED_SHOP') return 'Toko';
+  if (serviceCode === 'ED_SEND') return 'Ambil';
+  if (serviceCode === 'ED_BIKE' || serviceCode === 'ED_CAR') return 'Jemput';
+  return family ? PICKUP_WORD[family] : 'Jemput';
+}
+
+export function statusLabel(status: string, family?: Family | null, serviceCode?: string | null): string {
+  if (family === 'RIDE' && status === 'GOING_TO_CUSTOMER') return 'Menuju alamat tujuan';
+  if (family && status === 'GOING_TO_PICKUP') return 'Menuju Alamat ' + progressWord(serviceCode, family);
+  if (family && status === 'ARRIVED_PICKUP') return 'Tiba di Alamat ' + progressWord(serviceCode, family);
   return STATUS_LABEL[status] ?? status;
 }
 
-export function nextActionLabel(next: string, family?: Family | null): string {
-  if (family && next === 'GOING_TO_PICKUP') return 'Mulai menuju Alamat ' + PICKUP_WORD[family];
-  if (family && next === 'ARRIVED_PICKUP') return 'Tiba di Alamat ' + PICKUP_WORD[family];
+export function nextActionLabel(next: string, family?: Family | null, serviceCode?: string | null): string {
+  if (family === 'RIDE' && next === 'GOING_TO_CUSTOMER') return 'Menuju alamat tujuan';
+  if (family === 'RIDE' && next === 'COMPLETED') return 'Selesai';
+  if (family && next === 'GOING_TO_PICKUP') return 'Mulai menuju Alamat ' + progressWord(serviceCode, family);
+  if (family && next === 'ARRIVED_PICKUP') return 'Tiba di Alamat ' + progressWord(serviceCode, family);
   return NEXT_ACTION_LABEL[next] ?? next;
 }

@@ -407,7 +407,7 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-chat-badge { position: relative; }
 .ce-chat-badge.has-unread::after { content: attr(data-count); position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; display: grid; place-items: center; border-radius: 999px; background: var(--status-danger); color: #fff; font-size: 10px; font-weight: 800; line-height: 1; }
 .ce-chat-suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.ce-chat-suggestions .ce-btn { flex: 1 1 100%; }
+.ce-chat-suggestions .ce-btn { flex: 0 0 auto; width: fit-content; }
 /* Purchase per outlet: quantity, satuan, and total on one row (Owner, 6 Okt 2026). */
 .ce-purchase-block { display: grid; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border-default); }
 .ce-purchase-block:last-child { border-bottom: 0; }
@@ -417,6 +417,17 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-money-input input { flex: 1 1 auto; min-width: 0; }
 .ce-purchase-line-read { display: flex; justify-content: space-between; gap: var(--space-2); }
 .ce-purchase-outlet { overflow-wrap: anywhere; }
+.ce-purchase-parking { margin-top: 4px; padding-top: var(--space-2); border-top: 1px dashed var(--border-default); }
+/* Chat time: lighter so it does not compete with the message (Owner, 6 Okt 2026). */
+.ce-msg-ticks small { opacity: 0.55; }
+/* Progress card can be folded (Owner, 6 Okt 2026). */
+.ce-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); cursor: pointer; list-style: none; }
+.ce-fold > summary::-webkit-details-marker { display: none; }
+.ce-fold-summary { display: flex; align-items: baseline; gap: var(--space-2); }
+/* Order form: the back row stays at the top while scrolling (Owner, 6 Okt 2026). */
+.ce-form-head { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 6; padding-block: var(--space-2); background: var(--surface-page); }
+/* The shutter inside the camera frame (Owner, 6 Okt 2026). */
+.ce-camera-take { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #ffffff; color: #51159b; border-color: #ffffff; }
 /* The share-location request is a full-width button, not a bare text link (Owner, 6 Okt 2026). */
 .ce-chat-suggestions-end { justify-content: flex-end; }
 /* Full-page chat (driver order detail, customer portal): the list fills the space between the header and the
@@ -1050,9 +1061,9 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 /* Paste button sits on the right of the customer chat box in the order form. */
 .ce-paste-field { position: relative; min-width: 0; }
-.ce-paste-field textarea { padding-bottom: 48px; }
+.ce-paste-field textarea { padding-right: 52px; }
 /* The paste icon sits inside the chat box, bottom right (Owner, 5 Okt 2026). */
-.ce-paste-inside { position: absolute; right: var(--space-2); bottom: var(--space-2); }
+.ce-paste-inside { position: absolute; top: 50%; right: var(--space-2); transform: translateY(-50%); }
 
 /* "Nominal lain" tab while it is picked: the same size as the other tabs, showing an amount input. */
 .ce-tab-input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: center; font: inherit; color: inherit; }
@@ -1063,7 +1074,9 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 /* Driver hero: balance in the top-right corner, icon and amount only. */
 .ce-hero-who { min-width: 0; flex: 1 1 auto; }
-.ce-hero-balance { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; align-self: flex-start; flex: 0 0 auto; white-space: nowrap; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.16); color: inherit; font: inherit; cursor: pointer; }
+/* Saldo chip: icon and amount on one line, softer shape (Owner, 6 Okt 2026). */
+.ce-hero-balance > * { display: inline-block; vertical-align: middle; }
+.ce-hero-balance { border-radius: 999px; background: rgba(255, 255, 255, 0.12); font-weight: 600; display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; align-self: flex-start; flex: 0 0 auto; white-space: nowrap; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.16); color: inherit; font: inherit; cursor: pointer; }
 .ce-hero-balance strong { font-size: var(--text-body); white-space: nowrap; }
 .ce-hero-balance.is-low { background: var(--status-warning-soft); color: var(--status-warning); }
 
