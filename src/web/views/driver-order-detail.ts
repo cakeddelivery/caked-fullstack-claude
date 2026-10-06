@@ -203,15 +203,22 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
+  /** The button label for the next step; with several outlets it names the one the driver goes to next (Owner, 6 Okt 2026). */
+  function stepLabel(order: Detail, next: string): string {
+    const total = order.pickup_stops?.total ?? 1;
+    if (total > 1 && next === 'GOING_TO_PICKUP') return nextActionLabel(next, order.service_family) + ' ' + ((order.pickup_stops?.picked ?? 0) + 1) + ' dari ' + total;
+    return nextActionLabel(next, order.service_family);
+  }
+
   function openProgress(order: Detail, next: string): void {
     // The nota popup is for Ed Food, Ed Shop, and Ed Send only (Owner, 5 Okt 2026). Ed Bike and Ed Car keep the plain step.
     if (next === 'PICKED_UP' && (order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND')) { void openPickupFlow(order); return; }
     const photoLabel = next === 'COMPLETED' ? 'Foto serah terima (opsional)' : pickupPhotoLabel(order.service_family);
     // Nota and serah terima photos are taken live with the camera only (Owner decision, 4 Okt 2026): no gallery file.
     const evidence = cameraField({ label: photoLabel, hint: 'Ambil foto langsung dari kamera. Foto dari galeri tidak diterima.' });
-    const confirm = button(nextActionLabel(next, order.service_family), { variant: 'primary', icon: 'check', full: true });
+    const confirm = button(stepLabel(order, next), { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
-      title: nextActionLabel(next, order.service_family), variant: 'sheet', onClose: evidence.stop,
+      title: stepLabel(order, next), variant: 'sheet', onClose: evidence.stop,
       body: [
         h('p', { class: 'ce-muted' }, next === 'COMPLETED' ? 'Pastikan pesanan sudah diterima pelanggan dan pembayaran sudah sesuai.' : 'Progress diubah manual oleh Anda. GPS hanya menjadi data pendukung.'),
         evidence.root,
@@ -339,7 +346,54 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
+  /** Progress steps. An order with several pickup places repeats the pickup steps for each outlet, so every stop is recorded
+   * (Owner, 6 Okt 2026). An order with one place keeps the plain list. */
   function stepper(order: Detail): HTMLElement {
+    const total = order.pickup_stops?.total ?? 1;
+    if (total <= 1) return plainStepper(order);
+    const word = pickupWord(order.service_code, order.service_family);
+    const picked = order.pickup_stops?.picked ?? 0;
+    const items: { status: string; outlet?: number }[] = [{ status: 'ASSIGNED' }];
+    for (let outlet = 1; outlet <= total; outlet += 1) {
+      items.push({ status: 'GOING_TO_PICKUP', outlet }, { status: 'ARRIVED_PICKUP', outlet }, { status: 'PICKED_UP', outlet });
+    }
+    items.push({ status: 'GOING_TO_CUSTOMER' }, { status: 'ARRIVED_CUSTOMER' }, { status: 'COMPLETED' });
+    // Current position: the step the order is on now; picked outlets are done before it.
+    const customerStart = 1 + total * 3;
+    const current = (() => {
+      switch (order.status) {
+        case 'ASSIGNED': case 'ACCEPTED': return 0;
+        case 'GOING_TO_PICKUP': return 1 + picked * 3;
+        case 'ARRIVED_PICKUP': return 2 + picked * 3;
+        case 'PICKED_UP': return picked * 3;
+        case 'GOING_TO_CUSTOMER': return customerStart;
+        case 'ARRIVED_CUSTOMER': return customerStart + 1;
+        case 'COMPLETED': return customerStart + 3;
+        default: return 0;
+      }
+    })();
+    // Each status in the events list is matched by its occurrence: the 2nd GOING_TO_PICKUP is the 2nd outlet's step.
+    const seen = new Map<string, number>();
+    const eventsByStatus = new Map<string, Detail['events']>();
+    for (const event of order.events) {
+      if (!event.to_status) continue;
+      const list = eventsByStatus.get(event.to_status) ?? [];
+      list.push(event);
+      eventsByStatus.set(event.to_status, list);
+    }
+    return h('ol', { class: 'ce-steps' }, items.map((item, index) => {
+      const occurrence = seen.get(item.status) ?? 0;
+      seen.set(item.status, occurrence + 1);
+      const event = eventsByStatus.get(item.status)?.[occurrence];
+      const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : order.status === 'COMPLETED' || index < current ? 'done' : index === current ? 'current' : 'idle';
+      const title = statusLabel(item.status, order.service_family) + (item.outlet ? ' · ' + word + ' ' + item.outlet : '');
+      return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
+        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
+        h('div', null, h('strong', null, title), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
+    }));
+  }
+
+  function plainStepper(order: Detail): HTMLElement {
     const reached = new Map(order.events.filter((event) => event.to_status).map((event) => [event.to_status!, event]));
     const currentIndex = STEPS.indexOf(order.status as (typeof STEPS)[number]);
     return h('ol', { class: 'ce-steps' }, STEPS.map((step, index) => {
@@ -376,7 +430,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     cancelBtn.classList.add('ce-btn-danger-solid');
     const nextControl = !next ? h('span') : queuedProgress
       ? badge(queuedProgress.status === 'conflict' ? 'Gagal disinkron — buka Antrian offline' : 'Menunggu koneksi untuk mengirim progress', queuedProgress.status === 'conflict' ? 'danger' : 'info', queuedProgress.status === 'conflict' ? 'alert' : 'progress')
-      : button(nextActionLabel(next, order.service_family), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
+      : button(stepLabel(order, next), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
           if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
           else void withBusy(target, () => submitProgress(order, next));
         } });
