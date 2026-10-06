@@ -27,7 +27,7 @@ type Detail = {
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
-  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[] };
+  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car' };
@@ -207,7 +207,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   /** The button label for the next step; with several outlets it names the one the driver goes to next (Owner, 6 Okt 2026). */
   function stepLabel(order: Detail, next: string): string {
     const total = order.pickup_stops?.total ?? 1;
-    if (total > 1 && next === 'GOING_TO_PICKUP') return nextActionLabel(next, order.service_family, order.service_code) + ' ' + ((order.pickup_stops?.picked ?? 0) + 1) + ' dari ' + total;
+    const picked = order.pickup_stops?.picked ?? 0;
+    const name = next === 'GOING_TO_PICKUP' && total > 1 ? outletNameAt(order, picked + 1) : null;
+    if (name) return 'Mulai menuju Alamat ' + name;
     return nextActionLabel(next, order.service_family, order.service_code);
   }
 
@@ -386,7 +388,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       seen.set(item.status, occurrence + 1);
       const event = eventsByStatus.get(item.status)?.[occurrence];
       const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : order.status === 'COMPLETED' || index < current ? 'done' : index === current ? 'current' : 'idle';
-      const title = statusLabel(item.status, order.service_family, order.service_code) + (item.outlet ? ' · Outlet ' + item.outlet : '');
+      // Progress names the step only: "Menuju Alamat Outlet", "Pesanan diambil", no outlet number (Owner, 6 Okt 2026).
+      // The outlet is named by its own name (KFC, Geprek Sai); "Outlet 1" only when it has none (Owner, 6 Okt 2026).
+      const outletName = item.outlet ? outletNameAt(order, item.outlet) : null;
+      const title = item.outlet && outletName
+        ? (item.status === 'GOING_TO_PICKUP' ? 'Menuju Alamat ' : item.status === 'ARRIVED_PICKUP' ? 'Tiba di Alamat ' : item.status === 'PICKED_UP' ? 'Pesanan diambil · ' : '') + outletName
+        : statusLabel(item.status, order.service_family, order.service_code);
       return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
         h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
         h('div', null, h('strong', null, title), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
@@ -404,6 +411,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
         h('div', null, h('strong', null, statusLabel(step, order.service_family, order.service_code)), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));
     }));
+  }
+
+  /** Name of the outlet at this position (1-based): its own name, else "Outlet n". */
+  function outletNameAt(order: Detail, position: number): string {
+    return order.pickup_stops?.names?.[position - 1] ?? 'Outlet ' + position;
   }
 
   /** Progress can be folded away to save room (Owner, 6 Okt 2026). Open by default. */

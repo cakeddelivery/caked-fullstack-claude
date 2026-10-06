@@ -41,6 +41,12 @@ export const NEXT_PROGRESS: Record<string, string | undefined> = {
 /** Label of one pickup place: its outlet name and address together (Owner, 6 Okt 2026). */
 export function stopLabel(outletName: string | null | undefined, address: string): string { return outletName ? outletName + ' - ' + address : address; }
 
+/** Outlet names only (e.g. "KFC"), null where the place has no name (Owner, 6 Okt 2026). */
+export function pickupNames(pickup: PickupSnapshot): (string | null)[] {
+  const first = pickup as { outlet_name?: string | null } | null | undefined;
+  return [first?.outlet_name ?? null, ...(pickup?.additional ?? []).map((place) => place.outlet_name ?? null)];
+}
+
 /** Labels of every pickup place in order: the order's own pickup first, then the extra outlets. */
 export function pickupLabels(pickup: PickupSnapshot): string[] {
   const first = pickup as { outlet_name?: string | null; address?: string } | null | undefined;
@@ -934,7 +940,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Every PICKED_UP counts one outlet as picked up; the next step is the next outlet until all are done (Owner, 6 Okt 2026).
         const pickupNext = input.progress_type === 'PICKED_UP' ? { ...(order.pickupSnapshot as Record<string, unknown>), picked_stops: ((order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0) + 1 } : null;
         const [updated] = await tx.update(orders).set({ status: input.progress_type, stateVersion: order.stateVersion + 1, updatedAt: now, ...(completed ? { completedAt: now } : {}), ...(pickupNext ? { pickupSnapshot: pickupNext } : {}) }).where(eq(orders.id, order.id)).returning();
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(multiStop ? { stop: pickupLabels(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
         if (input.latitude !== undefined && input.longitude !== undefined) {
           await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, evidenceAssetId: evidence, recordedAt: now });
         }
@@ -1090,7 +1096,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pickupSnap = order.pickupSnapshot as PickupSnapshot;
     const pickupTotal = pickupStops(pickupSnap);
     const pastPickup = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'].includes(order.status);
-    const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal, labels: pickupLabels(pickupSnap) };
+    const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal, labels: pickupLabels(pickupSnap), names: pickupNames(pickupSnap) };
     return { ...shaped, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

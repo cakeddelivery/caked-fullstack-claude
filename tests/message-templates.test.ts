@@ -1,0 +1,62 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+
+describe.skipIf(!databaseUrl)('Message templates: Owner edits the automatic customer WhatsApp text (Owner, 6 Okt 2026)', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-templates-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let owner: { token: string };
+  let ops: { token: string };
+
+  const call = (method: 'GET' | 'PUT', url: string, token: string, payload?: unknown) =>
+    app.inject({
+      method, url: '/api/v1' + url,
+      headers: { ...authHeader(token), ...(method === 'PUT' ? idem() : {}), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }),
+    });
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3031));
+    owner = await createActor(resources.db, 'OWNER', 'Owner Template', { type: 'GLOBAL' }, { elevated: true });
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Template');
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('lists the two templates with their default text for the Owner', async () => {
+    const res = await call('GET', '/admin/message-templates', owner.token);
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data as { code: string; body: string }[];
+    expect(data.map((item) => item.code).sort()).toEqual(['CHAT_MESSAGE', 'INVOICE_READY']);
+  });
+
+  it('saves an edited text with allowed placeholders and returns it', async () => {
+    const body = 'Halo {nama}, pesanan {kode_order} sudah selesai. Lihat invoice Anda di {link}. Terima kasih, {usaha}.';
+    const res = await call('PUT', '/admin/message-templates/INVOICE_READY', owner.token, { body });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({ code: 'INVOICE_READY', body, is_custom: true });
+    const again = (await call('GET', '/admin/message-templates', owner.token)).json().data as { code: string; body: string }[];
+    expect(again.find((item) => item.code === 'INVOICE_READY')?.body).toBe(body);
+  });
+
+  it('refuses a placeholder that does not exist', async () => {
+    const res = await call('PUT', '/admin/message-templates/CHAT_MESSAGE', owner.token, { body: 'Halo {nama_pelanggan}, ada pesan untuk {kode_order}.' });
+    expect(res.statusCode).toBe(422);
+  });
+
+  it('is open to the Owner only', async () => {
+    const res = await call('PUT', '/admin/message-templates/CHAT_MESSAGE', ops.token, { body: 'Halo {nama}, pesan untuk {kode_order}.' });
+    expect(res.statusCode).toBe(403);
+  });
+});

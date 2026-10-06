@@ -64,7 +64,7 @@ export function registerTemplateRoutes(app: FastifyInstance, db: Database, authe
       const now = new Date();
       await tx.insert(messageTemplates).values({ code, body: input.body, updatedAt: now, updatedBy: principal.userId })
         .onConflictDoUpdate({ target: messageTemplates.code, set: { body: input.body, updatedAt: now, updatedBy: principal.userId } });
-      await writeAudit(tx, { correlationId: request.id, actorId: principal.userId, action: 'message_template.updated', entityType: 'message_template', entityId: code, before: { body: before?.body ?? def.body }, after: { body: input.body } });
+      await writeAudit(tx, { correlationId: request.id, actorId: principal.userId, action: 'message_template.updated', entityType: 'message_template', entityId: null, before: { code, body: before?.body ?? def.body }, after: { code, body: input.body } });
       return envelope(request, { code, body: input.body, is_custom: true });
     });
   });
