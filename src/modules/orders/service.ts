@@ -38,8 +38,17 @@ export const NEXT_PROGRESS: Record<string, string | undefined> = {
   ACCEPTED: 'GOING_TO_PICKUP', ASSIGNED: 'GOING_TO_PICKUP', GOING_TO_PICKUP: 'ARRIVED_PICKUP', ARRIVED_PICKUP: 'PICKED_UP', PICKED_UP: 'GOING_TO_CUSTOMER', GOING_TO_CUSTOMER: 'ARRIVED_CUSTOMER', ARRIVED_CUSTOMER: 'COMPLETED',
 };
 
+/** Label of one pickup place: its outlet name and address together (Owner, 6 Okt 2026). */
+export function stopLabel(outletName: string | null | undefined, address: string): string { return outletName ? outletName + ' - ' + address : address; }
+
+/** Labels of every pickup place in order: the order's own pickup first, then the extra outlets. */
+export function pickupLabels(pickup: PickupSnapshot): string[] {
+  const first = pickup as { outlet_name?: string | null; address?: string } | null | undefined;
+  return [stopLabel(first?.outlet_name ?? null, first?.address ?? ''), ...(pickup?.additional ?? []).map((place) => stopLabel(place.outlet_name ?? null, place.address ?? ''))];
+}
+
 /** The pickup snapshot fields the progress and charge rules read (Owner, 6 Okt 2026). */
-export type PickupSnapshot = { additional?: { outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number }[]; parking_amount?: number; picked_stops?: number } | null | undefined;
+export type PickupSnapshot = { outlet_name?: string | null; address?: string; additional?: { outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number }[]; parking_amount?: number; picked_stops?: number } | null | undefined;
 
 /** Pickups on the order: its own place plus every extra outlet. */
 export function pickupStops(pickup: PickupSnapshot): number { return 1 + (pickup?.additional?.length ?? 0); }
@@ -316,7 +325,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     // Purchases per outlet: a pickup submission replaces them; otherwise the stored rows stand.
     if (change.purchases) {
-      await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
+      // Only the places submitted are replaced; the other outlets keep their purchase (Owner, 6 Okt 2026).
+      const submitted = change.purchases.map((row) => row.name);
+      if (submitted.length) await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE'), inArray(orderItems.nameSnapshot, submitted)));
+      else await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
       if (change.purchases.length) await tx.insert(orderItems).values(change.purchases.map((row) => ({ orderId: order.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: row.quantity ?? 1, unit: row.unit ?? null, unitPrice: Math.round(row.amount / (row.quantity ?? 1)), subtotal: row.amount })));
     }
     const itemRows = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
@@ -905,10 +917,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const now = new Date();
         const evidence = input.evidence_photo ? await storeOrderImage(tx, input.evidence_photo, 'evidence_photo', order.id, actor.user.id) : null;
         const completed = input.progress_type === 'COMPLETED';
+        // Several outlets: the step names the outlet it is for; `doneBeforeStop` counts the outlets picked up before this step.
+        const doneBeforeStop = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
+        const multiStop = pickupStops(order.pickupSnapshot as PickupSnapshot) > 1 && ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP'].includes(input.progress_type);
         // Every PICKED_UP counts one outlet as picked up; the next step is the next outlet until all are done (Owner, 6 Okt 2026).
         const pickupNext = input.progress_type === 'PICKED_UP' ? { ...(order.pickupSnapshot as Record<string, unknown>), picked_stops: ((order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0) + 1 } : null;
         const [updated] = await tx.update(orders).set({ status: input.progress_type, stateVersion: order.stateVersion + 1, updatedAt: now, ...(completed ? { completedAt: now } : {}), ...(pickupNext ? { pickupSnapshot: pickupNext } : {}) }).where(eq(orders.id, order.id)).returning();
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence } });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(multiStop ? { stop: pickupLabels(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
         if (input.latitude !== undefined && input.longitude !== undefined) {
           await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, evidenceAssetId: evidence, recordedAt: now });
         }
@@ -1064,7 +1079,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pickupSnap = order.pickupSnapshot as PickupSnapshot;
     const pickupTotal = pickupStops(pickupSnap);
     const pastPickup = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'].includes(order.status);
-    const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal };
+    const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal, labels: pickupLabels(pickupSnap) };
     return { ...shaped, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

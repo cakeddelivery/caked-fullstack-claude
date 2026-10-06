@@ -68,7 +68,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       if (!order) throw notFound();
       const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
       const lines = invoice ? await db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
-      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
+      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt, stop: sql<string | null>`${orderEvents.metadata}->>'stop'` }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
       const [payment] = await db.select({ status: payments.status, method: payments.method }).from(payments).where(eq(payments.orderId, order.id));
       const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
       const [merchant] = order.merchantBranchId ? await db.select({ name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId)) : [];

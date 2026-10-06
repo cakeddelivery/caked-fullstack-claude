@@ -107,7 +107,8 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     mount(settingsTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain(data)) },
       h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, login, sesi, dan perangkat')),
       icon('chevron', { size: 18 })));
-    mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account, dataTile, settingsTile));
+    // Keluar stays at the very bottom here too: this redraw replaces the first render (fixed 6 Okt 2026).
+    mount(host, h('div', { class: 'ce-stack' }, details, h('h2', { class: 'ce-section-title' }, 'Akun dan keamanan'), account, dataTile, settingsTile, logoutButton(app)));
   }
 
   void (async () => {

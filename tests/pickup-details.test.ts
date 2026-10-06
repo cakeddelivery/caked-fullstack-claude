@@ -120,7 +120,7 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
     const extra = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Outlet 2', address: 'Jl. Kedua 2', region_name: 'Lamongan Kota' });
     expect(extra.statusCode).toBe(200);
     await toArrived(order.id);
-    type Detail = { next_progress: string | null; pickup_stops: { picked: number; total: number }; lines: { label: string; amount: number }[] };
+    type Detail = { next_progress: string | null; pickup_stops: { picked: number; total: number; labels: string[] }; lines: { label: string; amount: number }[] };
     const pickupDetails = { parking_by_place: [2000, 3000], purchases: [{ name: 'Outlet 1 — Warung', amount: 40000, quantity: 2, unit: 'Porsi' }, { name: 'Outlet 2 — Kedai', amount: 25000, quantity: 1, unit: 'Porsi' }] };
 
     // First outlet: after it the driver goes to the second outlet, not to the customer.
@@ -128,7 +128,8 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
     expect(first.statusCode).toBe(200);
     let detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
     expect(detail.next_progress).toBe('GOING_TO_PICKUP');
-    expect(detail.pickup_stops).toEqual({ picked: 1, total: 2 });
+    expect(detail.pickup_stops).toMatchObject({ picked: 1, total: 2 });
+    expect(detail.pickup_stops.labels).toHaveLength(2);
     expect(detail.lines.find((line) => line.label === 'Parkir')?.amount).toBe(5000);
 
     // Second outlet, then the customer.
@@ -138,6 +139,9 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
     expect(second.statusCode).toBe(200);
     detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
     expect(detail.next_progress).toBe('GOING_TO_CUSTOMER');
-    expect(detail.pickup_stops).toEqual({ picked: 2, total: 2 });
+    expect(detail.pickup_stops).toMatchObject({ picked: 2, total: 2 });
+    // Each outlet keeps its own purchase: the second pickup did not replace the first (Owner, 6 Okt 2026).
+    const both = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { purchases: { name: string }[] };
+    expect(both.purchases.map((row) => row.name).sort()).toEqual(['Outlet 1 — Warung', 'Outlet 2 — Kedai'].sort());
   });
 });

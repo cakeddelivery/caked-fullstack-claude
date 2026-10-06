@@ -14,8 +14,11 @@ export function pickupWord(serviceCode: string | null | undefined, family?: stri
 }
 
 /** Rows for the additional places of a multi-outlet order (the first place is already the order's main pickup). */
+/** Label of one pickup place: outlet name and address together, e.g. "Geprek Sai - Jalan Lamongrejo" (Owner, 6 Okt 2026). Same rule as the server. */
+export function stopLabel(outletName: string | null | undefined, address: string): string { return outletName ? outletName + ' - ' + address : address; }
+
 export function extraPlaceRows(pickup: { additional?: ExtraPlace[] | undefined } | null | undefined, word = 'Jemput'): (readonly [string, string])[] {
-  return (pickup?.additional ?? []).map((place, index) => [word + ' ' + (index + 2), (place.outlet_name ? place.outlet_name + ' — ' : '') + place.address + (place.region_name ? ' (' + place.region_name + ')' : '')] as const);
+  return (pickup?.additional ?? []).map((place, index) => [word + ' ' + (index + 2), stopLabel(place.outlet_name, place.address) + (place.region_name ? ' (' + place.region_name + ')' : '')] as const);
 }
 
 /** Ed Send "Validasi Barang" record: the driver's camera photo plus what was measured and charged. Staff load the photo with their session; a customer's invoice passes a token-scoped photo_url instead. */

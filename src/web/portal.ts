@@ -17,7 +17,7 @@ type View = {
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
   item_check: (ItemCheckView & { photo_url: string }) | null;
   nota_url: string | null;
-  events: { status: string | null; occurred_at: string }[];
+  events: { status: string | null; occurred_at: string; stop?: string | null }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
   rating: { can_rate: boolean; score: number | null; review: string | null };
   merchant: { name: string; rating: { can_rate: boolean; score: number | null; review: string | null } } | null;
@@ -130,6 +130,15 @@ function openPhoto(title: string, url: string, alt: string): void {
 }
 
 function timeline(view: View): HTMLElement {
+  // Several outlets: every pickup step is listed with the outlet it is for, so the customer sees each stop (Owner, 6 Okt 2026).
+  if (view.events.some((event) => event.stop)) {
+    const steps = view.events.filter((event) => event.status).map((event) => ({ status: event.status!, stop: event.stop ?? null, at: event.occurred_at }));
+    return h('ol', { class: 'ce-steps' },
+      ...steps.map((step, index) => h('li', { class: 'ce-step is-done', 'aria-current': index === steps.length - 1 && view.status !== 'COMPLETED' ? 'step' : undefined },
+        h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, icon('check', { size: 12 })),
+        h('div', null, h('strong', null, (STATUS_LABEL[step.status] ?? step.status) + (step.stop ? ' · ' + step.stop : '')), h('small', null, dateTime(step.at))))),
+      view.status === 'COMPLETED' ? null : h('li', { class: 'ce-step is-idle' }, h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }), h('div', null, h('strong', null, STATUS_LABEL[view.status] ?? view.status))));
+  }
   const reached = new Map(view.events.filter((event) => event.status).map((event) => [event.status!, event]));
   const current = STEPS.indexOf(view.status as (typeof STEPS)[number]);
   return h('ol', { class: 'ce-steps' }, STEPS.map((step, index) => {

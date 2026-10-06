@@ -10,7 +10,7 @@ import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } from '../ui/offline-queue.js';
 import { readPosition, type Position } from './attendance-dialog.js';
 import { chatBubble, type ChatMessage } from './chat-ui.js';
-import { extraPlaceRows, itemCheckCard, pickupWord, type ExtraPlace, type ItemCheckView } from './order-extras.js';
+import { extraPlaceRows, itemCheckCard, pickupWord, stopLabel, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
@@ -21,13 +21,13 @@ import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
-  pickup: { address: string; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; destination: { address: string; region_name: string | null; notes: string | null };
+  pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; destination: { address: string; region_name: string | null; notes: string | null };
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
-  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number };
+  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 type Message = ChatMessage;
@@ -126,7 +126,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   async function openPickupFlow(order: Detail, mode: 'pickup' | 'edit' = 'pickup'): Promise<void> {
     const context = await get<{ item_size_tiers: SizeTier[]; units: { service_family: Family; name: string }[] }>('driver/order-form').then(({ data }) => data).catch(() => ({ item_size_tiers: [] as SizeTier[], units: [] as { service_family: Family; name: string }[] }));
     const units = context.units.filter((unit) => unit.service_family === order.service_family).map((unit) => unit.name);
-    openPickupDialog({ order: { ...order, units, purchases: order.purchases ?? [] }, tiers: context.item_size_tiers, mode,
+    openPickupDialog({ order: { ...order, units, purchases: order.purchases ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
       onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details) : submitProgress(order, 'PICKED_UP', photo, details)) });
   }
 
@@ -138,7 +138,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const otherProducts = order.lines.filter((line) => line.kind === 'PRODUCT' && !line.label.startsWith('Pembelian: '));
     const stored = order.purchases ?? [];
     if (!showPlaces && !otherProducts.length && !stored.length) return null;
-    const places = [order.pickup.address, ...(order.pickup.additional ?? []).map((place) => place.outlet_name ?? place.address)];
+    const places = order.pickup_stops?.labels ?? [stopLabel(order.pickup.outlet_name, order.pickup.address), ...(order.pickup.additional ?? []).map((place) => stopLabel(place.outlet_name, place.address))];
     const rows = places.map((placeName, index) => {
       const row = stored.find((item) => item.name === word + ' ' + (index + 1) + ' — ' + placeName);
       return h('div', { class: 'ce-purchase-block' }, h('strong', null, word + ' ' + (index + 1) + ' — ' + placeName),
@@ -166,7 +166,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
     return card('Rincian Charge dan Biaya Tambahan', [
       keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [line.label, rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon reward', '- ' + rupiah(order.reward_discount)] as const] : [])]),
-      h('div', { class: 'ce-stack' }, rain.root, roundTrip.root),
+      h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
       editable ? null : h('small', { class: 'ce-hint' }, 'Charge hujan dan PP bisa diubah setelah pesanan diambil.'),
     ]);
   }
@@ -386,7 +386,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       seen.set(item.status, occurrence + 1);
       const event = eventsByStatus.get(item.status)?.[occurrence];
       const state = order.status === 'CANCELLED' ? (event ? 'done' : 'idle') : order.status === 'COMPLETED' || index < current ? 'done' : index === current ? 'current' : 'idle';
-      const title = statusLabel(item.status, order.service_family) + (item.outlet ? ' · ' + word + ' ' + item.outlet : '');
+      const title = statusLabel(item.status, order.service_family) + (item.outlet ? ' · ' + (order.pickup_stops?.labels?.[item.outlet - 1] ?? word + ' ' + item.outlet) : '');
       return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
         h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
         h('div', null, h('strong', null, title), event ? h('small', null, dateTime(event.occurred_at) + (event.metadata.note ? ' · ' + event.metadata.note : '')) : null));

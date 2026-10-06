@@ -1007,9 +1007,23 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-map-pin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ce-map-pin-queue { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--brand-accent); color: var(--text-inverse); text-align: center; }
 /* Photo and queue number as one unit: the badge sits on the photo's bottom-right corner (6 Okt 2026). */
-.ce-product-item { display: flex; align-items: center; gap: var(--space-3); }
+/* Product list: one compact row per product (Owner, 6 Okt 2026). */
+.ce-product-item { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
+.ce-product-item .ce-ledger-amount { display: grid; justify-items: end; gap: 4px; }
+.ce-product-item .ce-product-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Photo grid in the product form: the nine photos fit in one view as small squares (Owner, 6 Okt 2026). */
+.ce-photo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.ce-photo-tile { position: relative; margin: 0; aspect-ratio: 1 / 1; min-width: 0; overflow: hidden; border-radius: var(--radius-control); border: 1px solid var(--border-default); background: var(--surface-section); }
+.ce-photo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ce-photo-index { position: absolute; top: 2px; left: 2px; padding: 0 4px; border-radius: 999px; background: var(--brand-accent); color: var(--text-inverse); font-size: 9px; font-weight: 800; }
+.ce-photo-tile > .ce-btn { position: absolute; top: 2px; right: 2px; padding: 0; min-width: 22px; width: 22px; height: 22px; background: var(--surface-card); }
+.ce-photo-grid + .ce-hint, .ce-photo-grid ~ small { display: block; }
 .ce-product-thumb { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: var(--radius-control); background: var(--surface-section); }
 .ce-product-thumb-empty { display: block; }
+/* Live map pin (Owner, 6 Okt 2026): the photo in a #51159b ring, the queue number on top of the photo, the name below it, so the label never covers the face. */
+.ce-map-pin { display: flex; flex-direction: column; align-items: center; gap: 2px; max-width: none; padding: 0; background: transparent; box-shadow: none; }
+.ce-map-pin-photo { width: 40px; height: 40px; border: 3px solid #51159b; background: #ffffff; color: #51159b; }
+.ce-map-pin-name { max-width: 120px; padding: 1px 6px; border-radius: 999px; background: var(--surface-card); box-shadow: var(--shadow-overlay); font-size: 11px; }
 .ce-map-pin-stack { position: relative; flex: none; display: inline-block; }
 /* Cek Ongkir (Owner, 6 Okt 2026): form left, result table right on desktop; on phones the result sits above the bottom navigation. */
 .ce-shipping-split { display: grid; gap: var(--space-4); align-items: start; }
@@ -1021,7 +1035,7 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-shipping-form-col { padding-bottom: 220px; }
   .ce-shipping-result-col { position: fixed; right: 0; left: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); z-index: var(--layer-sticky); max-height: 42vh; overflow-y: auto; padding: var(--space-3) var(--space-4); background: var(--surface-card); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; box-shadow: var(--shadow-overlay); }
 }
-.ce-map-pin-stack .ce-map-pin-queue { position: absolute; right: -8px; bottom: -6px; border: 2px solid var(--surface-card); }
+.ce-map-pin-stack .ce-map-pin-queue { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); border: 2px solid #ffffff; }
 .ce-map-pin.is-stale { opacity: .55; }
 
 /* Customer's own rating: big gold stars, centred, with the review text under them. */

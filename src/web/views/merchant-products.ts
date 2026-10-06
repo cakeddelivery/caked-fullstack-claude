@@ -16,6 +16,8 @@ const optional = (value: string): string | undefined => (value ? value : undefin
 // Cabang itu opsional (kebanyakan Merchant cuma satu lokasi, dibuatkan otomatis saat profil dibuat) — jadi
 // pemilihan cabang di form produk cuma ditampilkan kalau memang ada lebih dari satu, supaya kasus umum (satu
 // lokasi) tidak perlu mikirin konsep cabang sama sekali.
+/** One form for adding and editing (Owner, 6 Okt 2026): photos first, then the details, then Variasi and Pilihan tambahan.
+ * A new product shows the same sections; they fill in once it is saved, and the form reopens as an edit. */
 function openProduct(branches: Branch[], product: Product | null, onSaved: () => void): void {
   const showBranchField = !product && branches.length > 1;
   const branch = showBranchField ? withValue(field({ name: 'branch_id', label: 'Cabang', required: true, options: branches.map((item) => ({ value: item.id, label: item.name })) }), branches[0]?.id ?? '') : null;
@@ -26,38 +28,39 @@ function openProduct(branches: Branch[], product: Product | null, onSaved: () =>
   const status = product ? withValue(field({ name: 'status', label: 'Status', buttons: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] }), product.status) : null;
   const body = (): Record<string, unknown> => ({ name: name.value(), price: Number(price.value()), ...(optional(category.value()) ? { category: category.value() } : {}), ...(optional(description.value()) ? { description: description.value() } : {}) });
 
-  if (!product) {
-    const fields = [branch, name, category, price, description].filter((item): item is Field => item !== null);
-    formDialog({
-      title: 'Tambah produk', fields, submitLabel: 'Simpan', successMessage: 'Produk disimpan. Buka Ubah untuk mengatur variasi dan foto.',
-      onSubmit: async () => { await post('merchant/products', { ...body(), branch_id: branch ? branch.value() : branches[0]!.id }); onSaved(); },
-    });
-    return;
-  }
+  const saveHint = (text: string) => h('p', { class: 'ce-muted' }, text);
+  const photosHost = product ? photosEditor(product, onSaved) : saveHint('Simpan produk dulu untuk menambahkan foto (sampai 9).');
+  const variantsHost = product ? h('div', { class: 'ce-stack' }, skeleton(2)) : saveHint('Simpan produk dulu untuk mengatur variasi dan harga.');
+  const optionsHost = product ? h('div', { class: 'ce-stack' }, skeleton(2)) : saveHint('Simpan produk dulu untuk mengatur pilihan tambahan.');
+  if (product) { mountVariantsEditor(variantsHost, product, onSaved); mountOptions(optionsHost, product); }
 
-  // Variasi, pilihan tambahan, and foto are sections of this form, not buttons (Owner, 6 Okt 2026).
-  const variantsHost = h('div', { class: 'ce-stack' }, skeleton(2));
-  const optionsHost = h('div', { class: 'ce-stack' }, skeleton(2));
-  mountVariantsEditor(variantsHost, product, onSaved);
-  mountOptions(optionsHost, product);
-  const save = button('Simpan produk', { variant: 'primary', icon: 'check', full: true });
+  const save = button(product ? 'Simpan produk' : 'Tambah produk', { variant: 'primary', icon: 'check', full: true });
+  const fields = [branch, name, category, price, description, status].filter((item): item is Field => item !== null);
   const dialog = openDialog({
-    title: 'Ubah produk', variant: 'drawer',
+    title: product ? 'Ubah produk' : 'Tambah produk', variant: 'drawer',
     body: [
-      ...[branch, name, category, price, description, status].filter((item): item is Field => item !== null).map((item) => item.root),
+      card('Foto produk', photosHost),
+      ...fields.map((item) => item.root),
       card('Variasi & harga', variantsHost),
       card('Pilihan tambahan', optionsHost),
-      card('Foto produk', photosEditor(product, onSaved)),
     ],
     footer: save,
   });
   save.addEventListener('click', () => {
     void withBusy(save, async () => {
       try {
-        await patch('merchant/products/' + product.id, { ...body(), ...(status ? { status: status.value() } : {}) });
-        dialog.close();
-        toast('Produk disimpan.', 'success');
-        onSaved();
+        if (product) {
+          await patch('merchant/products/' + product.id, { ...body(), ...(status ? { status: status.value() } : {}) });
+          dialog.close();
+          toast('Produk disimpan.', 'success');
+          onSaved();
+        } else {
+          const { data } = await post<Product>('merchant/products', { ...body(), branch_id: branch ? branch.value() : branches[0]!.id });
+          dialog.close();
+          toast('Produk ditambahkan. Atur foto dan variasinya di bawah.', 'success');
+          onSaved();
+          openProduct(branches, data, onSaved);
+        }
       } catch (error) {
         toast(error instanceof Error ? error.message : 'Produk belum tersimpan.', 'error');
       }

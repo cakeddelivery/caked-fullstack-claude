@@ -5,7 +5,7 @@ import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { type Family } from './order-meta.js';
 import { openItemCheckDialog, type ItemCheck, type SizeTier } from './item-check-dialog.js';
-import { pickupWord, type ExtraPlace } from './order-extras.js';
+import { pickupWord, stopLabel, type ExtraPlace } from './order-extras.js';
 
 /** What the driver enters when the order reaches Pesanan Diambil, or later when it edits the charges. Mirrors the server's pickupDetailsSchema. */
 export type PickupDetails = {
@@ -18,7 +18,9 @@ export type StoredPurchase = { name: string; quantity: number; unit: string | nu
 
 export type PickupOrder = {
   service_code?: string | null; service_family: Family | null;
-  pickup: { address: string; parking_amount?: number | undefined; additional?: (ExtraPlace & { parking_amount?: number | undefined })[] };
+  pickup: { address: string; outlet_name?: string | null | undefined; parking_amount?: number | undefined; additional?: (ExtraPlace & { parking_amount?: number | undefined })[] };
+  /** Outlets already picked up: the popup shows the next one only (Owner, 6 Okt 2026). Not used when editing. */
+  picked?: number;
   lines: { kind: string; label: string; amount: number }[]; item_description: string | null;
   /** Satuan options for this service family (Owner master data). */
   units?: string[];
@@ -89,17 +91,20 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   } });
 
   // One block per place on the route: the first is the order's own pickup, the rest are the extra outlets or shops.
-  type PlaceRow = { name: string; qty: HTMLInputElement; unit: HTMLSelectElement; amount: HTMLInputElement; parking: ReturnType<typeof parkingPicker> };
+  type PlaceRow = { index: number; name: string; qty: HTMLInputElement; unit: HTMLSelectElement; amount: HTMLInputElement; parking: ReturnType<typeof parkingPicker> };
   const rows: PlaceRow[] = [];
   const stored = new Map((order.purchases ?? []).map((row) => [row.name, row]));
   const places = [
-    { label: order.pickup.address, parking: order.pickup.parking_amount ?? 0 },
-    ...(order.pickup.additional ?? []).map((place) => ({ label: place.outlet_name ?? place.address, parking: place.parking_amount ?? 0 })),
+    { label: stopLabel(order.pickup.outlet_name, order.pickup.address), parking: order.pickup.parking_amount ?? 0 },
+    ...(order.pickup.additional ?? []).map((place) => ({ label: stopLabel(place.outlet_name, place.address), parking: place.parking_amount ?? 0 })),
   ];
   const totalRow = h('strong', null, rupiah(0));
   const refreshTotal = (): void => { totalRow.textContent = rupiah(rows.reduce((sum, row) => sum + (Number(row.amount.value) || 0), 0)); };
   const unitSelect = (value: string): HTMLSelectElement => field({ name: 'unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value }).input as HTMLSelectElement;
-  const placeBlocks = places.map((place, index) => {
+  // Pickup: only the outlet the driver is going to now. Editing shows every outlet.
+  const shown = editing || places.length < 2 ? places.map((_place, index) => index) : [Math.min(order.picked ?? 0, places.length - 1)];
+  const placeBlocks = shown.map((index) => {
+    const place = places[index]!;
     const name = word + ' ' + (index + 1) + ' — ' + place.label;
     const previous = stored.get(name);
     const qty = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '10000', step: '1', class: 'ce-tab-input', 'aria-label': 'Jumlah pesanan ' + place.label }) as HTMLInputElement;
@@ -109,7 +114,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     const unit = unitSelect(previous?.unit && units.includes(previous.unit) ? previous.unit : units[0]!);
     const parking = parkingPicker(place.parking);
     amount.addEventListener('input', refreshTotal);
-    rows.push({ name, qty, unit, amount, parking });
+    rows.push({ index, name, qty, unit, amount, parking });
     return h('div', { class: 'ce-purchase-block' },
       h('strong', { class: 'ce-purchase-outlet' }, place.label),
       h('div', { class: 'ce-purchase-line' },
@@ -144,7 +149,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       toast('Lengkapi jumlah pesanan, satuan, dan total pembelian untuk setiap outlet.', 'error');
       return;
     }
-    const parkingByPlace = rows.map((row) => row.parking.amount());
+    // Places not shown keep their saved parkir; the shown ones take the new value.
+    const parkingByPlace = places.map((place, index) => rows.find((row) => row.index === index)?.parking.amount() ?? place.parking);
     const parkingTotal = hasPlaces ? parkingByPlace.reduce((sum, value) => sum + value, 0) : soloParking!.amount();
     const details: PickupDetails = {
       parking_amount: parkingTotal,
