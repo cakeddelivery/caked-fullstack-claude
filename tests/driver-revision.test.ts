@@ -183,9 +183,18 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
 
   it('suggests customers from 4 digits of their WhatsApp number with their last destination', async () => {
     const driver = await createDriver(resources.db, areaId);
-    // A distinctive number: six random digits no other test uses, so other customers in the shared database cannot push
-    // this one out of the search's top 5 (a timestamp-based number could share the 4 digits searched here).
-    const distinct = '+6289' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0');
+    // The search matches any 4 digits inside a number and shows only the 5 newest, and the database is shared with other
+    // test files. Pick a number whose 4 searched digits no other customer has yet, so this one is always in the results.
+    const { sql } = await import('drizzle-orm');
+    const { customers } = await import('../src/db/schema.js');
+    let distinct = '';
+    for (let attempt = 0; attempt < 100 && !distinct; attempt += 1) {
+      const candidate = '+6289' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0');
+      const probe = candidate.replace(/\D/g, '').slice(-6, -2);
+      const [taken] = await resources.db.select({ id: customers.id }).from(customers).where(sql`${customers.whatsappNumber} like ${'%' + probe + '%'}`).limit(1);
+      if (!taken) distinct = candidate;
+    }
+    expect(distinct).not.toBe('');
     const customer = await createCustomer(resources.db, { whatsappNumber: distinct });
     const digits = customer.whatsappNumber.replace(/\D/g, '');
     const tail = digits.slice(-6, -2);
