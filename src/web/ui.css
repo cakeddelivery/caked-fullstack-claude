@@ -1063,7 +1063,12 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-paste-field { position: relative; min-width: 0; }
 .ce-paste-field textarea { padding-right: 52px; }
 /* The paste icon sits inside the chat box, bottom right (Owner, 5 Okt 2026). */
-.ce-paste-inside { position: absolute; top: 50%; right: var(--space-2); transform: translateY(-50%); }
+.ce-paste-box { position: relative; }
+.ce-paste-box textarea { padding-right: 56px; }
+.ce-paste-inside { position: absolute; top: var(--space-2); right: var(--space-2); }
+.ce-paste-inside .ce-btn { width: 36px; min-width: 36px; height: 36px; padding: 0; }
+/* Saldo chip: icon and amount in one row, always (Owner, 6 Okt 2026). */
+.ce-hero-balance { flex-direction: row; flex-wrap: nowrap; }
 
 /* "Nominal lain" tab while it is picked: the same size as the other tabs, showing an amount input. */
 .ce-tab-input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: center; font: inherit; color: inherit; }

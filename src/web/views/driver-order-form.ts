@@ -457,7 +457,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     } });
     // A paste into the box (long-press Tempel) parses straight away too.
     parseText.input.addEventListener('input', (event) => { if ((event as InputEvent).inputType === 'insertFromPaste') setTimeout(() => runParse(null), 0); });
-    const chatRow = h('div', { class: 'ce-paste-field' }, parseText.root, h('div', { class: 'ce-paste-inside' }, pasteChat));
+    // The paste icon sits inside the chat box at its top-right, one tap pastes and fills the form (Owner, 6 Okt 2026).
+    const pasteBox = h('div', { class: 'ce-paste-box' }, h('div', { class: 'ce-paste-inside' }, pasteChat));
+    parseText.input.replaceWith(pasteBox);
+    pasteBox.prepend(parseText.input);
+    const chatRow = h('div', { class: 'ce-paste-field' }, parseText.root);
     const parserCard = extras.parser ? card('Isi dari chat pelanggan (AI)', [chatRow, parseNote, h('small', { class: 'ce-hint' }, 'Form terisi otomatis saat chat ditempel. AI hanya membantu mengisi form; chat tidak disimpan.')]) : null;
 
     // ---- Ed Send: Validasi Barang -----------------------------------------------------------------------
