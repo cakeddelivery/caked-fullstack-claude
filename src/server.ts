@@ -5,6 +5,7 @@ import { createDatabase } from './db/client.js';
 import { createMessagingSettings } from './modules/settings/messaging.js';
 import { startDailyCloseScheduler } from './modules/finance/daily-close.js';
 import { startWeeklyMerchantSettlementScheduler } from './modules/finance/merchant-settlement.js';
+import { parseRecipients, startDailyReportScheduler } from './modules/reports/daily-report.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
 import { captureError, initSentry } from './shared/sentry.js';
 
@@ -19,9 +20,14 @@ async function main() {
   // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
   const stopScheduler = startDailyCloseScheduler(database.db, app.log);
   const stopMerchantSettlement = startWeeklyMerchantSettlementScheduler(database.db, app.log);
+  // Daily report at 05.00 WIB: Owner and Finance get the full report, the operational team the operational one (Owner, 6 Okt 2026).
+  const stopDailyReport = startDailyReportScheduler(database.db, [
+    { scope: 'FULL', phones: parseRecipients(process.env.DAILY_REPORT_OWNER_WHATSAPP) },
+    { scope: 'OPERATIONAL', phones: parseRecipients(process.env.DAILY_REPORT_OPS_WHATSAPP) },
+  ], 'Cak Ed', app.log);
   const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
   const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
-  app.addHook('onClose', async () => { stopScheduler(); stopMerchantSettlement(); stopOutbox(); await database.client.end({ timeout: 5 }); });
+  app.addHook('onClose', async () => { stopScheduler(); stopMerchantSettlement(); stopDailyReport(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {
     if (closing) return;
