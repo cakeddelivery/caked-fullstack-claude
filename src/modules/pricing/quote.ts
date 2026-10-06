@@ -13,6 +13,8 @@ export type QuoteInput = {
   destination_tariff_type?: TariffType | undefined;
   origin_tariff_type?: TariffType | undefined;
   order_count: number;
+  /** Satuan of the order (Pcs, Porsi, Box, ...): picks the quantity tier of that satuan (Owner, 6 Okt 2026). */
+  order_unit?: string | undefined;
   extra_stops: number;
   /** Sum of the charge for every extra place (LAMKOT: master fixed amount; NO LAMKOT: that region's ongkir). Falls back to count × fixed. */
   extra_stop_amount?: number | undefined;
@@ -30,7 +32,7 @@ export type QuoteInput = {
 
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
 export type ChargeRule = { code: ChargeCode; name: string; calculation: 'RATIO' | 'FIXED'; ratioPercent: number | null; minimumAmount: number; fixedAmount: number | null; thresholdAmount: number | null; thresholdMinutes?: number | null; active: boolean };
-export type QuantityTier = { minQty: number; maxQty: number | null; ratioPercent: number };
+export type QuantityTier = { minQty: number; maxQty: number | null; ratioPercent: number; unit?: string | null };
 export type PricingRules = {
   service: { id: string; code: string; name: string; fareRatio: number; minimumFare: number; sameDirectionSurcharge: number; active: boolean };
   commission: { ruleId: string | null; percent: number };
@@ -133,7 +135,8 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   }
 
   // Biaya jumlah order (Owner rule): tingkatan per layanan berdasar order_count, rasio dikali ongkir dibulatkan ke atas kelipatan Rp1.000.
-  const tier = rules.quantityTiers.find((row) => input.order_count >= row.minQty && (row.maxQty === null || input.order_count <= row.maxQty));
+  const inTierRange = (row: QuantityTier) => input.order_count >= row.minQty && (row.maxQty === null || input.order_count <= row.maxQty);
+  const tier = rules.quantityTiers.find((row) => Boolean(row.unit) && row.unit === input.order_unit && inTierRange(row)) ?? rules.quantityTiers.find((row) => !row.unit && inTierRange(row));
   let quantityChargeAmount = 0;
   if (tier && tier.ratioPercent > 0) {
     quantityChargeAmount = Math.round(ceilToThousand(deliveryFee) * (tier.ratioPercent / 100));

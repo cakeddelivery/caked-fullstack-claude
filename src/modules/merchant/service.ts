@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { fileAssets, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders } from '../../db/schema.js';
+import { fileAssets, merchantProductPhotos, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -254,7 +254,12 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         .innerJoin(merchantBranches, eq(merchantBranches.id, merchantProducts.merchantBranchId))
         .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(merchantProducts.deletedAt), query.branch_id ? eq(merchantProducts.merchantBranchId, query.branch_id) : undefined))
         .orderBy(asc(merchantProducts.sortOrder), asc(merchantProducts.createdAt)).limit(500);
-      return rows.map((row) => shapeProduct(row.product));
+      // The first photo (by order) is the thumbnail on the product list (Owner, 6 Okt 2026).
+      const ids = rows.map((row) => row.product.id);
+      const photos = ids.length ? await db.select({ id: merchantProductPhotos.id, productId: merchantProductPhotos.merchantProductId }).from(merchantProductPhotos).where(inArray(merchantProductPhotos.merchantProductId, ids)).orderBy(asc(merchantProductPhotos.sortOrder)) : [];
+      const firstPhoto = new Map<string, string>();
+      for (const photo of photos) if (!firstPhoto.has(photo.productId)) firstPhoto.set(photo.productId, photo.id);
+      return rows.map((row) => ({ ...shapeProduct(row.product), first_photo_id: firstPhoto.get(row.product.id) ?? null }));
     },
 
     async updateProduct(principal: Principal, productId: string, input: { name?: string | undefined; price?: number | undefined; category?: string | undefined; description?: string | undefined; sort_order?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {

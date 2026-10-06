@@ -108,7 +108,8 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig): Promi
       }
       const element = marker.getElement();
       element.className = 'ce-map-pin ce-map-pin-' + pin.kind + (pin.stale ? ' is-stale' : '');
-      element.replaceChildren(pinPhoto(pin), h('span', { class: 'ce-map-pin-name' }, pin.name ?? pin.title), h('span', { class: 'ce-map-pin-queue' }, pin.text));
+      // Photo and queue number are one unit (the number sits on the photo's corner); the driver's name follows (Owner, 6 Okt 2026).
+      element.replaceChildren(h('span', { class: 'ce-map-pin-stack' }, pinPhoto(pin), h('span', { class: 'ce-map-pin-queue' }, pin.text)), h('span', { class: 'ce-map-pin-name' }, pin.name ?? pin.title));
       element.setAttribute('aria-label', pin.title + '. ' + pin.detail);
       marker.setLngLat([pin.longitude, pin.latitude]);
       const card = document.createElement('div'); card.className = 'ce-map-popup';

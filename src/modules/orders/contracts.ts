@@ -33,7 +33,7 @@ const itemCheckQuote = z.object(itemCheckNumbers).strict();
 const purchaseAmount = z.number().int().min(0).max(100_000_000);
 const pickupStop = z.object({ outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional() }).strict();
 
-export const quoteSchema = z.object({ ...pricingFields, destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField, purchase_amount: purchaseAmount.optional(), item_check: itemCheckQuote.optional() }).strict();
+export const quoteSchema = z.object({ ...pricingFields, order_unit: text(40).optional(), destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField, purchase_amount: purchaseAmount.optional(), item_check: itemCheckQuote.optional() }).strict();
 export type QuoteRequest = z.infer<typeof quoteSchema>;
 
 export const orderSchema = z
@@ -76,6 +76,8 @@ export const pickupDetailsSchema = z.object({
   rain: z.boolean().optional(),
   round_trip: z.boolean().optional(),
   parking_amount: z.number().int().min(0).max(50_000).optional(),
+  /** Parkir per outlet, in the order of the pickup places (the first is the order's own pickup) (Owner, 6 Okt 2026). */
+  parking_by_place: z.array(z.number().int().min(0).max(50_000)).max(10).optional(),
   item_description: text(1000).optional(),
   item_check: itemCheckSchema.optional(),
   purchases: z.array(z.object({ name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
@@ -159,10 +161,12 @@ export type AdminQuoteRequest = z.infer<typeof adminQuoteSchema>;
 export const shippingCheckSchema = z.object({
   service_code: z.enum(ADMIN_SERVICE_CODES),
   tariff_type: tariffType,
-  route: z.enum(['SEARAH', 'SEJALAN', 'BEDA_ARAH']),
+  // The route is asked only for NO LAMKOT (Owner, 6 Okt 2026); LAMKOT ignores it.
+  route: z.enum(['SEARAH', 'SEJALAN', 'BEDA_ARAH']).default('BEDA_ARAH'),
   destination_region: text(120, 2),
   origin_region: text(120, 2).optional(),
   order_count: z.number().int().min(0).max(10_000).default(0),
+  order_unit: text(40).optional(),
   rain: z.boolean().default(false),
   round_trip: z.boolean().default(false),
   item_check: itemCheckQuote.optional(),

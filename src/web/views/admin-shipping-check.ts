@@ -1,29 +1,35 @@
 import { get, post } from '../ui/api.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
-import { button, card, field, pageHead } from '../ui/components.js';
+import { button, card, dataTable, field, pageHead } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { type AppContext } from '../session.js';
 
 type CheckLine = { kind: string; label: string; amount: number };
 type CheckResult = { delivery_fee: number; additional_charge: number; total_amount: number; lines: CheckLine[]; window: { night: boolean; out_of_operation: boolean } };
+type MasterUnit = { service_family: string; name: string; status: string };
 
 const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_CAR', label: 'Ed Car' }];
 const ROUTES = [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }];
+/** The satuan list follows the service's family in the master data (Food & Shop, Send, Bike & Car). */
+const FAMILY_OF: Record<string, string> = { ED_FOOD: 'MARKETPLACE', ED_SHOP: 'MARKETPLACE', ED_SEND: 'DELIVERY', ED_BIKE: 'RIDE', ED_CAR: 'RIDE' };
 
 /**
- * Cek Ongkir for Ops Admin (Owner, 5 Okt 2026): a read-only price check. Asks for the service, the destination (plus origin
- * and route for NO LAMKOT), and the Detail Barang & Charge Khusus section, already open. Nothing is saved, and payment,
- * notes, customer, and the chat are not asked. The result appears under the form.
+ * Cek Ongkir for Ops Admin (Owner, 5 Okt 2026; layout 6 Okt 2026): a read-only price check. The form is on the left (desktop) and
+ * the result table on the right; on phones the result sits just above the bottom navigation. The route is asked only for
+ * NO LAMKOT. Nothing is saved, and payment, notes, customer, and the chat are not asked.
  */
 export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): void {
   let regions: RegionOption[] = [];
+  let units: MasterUnit[] = [];
   const service = field({ name: 'service_code', label: 'Layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
   const destination = field({ name: 'destination_region', label: 'Region tujuan', required: true, maxlength: 120, placeholder: 'Ketik lalu pilih dari daftar' });
   const tariff = field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' });
   const origin = field({ name: 'origin_region', label: 'Region asal', maxlength: 120, placeholder: 'Wajib untuk NO LAMKOT' });
   const route = field({ name: 'route', label: 'Rute', buttons: true, options: ROUTES, value: 'BEDA_ARAH' });
   const count = field({ name: 'order_count', label: 'Jumlah order', type: 'number', inputmode: 'numeric', min: 0, value: '0' });
+  // Satuan sits right of Jumlah order: the quantity tier of the chosen service and satuan is priced (Owner, 6 Okt 2026).
+  const unit = field({ name: 'order_unit', label: 'Satuan', options: [{ value: 'Pcs', label: 'Pcs' }], value: 'Pcs' });
   const length = field({ name: 'length_cm', label: 'Panjang (cm)', type: 'number', inputmode: 'decimal', min: 0 });
   const width = field({ name: 'width_cm', label: 'Lebar (cm)', type: 'number', inputmode: 'decimal', min: 0 });
   const height = field({ name: 'height_cm', label: 'Tinggi (cm)', type: 'number', inputmode: 'decimal', min: 0 });
@@ -34,15 +40,27 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   attachRegionCombobox(destination, () => regions);
   attachRegionCombobox(origin, () => regions);
 
-  // Route is always shown, all three (Owner, 5 Okt 2026). Origin only for NO LAMKOT.
   const originBlock = h('div', { class: 'ce-stack' }, origin.root);
+  const routeBlock = h('div', { class: 'ce-stack' }, route.root);
   const dimensions = h('div', { class: 'ce-stack' }, h('div', { class: 'ce-three' }, length.root, width.root, height.root), weight.root);
   const result = h('div', { class: 'ce-stack', 'aria-live': 'polite' });
+
+  /** Fills the satuan select with the units of the chosen service's family, keeping the current choice when it still exists. */
+  const fillUnits = (): void => {
+    const family = FAMILY_OF[service.value()] ?? 'MARKETPLACE';
+    const options = units.filter((item) => item.service_family === family && item.status === 'ACTIVE').map((item) => item.name);
+    const list = options.length ? options : ['Pcs'];
+    const current = unit.value();
+    unit.input.replaceChildren(...list.map((name) => h('option', { value: name }, name)));
+    (unit.input as HTMLSelectElement).value = list.includes(current) ? current : list[0]!;
+  };
 
   const sync = (): void => {
     const noLamkot = tariff.value() === 'NO_LAMKOT';
     originBlock.hidden = !noLamkot;
+    routeBlock.hidden = !noLamkot;
     dimensions.hidden = service.value() !== 'ED_SEND';
+    fillUnits();
     scheduleCheck();
   };
   tariff.input.addEventListener('change', sync);
@@ -65,15 +83,16 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       : undefined;
     try {
       const { data } = await post<CheckResult>('admin/shipping-check', {
-        service_code: service.value(), tariff_type: tariff.value(), route: route.value(), destination_region: dest,
-        ...(noLamkot ? { origin_region: origin.value().trim() } : {}),
-        order_count: Number(count.value()) || 0, rain: rain.value() === 'yes', round_trip: roundTrip.value() === 'yes',
+        service_code: service.value(), tariff_type: tariff.value(), destination_region: dest,
+        ...(noLamkot ? { route: route.value(), origin_region: origin.value().trim() } : {}),
+        order_count: Number(count.value()) || 0, order_unit: unit.value(), rain: rain.value() === 'yes', round_trip: roundTrip.value() === 'yes',
         ...(dims ? { item_check: dims } : {}),
       });
       if (mine !== token) return;
       const timing = [data.window.night ? 'jam malam berlaku' : 'bukan jam malam', data.window.out_of_operation ? 'di luar jam operasional' : 'dalam jam operasional'].join(', ');
       mount(result, card('Hasil cek ongkir', h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-quote' }, data.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, line.label), h('strong', null, rupiah(line.amount))))),
+        dataTable([{ label: 'Komponen', title: true }, { label: 'Nominal', num: true }],
+          data.lines.map((line) => [line.label, rupiah(line.amount)])),
         h('div', { class: 'ce-quote-total' }, h('span', null, 'Total tagihan pelanggan'), h('strong', null, rupiah(data.total_amount))),
         h('small', { class: 'ce-hint' }, timing + '. Jam dihitung dari jam server (WIB). Cek ini tidak menyimpan order.'))));
     } catch (error) {
@@ -82,20 +101,27 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     }
   }
 
-  for (const item of [destination, origin, route, count, length, width, height, weight, rain, roundTrip]) {
+  for (const item of [destination, origin, route, count, unit, length, width, height, weight, rain, roundTrip]) {
     item.input.addEventListener('input', scheduleCheck);
     item.input.addEventListener('change', scheduleCheck);
   }
 
   const form = h('form', { class: 'ce-form', novalidate: true },
     card('Layanan', [service.root]),
-    card('Alamat tujuan', [destination.root, tariff.root, originBlock, route.root]),
-    card('Detail Barang & Charge Khusus', h('div', { class: 'ce-stack' }, count.root, dimensions, rain.root, roundTrip.root)),
+    card('Alamat tujuan', [destination.root, tariff.root, originBlock, routeBlock]),
+    card('Detail Barang & Charge Khusus', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-two' }, count.root, unit.root), dimensions, rain.root, roundTrip.root)),
   );
   originBlock.hidden = true;
+  routeBlock.hidden = true;
   dimensions.hidden = true;
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Cek Ongkir', 'Hitung ongkir dan charge tanpa membuat order.', button('Hapus isian', { variant: 'ghost', icon: 'refresh', onClick: () => { destination.input.value = ''; origin.input.value = ''; count.input.value = '0'; scheduleCheck(); } })), form, result));
+  mount(host, h('div', { class: 'ce-stack' },
+    pageHead('Cek Ongkir', 'Hitung ongkir dan charge tanpa membuat order.', button('Hapus isian', { variant: 'ghost', icon: 'refresh', onClick: () => { destination.input.value = ''; origin.input.value = ''; count.input.value = '0'; scheduleCheck(); } })),
+    h('div', { class: 'ce-shipping-split' },
+      h('div', { class: 'ce-shipping-form-col' }, form),
+      h('aside', { class: 'ce-shipping-result-col' }, result))));
   mount(result, h('p', { class: 'ce-muted' }, 'Isi region tujuan untuk melihat ongkir dan charge.'));
+  fillUnits();
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regions = data; }, () => undefined);
+  void get<MasterUnit[]>('admin/master/units').then(({ data }) => { units = data; fillUnits(); }, () => undefined);
 }

@@ -24,6 +24,11 @@ function combos(groups: string[][]): string[][] {
 export function openVariantsDialog(product: Product, onSaved: () => void): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   openDialog({ title: 'Variasi & harga · ' + product.name, body, variant: 'drawer' });
+  mountVariantsEditor(body, product, onSaved);
+}
+
+/** The SKU table, mounted into any host: the product form shows it as a section (Owner, 6 Okt 2026). */
+export function mountVariantsEditor(body: HTMLElement, product: Product, onSaved: () => void): void {
   const prices = new Map<string, number>();
   const statuses = new Map<string, 'ACTIVE' | 'INACTIVE'>();
 
@@ -121,11 +126,16 @@ function tileImage(productId: string, photoId: string): HTMLImageElement {
 
 /** Foto produk (Owner decision, 5 Okt 2026): up to nine photos; the first one is the main photo. */
 export function openPhotosDialog(product: Product, onChanged: () => void): void {
+  openDialog({ title: 'Foto · ' + product.name, body: photosEditor(product, onChanged), variant: 'drawer' });
+}
+
+/** Photo grid and upload, mounted into any host: the product form shows it as a section (Owner, 6 Okt 2026). */
+export function photosEditor(product: Product, onChanged: () => void): HTMLElement {
   const grid = h('div', { class: 'ce-photo-grid' }, skeleton(2));
   const status = h('small', { class: 'ce-hint', role: 'status' }, '');
   const pick = h('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: true }) as HTMLInputElement;
   const addButton = button('Tambah foto', { variant: 'primary', icon: 'upload', full: true, onClick: () => pick.click() });
-  openDialog({ title: 'Foto · ' + product.name, body: h('div', { class: 'ce-stack' }, grid, status, pick, addButton), variant: 'drawer' });
+  const container = h('div', { class: 'ce-stack' }, grid, status, pick, addButton);
 
   const load = () => {
     void get<PhotoRow[]>('merchant/products/' + product.id + '/photos').then(({ data }) => paint(data), () => paint([]));
@@ -152,4 +162,5 @@ export function openPhotosDialog(product: Product, onChanged: () => void): void 
     }, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'));
   });
   load();
+  return container;
 }

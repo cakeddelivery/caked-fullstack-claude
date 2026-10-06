@@ -235,29 +235,29 @@ export function createMasterService(db: Database) {
     async listQuantityTiers(principal: Principal) {
       await read(principal);
       const rows = await db.select().from(serviceQuantityTiers).where(isNull(serviceQuantityTiers.deletedAt)).orderBy(asc(serviceQuantityTiers.serviceCode), asc(serviceQuantityTiers.minQty));
-      return rows.map((row) => ({ id: row.id, service_code: row.serviceCode, min_qty: row.minQty, max_qty: row.maxQty, ratio_percent: Number(row.ratioPercent), status: row.status }));
+      return rows.map((row) => ({ id: row.id, service_code: row.serviceCode, unit: row.unit, min_qty: row.minQty, max_qty: row.maxQty, ratio_percent: Number(row.ratioPercent), status: row.status }));
     },
-    async createQuantityTier(principal: Principal, input: { service_code: string; min_qty: number; max_qty: number | null; ratio_percent: number }, requestId: string) {
+    async createQuantityTier(principal: Principal, input: { service_code: string; unit?: string | null | undefined; min_qty: number; max_qty: number | null; ratio_percent: number }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(and(eq(serviceTypes.code, input.service_code), isNull(serviceTypes.deletedAt)));
         if (!service) throw new AppError(404, 'NOT_FOUND', 'Layanan tidak ditemukan.');
         if (input.max_qty !== null && input.max_qty < input.min_qty) throw new AppError(422, 'VALIDATION_ERROR', 'Qty sampai harus lebih besar atau sama dengan qty dari.');
-        const [created] = await tx.insert(serviceQuantityTiers).values({ serviceCode: input.service_code, minQty: input.min_qty, maxQty: input.max_qty, ratioPercent: String(input.ratio_percent) }).returning();
+        const [created] = await tx.insert(serviceQuantityTiers).values({ serviceCode: input.service_code, unit: input.unit ?? null, minQty: input.min_qty, maxQty: input.max_qty, ratioPercent: String(input.ratio_percent) }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.created', entityType: 'service_quantity_tier', entityId: created!.id, after: input });
-        return { id: created!.id, service_code: created!.serviceCode, min_qty: created!.minQty, max_qty: created!.maxQty, ratio_percent: Number(created!.ratioPercent), status: created!.status };
+        return { id: created!.id, service_code: created!.serviceCode, unit: created!.unit, min_qty: created!.minQty, max_qty: created!.maxQty, ratio_percent: Number(created!.ratioPercent), status: created!.status };
       });
     },
-    async updateQuantityTier(principal: Principal, tierId: string, input: { min_qty?: number | undefined; max_qty?: number | null | undefined; ratio_percent?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
+    async updateQuantityTier(principal: Principal, tierId: string, input: { unit?: string | null | undefined; min_qty?: number | undefined; max_qty?: number | null | undefined; ratio_percent?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [row] = await tx.select().from(serviceQuantityTiers).where(and(eq(serviceQuantityTiers.id, tierId), isNull(serviceQuantityTiers.deletedAt))).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Tingkatan tidak ditemukan.');
-        const next = { minQty: input.min_qty ?? row.minQty, maxQty: input.max_qty === undefined ? row.maxQty : input.max_qty, ratioPercent: input.ratio_percent === undefined ? row.ratioPercent : String(input.ratio_percent), status: input.status ?? row.status };
+        const next = { unit: input.unit === undefined ? row.unit : input.unit, minQty: input.min_qty ?? row.minQty, maxQty: input.max_qty === undefined ? row.maxQty : input.max_qty, ratioPercent: input.ratio_percent === undefined ? row.ratioPercent : String(input.ratio_percent), status: input.status ?? row.status };
         if (next.maxQty !== null && next.maxQty < next.minQty) throw new AppError(422, 'VALIDATION_ERROR', 'Qty sampai harus lebih besar atau sama dengan qty dari.');
         const [updated] = await tx.update(serviceQuantityTiers).set({ ...next, updatedAt: new Date() }).where(eq(serviceQuantityTiers.id, tierId)).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.updated', entityType: 'service_quantity_tier', entityId: tierId, ...changed({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: row.ratioPercent, status: row.status }, next) });
-        return { id: updated!.id, service_code: updated!.serviceCode, min_qty: updated!.minQty, max_qty: updated!.maxQty, ratio_percent: Number(updated!.ratioPercent), status: updated!.status };
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.updated', entityType: 'service_quantity_tier', entityId: tierId, ...changed({ unit: row.unit, minQty: row.minQty, maxQty: row.maxQty, ratioPercent: row.ratioPercent, status: row.status }, next) });
+        return { id: updated!.id, service_code: updated!.serviceCode, unit: updated!.unit, min_qty: updated!.minQty, max_qty: updated!.maxQty, ratio_percent: Number(updated!.ratioPercent), status: updated!.status };
       });
     },
 

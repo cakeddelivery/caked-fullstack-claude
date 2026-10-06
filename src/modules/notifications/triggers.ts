@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
+import { renderMessage } from './templates.js';
 import { appSettings, drivers, orderPortalLinks, users } from '../../db/schema.js';
 import { hasActivePush } from '../push/service.js';
 import { openValue, hashToken, sealValue } from '../../shared/security.js';
@@ -58,12 +59,7 @@ export async function queueInvoiceReady(store: Store, context: { tokenSecret: st
   const [driver] = order.driverId ? await store.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.driverId)) : [];
   const name = await businessName(store);
   const url = context.baseUrl.replace(/\/+$/, '') + '/portal/' + token;
-  const body = [
-    'Halo ' + order.customerName + ', pesanan ' + order.orderCode + ' sudah selesai diantar' + (driver ? ' oleh ' + driver.name : '') + '.',
-    'Lihat invoice dan klaim gratis ongkir Anda di:',
-    url,
-    'Terima kasih telah memakai ' + name + '.',
-  ].join('\n');
+  const body = await renderMessage(store, 'INVOICE_READY', { nama: order.customerName, kode_order: order.orderCode, driver: driver ? ' oleh ' + driver.name : '', link: url, usaha: name });
   await notify(store, { type: 'ORDER', id: order.id, phone: order.customerWhatsapp }, {
     kind: 'INVOICE_READY', dedupeKey: 'invoice:' + order.id, whatsappBody: body,
     pushTitle: 'Pesanan Selesai', pushBody: 'Pesanan ' + order.orderCode + ' sudah selesai. Ketuk untuk lihat invoice dan klaim gratis ongkir.', pushUrl: url,

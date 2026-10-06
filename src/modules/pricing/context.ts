@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { additionalCharges, commissionRules, operatingHours, serviceQuantityTiers, serviceTypes, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
@@ -8,7 +8,7 @@ import type { OperatingWindow } from './window.js';
 type Store = Database | Transaction;
 
 /** Reads the master data a quote needs, at one moment, so the priced order and its snapshot agree. */
-export async function loadPricingContext(store: Store, areaId: string, serviceCode: string): Promise<{ rates: Rate[]; rules: PricingRules; hours: OperatingWindow | null }> {
+export async function loadPricingContext(store: Store, areaId: string, serviceCode: string, unit?: string | null): Promise<{ rates: Rate[]; rules: PricingRules; hours: OperatingWindow | null }> {
   const [service] = await store.select().from(serviceTypes).where(and(eq(serviceTypes.code, serviceCode), isNull(serviceTypes.deletedAt)));
   if (!service) throw new AppError(422, 'SERVICE_UNKNOWN', 'Layanan tidak dikenal.', { service_code: serviceCode });
   const rateRows = await store.select().from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
@@ -16,7 +16,8 @@ export async function loadPricingContext(store: Store, areaId: string, serviceCo
   const [hoursRow] = await store.select().from(operatingHours).where(eq(operatingHours.areaId, areaId));
   const hours: OperatingWindow | null = hoursRow ? { opensAt: hoursRow.opensAt, closesAt: hoursRow.closesAt, nightStartsAt: hoursRow.nightStartsAt, nightEndsAt: hoursRow.nightEndsAt } : null;
   const chargeRows = await store.select().from(additionalCharges);
-  const tierRows = await store.select().from(serviceQuantityTiers).where(and(eq(serviceQuantityTiers.serviceCode, serviceCode), eq(serviceQuantityTiers.status, 'ACTIVE'), isNull(serviceQuantityTiers.deletedAt)));
+  // Tiers of this satuan plus the ones that apply to every satuan (Owner, 6 Okt 2026).
+  const tierRows = await store.select().from(serviceQuantityTiers).where(and(eq(serviceQuantityTiers.serviceCode, serviceCode), eq(serviceQuantityTiers.status, 'ACTIVE'), isNull(serviceQuantityTiers.deletedAt), or(isNull(serviceQuantityTiers.unit), unit ? eq(serviceQuantityTiers.unit, unit) : sql`false`)));
   const charges: Partial<Record<ChargeCode, ChargeRule>> = {};
   for (const row of chargeRows) {
     charges[row.code as ChargeCode] = {
@@ -31,7 +32,7 @@ export async function loadPricingContext(store: Store, areaId: string, serviceCo
       service: { id: service.id, code: service.code, name: service.name, fareRatio: Number(service.fareRatio), minimumFare: service.minimumFare, sameDirectionSurcharge: service.sameDirectionSurcharge, active: service.status === 'ACTIVE' },
       commission: { ruleId: commission?.id ?? null, percent: commission ? Number(commission.percent) : 15 },
       charges,
-      quantityTiers: tierRows.map((row) => ({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: Number(row.ratioPercent) })),
+      quantityTiers: tierRows.map((row) => ({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: Number(row.ratioPercent), unit: row.unit ?? null })),
     },
   };
 }

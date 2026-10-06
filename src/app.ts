@@ -31,6 +31,7 @@ import { registerExpenseRoutes } from './modules/reports/expenses.js';
 import { registerPlacesRoutes } from './modules/places/routes.js';
 import { registerAccountRoutes } from './modules/finance/accounts.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
+import { registerTemplateRoutes } from './modules/notifications/templates.js';
 import { registerAnnouncementRoutes } from './modules/announcements/routes.js';
 import { registerMerchantRoutes } from './modules/merchant/routes.js';
 import { registerMerchantApplicationRoutes } from './modules/merchant/applications.js';
@@ -263,6 +264,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerAccountRoutes(app, resources.db, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
+  registerTemplateRoutes(app, resources.db, authenticate);
   registerAnnouncementRoutes(app, resources.db, storage, authenticate);
   registerMerchantRoutes(app, resources.db, storage, authenticate);
   registerMerchantApplicationRoutes(app, resources.db, authenticate, storage);

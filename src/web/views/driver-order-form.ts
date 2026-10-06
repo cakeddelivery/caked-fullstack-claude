@@ -387,7 +387,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const numbers = itemNumbers();
         const origin = stops[0]?.region.value();
         void post<Quote>('driver/orders/quote', {
-          ...pricing(), destination_region: destination, items: [], ...(purchaseTotal() > 0 ? { purchase_amount: purchaseTotal() } : {}), ...(numbers ? { item_check: numbers } : {}),
+          ...pricing(), order_unit: f.order_unit.value() || 'Pcs', destination_region: destination, items: [],...(purchaseTotal() > 0 ? { purchase_amount: purchaseTotal() } : {}), ...(numbers ? { item_check: numbers } : {}),
           ...(PHONE_RE.test(customerPhone.value().replace(/[ ()-]/g, '')) ? { customer_whatsapp: customerPhone.value() } : {}), ...(origin ? { origin_region: origin } : {}),
         }).then(
           ({ data }) => { if (token === quoteToken) drawQuote(data); },

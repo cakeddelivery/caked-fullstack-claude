@@ -1,12 +1,12 @@
 import type { AppContext } from '../session.js';
-import { ApiError, del, get, patch, post } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, openDialog, skeleton, type Field } from '../ui/components.js';
+import { ApiError, del, get, getObjectUrl, patch, post } from '../ui/api.js';
+import { badge, button, card, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
-import { openPhotosDialog, openVariantsDialog } from './merchant-variants.js';
+import { mountVariantsEditor, photosEditor } from './merchant-variants.js';
 
 type Branch = { id: string; name: string };
-type Product = { id: string; branch_id: string; name: string; category: string | null; price: number; description: string | null; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
+type Product = { id: string; branch_id: string; name: string; category: string | null; price: number; description: string | null; status: 'ACTIVE' | 'INACTIVE'; sort_order: number; first_photo_id?: string | null };
 type Choice = { id: string; name: string; price_delta: number; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
 type Group = { id: string; product_id: string; name: string; selection_type: 'SINGLE' | 'MULTIPLE'; required: boolean; choices: Choice[] };
 
@@ -24,15 +24,44 @@ function openProduct(branches: Branch[], product: Product | null, onSaved: () =>
   const price = field({ name: 'price', label: 'Harga (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 0, value: product ? String(product.price) : '' });
   const description = field({ name: 'description', label: 'Deskripsi', multiline: true, maxlength: 1000, value: product?.description ?? '', capitalize: true });
   const status = product ? withValue(field({ name: 'status', label: 'Status', buttons: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] }), product.status) : null;
-  const fields = [branch, name, category, price, description, status].filter((item): item is Field => item !== null);
-  formDialog({
-    title: product ? 'Ubah produk' : 'Tambah produk', fields, submitLabel: 'Simpan', successMessage: 'Produk disimpan.',
-    onSubmit: async () => {
-      const body = { name: name.value(), price: Number(price.value()), ...(optional(category.value()) ? { category: category.value() } : {}), ...(optional(description.value()) ? { description: description.value() } : {}) };
-      if (product) await patch('merchant/products/' + product.id, { ...body, ...(status ? { status: status.value() } : {}) });
-      else await post('merchant/products', { ...body, branch_id: branch ? branch.value() : branches[0]!.id });
-      onSaved();
-    },
+  const body = (): Record<string, unknown> => ({ name: name.value(), price: Number(price.value()), ...(optional(category.value()) ? { category: category.value() } : {}), ...(optional(description.value()) ? { description: description.value() } : {}) });
+
+  if (!product) {
+    const fields = [branch, name, category, price, description].filter((item): item is Field => item !== null);
+    formDialog({
+      title: 'Tambah produk', fields, submitLabel: 'Simpan', successMessage: 'Produk disimpan. Buka Ubah untuk mengatur variasi dan foto.',
+      onSubmit: async () => { await post('merchant/products', { ...body(), branch_id: branch ? branch.value() : branches[0]!.id }); onSaved(); },
+    });
+    return;
+  }
+
+  // Variasi, pilihan tambahan, and foto are sections of this form, not buttons (Owner, 6 Okt 2026).
+  const variantsHost = h('div', { class: 'ce-stack' }, skeleton(2));
+  const optionsHost = h('div', { class: 'ce-stack' }, skeleton(2));
+  mountVariantsEditor(variantsHost, product, onSaved);
+  mountOptions(optionsHost, product);
+  const save = button('Simpan produk', { variant: 'primary', icon: 'check', full: true });
+  const dialog = openDialog({
+    title: 'Ubah produk', variant: 'drawer',
+    body: [
+      ...[branch, name, category, price, description, status].filter((item): item is Field => item !== null).map((item) => item.root),
+      card('Variasi & harga', variantsHost),
+      card('Pilihan tambahan', optionsHost),
+      card('Foto produk', photosEditor(product, onSaved)),
+    ],
+    footer: save,
+  });
+  save.addEventListener('click', () => {
+    void withBusy(save, async () => {
+      try {
+        await patch('merchant/products/' + product.id, { ...body(), ...(status ? { status: status.value() } : {}) });
+        dialog.close();
+        toast('Produk disimpan.', 'success');
+        onSaved();
+      } catch (error) {
+        toast(error instanceof Error ? error.message : 'Produk belum tersimpan.', 'error');
+      }
+    });
   });
 }
 
@@ -74,13 +103,19 @@ function renderVariantsBody(host: HTMLElement, product: Product, groups: Group[]
     button('+ Tambah grup pilihan', { variant: 'primary', full: true, onClick: () => openAddGroup(product, onChanged) }));
 }
 
-function openVariants(product: Product): void {
-  const body = h('div', { class: 'ce-stack' }, skeleton(2));
-  openDialog({ title: 'Varian · ' + product.name, body, variant: 'drawer' });
+function mountOptions(host: HTMLElement, product: Product): void {
   const load = () => {
-    void get<Group[]>('merchant/options?product_id=' + product.id).then(({ data }) => renderVariantsBody(body, product, data, load), (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Varian tidak dapat dimuat.', load)));
+    void get<Group[]>('merchant/options?product_id=' + product.id).then(({ data }) => renderVariantsBody(host, product, data, load), (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Pilihan tambahan tidak dapat dimuat.', load)));
   };
   load();
+}
+
+/** One product, one row: its first photo as the thumbnail (Owner, 6 Okt 2026). */
+function productThumb(row: Product): HTMLElement {
+  if (!row.first_photo_id) return h('span', { class: 'ce-product-thumb ce-product-thumb-empty', 'aria-hidden': 'true' });
+  const img = h('img', { class: 'ce-product-thumb', alt: '' }) as HTMLImageElement;
+  void getObjectUrl('merchant/products/' + row.id + '/photos/' + row.first_photo_id + '/file').then((url) => { img.src = url; }, () => undefined);
+  return img;
 }
 
 export function renderMerchantProducts(host: HTMLElement, _app: AppContext): void {
@@ -93,11 +128,11 @@ export function renderMerchantProducts(host: HTMLElement, _app: AppContext): voi
       const showBranchName = branches.length > 1;
       const branchName = new Map(branches.map((item) => [item.id, item.name]));
       const list = h('div', { class: 'ce-list' },
-        products.length ? products.map((row) => h('article', { class: 'ce-list-item' },
+        products.length ? products.map((row) => h('article', { class: 'ce-list-item ce-product-item' },
+          productThumb(row),
           h('div', null, h('strong', null, row.name), h('small', null, [showBranchName ? branchName.get(row.branch_id) : null, row.category].filter(Boolean).join(' · '))),
           h('div', { class: 'ce-ledger-amount' }, h('strong', { class: 'ce-money' }, rupiah(row.price)), row.status === 'INACTIVE' ? badge('Nonaktif', 'neutral') : null,
-            button('Variasi & harga', { size: 'sm', icon: 'sliders', onClick: () => openVariantsDialog(row, load) }), button('Foto', { size: 'sm', icon: 'camera', onClick: () => openPhotosDialog(row, load) }),
-            button('Pilihan tambahan', { size: 'sm', onClick: () => openVariants(row) }), button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openProduct(branches, row, load) })),
+            button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openProduct(branches, row, load) })),
         )) : emptyState('package', 'Belum ada produk', 'Tambah produk supaya usaha Anda siap tampil di marketplace.'));
       mount(host, h('div', { class: 'ce-stack' },
         h('h1', { class: 'ce-page-title' }, 'Produk'),

@@ -38,8 +38,33 @@ export const NEXT_PROGRESS: Record<string, string | undefined> = {
   ACCEPTED: 'GOING_TO_PICKUP', ASSIGNED: 'GOING_TO_PICKUP', GOING_TO_PICKUP: 'ARRIVED_PICKUP', ARRIVED_PICKUP: 'PICKED_UP', PICKED_UP: 'GOING_TO_CUSTOMER', GOING_TO_CUSTOMER: 'ARRIVED_CUSTOMER', ARRIVED_CUSTOMER: 'COMPLETED',
 };
 
+/** The pickup snapshot fields the progress and charge rules read (Owner, 6 Okt 2026). */
+export type PickupSnapshot = { additional?: { outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number }[]; parking_amount?: number; picked_stops?: number } | null | undefined;
+
+/** Pickups on the order: its own place plus every extra outlet. */
+export function pickupStops(pickup: PickupSnapshot): number { return 1 + (pickup?.additional?.length ?? 0); }
+
+/** How many outlets are picked up so far. Orders picked up before per-outlet progress existed have no count and count as done. */
+export function pickedStops(order: { pickupSnapshot: unknown }): number {
+  const pickup = order.pickupSnapshot as PickupSnapshot;
+  return pickup?.picked_stops ?? pickupStops(pickup);
+}
+
+/** After each pickup the driver goes to the next outlet until all are picked up, then to the customer (Owner, 6 Okt 2026). */
+export function nextProgressFor(order: { status: string; pickupSnapshot: unknown }): string | undefined {
+  if (order.status === 'PICKED_UP') return pickedStops(order) < pickupStops(order.pickupSnapshot as PickupSnapshot) ? 'GOING_TO_PICKUP' : NEXT_PROGRESS.PICKED_UP;
+  return NEXT_PROGRESS[order.status];
+}
+
+/** Pembelian and the charge card stay open from the first pickup until the order completes. */
+export function chargesOpen(order: { status: string; pickupSnapshot: unknown }): boolean {
+  if (['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status)) return true;
+  const started = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
+  return started > 0 && ['GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status);
+}
+
 export type PickupPlace = { outlet_name?: string | undefined; address: string; region_name?: string | undefined };
-export type PickupDetails = { order_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined };
+export type PickupDetails = { order_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined };
 
 const toQuoteInput = (input: QuoteRequest, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -247,9 +272,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     actorId: string; order_count?: number | undefined; extra_stops?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined;
     item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined;
     purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined;
+    parking_by_place?: number[] | undefined;
   };
   /** Statuses in which the driver may still change the pickup charges: after Pesanan Diambil, before Completed. */
-  const CHARGE_EDITABLE = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'];
 
   /** Re-prices an order from its stored inputs plus what changed. Waiting is measured from Tiba di Pickup to Pesanan
    * Diambil; night and out-of-hours come from the clock; the draft invoice lines are rebuilt so the bill, the payment
@@ -257,11 +282,21 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   async function settleOrderCharges(tx: Transaction, order: typeof orders.$inferSelect, requestId: string, now: Date, change: PickupChange): Promise<void> {
     const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
     if (!invoice) return;
+    // Read the pickup snapshot fresh: the progress step may have just counted this outlet as picked up.
+    const [fresh] = await tx.select({ pickupSnapshot: orders.pickupSnapshot }).from(orders).where(eq(orders.id, order.id));
+    let pickup = (fresh?.pickupSnapshot ?? order.pickupSnapshot) as PickupSnapshot;
+    if (change.parking_by_place) {
+      // Parkir per outlet: the first value is the order's own pickup, the rest follow the extra places in order.
+      const values = change.parking_by_place;
+      const additionalNext = (pickup?.additional ?? []).map((place, index) => ({ ...place, parking_amount: values[index + 1] ?? 0 }));
+      pickup = { ...pickup, parking_amount: values[0] ?? 0, additional: additionalNext };
+      await tx.update(orders).set({ pickupSnapshot: pickup, updatedAt: now }).where(eq(orders.id, order.id));
+    }
     const snapshot = order.pricingSnapshot as { inputs?: Partial<QuoteInput>; service?: { code?: string } } | null;
     const base: Partial<QuoteInput> = snapshot?.inputs ?? {};
     const serviceCode = snapshot?.service?.code ?? 'ED_SEND';
     // The order's own area: the driver's area for driver orders, the merchant's area for Marketplace, the service area for Customer orders.
-    const context = await loadPricingContext(tx, order.areaId, serviceCode);
+    const context = await loadPricingContext(tx, order.areaId, serviceCode, (snapshot as { order_unit?: string } | null)?.order_unit ?? null);
 
     const [arrived] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'ARRIVED_PICKUP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
     const [picked] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'PICKED_UP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
@@ -290,19 +325,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     // Extra places are priced from the stored list (each with its own tariff, Owner 6 Okt 2026); the parking and flags the driver
     // set earlier stay unless this change sends new ones, so a later step never resets them to zero.
-    const storedStops = (order.pickupSnapshot as { additional?: { stop_amount?: number }[] } | null)?.additional;
+    const storedStops = pickup?.additional;
     const fixedStop = context.rules.charges.EXTRA_STOP?.fixedAmount ?? 0;
     const extraCount = Array.isArray(storedStops) ? storedStops.length : (change.extra_stops ?? base.extra_stops ?? 0);
     const extraAmount = Array.isArray(storedStops) ? storedStops.reduce((sum, stop) => sum + (stop.stop_amount ?? fixedStop), 0) : undefined;
+    // Parkir: once any outlet has its own amount, the order's parking is the sum over all outlets; before that, the single value stands.
+    const placeParking = pickup ? [pickup.parking_amount, ...(pickup.additional ?? []).map((place) => place.parking_amount)] : [];
+    const parkingTotal = placeParking.some((value) => value !== undefined) ? placeParking.reduce<number>((sum, value) => sum + (value ?? 0), 0) : (change.parking_amount ?? base.parking_amount ?? 0);
     const purchaseQty = change.purchases ? change.purchases.reduce((sum, row) => sum + (row.quantity ?? 1), 0) : undefined;
     const quoteInput: QuoteInput = {
       ...(base as QuoteInput),
       order_count: change.order_count ?? purchaseQty ?? base.order_count ?? 0,
+      order_unit: (snapshot as { order_unit?: string } | null)?.order_unit ?? base.order_unit,
       extra_stops: extraCount,
       extra_stop_amount: extraAmount,
       rain: change.rain ?? base.rain ?? false,
       round_trip: change.round_trip ?? base.round_trip ?? false,
-      parking_amount: change.parking_amount ?? base.parking_amount ?? 0,
+      parking_amount: parkingTotal,
       waiting_minutes: waitingMinutes,
       ...serviceWindow(context.hours, now),
       ...sizeInput,
@@ -350,7 +389,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
-    id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: NEXT_PROGRESS[row.status] ?? null,
+    id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: nextProgressFor(row) ?? null,
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
     pickup: row.pickupSnapshot, destination: row.destinationSnapshot, item_description: row.itemDescription, notes: row.notes,
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
@@ -421,7 +460,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     async quote(principal: Principal, input: QuoteRequest) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
-      const context = await loadPricingContext(db, driver.areaId, input.service_code);
+      const context = await loadPricingContext(db, driver.areaId, input.service_code, input.order_unit);
       const size = await itemSizeFor(db, input.service_code, input.item_check);
       const quote = computeQuote({ ...toQuoteInput(input), ...sizeCharge(size), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
       const billable = quote.deliveryFee + quote.additionalCharge;
@@ -471,7 +510,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const purchaseSubtotal = purchases.reduce((sum, row) => sum + row.amount, 0);
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0) + purchaseSubtotal;
         const size = await itemSizeFor(tx, input.service_code, input.item_check);
-        const context = await loadPricingContext(tx, driver.areaId, input.service_code);
+        const context = await loadPricingContext(tx, driver.areaId, input.service_code, input.order_unit);
         const quote = computeQuote({ ...toQuoteInput({ ...input, extra_stops: extraStops, destination_region: input.destination.region_name }, pickupRegion), ...sizeCharge(size), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
         // Prepaid saldo: the order's commission must be covered before it exists, so completing it can never push the driver below zero.
         if (driver.balanceAmount < quote.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo tidak cukup untuk komisi order ini. Top-up saldo terlebih dahulu.', { balance: driver.balanceAmount, required: quote.commissionAmount });
@@ -668,12 +707,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async shippingCheck(principal: Principal, input: ShippingCheckRequest) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const area = await loadServiceArea(db);
-      const context = await loadPricingContext(db, area.id, input.service_code);
+      const context = await loadPricingContext(db, area.id, input.service_code, input.order_unit);
       const size = await itemSizeFor(db, input.service_code, input.item_check);
       const window = serviceWindow(context.hours, new Date());
       const quote = computeQuote({
         tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: input.origin_region,
-        order_count: input.order_count, extra_stops: 0, waiting_minutes: 0, rain: input.rain, round_trip: input.round_trip, parking_amount: 0, ...window, ...sizeCharge(size),
+        order_count: input.order_count, order_unit: input.order_unit, extra_stops: 0, waiting_minutes: 0, rain: input.rain, round_trip: input.round_trip, parking_amount: 0, ...window, ...sizeCharge(size),
       }, context.rates, context.rules);
       return {
         delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge,
@@ -843,12 +882,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
-        if (!CHARGE_EDITABLE.includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rincian charge hanya bisa diubah setelah pesanan diambil.', { current_status: order.status });
+        if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rincian charge hanya bisa diubah setelah pesanan diambil.', { current_status: order.status });
         const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
         const now = new Date();
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, item_check: details.item_check, purchases: details.purchases });
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, item_check: details.item_check, purchases: details.purchases });
         return { order_id: order.id };
       });
     },
@@ -859,14 +898,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (input.expected_version !== undefined && input.expected_version !== order.stateVersion) throw new AppError(409, 'ORDER_VERSION_CONFLICT', 'Order sudah berubah. Muat ulang lalu coba lagi.', { current_version: order.stateVersion });
-        const expected = NEXT_PROGRESS[order.status];
+        const expected = nextProgressFor(order);
         if (!expected || input.progress_type !== expected) {
           throw new AppError(422, 'ORDER_INVALID_STATE', expected ? 'Tahap berikutnya harus ' + expected + '.' : 'Order sudah berada pada status akhir.', { current_status: order.status, allowed_actions: expected ? [expected] : [] });
         }
         const now = new Date();
         const evidence = input.evidence_photo ? await storeOrderImage(tx, input.evidence_photo, 'evidence_photo', order.id, actor.user.id) : null;
         const completed = input.progress_type === 'COMPLETED';
-        const [updated] = await tx.update(orders).set({ status: input.progress_type, stateVersion: order.stateVersion + 1, updatedAt: now, ...(completed ? { completedAt: now } : {}) }).where(eq(orders.id, order.id)).returning();
+        // Every PICKED_UP counts one outlet as picked up; the next step is the next outlet until all are done (Owner, 6 Okt 2026).
+        const pickupNext = input.progress_type === 'PICKED_UP' ? { ...(order.pickupSnapshot as Record<string, unknown>), picked_stops: ((order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0) + 1 } : null;
+        const [updated] = await tx.update(orders).set({ status: input.progress_type, stateVersion: order.stateVersion + 1, updatedAt: now, ...(completed ? { completedAt: now } : {}), ...(pickupNext ? { pickupSnapshot: pickupNext } : {}) }).where(eq(orders.id, order.id)).returning();
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence } });
         if (input.latitude !== undefined && input.longitude !== undefined) {
           await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, evidenceAssetId: evidence, recordedAt: now });
@@ -874,7 +915,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (input.progress_type === 'PICKED_UP') {
           const details = input.pickup_details;
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, item_check: details?.item_check, purchases: details?.purchases });
+          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, item_check: details?.item_check, purchases: details?.purchases });
         }
         if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
         // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.
@@ -1020,6 +1061,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // Rain, PP and parking as last saved, so the order detail's charge card shows the right switches (Owner, 6 Okt 2026).
     const savedInputs = ((order.pricingSnapshot as { inputs?: { rain?: boolean; round_trip?: boolean; parking_amount?: number } } | null)?.inputs) ?? {};
     const chargeFlags = { rain: Boolean(savedInputs.rain), round_trip: Boolean(savedInputs.round_trip), parking_amount: savedInputs.parking_amount ?? 0 };
-    return { ...shaped, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    const pickupSnap = order.pickupSnapshot as PickupSnapshot;
+    const pickupTotal = pickupStops(pickupSnap);
+    const pastPickup = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'].includes(order.status);
+    const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal };
+    return { ...shaped, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

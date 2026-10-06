@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createGeminiParser, OrderParserError, type ParserContext } from '../src/adapters/order-parser.js';
+import type { OrderParserError} from '../src/adapters/order-parser.js';
+import { createGeminiParser, type ParserContext } from '../src/adapters/order-parser.js';
 import { createGeminiItemAssessor } from '../src/adapters/item-photo-assessor.js';
 
 const context: ParserContext = { services: [{ code: 'ED_SEND', name: 'Ed Send' }], regions: ['Lamongan Kota'], outlets: [], products: [] };

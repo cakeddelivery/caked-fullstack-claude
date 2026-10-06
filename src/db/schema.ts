@@ -88,6 +88,8 @@ export const drivers = pgTable('drivers', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id).unique(),
   driverCode: text('driver_code').notNull().unique(),
+  // Nama panggilan on the live map, e.g. "Misbach" (Owner, 6 Okt 2026). Unique, case-insensitive.
+  username: text('username'),
   areaId: uuid('area_id').notNull().references(() => areas.id),
   status: text('status').notNull().default('ACTIVE'),
   verificationStatus: text('verification_status').notNull().default('VERIFIED'),
@@ -346,6 +348,8 @@ export const serviceQuantityTiers = pgTable('service_quantity_tiers', {
   serviceCode: text('service_code').notNull().references(() => serviceTypes.code),
   minQty: integer('min_qty').notNull(),
   maxQty: integer('max_qty'),
+  // Satuan this tier belongs to (Owner, 6 Okt 2026). Empty means every satuan of the service.
+  unit: text('unit'),
   ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }).notNull().default('0'),
   sortOrder: integer('sort_order').notNull().default(0),
   status: text('status').notNull().default('ACTIVE'),
@@ -969,6 +973,10 @@ export const aiParserLogs = pgTable('ai_parser_logs', {
 
 // ---- Module M12: notification outbox (transactional: a message is queued in the same transaction as the event) ----
 
+/** Owner-edited text of the automatic customer WhatsApp messages; the code is the template name (Owner, 6 Okt 2026). */
+export const messageTemplates = pgTable('message_templates', {
+  code: text('code').primaryKey(), body: text('body').notNull(), updatedAt: time('updated_at').notNull().defaultNow(), updatedBy: uuid('updated_by').references(() => users.id),
+});
 export const notificationOutbox = pgTable('notification_outbox', {
   id: uuid('id').primaryKey().defaultRandom(),
   kind: text('kind').notNull(),

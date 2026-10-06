@@ -115,4 +115,29 @@ it('keeps parking when another place is added, and edits the purchases and rain 
     expect(detail.lines.find((line) => line.label === 'Parkir')?.amount).toBe(2000);
     expect(detail.purchases).toEqual([expect.objectContaining({ quantity: 3, amount: 50000 })]);
   });
+it('visits each outlet before the customer, and sums the parkir of every outlet (Owner, 6 Okt 2026)', async () => {
+    const order = await created('ED_FOOD');
+    const extra = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Outlet 2', address: 'Jl. Kedua 2', region_name: 'Lamongan Kota' });
+    expect(extra.statusCode).toBe(200);
+    await toArrived(order.id);
+    type Detail = { next_progress: string | null; pickup_stops: { picked: number; total: number }; lines: { label: string; amount: number }[] };
+    const pickupDetails = { parking_by_place: [2000, 3000], purchases: [{ name: 'Outlet 1 — Warung', amount: 40000, quantity: 2, unit: 'Porsi' }, { name: 'Outlet 2 — Kedai', amount: 25000, quantity: 1, unit: 'Porsi' }] };
+
+    // First outlet: after it the driver goes to the second outlet, not to the customer.
+    const first = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(32), pickup_details: pickupDetails });
+    expect(first.statusCode).toBe(200);
+    let detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
+    expect(detail.next_progress).toBe('GOING_TO_PICKUP');
+    expect(detail.pickup_stops).toEqual({ picked: 1, total: 2 });
+    expect(detail.lines.find((line) => line.label === 'Parkir')?.amount).toBe(5000);
+
+    // Second outlet, then the customer.
+    expect((await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'GOING_TO_PICKUP' })).statusCode).toBe(200);
+    expect((await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'ARRIVED_PICKUP' })).statusCode).toBe(200);
+    const second = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(32), pickup_details: pickupDetails });
+    expect(second.statusCode).toBe(200);
+    detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
+    expect(detail.next_progress).toBe('GOING_TO_CUSTOMER');
+    expect(detail.pickup_stops).toEqual({ picked: 2, total: 2 });
+  });
 });

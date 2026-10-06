@@ -21,13 +21,13 @@ import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
-  pickup: { address: string; region_name: string | null; notes: string | null; additional?: ExtraPlace[] }; item_check?: ItemCheckView | null; destination: { address: string; region_name: string | null; notes: string | null };
+  pickup: { address: string; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; destination: { address: string; region_name: string | null; notes: string | null };
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
-  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number };
+  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 type Message = ChatMessage;
@@ -110,7 +110,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
   /** Pembelian and the charge card can change from Pesanan Diambil until the order completes (Owner, 6 Okt 2026). */
   const CHARGE_EDITABLE_STATUSES = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'];
-  function chargesEditable(order: Detail): boolean { return CHARGE_EDITABLE_STATUSES.includes(order.status) && order.invoice?.status !== 'FINAL'; }
+  function chargesEditable(order: Detail): boolean {
+    const started = (order.pickup_stops?.picked ?? 0) > 0 && ['GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status);
+    return (CHARGE_EDITABLE_STATUSES.includes(order.status) || started) && order.invoice?.status !== 'FINAL';
+  }
 
   /** Saves a change to the pickup charges on an order that is already picked up. The server re-prices it. */
   async function saveCharges(order: Detail, details: PickupDetails): Promise<void> {
@@ -130,6 +133,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   /** Pembelian card: one block per outlet or shop on the route (a new outlet shows up here as soon as it is added). */
   function purchaseCard(order: Detail): HTMLElement | null {
     const word = pickupWord(order.service_code, order.service_family);
+    const parkingOf = (index: number): number => (index === 0 ? order.pickup.parking_amount ?? 0 : order.pickup.additional?.[index - 1]?.parking_amount ?? 0);
     const showPlaces = order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND';
     const otherProducts = order.lines.filter((line) => line.kind === 'PRODUCT' && !line.label.startsWith('Pembelian: '));
     const stored = order.purchases ?? [];
@@ -139,7 +143,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const row = stored.find((item) => item.name === word + ' ' + (index + 1) + ' — ' + placeName);
       return h('div', { class: 'ce-purchase-block' }, h('strong', null, word + ' ' + (index + 1) + ' — ' + placeName),
         row ? h('div', { class: 'ce-purchase-line-read' }, h('span', null, row.quantity + ' ' + (row.unit ?? '—')), h('strong', null, rupiah(row.amount)))
-          : h('small', { class: 'ce-hint' }, 'Belum diisi.'));
+          : h('small', { class: 'ce-hint' }, 'Belum diisi.'), parkingOf(index) > 0 ? h('small', { class: 'ce-hint' }, 'Parkir ' + rupiah(parkingOf(index))) : null);
     });
     const total = stored.reduce((sum, row) => sum + row.amount, 0);
     return card('Pembelian', [
@@ -383,7 +387,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
       h('h1', { class: 'ce-page-title' }, order.order_code),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya pembatalan', rupiah(order.cancellation_fee)]])) : null,
-      card('Progress', stepper(order)),
+      card('Progress', [stepper(order), order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, 'Outlet diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null]),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp]]),
         h('div', { class: 'ce-actions ce-actions-row' },

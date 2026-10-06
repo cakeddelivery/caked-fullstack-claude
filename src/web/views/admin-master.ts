@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, keyValues, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -12,7 +12,7 @@ type Service = { id: string; code: string; name: string; service_family: string;
 type Charge = { id: string; code: string; name: string; calculation: 'RATIO' | 'FIXED'; ratio_percent: number | null; minimum_amount: number; fixed_amount: number | null; threshold_amount: number | null; status: string };
 type Unit = { id: string; service_family: string; name: string; sort_order: number; status: string };
 type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT'; min_value: number; max_value: number; amount: number; status: string };
-type QuantityTier = { id: string; service_code: string; min_qty: number; max_qty: number | null; ratio_percent: number; status: string };
+type QuantityTier = { id: string; service_code: string; unit: string | null; min_qty: number; max_qty: number | null; ratio_percent: number; status: string };
 const FAMILY_LABEL: Record<string, string> = { MARKETPLACE: 'Food & Shop', DELIVERY: 'Send', RIDE: 'Bike & Car' };
 type Settings = {
   operating_hours: { opens_at: string; closes_at: string; night_starts_at: string; night_ends_at: string } | null;
@@ -208,21 +208,41 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
     drawerForm({ title: 'Ubah satuan · ' + row.name, fields: [name, sortOrder, status], submitLabel: 'Simpan', successMessage: 'Satuan diperbarui.',
       onSubmit: async () => { await patch('admin/master/units/' + row.id, { name: name.value(), sort_order: Number(sortOrder.value()) || 0, status: status.value() }); reload(); } });
   }
-  function addTier(): void {
-    const service = field({ name: 'service_code', label: 'Layanan', required: true, options: services.map((item) => ({ value: item.code, label: item.name })) });
+  // Satuan (Owner, 6 Okt 2026): a tier belongs to one satuan of the service, or to every satuan when left as "Semua satuan".
+  const UNIT_ALL = 'ALL';
+  const familyOfService = (code: string): string | null => services.find((item) => item.code === code)?.service_family ?? null;
+  const unitOptions = (family: string | null) => [{ value: UNIT_ALL, label: 'Semua satuan' }, ...units.filter((item) => !family || item.service_family === family).map((item) => ({ value: item.name, label: item.name }))];
+  function addTier(preset: Unit | null = null): void {
+    const family = preset?.service_family ?? null;
+    const unit = field({ name: 'unit', label: 'Satuan', required: true, options: unitOptions(family), value: preset?.name ?? UNIT_ALL });
+    const service = field({ name: 'service_code', label: 'Layanan', required: true, options: services.filter((item) => !family || item.service_family === family).map((item) => ({ value: item.code, label: item.name })) });
     const minQty = field({ name: 'min_qty', label: 'Qty dari', type: 'number', required: true, min: 0, value: '1' });
     const maxQty = field({ name: 'max_qty', label: 'Qty sampai (kosongkan jika tak terbatas)', type: 'number', min: 0 });
     const ratio = field({ name: 'ratio_percent', label: 'Rasio (%) dari ongkir', type: 'number', required: true, min: 0, value: '0', hint: 'Ongkir dibulatkan ke atas kelipatan Rp1.000 dulu, baru dikalikan rasio ini.' });
-    drawerForm({ title: 'Tambah tingkatan qty', fields: [service, minQty, maxQty, ratio], submitLabel: 'Tambah', successMessage: 'Tingkatan ditambahkan.',
-      onSubmit: async () => { await post('admin/master/quantity-tiers', { service_code: service.value(), min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()) }, { idempotent: true }); reload(); } });
+    drawerForm({ title: 'Tambah tingkatan qty', fields: [unit, service, minQty, maxQty, ratio], submitLabel: 'Tambah', successMessage: 'Tingkatan ditambahkan.',
+      onSubmit: async () => { await post('admin/master/quantity-tiers', { service_code: service.value(), unit: unit.value() === UNIT_ALL ? null : unit.value(), min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()) }, { idempotent: true }); reload(); } });
   }
   function editTier(row: QuantityTier): void {
+    const unit = field({ name: 'unit', label: 'Satuan', required: true, options: unitOptions(familyOfService(row.service_code)), value: row.unit ?? UNIT_ALL });
     const minQty = field({ name: 'min_qty', label: 'Qty dari', type: 'number', required: true, min: 0, value: String(row.min_qty) });
     const maxQty = field({ name: 'max_qty', label: 'Qty sampai (kosongkan jika tak terbatas)', type: 'number', min: 0, value: row.max_qty === null ? '' : String(row.max_qty) });
     const ratio = field({ name: 'ratio_percent', label: 'Rasio (%) dari ongkir', type: 'number', required: true, min: 0, value: String(row.ratio_percent) });
     const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
-    drawerForm({ title: 'Ubah tingkatan · ' + serviceName(row.service_code), fields: [minQty, maxQty, ratio, status], submitLabel: 'Simpan', successMessage: 'Tingkatan diperbarui.',
-      onSubmit: async () => { await patch('admin/master/quantity-tiers/' + row.id, { min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()), status: status.value() }); reload(); } });
+    drawerForm({ title: 'Ubah tingkatan · ' + serviceName(row.service_code), fields: [unit, minQty, maxQty, ratio, status], submitLabel: 'Simpan', successMessage: 'Tingkatan diperbarui.',
+      onSubmit: async () => { await patch('admin/master/quantity-tiers/' + row.id, { unit: unit.value() === UNIT_ALL ? null : unit.value(), min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()), status: status.value() }); reload(); } });
+  }
+  /** Detail on a satuan row: the quantity tiers of that satuan for every service of its family. */
+  function openUnitDetail(unitRow: Unit): void {
+    const rows = tiers.filter((item) => item.unit === unitRow.name && familyOfService(item.service_code) === unitRow.service_family);
+    const table = rows.length
+      ? dataTable([{ label: 'Layanan', title: true }, { label: 'Qty', num: true }, { label: 'Rasio', num: true }, { label: 'Status' }, ...writeColumn],
+        rows.map((row) => [serviceName(row.service_code), row.min_qty + '–' + (row.max_qty ?? '∞'), row.ratio_percent + '%',
+          badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
+          ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editTier(row) })] : [])]))
+      : h('p', { class: 'ce-muted' }, 'Belum ada tingkatan qty untuk satuan ini.');
+    openDialog({ title: 'Tarif · ' + unitRow.name + ' (' + (FAMILY_LABEL[unitRow.service_family] ?? unitRow.service_family) + ')', variant: 'sheet',
+      body: [h('p', { class: 'ce-muted' }, 'Biaya tambahan = rasio × ongkir, dibulatkan ke atas kelipatan Rp1.000, berdasarkan jumlah order (qty) untuk satuan ini.'), table],
+      footer: canWrite ? button('Tambah tingkatan', { variant: 'primary', icon: 'plus', full: true, onClick: () => addTier(unitRow) }) : null });
   }
 
   const SIZE_KIND_LABEL = { DIMENSION: 'Dimensi (P × L × T ÷ 6000, dalam kg volumetrik)', WEIGHT: 'Berat aktual (kg)' } as const;
@@ -247,26 +267,28 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
   const addButton = (label: string, onClick: () => void) => (canWrite ? button(label, { variant: 'primary', size: 'sm', icon: 'plus', onClick }) : null);
 
   mount(host, h('div', { class: 'ce-stack' },
-    card('Satuan per keluarga layanan', dataTable([{ label: 'Keluarga', title: true }, { label: 'Satuan' }, { label: 'Urutan', num: true }, { label: 'Status' }, ...writeColumn],
-      units.map((row) => [
-        FAMILY_LABEL[row.service_family] ?? row.service_family,
-        h('strong', null, row.name),
-        String(row.sort_order),
-        badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
-        ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editUnit(row) })] : []),
-      ])), { action: addButton('Tambah satuan', addUnit) }),
-    card('Tarif berdasar jumlah order (per layanan)', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Biaya tambahan dihitung dari rasio × ongkir (dibulatkan ke atas kelipatan Rp1.000), berdasarkan jumlah order (qty) pada order tersebut.'),
-      tiers.length
+    card('Satuan dan tarif jumlah order', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Tiap satuan punya tarif jumlah order sendiri. Buka Detail untuk mengatur tingkatan qty satuan itu.'),
+      dataTable([{ label: 'Keluarga', title: true }, { label: 'Satuan' }, { label: 'Urutan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
+        units.map((row) => [
+          FAMILY_LABEL[row.service_family] ?? row.service_family,
+          h('strong', null, row.name),
+          String(row.sort_order),
+          badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
+          h('div', { class: 'ce-actions' }, ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editUnit(row) })] : []), button('Detail', { size: 'sm', icon: 'eye', onClick: () => openUnitDetail(row) })),
+        ]))), { action: addButton('Tambah satuan', addUnit) }),
+    card('Tingkatan untuk semua satuan', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Dipakai bila satuan tidak punya tingkatan sendiri.'),
+      tiers.filter((row) => !row.unit).length
         ? dataTable([{ label: 'Layanan', title: true }, { label: 'Qty', num: true }, { label: 'Rasio', num: true }, { label: 'Status' }, ...writeColumn],
-          tiers.map((row) => [
+          tiers.filter((row) => !row.unit).map((row) => [
             serviceName(row.service_code),
             row.min_qty + '–' + (row.max_qty ?? '∞'),
             row.ratio_percent + '%',
             badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
             ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editTier(row) })] : []),
           ]))
-        : h('p', { class: 'ce-muted' }, services.length ? 'Belum ada tingkatan qty.' : 'Belum ada layanan.')), { action: addButton('Tambah tingkatan', addTier) }),
+        : h('p', { class: 'ce-muted' }, services.length ? 'Belum ada tingkatan qty.' : 'Belum ada layanan.')), { action: addButton('Tambah tingkatan', () => addTier(null)) }),
     card('Validasi barang Ed Send (dimensi dan berat)', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, 'Driver mengisi panjang, lebar, tinggi, dan berat di "Validasi Barang". Charge diambil dari tingkatan di bawah; bila dimensi dan berat sama-sama kena, yang terbesar berlaku. Nilai di atas batas tertinggi ditolak.'),
       sizeTiers.length

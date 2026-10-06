@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
-import { get, post, type PageInfo } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { get, post, put, type PageInfo } from '../ui/api.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -8,6 +8,7 @@ import { pageSize } from '../ui/paging.js';
 type Message = { id: string; kind: string; recipient: string; status: 'PENDING' | 'SENT' | 'FAILED' | 'EXPIRED'; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null; can_retry: boolean };
 
 const KIND_LABEL: Record<string, string> = { INVOICE_READY: 'Invoice ke pelanggan', DEPOSIT_REVIEWED: 'Hasil top-up ke driver', CLAIM_REVIEWED: 'Hasil klaim TF ke driver', CHANGE_REVIEWED: 'Hasil ubah data ke driver' };
+type TemplateItem = { code: string; label: string; placeholders: string[]; body: string; is_custom: boolean };
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   FAILED: { label: 'Gagal', tone: 'danger' }, PENDING: { label: 'Menunggu kirim', tone: 'warning' }, SENT: { label: 'Terkirim', tone: 'success' }, EXPIRED: { label: 'Kedaluwarsa', tone: 'neutral' },
 };
@@ -50,8 +51,42 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
+  // Template pesan ke pelanggan (Owner only, 6 Okt 2026): the text the automatic messages use. Other roles get no template card.
+  const templatesHost = h('div', { class: 'ce-stack' });
+  function editTemplate(item: TemplateItem): void {
+    const text = field({ name: 'body', label: 'Teks pesan', multiline: true, required: true, maxlength: 1000, value: item.body, hint: 'Isi dalam kurung kurawal diganti otomatis: ' + item.placeholders.map((key) => '{' + key + '}').join(' ') + '.' });
+    const save = button('Simpan', { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({ title: 'Ubah · ' + item.label, variant: 'drawer', body: [text.root], footer: save });
+    save.addEventListener('click', () => {
+      void withBusy(save, async () => {
+        try {
+          await put('admin/message-templates/' + item.code, { body: text.value() });
+          dialog.close();
+          toast('Template disimpan.', 'success');
+          await loadTemplates();
+        } catch (error) {
+          toast(error instanceof Error ? error.message : 'Template belum tersimpan.', 'error');
+        }
+      });
+    });
+  }
+  async function loadTemplates(): Promise<void> {
+    try {
+      const { data } = await get<TemplateItem[]>('admin/message-templates');
+      templatesHost.replaceChildren(card('Template pesan ke pelanggan', h('div', { class: 'ce-stack' },
+        h('p', { class: 'ce-muted' }, 'Teks ini dipakai saat pesan otomatis dikirim ke pelanggan.'),
+        ...data.map((item) => h('div', { class: 'ce-row-between' },
+          h('div', null, h('strong', null, item.label), h('small', { class: 'ce-hint ce-block' }, item.body.length > 120 ? item.body.slice(0, 120) + '…' : item.body)),
+          button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => editTemplate(item) }))))));
+    } catch {
+      // Only the Owner can read the templates; for everyone else the card simply does not show.
+      templatesHost.replaceChildren();
+    }
+  }
+
   mount(host, pageHead('Pesan WhatsApp', 'Invoice pelanggan dan kabar untuk driver dikirim otomatis. Pesan yang gagal dicoba ulang beberapa kali; jika tetap gagal, periksa apakah perangkat WhatsApp di Fonnte masih terhubung lalu kirim ulang.'),
-    h('div', { class: 'ce-toolbar' }, tabs), list, more);
+    templatesHost, h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);
+  void loadTemplates();
 }

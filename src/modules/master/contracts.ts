@@ -66,8 +66,8 @@ export const itemSizeTierUpdateSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
 
-export const quantityTierCreateSchema = z.object({ service_code: text(30, 2), min_qty: z.number().int().min(0).max(100_000), max_qty: z.number().int().min(0).max(100_000).nullable(), ratio_percent: z.number().min(0).max(1000) }).strict();
+export const quantityTierCreateSchema = z.object({ service_code: text(30, 2), unit: text(40).nullable().optional(), min_qty: z.number().int().min(0).max(100_000), max_qty: z.number().int().min(0).max(100_000).nullable(), ratio_percent: z.number().min(0).max(1000) }).strict();
 export const quantityTierUpdateSchema = z
-  .object({ min_qty: z.number().int().min(0).max(100_000).optional(), max_qty: z.number().int().min(0).max(100_000).nullable().optional(), ratio_percent: z.number().min(0).max(1000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
+  .object({ unit: text(40).nullable().optional(), min_qty: z.number().int().min(0).max(100_000).optional(), max_qty: z.number().int().min(0).max(100_000).nullable().optional(), ratio_percent: z.number().min(0).max(1000).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() })
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');

@@ -55,7 +55,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const now = new Date();
       const areaList = await db.select({ id: areas.id, code: areas.code, name: areas.name }).from(areas).where(and(isNull(areas.deletedAt), eq(areas.status, 'ACTIVE'))).orderBy(asc(areas.name));
       const rows = await db.select({
-        id: drivers.id, code: drivers.driverCode, name: users.displayName, whatsapp: users.whatsappNumber, areaId: drivers.areaId, areaName: areas.name, bid: drivers.bidStatus, state: drivers.currentOperationalState,
+        id: drivers.id, code: drivers.driverCode, name: users.displayName, username: drivers.username, whatsapp: users.whatsappNumber, areaId: drivers.areaId, areaName: areas.name, bid: drivers.bidStatus, state: drivers.currentOperationalState,
         balance: drivers.balanceAmount, staySince: drivers.staySince, lastOnlineAt: drivers.lastOnlineAt, latitude: driverLocations.latitude, longitude: driverLocations.longitude, accuracy: driverLocations.accuracyM, recordedAt: driverLocations.recordedAt,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId)).leftJoin(driverLocations, eq(driverLocations.driverId, drivers.id))
         .where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.bidStatus, ['ON_BID', 'BREAK']),
@@ -84,7 +84,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
         const order = orderOf.get(row.id);
         const age = row.recordedAt ? Math.max(0, Math.round((now.getTime() - row.recordedAt.getTime()) / 1000)) : null;
         return {
-          id: row.id, driver_code: row.code, full_name: row.name, whatsapp_number: row.whatsapp, area_id: row.areaId, area_name: row.areaName, avatar_file_id: selfieOf.get(row.id) ?? null,
+          id: row.id, driver_code: row.code, full_name: row.name, username: row.username ?? null, whatsapp_number: row.whatsapp, area_id: row.areaId, area_name: row.areaName, avatar_file_id: selfieOf.get(row.id) ?? null,
           bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, low_balance: row.balance <= LOW_BALANCE_BLOCK, stay_since: row.state === 'STAY' ? row.staySince : null,
           stay_minutes: row.state === 'STAY' && row.staySince ? minutesSince(row.staySince, now) : null,
           break_since: row.bid === 'BREAK' ? breakSince.get(row.id) ?? null : null, break_minutes: row.bid === 'BREAK' && breakSince.get(row.id) ? minutesSince(breakSince.get(row.id)!, now) : null,

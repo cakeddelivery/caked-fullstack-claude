@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq, isNull, ne } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { areas, driverVehicles, drivers, users } from '../../db/schema.js';
@@ -19,6 +19,7 @@ export const personUpdateSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(200).optional(),
   driver: z.object({
     nik: z.string().regex(/^\d{16}$/, 'NIK harus 16 digit.').optional(),
+    username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Username 3-30 karakter: huruf, angka, titik, atau garis bawah.').nullable().optional(),
     area_id: z.string().uuid().optional(),
     vehicle: z.object({
       brand_model: text(120),
@@ -35,9 +36,9 @@ export function createPersonDataService(db: Database) {
       await authorize(db, principal.userId, principal.sessionId, 'owner.users.manage');
       const [person] = await db.select({ id: users.id, display_name: users.displayName, user_type: users.userType, status: users.status, whatsapp_number: users.whatsappNumber, email: users.email }).from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)));
       if (!person) throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan.');
-      const [driver] = await db.select({ id: drivers.id, nik: drivers.nik, area_id: drivers.areaId, area_name: areas.name }).from(drivers).innerJoin(areas, eq(areas.id, drivers.areaId)).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt)));
+      const [driver] = await db.select({ id: drivers.id, nik: drivers.nik, username: drivers.username, area_id: drivers.areaId, area_name: areas.name }).from(drivers).innerJoin(areas, eq(areas.id, drivers.areaId)).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt)));
       const [vehicle] = driver ? await db.select({ brand_model: driverVehicles.brandModel, plate_number: driverVehicles.plateNumber, manufacture_year: driverVehicles.manufactureYear }).from(driverVehicles).where(and(eq(driverVehicles.driverId, driver.id), eq(driverVehicles.status, 'ACTIVE'))).limit(1) : [];
-      return { ...person, driver: driver ? { nik: driver.nik, area_id: driver.area_id, area_name: driver.area_name, vehicle: vehicle ?? null } : null };
+      return { ...person, driver: driver ? { nik: driver.nik, username: driver.username, area_id: driver.area_id, area_name: driver.area_name, vehicle: vehicle ?? null } : null };
     },
 
     async update(principal: Principal, userId: string, input: z.infer<typeof personUpdateSchema>, requestId: string) {
@@ -67,13 +68,21 @@ export function createPersonDataService(db: Database) {
         if (input.driver) {
           const [driver] = await tx.select().from(drivers).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt))).for('update');
           if (!driver) throw new AppError(422, 'NOT_A_DRIVER', 'Akun ini bukan driver, jadi data driver tidak bisa diubah.');
-          const driverBefore: Record<string, unknown> = { nik: driver.nik, area_id: driver.areaId };
+          const driverBefore: Record<string, unknown> = { nik: driver.nik, username: driver.username, area_id: driver.areaId };
           const driverAfter: Record<string, unknown> = { ...driverBefore };
           const driverPatch: Partial<typeof drivers.$inferInsert> = { updatedAt: now };
           if (input.driver.nik !== undefined && input.driver.nik !== driver.nik) {
             const [nikTaken] = await tx.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.nik, input.driver.nik), isNull(drivers.deletedAt), ne(drivers.id, driver.id)));
             if (nikTaken) throw new AppError(409, 'IDENTITY_TAKEN', 'NIK ini sudah terdaftar pada driver lain.');
             driverPatch.nik = input.driver.nik; driverAfter.nik = input.driver.nik;
+          }
+          if (input.driver.username !== undefined && input.driver.username !== driver.username) {
+            const username = input.driver.username?.trim() || null;
+            if (username) {
+              const [taken] = await tx.select({ id: drivers.id }).from(drivers).where(and(sql`lower(${drivers.username}) = lower(${username})`, isNull(drivers.deletedAt), ne(drivers.id, driver.id)));
+              if (taken) throw new AppError(409, 'USERNAME_TAKEN', 'Username ini sudah dipakai driver lain.');
+            }
+            driverPatch.username = username; driverAfter.username = username;
           }
           if (input.driver.area_id !== undefined && input.driver.area_id !== driver.areaId) {
             const [area] = await tx.select({ id: areas.id }).from(areas).where(and(eq(areas.id, input.driver.area_id), isNull(areas.deletedAt)));
