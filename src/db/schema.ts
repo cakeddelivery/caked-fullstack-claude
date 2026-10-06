@@ -974,6 +974,14 @@ export const aiParserLogs = pgTable('ai_parser_logs', {
 // ---- Module M12: notification outbox (transactional: a message is queued in the same transaction as the event) ----
 
 /** Owner-edited text of the automatic customer WhatsApp messages; the code is the template name (Owner, 6 Okt 2026). */
+/** API keys for non-human readers (Hermes). Only a SHA-256 hash is stored; the key is shown once. Owner, 6 Okt 2026. */
+export const serviceApiKeys = pgTable('service_api_keys', {
+  id: uuid('id').primaryKey().defaultRandom(), name: text('name').notNull(), keyHash: text('key_hash').notNull().unique(), roleCode: text('role_code').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(), expiresAt: time('expires_at').notNull(), revokedAt: time('revoked_at'),
+  dailyQuota: integer('daily_quota').notNull(), usageDate: text('usage_date'), usageCount: integer('usage_count').notNull().default(0), lastUsedAt: time('last_used_at'),
+  createdBy: uuid('created_by').references(() => users.id),
+});
+
 export const messageTemplates = pgTable('message_templates', {
   code: text('code').primaryKey(), body: text('body').notNull(), updatedAt: time('updated_at').notNull().defaultNow(), updatedBy: uuid('updated_by').references(() => users.id),
 });

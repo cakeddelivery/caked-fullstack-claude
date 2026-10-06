@@ -1,8 +1,9 @@
 import { z } from 'zod';
 
-export const ROLE_CODES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT', 'CUSTOMER'] as const;
+export const ROLE_CODES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT', 'CUSTOMER', 'REPORT_READER'] as const;
 export const PERMISSION_KEYS = [
   'owner.users.manage',
+  'reports.daily.read',
   'owner.roles.manage',
   'owner.permissions.manage',
   'owner.audit.read',
@@ -46,6 +47,8 @@ const GRANTS: Record<Exclude<(typeof ROLE_CODES)[number], 'OWNER'>, PermissionKe
   FINANCE_ADMIN: ['orders.read.all', 'settlements.read.all', 'settlements.verify', 'settlements.adjust', 'finance.rules.manage', 'drivers.read.all', 'masterdata.read', 'notifications.manage'],
   MERCHANT: ['merchant.manage.own'],
   CUSTOMER: ['orders.read.own'],
+  // Read-only role for Hermes: the daily report only (Owner decision, 6 Okt 2026).
+  REPORT_READER: ['reports.daily.read'],
 };
 export const REGISTRY = ROLE_CODES.map((code) => ({
   code,
