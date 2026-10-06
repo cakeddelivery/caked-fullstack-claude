@@ -1,6 +1,6 @@
 /* Cak Ed service worker: keeps the app shell available on slow or lost connections.
  * It never touches the API, private files or customer invoice pages (/portal/<token>), which carry credentials. */
-const CACHE = 'ce-shell-v2';
+const CACHE = 'ce-shell-v3';
 const SHELL = ['/', '/assets/tokens.css', '/assets/auth.css', '/assets/ui.css', '/assets/app.js', '/fonts/plus-jakarta-sans-latin.woff2', '/manifest.webmanifest', '/icons/icon-192.png'];
 const NETWORK_WAIT_MS = 3500;
 
