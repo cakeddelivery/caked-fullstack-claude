@@ -44,6 +44,30 @@ export const rbacIdempotency = pgTable('rbac_idempotency', {
 }, t => [uniqueIndex('rbac_idempotency_actor_path_key').on(t.actorId, t.path, t.key)]);
 export const auditLogs = pgTable('audit_logs', { id: uuid('id').primaryKey().defaultRandom(), actorType: text('actor_type').notNull(), actorId: uuid('actor_id'), source: text('source').notNull(), action: text('action').notNull(), entityType: text('entity_type').notNull(), entityId: uuid('entity_id'), beforeData: jsonb('before_data'), afterData: jsonb('after_data'), metadata: jsonb('metadata').notNull().default({}), correlationId: text('correlation_id').notNull(), occurredAt: time('occurred_at').notNull().defaultNow() }, (t) => [index('audit_occurred_index').on(t.occurredAt, t.id)]);
 
+// ---- AI agent registry (AI_AGENTS.md §4.1, §4.2) -----------------------------------------------
+// Canonical, immutable registry of Hermes core agents. Seed-only (scripts/seed.ts): the registry is
+// the source of truth for agent identity, scope, tool set, and risk policy. It is NOT a user-created
+// table — rows are inserted idempotently by ensureAiAgentDefaults() and never mutated at runtime.
+export const aiAgents = pgTable('ai_agents', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  agentKey: text('agent_key').notNull().unique(),
+  displayName: text('display_name').notNull(),
+  version: text('version').notNull(),
+  policyVersion: text('policy_version').notNull(),
+  allowedTools: jsonb('allowed_tools').notNull(),
+  allowedRoles: jsonb('allowed_roles').notNull(),
+  scope: text('scope').notNull(),
+  riskPolicy: text('risk_policy').notNull(),
+  timeoutMs: integer('timeout_ms').notNull().default(10000),
+  maxRetries: integer('max_retries').notNull().default(2),
+  owner: text('owner').notNull(),
+  status: text('status').notNull().default('ACTIVE'),
+  deprecatedAt: time('deprecated_at'),
+  deprecatedReason: text('deprecated_reason'),
+  replacedBy: text('replaced_by'),
+  ...timestamps(),
+}, (t) => [check('ai_agents_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE', 'DEPRECATED')`)]);
+
 // ---- Module M1: areas, files, drivers and onboarding (DATABASE.md §6, §9, §14.4) ----------------
 
 export const areas = pgTable('areas', {

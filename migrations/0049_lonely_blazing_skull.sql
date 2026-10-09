@@ -1,0 +1,23 @@
+CREATE TABLE "ai_agents" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"agent_key" text NOT NULL,
+	"display_name" text NOT NULL,
+	"version" text NOT NULL,
+	"policy_version" text NOT NULL,
+	"allowed_tools" jsonb NOT NULL,
+	"allowed_roles" jsonb NOT NULL,
+	"scope" text NOT NULL,
+	"risk_policy" text NOT NULL,
+	"timeout_ms" integer DEFAULT 10000 NOT NULL,
+	"max_retries" integer DEFAULT 2 NOT NULL,
+	"owner" text NOT NULL,
+	"status" text DEFAULT 'ACTIVE' NOT NULL,
+	"deprecated_at" timestamp with time zone,
+	"deprecated_reason" text,
+	"replaced_by" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"deleted_at" timestamp with time zone,
+	CONSTRAINT "ai_agents_agent_key_unique" UNIQUE("agent_key"),
+	CONSTRAINT "ai_agents_status_valid" CHECK ("ai_agents"."status" in ('ACTIVE', 'INACTIVE', 'DEPRECATED'))
+);

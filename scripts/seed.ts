@@ -4,6 +4,7 @@ import { areas, auditLogs, permissions, rolePermissions, roles } from '../src/db
 import { loadConfig } from '../src/config/env.js';
 import { ensureFinanceDefaults } from '../src/modules/finance/service.js';
 import { ensureMasterDefaults } from '../src/modules/master/defaults.js';
+import { ensureAiAgentDefaults } from '../src/modules/ai/service.js';
 import { PERMISSION_KEYS, ROLE_CODES, REGISTRY, POLICY_VERSION } from '../src/modules/rbac/registry.js';
 
 const { db, client } = createDatabase(loadConfig().databaseUrl);
@@ -39,6 +40,7 @@ try {
     await tx.insert(areas).values({ code: 'LMG', name: 'Lamongan' }).onConflictDoNothing({ target: areas.code });
     await ensureMasterDefaults(tx);
     await ensureFinanceDefaults(tx);
+    await ensureAiAgentDefaults(tx);
   });
   console.info('Canonical RBAC registry initialized. No users, sessions, passwords, or elevated accounts created.');
 } finally {
