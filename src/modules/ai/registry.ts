@@ -19,6 +19,7 @@ export const AI_AGENT_KEYS = [
   'FINANCE_AGENT',
   'FRAUD_AGENT',
   'REPORT_AGENT',
+  'DEVELOPER_AGENT',
 ] as const;
 
 export type AiAgentKey = (typeof AI_AGENT_KEYS)[number];
@@ -41,8 +42,10 @@ type AgentDefinition = {
 export const POLICY_VERSION = 'v1.0';
 
 /**
- * The eight core agents (AI_AGENTS.md §4.1). Fokus/Read scope/Draft scope/
- * Approval boundary map one-to-one onto scope + allowedTools + riskPolicy.
+ * The nine registered agents: eight in-runtime core agents (AI_AGENTS.md §4.1)
+ * plus DEVELOPER_AGENT, which operates outside the runtime (documentation-only).
+ * Fokus/Read scope/Draft scope/Approval boundary map one-to-one onto
+ * scope + allowedTools + riskPolicy.
  */
 export const AI_AGENT_REGISTRY: AgentDefinition[] = [
   {
@@ -157,6 +160,22 @@ export const AI_AGENT_REGISTRY: AgentDefinition[] = [
     owner: 'Cak Ed',
     status: 'ACTIVE',
   },
+  {
+    key: 'DEVELOPER_AGENT',
+    displayName: 'Developer Agent',
+    version: '1.0.0',
+    policyVersion: POLICY_VERSION,
+    // Operates OUTSIDE the Cak Ed runtime (like the Dev Orchestrator): no runtime
+    // tools or roles. Listed here purely as documentation of the agent's scope.
+    allowedTools: [],
+    allowedRoles: [],
+    scope: 'Maintenance kode & deploy: CI/CD, build, debug, baca log aplikasi (di luar runtime aplikasi)',
+    riskPolicy: 'Tidak beroperasi di dalam runtime; tidak punya akses data/API aplikasi',
+    timeoutMs: 0,
+    maxRetries: 0,
+    owner: 'Cak Ed',
+    status: 'ACTIVE',
+  },
 ];
 
 /** Zod guard to keep the registry shape honest at type level. */
@@ -166,11 +185,11 @@ export const aiAgentRegistrySchema = z.array(
     displayName: z.string().min(1),
     version: z.string().min(1),
     policyVersion: z.string().min(1),
-    allowedTools: z.array(z.string()).min(1),
-    allowedRoles: z.array(z.string()).min(1),
+    allowedTools: z.array(z.string()),
+    allowedRoles: z.array(z.string()),
     scope: z.string().min(1),
     riskPolicy: z.string().min(1),
-    timeoutMs: z.number().int().positive(),
+    timeoutMs: z.number().int().nonnegative(),
     maxRetries: z.number().int().nonnegative(),
     owner: z.string().min(1),
     status: z.enum(['ACTIVE', 'INACTIVE', 'DEPRECATED']),
