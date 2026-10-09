@@ -24,6 +24,8 @@ const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
   status: row.status, verification_status: row.verificationStatus, area_id: row.areaId,
   rating_summary: (row.ratingSummary as { average: number; count: number } | null) ?? { average: 0, count: 0 },
   balance_amount: row.balanceAmount,
+  logo_url: row.logoAssetId ? '/api/v1/public/merchants/' + row.id + '/photos/logo' : null,
+  cover_url: row.frontPhotoAssetId ? '/api/v1/public/merchants/' + row.id + '/photos/front' : null,
 });
 const shapeBranch = (row: typeof merchantBranches.$inferSelect) => ({
   id: row.id, name: row.name, address: row.address, latitude: row.latitude ? Number(row.latitude) : null, longitude: row.longitude ? Number(row.longitude) : null,
@@ -64,6 +66,15 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     const [asset] = await store.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType, ownerId, uploadedBy, visibility }).returning({ id: fileAssets.id });
     return asset!.id;
   }
+
+  // Same store-then-insert pipeline as storeBannerImage/storePublicPhoto: a Merchant's logo/front photo is
+  // always PUBLIC so the Marketplace can render it without a session (see public photo endpoint in applications.ts).
+  async function storeMerchantPhoto(store: Database | Transaction, image: string, label: string, merchantId: string, uploadedBy: string): Promise<string> {
+    const decoded = decodeImageDataUrl(image, label);
+    const stored = await storage.put(decoded.bytes, decoded.extension, 'merchants');
+    const [asset] = await store.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'MERCHANT', ownerId: merchantId, uploadedBy, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
+    return asset!.id;
+  }
   return {
     async createProfile(principal: Principal, input: { name: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; address: string; contact_reference?: string | undefined }, requestId: string) {
       const actor = await authorize(db, principal.userId, principal.sessionId, PERMISSION);
@@ -91,6 +102,27 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       }).where(eq(merchants.id, merchant.id)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.updated', entityType: 'merchant', entityId: merchant.id, before, after: shapeMerchant(updated!) });
       return shapeMerchant(updated!);
+    },
+
+    async setPhotos(principal: Principal, input: { logo?: string | undefined; front_photo?: string | undefined }, requestId: string) {
+      const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
+      const before = shapeMerchant(merchant);
+      return db.transaction(async (tx) => {
+        const set: { logoAssetId?: string | null; frontPhotoAssetId?: string | null } = {};
+        if (input.logo !== undefined) {
+          const assetId = await storeMerchantPhoto(tx, input.logo, 'logo', merchant.id, actor.user.id);
+          set.logoAssetId = assetId;
+          if (merchant.logoAssetId) await tx.update(fileAssets).set({ deletedAt: new Date() }).where(eq(fileAssets.id, merchant.logoAssetId));
+        }
+        if (input.front_photo !== undefined) {
+          const assetId = await storeMerchantPhoto(tx, input.front_photo, 'front_photo', merchant.id, actor.user.id);
+          set.frontPhotoAssetId = assetId;
+          if (merchant.frontPhotoAssetId) await tx.update(fileAssets).set({ deletedAt: new Date() }).where(eq(fileAssets.id, merchant.frontPhotoAssetId));
+        }
+        const [updated] = await tx.update(merchants).set({ ...set, updatedAt: new Date() }).where(eq(merchants.id, merchant.id)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.photos_updated', entityType: 'merchant', entityId: merchant.id, before, after: shapeMerchant(updated!) });
+        return shapeMerchant(updated!);
+      });
     },
 
     async createBranch(principal: Principal, input: { name: string; address: string; latitude?: number | undefined; longitude?: number | undefined; opens_at?: string | undefined; closes_at?: string | undefined }, requestId: string) {

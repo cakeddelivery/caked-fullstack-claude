@@ -350,10 +350,14 @@ img.ce-camera { transform: none; }
 
 /* Horizontal-scroll teaser row (Resto Top Rating on Beranda). */
 .ce-list-row { display: flex; gap: var(--space-3); overflow-x: auto; padding-bottom: var(--space-1); }
-/* Owner decision, 4 Okt 2026: a bigger thumb for Resto Top Rating. Still a plain placeholder, not a real photo —
- * Merchants have no way to upload one yet (see ui.css history / ACCEPTANCE_CRITERIA.md batch for the gap). */
+/* Resto Top Rating thumbnail: shows the merchant's logo when uploaded, initials otherwise. */
 .ce-card-row { flex: 0 0 168px; display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border-default); border-radius: var(--radius-card); padding: var(--space-2); }
-.ce-card-row-thumb { width: 100%; height: 120px; border-radius: var(--radius-control); background: var(--surface-section); position: relative; overflow: hidden; }
+.ce-card-row-thumb { width: 100%; height: 120px; border-radius: var(--radius-control); background: var(--surface-section); position: relative; overflow: hidden; display: grid; place-items: center; }
+.ce-card-row-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ce-card-row-thumb-initials { font-weight: 700; font-size: var(--text-large); color: var(--brand-primary); }
+.ce-store-logo { flex: none; width: 48px; height: 48px; border-radius: var(--radius-control); background: var(--surface-section); display: grid; place-items: center; overflow: hidden; }
+.ce-store-logo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ce-store-logo-initials { font-weight: 700; color: var(--brand-primary); }
 .ce-btn-danger-solid { color: var(--brand-on-primary); border-color: transparent; background: var(--status-danger); }
 .ce-btn-danger-solid:hover { background: var(--status-danger); opacity: .92; }
 .ce-actions-row { flex-wrap: nowrap; }
@@ -1109,6 +1113,10 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-store-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .ce-store-name { display: grid; min-width: 0; padding-bottom: var(--space-1); }
 .ce-store-name h2 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-photo-row { display: flex; align-items: center; gap: var(--space-3); }
+.ce-store-logo-lg { width: 64px; height: 64px; border-radius: var(--radius-control); }
+.ce-photo-cover { width: 100%; aspect-ratio: 16 / 7; object-fit: cover; border-radius: var(--radius-control); display: block; border: 1px solid var(--border-default); }
+.ce-photo-cover-fallback { display: grid; place-items: center; background: var(--surface-section); color: var(--text-tertiary); font-size: var(--text-small); }
 .ce-product-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .ce-product-card { display: grid; gap: var(--space-2); min-width: 0; padding: var(--space-2); border-radius: var(--radius-card); background: var(--surface-card); box-shadow: var(--shadow-overlay); cursor: pointer; }
 .ce-product-row { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-2); border-radius: var(--radius-card); background: var(--surface-card); }

@@ -18,6 +18,8 @@ async function todaysHoursOverrides(db: Database, branchIds: string[]): Promise<
 const shapeMerchant = (row: typeof merchants.$inferSelect) => ({
   id: row.id, name: row.name, slug: row.slug, merchant_type: row.merchantType, area_id: row.areaId,
   rating_summary: (row.ratingSummary as { average: number; count: number } | null) ?? { average: 0, count: 0 },
+  logo_url: row.logoAssetId ? '/api/v1/public/merchants/' + row.id + '/photos/logo' : null,
+  cover_url: row.frontPhotoAssetId ? '/api/v1/public/merchants/' + row.id + '/photos/front' : null,
 });
 const shapeBranch = (row: typeof merchantBranches.$inferSelect, override?: HoursOverride | undefined) => {
   const opensAt = override?.opensAt ?? row.opensAt;
@@ -76,9 +78,8 @@ export function createMarketplaceService(db: Database) {
       const skus = productIds.length ? await db.select().from(merchantProductSkus).where(and(inArray(merchantProductSkus.merchantProductId, productIds), isNull(merchantProductSkus.deletedAt))).orderBy(asc(merchantProductSkus.comboKey)) : [];
       const photos = productIds.length ? await db.select({ id: merchantProductPhotos.id, productId: merchantProductPhotos.merchantProductId }).from(merchantProductPhotos).where(inArray(merchantProductPhotos.merchantProductId, productIds)).orderBy(asc(merchantProductPhotos.sortOrder)) : [];
       const overrides = await todaysHoursOverrides(db, [branchId]);
-      const merchantId = row.merchant.id;
       return {
-        merchant: { ...shapeMerchant(row.merchant), logo_url: row.merchant.logoAssetId ? '/api/v1/public/merchants/' + merchantId + '/photos/logo' : null, cover_url: row.merchant.frontPhotoAssetId ? '/api/v1/public/merchants/' + merchantId + '/photos/front' : null },
+        merchant: shapeMerchant(row.merchant),
         branch: shapeBranch(row.branch, overrides.get(branchId)),
         products: products.map((product) => {
           const productGroups = variantGroups.filter((group) => group.merchantProductId === product.id);

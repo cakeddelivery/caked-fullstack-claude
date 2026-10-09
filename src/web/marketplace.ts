@@ -115,7 +115,7 @@ function topRatedSection(): HTMLElement {
     const rated = data.filter((merchant) => merchant.rating_summary.count > 0);
     if (!rated.length) { mount(list); return; }
     mount(list, rated.map((merchant) => h('article', { class: 'ce-card-row ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
-      h('div', { class: 'ce-card-row-thumb' }), h('strong', null, merchant.name), ratingBadge(merchant.rating_summary))));
+      h('div', { class: 'ce-card-row-thumb' }, merchant.logo_url ? h('img', { src: merchant.logo_url, alt: '', class: 'ce-card-row-thumb-img' }) : h('span', { class: 'ce-card-row-thumb-initials' }, merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''))), h('strong', null, merchant.name), ratingBadge(merchant.rating_summary))));
   }, () => mount(list));
   return h('div', { class: 'ce-stack' },
     h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title' }, 'Resto Top Rating'), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showBrowse('FOOD'); } }, 'Lihat semua')),
@@ -171,7 +171,7 @@ async function showBrowse(initialType: 'FOOD' | 'SHOP' = 'FOOD'): Promise<void> 
       mount(list);
       if (!data.length) list.append(emptyState('package', 'Belum ada Merchant', type === 'FOOD' ? 'Belum ada resto/warung yang siap menerima order di sini.' : 'Belum ada toko yang siap menerima order di sini.'));
       for (const merchant of data) list.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
-        h('div', null, h('strong', null, merchant.name), ratingBadge(merchant.rating_summary)), icon('chevron', { size: 18 })));
+        h('div', { class: 'ce-store-logo' }, merchant.logo_url ? h('img', { src: merchant.logo_url, alt: '', class: 'ce-store-logo-img' }) : h('span', { class: 'ce-store-logo-initials' }, merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''))), h('div', null, h('strong', null, merchant.name), ratingBadge(merchant.rating_summary)), icon('chevron', { size: 18 })));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
 

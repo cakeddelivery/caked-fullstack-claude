@@ -12,6 +12,7 @@ const photo = z.string().min(64).max(700_000);
 const timeField = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'Format jam harus HH:MM');
 const createProfileSchema = z.object({ name: z.string().trim().min(1).max(120), merchant_type: z.enum(['FOOD', 'SHOP']), area_id: z.string().uuid(), address: z.string().trim().min(1).max(500), contact_reference: z.string().trim().max(160).optional() }).strict();
 const updateProfileSchema = z.object({ name: z.string().trim().min(1).max(120).optional(), contact_reference: z.string().trim().max(160).optional(), area_id: z.string().uuid().optional() }).strict();
+const setPhotosSchema = z.object({ logo: photo.optional(), front_photo: photo.optional() }).strict().refine((value) => value.logo !== undefined || value.front_photo !== undefined, { message: 'Unggah setidaknya logo atau foto depan.', path: ['logo'] });
 const createBranchSchema = z.object({ name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), opens_at: timeField.optional(), closes_at: timeField.optional() }).strict()
   .refine((value) => Boolean(value.opens_at) === Boolean(value.closes_at), { message: 'Jam buka dan jam tutup harus diisi bersamaan.', path: ['closes_at'] });
 const updateBranchSchema = z.object({ name: z.string().trim().min(1).max(120).optional(), address: z.string().trim().min(1).max(500).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), operating_status: z.enum(['OPEN', 'CLOSED']).optional(), opens_at: timeField.nullable().optional(), closes_at: timeField.nullable().optional() }).strict()
@@ -75,6 +76,7 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, stora
   app.post('/api/v1/merchant/profile', async (request) => envelope(request, await service.createProfile(await authenticate(request), createProfileSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/profile', async (request) => envelope(request, await service.getProfile(await authenticate(request))));
   app.patch('/api/v1/merchant/profile', async (request) => envelope(request, await service.updateProfile(await authenticate(request), updateProfileSchema.parse(request.body), request.id)));
+  app.patch('/api/v1/merchant/profile/photos', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.setPhotos(await authenticate(request), setPhotosSchema.parse(request.body), request.id)));
 
   app.post('/api/v1/merchant/branches', async (request) => envelope(request, await service.createBranch(await authenticate(request), createBranchSchema.parse(request.body), request.id)));
   app.get('/api/v1/merchant/branches', async (request) => envelope(request, await service.listBranches(await authenticate(request))));

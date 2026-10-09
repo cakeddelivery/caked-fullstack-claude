@@ -1,13 +1,15 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, patch, post } from '../ui/api.js';
-import { badge, button, card, errorState, field, formDialog, keyValues, skeleton, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, errorState, field, formDialog, keyValues, openDialog, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
+import { compressImage } from '../ui/files.js';
 
 type Area = { id: string; name: string; status: string };
 type Profile = {
   id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; contact_reference: string | null; status: 'ACTIVE' | 'INACTIVE'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED'; area_id: string;
   rating_summary: { average: number; count: number }; balance_amount: number;
+  logo_url: string | null; cover_url: string | null;
 };
 type FinanceSummary = { days: number; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number };
 type SettlementEntry = { id: string; kind: 'AUTO' | 'MANUAL_ADJUSTMENT'; period_start: string | null; period_end: string | null; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number; note: string | null; created_at: string };
@@ -23,6 +25,53 @@ function openEditProfile(profile: Profile, onSaved: () => void): void {
     title: 'Ubah profil usaha', fields: [name, contact], submitLabel: 'Simpan', successMessage: 'Profil usaha diperbarui.',
     onSubmit: async () => { await patch('merchant/profile', { name: name.value(), contact_reference: contact.value() || undefined }); onSaved(); },
   });
+}
+
+/** Logo + foto depan merchant: satu picker per foto, compressed then posted as base64 (same pipeline as banners/variants). */
+function photoPicker(label: string): { root: HTMLElement; value: () => string } {
+  let data = '';
+  const input = h('input', { type: 'file', accept: 'image/jpeg,image/png' });
+  const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau ' + label, hidden: true });
+  input.addEventListener('change', () => {
+    const file = input.files?.[0]; data = ''; preview.hidden = true;
+    if (!file) return;
+    void compressImage(file, 1280, 420_000).then((dataUrl) => { data = dataUrl; preview.src = dataUrl; preview.hidden = false; }, (error: unknown) => { input.value = ''; toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'); });
+  });
+  return { root: h('div', { class: 'ce-field' }, h('label', null, label), input, preview), value: () => data };
+}
+
+function openPhotoDialog(profile: Profile, onSaved: () => void): void {
+  const logo = photoPicker('Logo usaha (tampil sebagai avatar di Marketplace)');
+  const front = photoPicker('Foto depan outlet (tampil sebagai sampul toko)');
+  const submit = button('Simpan foto', { variant: 'primary', icon: 'check', full: true });
+  const dialog = openDialog({
+    title: 'Foto usaha', variant: 'sheet',
+    body: [
+      h('p', { class: 'ce-muted' }, 'Unggah logo dan/atau foto depan outlet. Keduanya ditampilkan ke pelanggan di Marketplace.'),
+      logo.root, front.root,
+    ],
+    footer: submit,
+  });
+  submit.addEventListener('click', () => {
+    void withBusy(submit, async () => {
+      const payload: { logo?: string; front_photo?: string } = {};
+      if (logo.value()) payload.logo = logo.value();
+      if (front.value()) payload.front_photo = front.value();
+      if (!payload.logo && !payload.front_photo) { toast('Unggah setidaknya logo atau foto depan.', 'error'); return; }
+      await patch('merchant/profile/photos', payload);
+      dialog.close(); toast('Foto usaha disimpan.', 'success'); onSaved();
+    }, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto tidak dapat disimpan.', 'error'));
+  });
+}
+
+function photoCard(profile: Profile, reload: () => void): HTMLElement {
+  const logo = profile.logo_url ? h('img', { class: 'ce-store-logo-img', src: profile.logo_url, alt: 'Logo usaha' }) : h('span', { class: 'ce-store-logo-initials' }, profile.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''));
+  const cover = profile.cover_url ? h('img', { class: 'ce-photo-cover', src: profile.cover_url, alt: 'Foto depan outlet' }) : h('div', { class: 'ce-photo-cover ce-photo-cover-fallback' }, 'Belum ada foto depan');
+  return card('Foto Usaha', [
+    h('div', { class: 'ce-photo-row' }, h('div', { class: 'ce-store-logo ce-store-logo-lg' }, logo), h('div', { class: 'ce-stack' }, h('small', null, 'Logo usaha'), h('small', { class: 'ce-muted' }, 'Avatar di Marketplace'))),
+    cover,
+    button('Unggah logo / foto depan', { icon: 'camera', onClick: () => openPhotoDialog(profile, reload) }),
+  ]);
 }
 
 /** Sales report only (AC-MER-007) — no payout/settlement engine yet, so this never claims money has actually
@@ -71,6 +120,7 @@ function drawProfile(host: HTMLElement, app: AppContext, profile: Profile, reloa
       h('div', { class: 'ce-row' }, badge(profile.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', profile.status === 'ACTIVE' ? 'success' : 'neutral'), badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
       button('Ubah profil', { icon: 'sliders', onClick: () => openEditProfile(profile, reload) }),
     ]),
+    photoCard(profile, reload),
     financeSummaryCard(),
     settlementCard(),
     button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void app.logout(); } }),
