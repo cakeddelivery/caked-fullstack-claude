@@ -46,7 +46,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
       h('span', { class: 'ce-hub-mobile-label' }, group),
       sections.filter((item) => item.group === group).map((item) => {
         const count = item.badge?.() ?? null;
-        return h('button', { type: 'button', class: 'ce-hub-row', onClick: () => { select(item.id); root.classList.add('is-detail'); window.scrollTo(0, 0); } },
+        return h('button', { type: 'button', class: 'ce-hub-row', onClick: () => { select(item.id); window.scrollTo(0, 0); } },
           icon(item.icon, { size: 20 }), h('span', { class: 'ce-hub-row-label' }, item.label),
           count !== null && count > 0 ? badge(String(count), 'warning') : null, icon('chevron', { size: 16 }));
       }))));
@@ -65,6 +65,10 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     } catch (error) { if (mine === token) mount(panel, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void paintPanel(); })); }
   }
   function select(id: string): void {
+    // Owner, 11 Okt 2026: a KPI card or any other caller outside this file expects select() alone to actually show
+    // the section — not just load it. Without this, the chosen panel rendered but stayed display:none on a phone
+    // (only the in-list row's own onClick used to also flip .is-detail), which looked like the click did nothing.
+    root.classList.add('is-detail');
     if (id === active) return;
     active = id;
     const base = window.location.hash.split('?')[0] || '#/';
