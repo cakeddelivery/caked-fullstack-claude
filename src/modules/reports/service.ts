@@ -78,7 +78,7 @@ export function createReportService(db: Database) {
       const { sinceDate, today } = windowOf(days);
       const perDriver = await db.select({
         driver_id: driverBalanceEntries.driverId, entry_type: driverBalanceEntries.entryType, total: sql<number>`coalesce(sum(${driverBalanceEntries.amount}), 0)::int`,
-      }).from(driverBalanceEntries).where(and(sql`${driverBalanceEntries.entryType} in ('DAILY_DUES','DAILY_PENALTY','DAILY_BPJSTK','DAILY_REWARD')`, gte(driverBalanceEntries.businessDate, sinceDate), lte(driverBalanceEntries.businessDate, today)))
+      }).from(driverBalanceEntries).where(and(sql`${driverBalanceEntries.entryType} in ('DAILY_DUES','DAILY_PENALTY','DAILY_BPJSTK','DAILY_REWARD','WEEKLY_ABSENCE_PENALTY')`, gte(driverBalanceEntries.businessDate, sinceDate), lte(driverBalanceEntries.businessDate, today)))
         .groupBy(driverBalanceEntries.driverId, driverBalanceEntries.entryType);
 
       const driverIds = [...new Set(perDriver.map((row) => row.driver_id))];
@@ -90,7 +90,7 @@ export function createReportService(db: Database) {
       for (const row of perDriver) {
         const current = byDriver.get(row.driver_id) ?? { dues: 0, penalty: 0, bpjstk: 0, reward: 0 };
         if (row.entry_type === 'DAILY_DUES') current.dues += -row.total;
-        else if (row.entry_type === 'DAILY_PENALTY') current.penalty += -row.total;
+        else if (row.entry_type === 'DAILY_PENALTY' || row.entry_type === 'WEEKLY_ABSENCE_PENALTY') current.penalty += -row.total;
         else if (row.entry_type === 'DAILY_BPJSTK') current.bpjstk += -row.total;
         else if (row.entry_type === 'DAILY_REWARD') current.reward += row.total;
         byDriver.set(row.driver_id, current);

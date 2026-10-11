@@ -7,9 +7,10 @@ import { safeHash } from '../../shared/security.js';
 import { pageQuery } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { adjustmentSchema, allEntriesQuery, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema } from './contracts.js';
+import { adjustmentSchema, allEntriesQuery, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema, weeklyCloseSchema } from './contracts.js';
 import { runDailyClose } from './daily-close.js';
 import { runWeeklyMerchantSettlement } from './merchant-settlement.js';
+import { runWeeklyAttendanceClose } from './weekly-attendance.js';
 import { createFinanceService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -67,6 +68,15 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
     const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
     const input = dailyCloseSchema.parse(request.body ?? {});
     return envelope(request, await runDailyClose(db, { date: input.business_date, trigger: 'MANUAL', runBy: actor.user.id, requestId: request.id }));
+  });
+
+  // Denda Bolos (Owner, 11 Okt 2026): weekly ON BID attendance close, Senin-Minggu, posted Minggu 23:59 WIB.
+  app.get('/api/v1/admin/finance/weekly-attendance-close', async (request) => envelope(request, await service.weeklyAttendanceRuns(await authenticate(request))));
+  app.post('/api/v1/admin/finance/weekly-attendance-close', async (request) => {
+    const principal = await authenticate(request);
+    const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
+    const input = weeklyCloseSchema.parse(request.body ?? {});
+    return envelope(request, await runWeeklyAttendanceClose(db, { weekStartDate: input.week_start, trigger: 'MANUAL', runBy: actor.user.id, requestId: request.id }));
   });
 
   // ---- Merchant settlement (Owner decision, 27 Sep 2026): weekly billing, balance floor -50000 ------------------

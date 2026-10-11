@@ -1,7 +1,7 @@
 import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, drivers, fileAssets, merchants, merchantSettlements, orders, users } from '../../db/schema.js';
+import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, driverWeeklyCloseRuns, drivers, fileAssets, merchants, merchantSettlements, orders, users } from '../../db/schema.js';
 import { findActiveSaldoAccount, postAccountEntry } from './accounts.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -22,6 +22,9 @@ export const FEE_DEFAULTS = [
   { code: 'DAILY_DUES', name: 'Iuran operasional harian', amount: 5000, minOrders: null, minDeliveryTotal: null },
   { code: 'DAILY_PENALTY', name: 'Denda target harian', amount: 10000, minOrders: 6, minDeliveryTotal: 60000 },
   { code: 'BPJSTK_DAILY', name: 'BPJS Ketenagakerjaan harian', amount: 1000, minOrders: null, minDeliveryTotal: null, monthlyCap: 28400 },
+  // Owner, 11 Okt 2026: driver dapat 1 hari "tidak memenuhi syarat" gratis per minggu (Senin-Minggu); tiap hari
+  // Senin-Sabtu di luar jatah itu yang gagal ON BID + >=1 order selesai kena denda ini, dipotong Minggu 23:59 WIB.
+  { code: 'WEEKLY_ABSENCE_PENALTY', name: 'Denda Bolos (ON BID Senin-Sabtu)', amount: 6000, minOrders: null, minDeliveryTotal: null },
 ] as const;
 
 /** Legacy defaults, applied once. Finance edits them later; nothing here overwrites an existing rule. */
@@ -266,7 +269,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       return { fees: rules.map(ruleView), reward_levels: levels.map(levelView) };
     },
 
-    async updateFees(principal: Principal, input: { DAILY_DUES: { amount: number; status: 'ACTIVE' | 'INACTIVE' }; DAILY_PENALTY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; min_orders: number; min_delivery_total: number }; BPJSTK_DAILY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; monthly_cap: number } }, requestId: string) {
+    async updateFees(principal: Principal, input: { DAILY_DUES: { amount: number; status: 'ACTIVE' | 'INACTIVE' }; DAILY_PENALTY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; min_orders: number; min_delivery_total: number }; BPJSTK_DAILY: { amount: number; status: 'ACTIVE' | 'INACTIVE'; monthly_cap: number }; WEEKLY_ABSENCE_PENALTY: { amount: number; status: 'ACTIVE' | 'INACTIVE' } }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'finance.rules.manage', true);
         const now = new Date();
@@ -274,6 +277,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         await set('DAILY_DUES', { amount: input.DAILY_DUES.amount, status: input.DAILY_DUES.status });
         await set('DAILY_PENALTY', { amount: input.DAILY_PENALTY.amount, status: input.DAILY_PENALTY.status, minOrders: input.DAILY_PENALTY.min_orders, minDeliveryTotal: input.DAILY_PENALTY.min_delivery_total });
         await set('BPJSTK_DAILY', { amount: input.BPJSTK_DAILY.amount, status: input.BPJSTK_DAILY.status, monthlyCap: input.BPJSTK_DAILY.monthly_cap });
+        await set('WEEKLY_ABSENCE_PENALTY', { amount: input.WEEKLY_ABSENCE_PENALTY.amount, status: input.WEEKLY_ABSENCE_PENALTY.status });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.fees.updated', entityType: 'driver_fee_rule', entityId: null, after: input });
         return (await tx.select().from(driverFeeRules).orderBy(driverFeeRules.code)).map(ruleView);
       });
@@ -297,6 +301,12 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
       const rows = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(14);
       return rows.map((row) => ({ business_date: row.businessDate, status: row.status, trigger: row.trigger, summary: row.summary, started_at: row.startedAt, finished_at: row.finishedAt }));
+    },
+
+    async weeklyAttendanceRuns(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const rows = await db.select().from(driverWeeklyCloseRuns).orderBy(desc(driverWeeklyCloseRuns.weekStart)).limit(12);
+      return rows.map((row) => ({ week_start: row.weekStart, status: row.status, trigger: row.trigger, summary: row.summary, started_at: row.startedAt, finished_at: row.finishedAt }));
     },
   };
 }

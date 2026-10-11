@@ -22,6 +22,7 @@ export const feeRuleSchema = z.object({
   DAILY_DUES: z.object({ ...feeBase }).strict(),
   DAILY_PENALTY: z.object({ ...feeBase, min_orders: z.number().int().min(0).max(1000), min_delivery_total: z.number().int().min(0).max(100_000_000) }).strict(),
   BPJSTK_DAILY: z.object({ ...feeBase, monthly_cap: z.number().int().min(0).max(10_000_000) }).strict(),
+  WEEKLY_ABSENCE_PENALTY: z.object({ ...feeBase }).strict(),
 }).strict();
 
 export const rewardLevelSchema = z.object({
@@ -30,6 +31,7 @@ export const rewardLevelSchema = z.object({
 }).strict().refine((value) => value.min_orders > 0 || value.min_delivery_total > 0, { message: 'Isi minimal salah satu target.', path: ['min_orders'] });
 
 export const dailyCloseSchema = z.object({ business_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
+export const weeklyCloseSchema = z.object({ week_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
 export const balanceListQuery = pageQuery.extend({ q: z.string().trim().max(80).optional(), negative_only: z.enum(['true', 'false']).optional() });
 
 export const merchantAdjustmentSchema = z.object({ amount: z.number().int().refine((value) => value !== 0 && Math.abs(value) <= 50_000_000), note: z.string().trim().min(5).max(300) }).strict();

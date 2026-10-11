@@ -351,6 +351,27 @@
       "when": 1791558822973,
       "tag": "0049_lonely_blazing_skull",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1791742087745,
+      "tag": "0050_polite_stepford_cuckoos",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1791742316706,
+      "tag": "0051_mean_bloodstrike",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1791742414746,
+      "tag": "0052_odd_ezekiel_stane",
+      "breakpoints": true
     }
   ]
 }

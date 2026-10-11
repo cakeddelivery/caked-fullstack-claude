@@ -4,7 +4,7 @@ import { driverBalanceEntries, drivers } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { applyBidStatus } from '../drivers/operations.js';
 
-export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'DEPOSIT' | 'ADJUSTMENT';
+export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT';
 
 export type LedgerPost = {
   driverId: string;
@@ -19,7 +19,9 @@ export type LedgerPost = {
   createdBy?: string | null | undefined;
 };
 
-const DAILY: readonly EntryType[] = ['DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD'];
+// Deduped one-per-driver-per-businessDate: a weekly close still posts one row per violating day, so it shares
+// the same re-run-safe idempotency as the daily entries even though the job itself runs once a week.
+const DAILY: readonly EntryType[] = ['DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY'];
 
 /**
  * The only writer of driver balance. The driver row is locked so concurrent postings serialise, and

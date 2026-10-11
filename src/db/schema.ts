@@ -699,7 +699,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'DEPOSIT', 'ADJUSTMENT'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -776,7 +776,7 @@ export const driverFeeRules = pgTable('driver_fee_rules', {
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: time('updated_at').notNull().defaultNow(),
 }, (t) => [
-  check('driver_fee_rules_code_valid', sql`${t.code} in ('DAILY_DUES', 'DAILY_PENALTY', 'BPJSTK_DAILY')`),
+  check('driver_fee_rules_code_valid', sql`${t.code} in ('DAILY_DUES', 'DAILY_PENALTY', 'BPJSTK_DAILY', 'WEEKLY_ABSENCE_PENALTY')`),
   check('driver_fee_rules_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('driver_fee_rules_amount_valid', sql`${t.amount} >= 0`),
 ]);
@@ -801,6 +801,19 @@ export const dailyCloseRuns = pgTable('daily_close_runs', {
   finishedAt: time('finished_at'),
   runBy: uuid('run_by').references(() => users.id),
 }, (t) => [check('daily_close_status_valid', sql`${t.status} in ('RUNNING', 'COMPLETED', 'FAILED')`)]);
+
+/** Weekly ON BID attendance close (Owner, 11 Okt 2026): runs every Sunday 23:59 WIB alongside the daily close.
+ * `weekStart` is the Monday of the week just evaluated, so one row covers one Senin-Sabtu window. */
+export const driverWeeklyCloseRuns = pgTable('driver_weekly_close_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  weekStart: text('week_start').notNull().unique(),
+  status: text('status').notNull(),
+  trigger: text('trigger').notNull(),
+  summary: jsonb('summary').notNull().default({}),
+  startedAt: time('started_at').notNull().defaultNow(),
+  finishedAt: time('finished_at'),
+  runBy: uuid('run_by').references(() => users.id),
+}, (t) => [check('driver_weekly_close_status_valid', sql`${t.status} in ('RUNNING', 'COMPLETED', 'FAILED')`)]);
 
 // ---- Module M7: driver profile change requests (every self-service change needs admin verification) -----
 

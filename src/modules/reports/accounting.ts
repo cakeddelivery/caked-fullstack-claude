@@ -5,9 +5,10 @@ import { findActiveSaldoAccount } from '../finance/accounts.js';
 
 /** The company's actual earned revenue — what it keeps from a driver's balance, not the delivery fee the driver
  * mostly keeps. Confirmed from src/modules/orders/service.ts: ORDER_COMMISSION debits the driver, and
- * src/modules/finance/daily-close.ts posts DAILY_DUES/DAILY_PENALTY the same way. DAILY_BPJSTK is excluded on
- * purpose: it is money collected from the driver to remit to BPJS, a pass-through liability, not company income. */
-const REVENUE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY'] as const;
+ * src/modules/finance/daily-close.ts posts DAILY_DUES/DAILY_PENALTY the same way; src/modules/finance/weekly-attendance.ts
+ * posts WEEKLY_ABSENCE_PENALTY (Denda Bolos) the same way too. DAILY_BPJSTK is excluded on purpose: it is money
+ * collected from the driver to remit to BPJS, a pass-through liability, not company income. */
+const REVENUE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'WEEKLY_ABSENCE_PENALTY'] as const;
 
 async function sumEntryMagnitude(db: Database, types: readonly string[], since: string, until: string): Promise<number> {
   // ::bigint, not ::int — a cumulative sum across a business's whole history can exceed the 32-bit range long
