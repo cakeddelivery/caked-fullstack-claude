@@ -84,7 +84,9 @@
 .ce-stat { display: grid; gap: var(--space-1); }
 .ce-stat-label { color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .ce-stat-value { font-size: var(--heading-card); letter-spacing: -.02em; }
-.ce-progress { height: 8px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-section); }
+/* Owner, 11 Okt 2026: as a flex item (a mobile-card <td>, see .ce-data td below) a block div with no width shrinks to its
+   content instead of filling the row, collapsing to 0px and hiding the whole bar — explicit width keeps it visible there too. */
+.ce-progress { width: 100%; height: 8px; overflow: hidden; border-radius: var(--radius-pill); background: var(--surface-section); }
 .ce-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--brand-accent); transition: width var(--motion-fast); }
 .ce-list { display: grid; gap: var(--space-2); }
 .ce-list-item { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); }
@@ -842,6 +844,9 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-data tbody tr { margin-bottom: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
   .ce-data td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: 6px 0; border: 0; text-align: right; }
   .ce-data td::before { content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
+  /* A value that needs to fill the remaining row width (e.g. a progress bar, not plain text) otherwise shrinks to 0
+     next to ::before in this flex row — only flex-grow makes it actually take the space (Owner, 11 Okt 2026). */
+  .ce-data td > .ce-stack { flex: 1 1 auto; min-width: 0; }
   .ce-data td.is-title { display: block; padding: 0 0 var(--space-2); font-size: var(--text-body); text-align: left; }
   .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
   /* The action cell keeps the full card width on phones; a 1% width here pushed Detail/Mutasi off the left edge (6 Okt 2026). */
