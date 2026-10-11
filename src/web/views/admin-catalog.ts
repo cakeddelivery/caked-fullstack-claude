@@ -222,7 +222,7 @@ function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
 /** Outlet, product and Merchant-branch sections of the Master Data hub. */
 export function catalogSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
-  const group = 'Katalog';
+  const group = 'Katalog Merchant';
   return [
     { id: 'outlets', label: 'Outlet dan toko', group, icon: 'shop', render: (panel) => { outletsTab(panel, canWrite); } },
     { id: 'products', label: 'Produk', group, icon: 'package', render: (panel) => { productsTab(panel, canWrite); } },

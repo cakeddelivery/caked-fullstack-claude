@@ -514,5 +514,5 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
       kpiCard('skin', 'chart', 'Omset hari ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' order selesai' : 'Komisi ' + rupiah(data.today.commission), () => { window.location.hash = '/laporan'; }),
     ]);
   };
-  hub = renderHub(host, { title: 'Keuangan', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });
+  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });
 }

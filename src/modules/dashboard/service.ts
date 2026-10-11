@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { notificationOutbox, dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, drivers, orders, serviceTypes, transferClaims, users } from '../../db/schema.js';
+import { notificationOutbox, dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, driverDocuments, drivers, orders, serviceTypes, transferClaims, users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -27,6 +27,7 @@ export function createDashboardService(db: Database) {
       const { start, end } = dayRange(today);
       const since = dayRange(businessDate(new Date(start.getTime() - (days - 1) * 24 * 60 * 60 * 1000))).start;
       const result: Record<string, unknown> = { business_date: today, days };
+      const queues: Record<string, number> = {};
 
       if (has('orders.read.all')) {
         const [created] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(gte(orders.createdAt, start), lt(orders.createdAt, end)));
@@ -61,9 +62,21 @@ export function createDashboardService(db: Database) {
         const rows = await db.select({ bid: drivers.bidStatus, state: drivers.currentOperationalState, total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), eq(drivers.status, 'ACTIVE'))).groupBy(drivers.bidStatus, drivers.currentOperationalState);
         const sum = (predicate: (row: (typeof rows)[number]) => boolean) => rows.filter(predicate).reduce((total, row) => total + row.total, 0);
         result.drivers = { total: sum(() => true), on_bid: sum((row) => row.bid === 'ON_BID'), stay: sum((row) => row.state === 'STAY'), on_progress: sum((row) => row.state === 'ON_PROGRESS'), on_break: sum((row) => row.bid === 'BREAK'), off_bid: sum((row) => row.bid === 'OFF_BID') };
+
+        // SIM/STNK sudah tersimpan per driver (driver_documents) tapi sebelumnya hanya terlihat satu per satu di
+        // detail driver (Owner, 11 Okt 2026): dikumpulkan di sini supaya Admin bisa menghubungi driver sebelum
+        // dokumennya expired, bukan sesudahnya. Satu baris per dokumen karena SIM dan STNK ditindaklanjuti terpisah.
+        const cutoff = businessDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
+        const expiringDocs = await db.select({ driver_id: driverDocuments.driverId, doc_type: driverDocuments.docType, expires_on: driverDocuments.expiresOn, driver_code: drivers.driverCode, full_name: users.displayName })
+          .from(driverDocuments).innerJoin(drivers, eq(drivers.id, driverDocuments.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+          .where(and(inArray(driverDocuments.docType, ['SIM', 'STNK']), isNotNull(driverDocuments.expiresOn), lte(driverDocuments.expiresOn, cutoff), isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), eq(drivers.status, 'ACTIVE')))
+          .orderBy(driverDocuments.expiresOn);
+        const documentsExpiring = expiringDocs.map((row) => ({ driver_id: row.driver_id, driver_code: row.driver_code, full_name: row.full_name, document: row.doc_type as 'SIM' | 'STNK', expires_on: row.expires_on!, expired: row.expires_on! < today }));
+        result.documents_expiring = documentsExpiring;
+        queues.documents_expiring = documentsExpiring.filter((item) => !item.expired).length;
+        queues.documents_expired = documentsExpiring.filter((item) => item.expired).length;
       }
 
-      const queues: Record<string, number> = {};
       if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(eq(driverApplications.status, 'PENDING')));
       if (has('drivers.changes.review')) queues.driver_changes = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverChangeRequests).where(eq(driverChangeRequests.status, 'PENDING')));
       if (canFinance) {

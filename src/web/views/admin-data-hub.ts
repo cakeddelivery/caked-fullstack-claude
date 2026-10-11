@@ -16,7 +16,7 @@ export function renderAdminDataHub(host: HTMLElement, app: AppContext, initial?:
   const sections: HubSection[] = [
     ...(can('masterdata.read') ? [...masterSections(app), ...catalogSections(app)] : []),
     ...(can('catalog.manage') ? bannerSections(app) : []),
-    ...(IMPORT_PERMISSIONS.some(can) ? [{ id: 'import', label: 'Impor massal', group: 'Data', icon: 'upload' as const, render: (panel: HTMLElement) => { renderAdminImport(panel, app, true); } }] : []),
+    ...(IMPORT_PERMISSIONS.some(can) ? [{ id: 'import', label: 'Impor massal', group: 'Sistem & Tampilan', icon: 'upload' as const, render: (panel: HTMLElement) => { renderAdminImport(panel, app, true); } }] : []),
     ...(can('masterdata.read') ? settingsSections(app) : []),
   ];
   if (!sections.length) { host.replaceChildren(emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka master data.')); return; }

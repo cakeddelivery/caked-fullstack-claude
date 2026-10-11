@@ -42,7 +42,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' },
       { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' },
       { path: '/cek-ongkir', label: 'Cek Ongkir', icon: 'search', permission: 'orders.read.all' },
-      { path: '/pesan', label: 'Pesan WhatsApp', icon: 'bell', permission: 'notifications.manage' },
+      { path: '/pesan', label: 'Pesan WhatsApp', icon: 'whatsapp', permission: 'notifications.manage' },
       { path: '/informasi', label: 'Informasi Driver', icon: 'bell', permission: 'notifications.manage' },
     ] },
     { label: 'Driver', items: [
@@ -53,13 +53,13 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' },
     ] },
     { label: 'Keuangan', items: [
-      { path: '/keuangan', label: 'Keuangan', icon: 'wallet', permission: 'settlements.read.all' },
+      { path: '/keuangan', label: 'Verifikasi & Saldo', icon: 'wallet', permission: 'settlements.read.all' },
       { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' },
     ] },
     { label: 'Pengaturan', items: [
       { path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
       { path: '/akses-owner', label: 'Data Pengguna', icon: 'shield', permission: 'owner.users.manage' },
-      { path: '/akses-api', label: 'Akses API Hermes', icon: 'shield', permission: 'owner.users.manage' },
+      { path: '/akses-api', label: 'Akses API Hermes', icon: 'key', permission: 'owner.users.manage' },
       { path: '/profil', label: 'Profil Saya', icon: 'user' },
     ] },
   ];
@@ -112,15 +112,22 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
 
   const allItems = groups.flatMap((group) => group.items).filter((item) => can(item.permission));
-  // Owner decision, 4 Okt 2026: up to 4 bottom-nav priorities (Dashboard, Order dan Invoice, Driver & Operasional,
-  // Keuangan) plus "Lainnya" — each role sees only the ones it actually runs day to day. The gate here is stricter
-  // than the page's own access permission on purpose: Finance Admin can still open Data Driver (it holds
-  // `drivers.read.all`, e.g. to correct a deposit) but that is not its everyday screen, so `drivers.manage`
-  // (Owner/Ops Admin only) decides bottom-nav prominence instead, without touching who can open the page itself.
-  const PRIMARY_CANDIDATES: { path: string; gate?: string }[] = [
-    { path: '/dashboard' }, { path: '/order', gate: 'orders.read.all' }, { path: '/driver', gate: 'drivers.manage' }, { path: '/keuangan', gate: 'settlements.read.all' },
+  // Owner decision, 4 Okt 2026 (revisi 11 Okt 2026): 4 bottom-nav priorities plus "Lainnya" — each role sees only
+  // what it actually runs day to day. The gate here is stricter than the page's own access permission on purpose:
+  // Finance Admin can still open Data Driver (it holds `drivers.read.all`, e.g. to correct a deposit) but that is
+  // not its everyday screen. Slot 3 and slot 4 each try a primary candidate first, then fall back to whichever the
+  // role actually has — without this, Admin Operasional (no `settlements.read.all`) and Admin Keuangan (no
+  // `drivers.manage`) each lost a slot to a page they cannot open, leaving only 3 of 4 filled (Owner is unaffected:
+  // it passes every primary gate, so its bar is unchanged from before this revision).
+  const PRIMARY_SLOTS: { path: string; gate?: string }[][] = [
+    [{ path: '/dashboard' }],
+    [{ path: '/order', gate: 'orders.read.all' }],
+    [{ path: '/driver', gate: 'drivers.manage' }, { path: '/laporan', gate: 'settlements.read.all' }],
+    [{ path: '/keuangan', gate: 'settlements.read.all' }, { path: '/live', gate: 'operations.read' }],
   ];
-  const primaryItems = PRIMARY_CANDIDATES.filter((candidate) => !candidate.gate || can(candidate.gate))
+  const primaryItems = PRIMARY_SLOTS
+    .map((candidates) => candidates.find((candidate) => !candidate.gate || can(candidate.gate)))
+    .filter((candidate): candidate is { path: string; gate?: string } => Boolean(candidate))
     .map((candidate) => allItems.find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
   // A real full page, not a dialog over whatever screen was showing — the old sheet let the page behind it show
   // through oddly on mobile ("double menu"). Group headings show first, like the sidebar, then each group's own

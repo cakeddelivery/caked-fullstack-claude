@@ -148,11 +148,11 @@ export function settingsSections(app: AppContext): HubSection[] {
   return [
     { id: 'loyalty', label: 'Loyalty pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
     { id: 'rating', label: 'Rating driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
-    { id: 'branding', label: 'Logo, QRIS, dan invoice', group: 'Tampilan', icon: 'file', render: run(brandingTab) },
+    { id: 'branding', label: 'Logo, QRIS, dan invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
     // Connection settings hold credentials, so they belong to the Owner only.
     ...(canWrite ? [
-      { id: 'whatsapp', label: 'WhatsApp (Fonnte)', group: 'Koneksi', icon: 'whatsapp' as const, render: run(whatsappTab) },
-      { id: 'system', label: 'Sistem', group: 'Koneksi', icon: 'key' as const, render: run(systemTab) },
+      { id: 'whatsapp', label: 'WhatsApp (Fonnte)', group: 'Sistem & Tampilan', icon: 'whatsapp' as const, render: run(whatsappTab) },
+      { id: 'system', label: 'Sistem', group: 'Sistem & Tampilan', icon: 'key' as const, render: run(systemTab) },
     ] : []),
   ];
 }

@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
 import { badge, button, card, emptyState, errorState, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { clock, dateTime, rupiah } from '../ui/format.js';
+import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createLiveMap, type LiveMap } from '../ui/live-map.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
@@ -16,6 +16,7 @@ type Overview = {
   trend?: { date: string; completed: number; omset: number }[];
   top_drivers?: { driver_id: string; driver_code: string; full_name: string; completed: number; omset: number }[];
   drivers?: { total: number; on_bid: number; stay: number; on_progress: number; on_break: number; off_bid: number };
+  documents_expiring?: { driver_id: string; driver_code: string; full_name: string; document: 'SIM' | 'STNK'; expires_on: string; expired: boolean }[];
   queues: Record<string, number>;
   last_close?: { business_date: string; status: string; trigger: string; finished_at: string | null } | null;
 };
@@ -130,6 +131,12 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         const t = data.today;
         kpis.push(kpi('skin', 'check', 'Order selesai', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% dari order masuk', can('orders.read.all') ? '/order' : undefined));
       }
+      // SIM/STNK driver mendekati atau sudah kedaluwarsa (Owner, 11 Okt 2026) — supaya Admin bisa ingatkan driver
+      // memperpanjang sebelum dokumennya habis, bukan baru tahu sesudahnya.
+      if (data.documents_expiring) {
+        const expiredCount = data.queues.documents_expired ?? 0;
+        kpis.push(kpi('orange', 'alert', 'Dokumen ≤30 hari', String(data.queues.documents_expiring ?? 0), expiredCount > 0 ? expiredCount + ' sudah kedaluwarsa' : 'SIM/STNK driver', can('drivers.read.all') ? '/driver' : undefined));
+      }
       if (kpis.length) parts.push(kpiGrid(kpis));
 
       // ---- Live operations (map + attention list) -------------------------------------------------------
@@ -140,6 +147,9 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       const lowBalance = live ? live.drivers.filter((driver) => driver.low_balance) : [];
       if (lowBalance.length) alerts.push({ tone: 'danger', icon: 'wallet', title: lowBalance.length + ' driver saldo minim', note: 'Otomatis BREAK dan di dasar antrean sampai top-up.', path: '/live' });
       else if ((data.queues.low_balances ?? 0) > 0) alerts.push({ tone: 'danger', icon: 'wallet', title: data.queues.low_balances + ' driver saldo minim', note: 'Tidak dapat ON BID sampai top-up terverifikasi.', path: '/keuangan' });
+      const docsExpired = data.queues.documents_expired ?? 0;
+      const docsExpiring = (data.queues.documents_expiring ?? 0) + docsExpired;
+      if (docsExpiring > 0) alerts.push({ tone: docsExpired > 0 ? 'danger' : 'warning', icon: 'alert', title: docsExpiring + ' dokumen SIM/STNK driver perlu diperpanjang', note: docsExpired > 0 ? docsExpired + ' sudah kedaluwarsa' : 'Kedaluwarsa dalam 30 hari ke depan', path: '/driver' });
       for (const queue of QUEUES) {
         const total = data.queues[queue.key] ?? 0;
         if (total > 0) alerts.push({ tone: 'info', icon: queue.icon, title: total + ' ' + queue.label.toLowerCase(), note: 'Buka untuk meninjau.', path: queue.path });
@@ -245,6 +255,14 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       else if (data.today) extra.push(card('Omset hari ini', h('strong', { class: 'ce-money' }, rupiah(data.today.omset))));
       if (data.top_drivers?.length) extra.push(card('Driver teratas', h('div', { class: 'ce-list' }, data.top_drivers.map((row, index) =>
         h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, (index + 1) + '. ' + row.full_name), h('small', null, row.driver_code)), h('div', { class: 'ce-ledger-amount' }, h('strong', null, row.completed + ' order'), h('small', null, rupiah(row.omset))))))));
+      if (data.documents_expiring?.length) {
+        const docRows: HTMLElement[] = data.documents_expiring.slice(0, 8).map((row) =>
+          h('button', { type: 'button', class: 'ce-list-item', onClick: () => navigate('/driver?q=' + encodeURIComponent(row.driver_code)) },
+            h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code)),
+            h('div', { class: 'ce-ledger-amount' }, badge(row.document, row.expired ? 'danger' : 'warning'), h('small', null, (row.expired ? 'Expired ' : 'Sampai ') + dateOnly(row.expires_on)))));
+        if (data.documents_expiring.length > 8) docRows.push(h('small', { class: 'ce-muted' }, '+' + (data.documents_expiring.length - 8) + ' lagi — buka Data Driver untuk daftar lengkap.'));
+        extra.push(card('Dokumen SIM/STNK perlu diperpanjang', h('div', { class: 'ce-list' }, docRows)));
+      }
       if (data.last_close !== undefined) extra.push(card('Penutupan harian 23:59', data.last_close
         ? h('div', { class: 'ce-row-between' }, h('span', { class: 'ce-truncate' }, data.last_close.business_date + ' · ' + (data.last_close.trigger === 'SCHEDULE' ? 'otomatis' : 'manual') + ' · ' + dateTime(data.last_close.finished_at)), data.last_close.status === 'COMPLETED' ? badge('Selesai', 'success') : badge(data.last_close.status, 'danger'))
         : h('p', { class: 'ce-muted' }, 'Belum ada penutupan harian.')));

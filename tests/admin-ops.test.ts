@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, orders, serviceTypes, setupCharges } from '../src/db/schema.js';
+import { driverDocuments, drivers, fileAssets, orders, serviceTypes, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
+import { businessDate } from '../src/shared/time.js';
 import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -123,6 +125,33 @@ describe.skipIf(!databaseUrl)('Admin operations: order cancel/correct, dashboard
     expect(financeView.queues.low_balances).toEqual(expect.any(Number));
     expect((await call('GET', '/admin/dashboard', driver.token)).statusCode).toBe(403);
     expect((await call('GET', '/admin/dashboard?days=90', ops.token)).statusCode).toBe(400);
+  });
+
+  // Item 4 lanjutan (11 Okt 2026): tanggal expired SIM/STNK sudah tersimpan per driver sejak lama, tapi sebelumnya
+  // tidak pernah dikumpulkan di satu tempat — Admin harus buka detail driver satu per satu untuk tahu.
+  it('surfaces drivers whose SIM/STNK expire within 30 days, separate from ones already expired', async () => {
+    const [asset] = await resources.db.insert(fileAssets).values({ objectKey: 'test/doc-' + randomUUID(), mimeType: 'image/jpeg', sizeBytes: 10, checksum: 'x', ownerType: 'DRIVER', ownerId: driver.driverId }).returning();
+    const soon = businessDate(new Date(Date.now() + 10 * 24 * 60 * 60 * 1000));
+    const expired = businessDate(new Date(Date.now() - 5 * 24 * 60 * 60 * 1000));
+    const farAway = businessDate(new Date(Date.now() + 90 * 24 * 60 * 60 * 1000));
+    await resources.db.insert(driverDocuments).values([
+      { driverId: driver.driverId, docType: 'SIM', fileAssetId: asset!.id, expiresOn: soon },
+      { driverId: driver.driverId, docType: 'STNK', fileAssetId: asset!.id, expiresOn: expired },
+      { driverId: driver.driverId, docType: 'KTP', fileAssetId: asset!.id, expiresOn: soon }, // not SIM/STNK: never listed
+    ]);
+    const other = await createDriver(resources.db, areaId);
+    await resources.db.insert(driverDocuments).values({ driverId: other.driverId, docType: 'SIM', fileAssetId: asset!.id, expiresOn: farAway });
+
+    const view = (await call('GET', '/admin/dashboard', finance.token)).json().data as { documents_expiring: { driver_id: string; document: string; expired: boolean }[]; queues: { documents_expiring: number; documents_expired: number } };
+    expect(view.documents_expiring.some((row) => row.driver_id === driver.driverId && row.document === 'SIM' && row.expired === false)).toBe(true);
+    expect(view.documents_expiring.some((row) => row.driver_id === driver.driverId && row.document === 'STNK' && row.expired === true)).toBe(true);
+    expect(view.documents_expiring.some((row) => row.driver_id === driver.driverId && row.document === 'KTP')).toBe(false);
+    expect(view.documents_expiring.some((row) => row.driver_id === other.driverId)).toBe(false); // 90 days out: outside the 30-day window
+    expect(view.queues.documents_expiring).toBeGreaterThanOrEqual(1);
+    expect(view.queues.documents_expired).toBeGreaterThanOrEqual(1);
+
+    const opsView = (await call('GET', '/admin/dashboard', ops.token)).json().data;
+    expect(opsView.documents_expiring).toBeDefined(); // gated by drivers.read.all, which Ops Admin also holds
   });
 
   it('keeps branding public for invoices but writable only by a verified Owner', async () => {

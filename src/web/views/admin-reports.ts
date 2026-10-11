@@ -274,14 +274,17 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
 
   const period = (run: (panel: HTMLElement, days: number) => Promise<void>) => async (panel: HTMLElement) => { await run(panel, days); };
   const sections: HubSection[] = [
+    // Owner, 11 Okt 2026: "Keuangan" di sini dulu bentrok nama dengan halaman "Keuangan" terpisah (sekarang
+    // "Verifikasi & Saldo") dan dengan nama grup sidebar — tiga arti beda, satu kata. Dipecah: Pembukuan untuk
+    // laporan akuntansi formal, sisanya (ringkasan operasional) gabung ke Bisnis bersama Omset/Performa/Bulanan.
     { id: 'omset', label: 'Omset dan pendapatan', group: 'Bisnis', icon: 'chart', render: period(omsetTab) },
     { id: 'performa', label: 'Performa driver', group: 'Bisnis', icon: 'star', render: period(performaTab) },
     { id: 'bulanan', label: 'Ringkasan bulanan', group: 'Bisnis', icon: 'gauge', render: (panel) => bulananTab(panel) },
-    { id: 'laba-rugi', label: 'Laba rugi', group: 'Keuangan', icon: 'file', render: period(labaRugiTab) },
-    { id: 'arus-kas', label: 'Arus kas', group: 'Keuangan', icon: 'wallet', render: period(arusKasTab) },
-    { id: 'neraca', label: 'Neraca', group: 'Keuangan', icon: 'shield', render: (panel) => neracaTab(panel) },
-    { id: 'setoran', label: 'Setoran dan saldo driver', group: 'Keuangan', icon: 'bike', render: period(setoranTab) },
-    { id: 'topup-klaim', label: 'Top-up dan klaim transfer', group: 'Keuangan', icon: 'upload', render: period(topupKlaimTab) },
+    { id: 'setoran', label: 'Setoran dan saldo driver', group: 'Bisnis', icon: 'bike', render: period(setoranTab) },
+    { id: 'topup-klaim', label: 'Top-up dan klaim transfer', group: 'Bisnis', icon: 'upload', render: period(topupKlaimTab) },
+    { id: 'laba-rugi', label: 'Laba rugi', group: 'Pembukuan', icon: 'file', render: period(labaRugiTab) },
+    { id: 'arus-kas', label: 'Arus kas', group: 'Pembukuan', icon: 'wallet', render: period(arusKasTab) },
+    { id: 'neraca', label: 'Neraca', group: 'Pembukuan', icon: 'shield', render: (panel) => neracaTab(panel) },
     { id: 'pajak', label: 'Pajak', group: 'Pajak dan analisis', icon: 'key', render: async (panel) => {
       const body = h('div', { class: 'ce-stack' });
       const redraw = (): void => { mount(panel, monthYearPicker(month, year, (m, y) => { month = m; year = y; redraw(); }), body); void pajakTab(body, month, year); };

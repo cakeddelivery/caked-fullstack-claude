@@ -91,6 +91,9 @@
 .ce-list { display: grid; gap: var(--space-2); }
 .ce-list-item { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-2) var(--space-3); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); }
 .ce-list-item > div { display: grid; gap: 4px; min-width: 0; flex: 1 1 200px; overflow-wrap: anywhere; }
+/* A <button> that should look and lay out exactly like a .ce-list-item row (Owner, 11 Okt 2026: Dashboard document-expiry list). */
+button.ce-list-item { width: 100%; background: var(--surface-card); font: inherit; text-align: left; cursor: pointer; }
+button.ce-list-item:hover { background: var(--surface-section); }
 .ce-skeleton { display: grid; gap: var(--space-2); }
 .ce-skeleton-line { height: 14px; border-radius: var(--radius-control); background: linear-gradient(90deg, var(--surface-section), var(--surface-disabled), var(--surface-section)); background-size: 200% 100%; animation: ce-shimmer 1.2s linear infinite; }
 @keyframes ce-shimmer { to { background-position: -200% 0; } }

@@ -111,7 +111,7 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
 export function bannerSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
   return [
-    { id: 'banner-placements', label: 'Opsi penempatan', group: 'Banner iklan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
-    { id: 'banner-submissions', label: 'Pengajuan Merchant', group: 'Banner iklan', icon: 'shop', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderSubmissions(body, canWrite); mount(panel, body); } },
+    { id: 'banner-placements', label: 'Opsi penempatan', group: 'Sistem & Tampilan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
+    { id: 'banner-submissions', label: 'Pengajuan Merchant', group: 'Sistem & Tampilan', icon: 'shop', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderSubmissions(body, canWrite); mount(panel, body); } },
   ];
 }
