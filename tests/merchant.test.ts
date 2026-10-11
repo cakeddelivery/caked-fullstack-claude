@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { auditLogs } from '../src/db/schema.js';
-import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { auditLogs, fileAssets, merchants } from '../src/db/schema.js';
+import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 // Suffixed with the run's own timestamp: the local test database persists across separate `vitest run`
@@ -80,6 +80,39 @@ describe.skipIf(!databaseUrl)('Merchant profile, branches and products', () => {
 
     const readB = await call('GET', '/merchant/profile', merchantB.token);
     expect(readB.json().data.name).toBe(shopName);
+  });
+
+  it('uploads logo and front photo, serves them publicly, and replacing one soft-deletes the old asset', async () => {
+    expect((await call('PATCH', '/merchant/profile/photos', merchantA.token, {})).statusCode).toBe(400);
+    expect((await call('PATCH', '/merchant/profile/photos', stranger.token, { logo: tinyJpeg(1) })).statusCode).toBe(403);
+
+    const first = await call('PATCH', '/merchant/profile/photos', merchantA.token, { logo: tinyJpeg(1), front_photo: tinyJpeg(2) });
+    expect(first.statusCode).toBe(200);
+    const merchantId = first.json().data.id as string;
+    expect(first.json().data.logo_url).toBe('/api/v1/public/merchants/' + merchantId + '/photos/logo');
+    expect(first.json().data.cover_url).toBe('/api/v1/public/merchants/' + merchantId + '/photos/front');
+
+    // Public, unauthenticated, and only ever the logo/front kind — no session needed for the Marketplace to render it.
+    const logoRead = await call('GET', '/public/merchants/' + merchantId + '/photos/logo', null);
+    expect(logoRead.statusCode).toBe(200);
+    expect(logoRead.headers['content-type']).toBe('image/jpeg');
+    expect((await call('GET', '/public/merchants/' + merchantId + '/photos/front', null)).statusCode).toBe(200);
+
+    // Merchant B's own logo stays untouched by A's upload, and A cannot be reached through B's session.
+    const crossRead = await call('PATCH', '/merchant/profile/photos', merchantB.token, { logo: tinyJpeg(3) });
+    expect(crossRead.statusCode).toBe(200);
+    expect(crossRead.json().data.id).not.toBe(merchantId);
+
+    // Replacing the logo stores a new asset and soft-deletes the old one — never overwritten in place.
+    const [beforeAsset] = await resources.db.select().from(fileAssets).where(eq(fileAssets.id, (await resources.db.select().from(merchants).where(eq(merchants.id, merchantId)))[0]!.logoAssetId!));
+    const second = await call('PATCH', '/merchant/profile/photos', merchantA.token, { logo: tinyJpeg(4) });
+    expect(second.statusCode).toBe(200);
+    expect(second.json().data.logo_url).toBe(first.json().data.logo_url); // same URL shape, new asset behind it
+    const [oldAsset] = await resources.db.select().from(fileAssets).where(eq(fileAssets.id, beforeAsset!.id));
+    expect(oldAsset!.deletedAt).not.toBeNull();
+
+    const logs = await resources.db.select().from(auditLogs).where(eq(auditLogs.entityId, merchantId));
+    expect(logs.some((row) => row.action === 'merchant.photos_updated')).toBe(true);
   });
 
   it('keeps each merchant inside their own branches and products, rejecting cross-merchant branch_id', async () => {
