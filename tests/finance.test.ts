@@ -226,4 +226,30 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const balances = (await call('GET', '/admin/finance/balances?negative_only=true', finance.token)).json().data;
     expect(balances.every((row: { balance: number }) => row.balance < 0)).toBe(true);
   });
+
+  // Item 4 (11 Okt 2026): before this, a transaction could only be seen by opening one driver's own ledger — no
+  // combined view across every driver, and no way to filter by date.
+  it('shows every driver balance mutation in one feed, with driver identity and a date filter', async () => {
+    const driverA = await createDriver(resources.db, areaId, { balanceAmount: 0 });
+    const driverB = await createDriver(resources.db, areaId, { balanceAmount: 0 });
+    expect((await call('POST', '/admin/finance/drivers/' + driverA.driverId + '/adjustments', financeElevated.token, { amount: 7000, reason: 'Uji riwayat gabungan A' }, idem())).statusCode).toBe(201);
+    expect((await call('POST', '/admin/finance/drivers/' + driverB.driverId + '/adjustments', financeElevated.token, { amount: 9000, reason: 'Uji riwayat gabungan B' }, idem())).statusCode).toBe(201);
+    // An old entry, well outside any "today" filter, to prove the date range actually excludes it.
+    await resources.db.insert(driverBalanceEntries).values({ driverId: driverA.driverId, entryType: 'ADJUSTMENT', amount: 1234, balanceAfter: 8234, businessDate: '2020-01-01', description: 'Entri lama' });
+
+    expect((await call('GET', '/admin/finance/balance-entries', ops.token)).statusCode).toBe(403);
+    const all = (await call('GET', '/admin/finance/balance-entries?limit=100', finance.token)).json().data as { driver_id: string; description: string; amount: number }[];
+    expect(all.some((row) => row.driver_id === driverA.driverId && row.description.includes('Uji riwayat gabungan A'))).toBe(true);
+    expect(all.some((row) => row.driver_id === driverB.driverId && row.description.includes('Uji riwayat gabungan B'))).toBe(true);
+    expect(all.some((row) => row.description === 'Entri lama')).toBe(true);
+
+    const todayOnly = (await call('GET', '/admin/finance/balance-entries?limit=100&date_from=' + today() + '&date_to=' + today(), finance.token)).json().data as { description: string }[];
+    expect(todayOnly.some((row) => row.description.includes('Uji riwayat gabungan A'))).toBe(true);
+    expect(todayOnly.some((row) => row.description === 'Entri lama')).toBe(false);
+
+    const onlyDriverA = (await call('GET', '/admin/finance/balance-entries?limit=100&driver_id=' + driverA.driverId, finance.token)).json().data as { driver_id: string }[];
+    expect(onlyDriverA.every((row) => row.driver_id === driverA.driverId)).toBe(true);
+
+    expect((await call('GET', '/admin/finance/balance-entries?date_from=2026-02-01&date_to=2026-01-01', finance.token)).statusCode).toBe(400);
+  });
 });

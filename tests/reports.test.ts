@@ -80,6 +80,22 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(data.trend.at(-1).completed).toBeGreaterThanOrEqual(2);
   });
 
+  // Item 4 (11 Okt 2026): the fixed 7/30/90-day pills always end today — there was no way to pick an arbitrary
+  // period, so "omset bulan lalu" or any range that doesn't end today could not be seen at all.
+  it('reports omset for an explicit date range, not just a rolling N days ending today', async () => {
+    const today = businessDate();
+    const ranged = await call('GET', '/admin/reports?type=omset&date_from=' + today + '&date_to=' + today, finance.token);
+    expect(ranged.statusCode).toBe(200);
+    const data = ranged.json().data;
+    expect(data.days).toBe(1);
+    expect(data.trend).toHaveLength(1);
+    expect(data.trend[0].date).toBe(today);
+    expect(data.total.completed).toBeGreaterThanOrEqual(2); // the two orders completed just above, today.
+
+    expect((await call('GET', '/admin/reports?type=omset&date_from=2026-02-01&date_to=2026-01-01', finance.token)).statusCode).toBe(400);
+    expect((await call('GET', '/admin/reports?type=omset&date_from=2020-01-01&date_to=2026-01-01', finance.token)).statusCode).toBe(400); // over 366 days
+  });
+
   it('reports today\'s dues/penalty/bpjstk/reward per driver, and negative-balance drivers', async () => {
     const solo = await createDriver(db, areaId);
     await db.transaction((tx) => postEntry(tx, { driverId: solo.driverId, type: 'DAILY_DUES', amount: -4000, businessDate: businessDate(), description: 'Iuran harian' }));

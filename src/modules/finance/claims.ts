@@ -17,6 +17,7 @@ import { authorize } from '../rbac/policy.js';
 import { postAccountEntry } from './accounts.js';
 
 type ClaimItem = { order_id: string; order_code: string; amount: number };
+type ClaimItemWithProof = ClaimItem & { proof_asset_id: string | null };
 
 const claimSchema = z.object({ order_ids: z.array(z.string().uuid()).min(1).max(50) }).strict().refine((value) => new Set(value.order_ids).size === value.order_ids.length, { message: 'Order duplikat.', path: ['order_ids'] });
 const reviewSchema = z.object({ decision: z.enum(['PAY', 'REJECT']), proof: z.string().min(64).max(1_400_000).optional(), note: z.string().trim().max(300).optional(), account_id: z.string().uuid().optional() }).strict()
@@ -89,8 +90,15 @@ export function createClaimService(db: Database, storage: FileStorage) {
         .innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(query.status ? eq(transferClaims.status, query.status) : undefined, cursor ? or(lt(transferClaims.submittedAt, new Date(cursor.t)), and(eq(transferClaims.submittedAt, new Date(cursor.t)), lt(transferClaims.id, cursor.id))) : undefined))
         .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1);
+      // The customer's own transfer proof lives on each order's payment, never copied into the claim snapshot — looked
+      // up here so Finance can check it against the mutasi bank before paying (Owner, 11 Okt 2026: was missing entirely).
+      const orderIds = rows.flatMap((item) => (item.row.items as ClaimItem[]).map((claimItem) => claimItem.order_id));
+      const proofByOrder = orderIds.length
+        ? new Map((await db.select({ orderId: payments.orderId, proofAssetId: payments.proofAssetId }).from(payments).where(inArray(payments.orderId, orderIds))).map((row) => [row.orderId, row.proofAssetId]))
+        : new Map<string, string | null>();
+      const withProof = (claim: ReturnType<typeof view>): ReturnType<typeof view> & { items: ClaimItemWithProof[] } => ({ ...claim, items: claim.items.map((claimItem) => ({ ...claimItem, proof_asset_id: proofByOrder.get(claimItem.order_id) ?? null })) });
       // Finance pays out to this account, so the number is shown in full to the people allowed to see claims.
-      return pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return pageOf(rows.map((item) => ({ ...withProof(view(item.row)), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
     },
 
     async review(principal: Principal, claimId: string, input: { decision: 'PAY' | 'REJECT'; proof?: string | undefined; note?: string | undefined; account_id?: string | undefined }, requestId: string) {

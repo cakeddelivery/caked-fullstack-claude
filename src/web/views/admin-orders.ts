@@ -168,7 +168,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
     const t = data.today;
     if (!t) return;
     mount(kpiHost, kpiGrid([
-      kpiCard('purple', 'package', 'Order hari ini', String(t.orders_created), t.completed + ' selesai · ' + t.cancelled + ' dibatalkan'),
+      kpiCard('purple', 'package', 'Order hari ini', String(t.orders_created), t.completed + ' selesai · ' + t.cancelled + ' dibatalkan', () => { status = ''; drawTabs(); void load(false); }),
       kpiCard('orange', 'stay', 'Menunggu admin', String(t.waiting_admin), t.waiting_admin > 0 && t.oldest_waiting_minutes !== null ? 'Terlama ' + t.oldest_waiting_minutes + ' menit' : 'Tidak ada antrean', () => { status = 'ACTIVE'; drawTabs(); void load(false); }),
       kpiCard('mint', 'route', 'Sedang berjalan', String(t.active), 'Belum selesai atau dibatalkan', () => { status = 'ACTIVE'; drawTabs(); void load(false); }),
       kpiCard('skin', 'check', 'Selesai hari ini', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% dari order masuk', () => { status = 'COMPLETED'; drawTabs(); void load(false); }),

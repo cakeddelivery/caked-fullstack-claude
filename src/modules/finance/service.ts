@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, drivers, fileAssets, merchants, merchantSettlements, orders, users } from '../../db/schema.js';
@@ -184,6 +184,24 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         cursor ? or(lt(driverBalanceEntries.createdAt, new Date(cursor.t)), and(eq(driverBalanceEntries.createdAt, new Date(cursor.t)), lt(driverBalanceEntries.id, cursor.id))) : undefined))
         .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1);
       return { driver, ...pageCursor(rows.map(entryView), query.limit) };
+    },
+
+    /** Every driver's balance mutation in one feed, filterable by date and type (Owner, 11 Okt 2026): previously the
+     * only way to see a transaction was to open one driver's own ledger at a time. */
+    async allBalanceEntries(principal: Principal, query: Page & { date_from?: string | undefined; date_to?: string | undefined; type?: string | undefined; driver_id?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const cursor = decodeCursor(query.cursor);
+      const rows = await db.select({ entry: driverBalanceEntries, driver_code: drivers.driverCode, full_name: users.displayName }).from(driverBalanceEntries)
+        .innerJoin(drivers, eq(drivers.id, driverBalanceEntries.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(
+          query.date_from ? gte(driverBalanceEntries.businessDate, query.date_from) : undefined,
+          query.date_to ? lte(driverBalanceEntries.businessDate, query.date_to) : undefined,
+          query.type ? eq(driverBalanceEntries.entryType, query.type) : undefined,
+          query.driver_id ? eq(driverBalanceEntries.driverId, query.driver_id) : undefined,
+          cursor ? or(lt(driverBalanceEntries.createdAt, new Date(cursor.t)), and(eq(driverBalanceEntries.createdAt, new Date(cursor.t)), lt(driverBalanceEntries.id, cursor.id))) : undefined,
+        ))
+        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1);
+      return pageCursor(rows.map((row) => ({ ...entryView(row.entry), driver_id: row.entry.driverId, driver_code: row.driver_code, full_name: row.full_name })), query.limit);
     },
 
     /** Manual correction: append-only, always with a reason, and needs fresh verification because it moves money. */

@@ -7,7 +7,7 @@ import { safeHash } from '../../shared/security.js';
 import { pageQuery } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { adjustmentSchema, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema } from './contracts.js';
+import { adjustmentSchema, allEntriesQuery, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema } from './contracts.js';
 import { runDailyClose } from './daily-close.js';
 import { runWeeklyMerchantSettlement } from './merchant-settlement.js';
 import { createFinanceService } from './service.js';
@@ -40,6 +40,7 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
     return envelope(request, await service.reviewDeposit(principal, id(request.params, 'deposit_id'), depositReviewSchema.parse(request.body), request.id));
   });
   app.get('/api/v1/admin/finance/balances', async (request) => paged(request, await service.listBalances(await authenticate(request), balanceListQuery.parse(request.query))));
+  app.get('/api/v1/admin/finance/balance-entries', async (request) => paged(request, await service.allBalanceEntries(await authenticate(request), allEntriesQuery.parse(request.query))));
   app.get('/api/v1/admin/finance/drivers/:driver_id/ledger', async (request) => {
     const result = await service.driverLedger(await authenticate(request), id(request.params, 'driver_id'), pageQuery.parse(request.query));
     return { data: { driver: result.driver, entries: result.data }, meta: { request_id: request.id, page: result.page } };

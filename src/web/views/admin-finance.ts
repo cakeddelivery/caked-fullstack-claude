@@ -3,9 +3,9 @@ import { get, post, put, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
-import { dateTime, rupiah } from '../ui/format.js';
+import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { CLAIM_STATUS, type Claim } from './driver-claims.js';
-import { DEPOSIT_STATUS, entryRow } from './driver-wallet.js';
+import { DEPOSIT_STATUS, ENTRY_LABEL, entryRow, signed } from './driver-wallet.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
 import { renderAdminAccounts } from './admin-accounts.js';
@@ -106,7 +106,7 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
 
 // ---- Transfer claims (Klaim TF) -------------------------------------------------------------
 
-type ClaimRow = Claim & { driver_id: string; driver_code: string; full_name: string; bank_name: string | null; bank_account_number: string | null };
+type ClaimRow = Omit<Claim, 'items'> & { items: (Claim['items'][number] & { proof_asset_id: string | null })[]; driver_id: string; driver_code: string; full_name: string; bank_name: string | null; bank_account_number: string | null };
 
 /** Customer paid Cak Ed by transfer; Finance pays the driver and attaches the transfer proof. */
 function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): void {
@@ -114,8 +114,20 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
   const proof = photoField('proof', 'Bukti pembayaran ke driver', { required: true, hint: 'Foto atau tangkapan layar bukti transfer ke rekening driver.' });
   const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.', capitalize: true });
   const account = field({ name: 'account_id', label: 'Rekening penerima transfer pelanggan', required: true, options: [], placeholder: 'Memuat rekening…', hint: 'Pilih rekening mana yang benar-benar menerima transfer pelanggan ini, sesuai mutasi bank.' });
+  const accountPlaceholder = account.input.querySelector('option[value=""]');
   void get<{ id: string; name: string; type: string; status: string }[]>('admin/accounts').then(({ data }) => {
-    for (const item of data.filter((a) => a.type === 'PASS_THROUGH' && a.status === 'ACTIVE')) account.input.append(h('option', { value: item.id }, item.name));
+    const options = data.filter((a) => a.type === 'PASS_THROUGH' && a.status === 'ACTIVE');
+    for (const item of options) account.input.append(h('option', { value: item.id }, item.name));
+    if (!options.length) {
+      // Empty is a real, reachable state (no rekening Klaim TF created yet) — "Memuat rekening…" left as-is here would
+      // read as stuck loading forever, which is exactly what the Owner reported (7 Okt 2026).
+      if (accountPlaceholder) accountPlaceholder.textContent = 'Belum ada rekening Klaim TF aktif';
+      (account.input as HTMLSelectElement).disabled = true;
+      account.setError('Tambahkan rekening bertipe "Klaim TF (pass-through)" dulu di Keuangan → Rekening.');
+    }
+  }, (error: unknown) => {
+    if (accountPlaceholder) accountPlaceholder.textContent = 'Rekening gagal dimuat';
+    account.setError(error instanceof Error ? error.message : 'Rekening tidak dapat dimuat. Tutup dan buka lagi klaim ini.');
   });
   const decide = (decision: 'PAY' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
     proof.setError(null); note.setError(null); account.setError(null);
@@ -140,7 +152,11 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
       row.bank_account_number ? null : h('div', { class: 'ce-inline-notice', role: 'status' }, 'Rekening driver belum diisi. Minta driver melengkapinya lewat Ajukan perubahan data di profil.'),
       card('Tujuan pembayaran', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Bank', row.bank_name ?? '—'], ['Nomor rekening', row.bank_account_number ?? '—'], ['Total dibayar', rupiah(row.total_amount)], ['Diajukan', dateTime(row.submitted_at)]])),
       card('Order (' + row.items.length + ')', dataTable([{ label: 'Kode order', title: true }, { label: 'Nominal', num: true }], row.items.map((item) => [h('strong', null, item.order_code), rupiah(item.amount)]))),
-      row.pay_proof_file_id ? card('Bukti pembayaran', authImage(row.pay_proof_file_id, 'Bukti pembayaran ' + row.claim_number)) : null,
+      // The customer's own transfer proof, one per order — this is what Finance checks against the mutasi bank
+      // before paying; it was missing entirely until now (Owner, 11 Okt 2026).
+      card('Bukti transfer pelanggan', h('div', { class: 'ce-doc-grid' }, row.items.map((item) =>
+        item.proof_asset_id ? authImage(item.proof_asset_id, 'Bukti transfer ' + item.order_code) : h('p', { class: 'ce-muted' }, item.order_code + ': bukti transfer tidak ditemukan.')))),
+      row.pay_proof_file_id ? card('Bukti pembayaran ke driver', authImage(row.pay_proof_file_id, 'Bukti pembayaran ' + row.claim_number)) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
       row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, account.root, proof.root, note.root, button('Tandai sudah dibayar', { variant: 'primary', icon: 'check', onClick: decide('PAY') }), button('Tolak klaim', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
@@ -241,6 +257,49 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
   }
   mount(host, pageHead('Saldo Driver', 'Saldo prabayar tiap driver. Saldo minim menahan driver dari ON BID.'),
     h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root), h('div', { class: 'ce-tabs ce-seg' }, toggle)), list, more);
+  void load(false);
+}
+
+// ---- Riwayat saldo semua driver (Owner, 11 Okt 2026): sebelumnya cuma bisa dilihat satu driver per satu, lewat
+// Mutasi di tab Saldo Driver di atas. Ini gabungan semua driver dalam satu feed, dengan filter tanggal. --------
+type BalanceEntryRow = { id: string; type: string; amount: number; balance_after: number; business_date: string; description: string; created_at: string; driver_id: string; driver_code: string; full_name: string };
+
+function allEntriesTab(host: HTMLElement): void {
+  let cursor: string | null = null;
+  let rows: BalanceEntryRow[] = [];
+  const from = field({ name: 'date_from', label: 'Dari tanggal', type: 'date' });
+  const to = field({ name: 'date_to', label: 'Sampai tanggal', type: 'date' });
+  const list = h('div', { class: 'ce-stack' });
+  const more = loadMore((append) => load(append));
+
+  async function load(append: boolean): Promise<void> {
+    if (!append) { rows = []; cursor = null; mount(list, skeleton(3)); }
+    try {
+      const q = (from.value() ? '&date_from=' + from.value() : '') + (to.value() ? '&date_to=' + to.value() : '');
+      const { data, page } = await get<BalanceEntryRow[]>('admin/finance/balance-entries?limit=' + pageSize(20) + q + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('wallet', 'Tidak ada mutasi', 'Tidak ada transaksi saldo driver pada periode ini.'));
+      } else {
+        mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Jenis' }, { label: 'Tanggal' }, { label: 'Nominal', num: true }, { label: 'Saldo setelah', num: true }],
+          rows.map((row) => [
+            h('div', null, h('strong', null, row.full_name), h('small', { class: 'ce-muted' }, ' ' + row.driver_code)),
+            h('span', { title: row.description }, ENTRY_LABEL[row.type] ?? row.type),
+            dateOnly(row.business_date),
+            h('strong', { class: row.amount >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(row.amount)),
+            rupiah(row.balance_after),
+          ])));
+      }
+      const info: PageInfo | null = page;
+      cursor = info?.next_cursor ?? null;
+      more.hidden = !info?.has_more || !cursor;
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+  }
+  mount(host, pageHead('Riwayat Saldo Driver', 'Setiap transaksi saldo semua driver dalam satu tempat — top-up, komisi, iuran, denda, reward, penyesuaian, dan klaim transfer.'),
+    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-two' }, from.root, to.root),
+      button('Terapkan', { variant: 'primary', icon: 'check', onClick: () => void load(false) }),
+      button('Hapus filter', { variant: 'ghost', onClick: () => { from.input.value = ''; to.input.value = ''; void load(false); } })),
+    list, more);
   void load(false);
 }
 
@@ -437,6 +496,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     { id: 'deposits', label: 'Top-up saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: (panel) => { depositsTab(panel, can('settlements.verify')); } },
     { id: 'claims', label: 'Klaim transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: (panel) => { claimsTab(panel, can('settlements.verify')); } },
     { id: 'balances', label: 'Saldo Driver', group: 'Saldo', icon: 'bike', badge: () => pending.low, render: (panel) => { balancesTab(panel, can('settlements.adjust')); } },
+    { id: 'all-entries', label: 'Riwayat Saldo Driver', group: 'Saldo', icon: 'history', render: (panel) => { allEntriesTab(panel); } },
     { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); } },
     ...(can('settlements.adjust') ? [{ id: 'expenses', label: 'Biaya operasional', group: 'Pengelolaan', icon: 'chart' as const, render: (panel: HTMLElement) => { renderAdminExpenses(panel, app, true); } }] : []),
     { id: 'accounts', label: 'Rekening', group: 'Pengelolaan', icon: 'wallet', render: (panel) => { renderAdminAccounts(panel, app, true); } },
@@ -451,7 +511,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
       kpiCard('orange', 'upload', 'Top-up menunggu', String(pending.deposits), pending.deposits > 0 ? 'Perlu diverifikasi' : 'Semua sudah diverifikasi', () => hub?.select('deposits')),
       kpiCard('purple', 'file', 'Klaim transfer menunggu', String(pending.claims), pending.claims > 0 ? 'Perlu dibayarkan ke driver' : 'Tidak ada klaim menunggu', () => hub?.select('claims')),
       kpiCard('mint', 'wallet', 'Driver saldo minim', String(pending.low), 'Saldo Rp7.000 atau kurang', () => hub?.select('balances')),
-      kpiCard('skin', 'chart', 'Omset hari ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' order selesai' : 'Komisi ' + rupiah(data.today.commission)),
+      kpiCard('skin', 'chart', 'Omset hari ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' order selesai' : 'Komisi ' + rupiah(data.today.commission), () => { window.location.hash = '/laporan'; }),
     ]);
   };
   hub = renderHub(host, { title: 'Keuangan', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });

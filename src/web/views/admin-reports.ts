@@ -1,13 +1,13 @@
 import type { AppContext } from '../session.js';
 import { downloadFile, get, post, put } from '../ui/api.js';
-import { badge, button, capitalizeWords, card, dataTable, errorState, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, dataTable, errorState, field, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { exportBar } from './report-export.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { trendChart } from './admin-dashboard.js';
 import { barChart } from '../ui/chart.js';
 import { h, mount } from '../ui/dom.js';
-import { rupiah } from '../ui/format.js';
+import { dateOnly, rupiah } from '../ui/format.js';
 
 type Omset = {
   days: number; total: { completed: number; omset: number; commission: number; revenue: number };
@@ -36,22 +36,47 @@ const DEPOSIT_LABEL: Record<string, { label: string; tone: Tone }> = { PENDING_R
 const CLAIM_LABEL: Record<string, { label: string; tone: Tone }> = { SUBMITTED: { label: 'Diajukan', tone: 'warning' }, PAID_OUT: { label: 'Dibayar', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
 
+/** Owner, 11 Okt 2026: omset per hari persis (bukan cuma dibaca dari grafik), dan rentang tanggal bebas — bukan
+ * cuma pilihan 7/30/90 hari yang selalu berakhir hari ini. Rentang kustom di sini menggantikan pilihan hari
+ * global hanya untuk tab ini; mengganti pilihan 7/30/90 hari di luar tab ini mengembalikannya ke situ. */
 async function omsetTab(host: HTMLElement, days: number): Promise<void> {
-  mount(host, skeleton(3));
-  try {
-    const { data } = await get<Omset>('admin/reports?type=omset&days=' + days);
-    mount(host, h('div', { class: 'ce-stack' },
-      card('Ringkasan ' + data.days + ' hari terakhir', kpiGrid([
-        kpiCard('purple', 'check', 'Order selesai', String(data.total.completed), data.days + ' hari terakhir'),
-        kpiCard('mint', 'chart', 'Omset (ongkir + charge)', rupiah(data.total.omset)),
-        kpiCard('orange', 'wallet', 'Komisi', rupiah(data.total.commission), 'Dari ongkos kirim'),
-        kpiCard('skin', 'package', 'Total nilai order', rupiah(data.total.revenue))])),
-      card('Komposisi cara bayar', data.by_payment.length
-        ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' order · ' + rupiah(row.amount))),
-          progressBar((row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, PAYMENT_LABEL[row.method] ?? row.method))))
-        : h('p', { class: 'ce-muted' }, 'Belum ada order selesai pada periode ini.')),
-      card('Tren order selesai', data.trend.length ? trendChart(data.trend) : h('p', { class: 'ce-muted' }, 'Belum ada data.'))));
-  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan omset tidak dapat dimuat.', () => { void omsetTab(host, days); })); }
+  let custom: { from: string; to: string } | null = null;
+  const from = field({ name: 'date_from', label: 'Dari tanggal', type: 'date' });
+  const to = field({ name: 'date_to', label: 'Sampai tanggal', type: 'date' });
+
+  async function run(): Promise<void> {
+    mount(host, skeleton(3));
+    try {
+      const query = custom ? 'date_from=' + custom.from + '&date_to=' + custom.to : 'days=' + days;
+      const { data } = await get<Omset>('admin/reports?type=omset&' + query);
+      const periodLabel = custom ? dateOnly(custom.from) + ' – ' + dateOnly(custom.to) : data.days + ' hari terakhir';
+      mount(host, h('div', { class: 'ce-stack' },
+        card('Filter tanggal', h('div', { class: 'ce-form' },
+          h('div', { class: 'ce-two' }, from.root, to.root),
+          h('div', { class: 'ce-row' },
+            button('Terapkan rentang', { variant: 'primary', icon: 'check', onClick: () => {
+              if (!from.value() || !to.value()) { toast('Isi tanggal dari dan sampai.', 'error'); return; }
+              if (from.value() > to.value()) { toast('Tanggal dari harus sebelum atau sama dengan tanggal sampai.', 'error'); return; }
+              custom = { from: from.value(), to: to.value() }; void run();
+            } }),
+            custom ? button('Kembali ke ' + days + ' hari terakhir', { variant: 'ghost', onClick: () => { custom = null; void run(); } }) : null))),
+        card('Ringkasan ' + periodLabel, kpiGrid([
+          kpiCard('purple', 'check', 'Order selesai', String(data.total.completed), periodLabel),
+          kpiCard('mint', 'chart', 'Omset (ongkir + charge)', rupiah(data.total.omset)),
+          kpiCard('orange', 'wallet', 'Komisi', rupiah(data.total.commission), 'Dari ongkos kirim'),
+          kpiCard('skin', 'package', 'Total nilai order', rupiah(data.total.revenue))])),
+        card('Komposisi cara bayar', data.by_payment.length
+          ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' order · ' + rupiah(row.amount))),
+            progressBar((row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, PAYMENT_LABEL[row.method] ?? row.method))))
+          : h('p', { class: 'ce-muted' }, 'Belum ada order selesai pada periode ini.')),
+        card('Tren order selesai', data.trend.length ? trendChart(data.trend) : h('p', { class: 'ce-muted' }, 'Belum ada data.')),
+        card('Rincian per hari', data.trend.length
+          ? dataTable([{ label: 'Tanggal', title: true }, { label: 'Order selesai', num: true }, { label: 'Omset', num: true }],
+            [...data.trend].reverse().map((row) => [dateOnly(row.date), String(row.completed), rupiah(row.omset)]))
+          : h('p', { class: 'ce-muted' }, 'Belum ada data.'))));
+    } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan omset tidak dapat dimuat.', () => { void run(); })); }
+  }
+  await run();
 }
 
 async function setoranTab(host: HTMLElement, days: number): Promise<void> {
@@ -245,7 +270,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const now = new Date();
   let month = now.getMonth() + 1;
   let year = now.getFullYear();
-  let hub: { refresh: () => void } | null = null;
+  let hub: { select: (id: string) => void; refresh: () => void } | null = null;
 
   const period = (run: (panel: HTMLElement, days: number) => Promise<void>) => async (panel: HTMLElement) => { await run(panel, days); };
   const sections: HubSection[] = [
@@ -272,10 +297,10 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const kpis = async (): Promise<HTMLElement | null> => {
     const [{ data: omset }, { data: profit }] = await Promise.all([get<Omset>('admin/reports?type=omset&days=' + days), get<LabaRugi>('admin/reports?type=laba-rugi&days=' + days)]);
     return kpiGrid([
-      kpiCard('purple', 'package', 'Order selesai', String(omset.total.completed), days + ' hari terakhir'),
-      kpiCard('mint', 'chart', 'Omset (ongkir + charge)', rupiah(omset.total.omset), 'Nilai order ' + rupiah(omset.total.revenue)),
-      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari ongkos kirim'),
-      kpiCard('skin', 'gauge', 'Laba bersih', rupiah(profit.net), 'Pendapatan dikurangi biaya'),
+      kpiCard('purple', 'package', 'Order selesai', String(omset.total.completed), days + ' hari terakhir', () => { window.location.hash = '/order'; }),
+      kpiCard('mint', 'chart', 'Omset (ongkir + charge)', rupiah(omset.total.omset), 'Nilai order ' + rupiah(omset.total.revenue), () => hub?.select('omset')),
+      kpiCard('orange', 'wallet', 'Komisi', rupiah(omset.total.commission), 'Dari ongkos kirim', () => hub?.select('omset')),
+      kpiCard('skin', 'gauge', 'Laba bersih', rupiah(profit.net), 'Pendapatan dikurangi biaya', () => hub?.select('laba-rugi')),
     ]);
   };
   hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi bisnis, keuangan, dan pajak Cak Ed. Periode berlaku untuk laporan berperiode.', sections, toolbar: pills, kpis });

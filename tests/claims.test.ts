@@ -82,7 +82,15 @@ describe.skipIf(!databaseUrl)('Transfer claims (Klaim TF)', () => {
 
     expect((await call('GET', '/admin/finance/claims?status=SUBMITTED', ops.token)).statusCode).toBe(403);
     const listed = (await call('GET', '/admin/finance/claims?status=SUBMITTED', finance.token)).json().data;
-    expect(listed.find((item: { id: string }) => item.id === claim.id)).toMatchObject({ driver_code: expect.stringMatching(/^DRE-/), total_amount: 28000 });
+    const listedClaim = listed.find((item: { id: string }) => item.id === claim.id);
+    expect(listedClaim).toMatchObject({ driver_code: expect.stringMatching(/^DRE-/), total_amount: 28000 });
+    // The customer's own transfer proof, surfaced per order so Finance can check it before paying (Owner, 11 Okt 2026).
+    type ItemWithProof = { order_id: string; proof_asset_id: string | null };
+    expect(listedClaim.items.every((item: ItemWithProof) => Boolean(item.proof_asset_id))).toBe(true);
+    const [paymentA] = await resources.db.select().from(payments).where(eq(payments.orderId, transferA.id));
+    expect(listedClaim.items.find((item: ItemWithProof) => item.order_id === transferA.id).proof_asset_id).toBe(paymentA!.proofAssetId);
+    const readProof = await call('GET', '/files/' + listedClaim.items[0].proof_asset_id, finance.token);
+    expect(readProof.statusCode).toBe(200);
 
     expect((await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY' })).statusCode).toBe(400);
     expect((await call('POST', '/admin/finance/claims/' + claim.id + '/review', finance.token, { decision: 'PAY', proof: tinyJpeg(5) })).statusCode).toBe(400);

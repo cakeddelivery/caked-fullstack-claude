@@ -11,6 +11,9 @@ export const depositSchema = z.object({
 
 export const depositListQuery = pageQuery.extend({ status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional() });
 export const ledgerQuery = pageQuery.extend({ type: z.string().max(40).optional() });
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+export const allEntriesQuery = pageQuery.extend({ date_from: isoDate.optional(), date_to: isoDate.optional(), type: z.string().max(40).optional(), driver_id: z.string().uuid().optional() })
+  .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
 export const depositReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional() }).strict().refine((value) => value.decision === 'APPROVE' || Boolean(value.note), { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
 export const adjustmentSchema = z.object({ amount: z.number().int().refine((value) => value !== 0 && Math.abs(value) <= 50_000_000), reason: z.string().trim().min(5).max(300) }).strict();
 

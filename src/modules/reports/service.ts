@@ -14,7 +14,10 @@ import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
 import { buildXlsx } from './xlsx.js';
 
-const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas', 'neraca']), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas', 'neraca']), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional() }).strict()
+  .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] })
+  .refine((value) => !value.date_from || !value.date_to || (new Date(value.date_to).getTime() - new Date(value.date_from).getTime()) / (24 * 60 * 60 * 1000) <= 366, { message: 'Rentang tanggal maksimal 366 hari.', path: ['date_to'] });
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
@@ -27,7 +30,16 @@ function windowOf(days: number) {
   const end = dayRange(today).end;
   const sinceDate = businessDate(new Date(dayRange(today).start.getTime() - (days - 1) * 24 * 60 * 60 * 1000));
   const since = dayRange(sinceDate).start;
-  return { today, sinceDate, since, end };
+  return { today, sinceDate, since, end, days };
+}
+
+/** An explicit [date_from, date_to] range, inclusive both ends — the "filter waktu lain" alternative to the
+ * rolling N-days window above, for when the Admin wants a period that does not end today (Owner, 11 Okt 2026). */
+function rangeOf(dateFrom: string, dateTo: string) {
+  const since = dayRange(dateFrom).start;
+  const end = dayRange(dateTo).end;
+  const days = Math.round((end.getTime() - since.getTime()) / (24 * 60 * 60 * 1000));
+  return { since, end, days };
 }
 
 export function createReportService(db: Database) {
@@ -38,9 +50,9 @@ export function createReportService(db: Database) {
   }
 
   return {
-    async omset(principal: Principal, days: number) {
+    async omset(principal: Principal, range: { days: number; date_from?: string | undefined; date_to?: string | undefined }) {
       await requireAccess(principal);
-      const { since, end } = windowOf(days);
+      const { since, end, days } = range.date_from && range.date_to ? rangeOf(range.date_from, range.date_to) : windowOf(range.days);
       const [total] = await db.select({
         completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)));
@@ -236,7 +248,7 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
   app.get('/api/v1/admin/reports', async (request) => {
     const principal = await authenticate(request);
     const query = querySchema.parse(request.query);
-    const data = query.type === 'omset' ? await service.omset(principal, query.days)
+    const data = query.type === 'omset' ? await service.omset(principal, { days: query.days, date_from: query.date_from, date_to: query.date_to })
       : query.type === 'setoran' ? await service.setoran(principal, query.days)
       : query.type === 'topup-klaim' ? await service.topupKlaim(principal, query.days)
       : query.type === 'performa' ? await service.performa(principal, query.days)
