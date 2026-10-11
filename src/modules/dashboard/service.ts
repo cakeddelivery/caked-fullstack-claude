@@ -53,6 +53,14 @@ export function createDashboardService(db: Database) {
         }
         result.trend = series;
 
+        // Jam sibuk hari ini (Owner, 11 Okt 2026): order masuk di-group per jam Asia/Jakarta supaya Admin tahu
+        // jam mana yang perlu disiagakan lebih banyak driver. Dibatasi ke hari ini saja — lebih ringan dari
+        // query trend 7 hari di atas, jadi tidak menambah beban berarti ke dashboard.
+        const hourlyRows = await db.select({ hour: sql<number>`extract(hour from (${orders.createdAt} at time zone 'Asia/Jakarta'))::int`, total: sql<number>`count(*)::int` })
+          .from(orders).where(and(gte(orders.createdAt, start), lt(orders.createdAt, end))).groupBy(sql`extract(hour from (${orders.createdAt} at time zone 'Asia/Jakarta'))`);
+        const byHour = new Map(hourlyRows.map((row) => [row.hour, row.total]));
+        result.hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, total: byHour.get(hour) ?? 0 }));
+
         result.top_drivers = await db.select({ driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
           .from(orders).innerJoin(drivers, eq(drivers.id, orders.assignedDriverId)).innerJoin(users, eq(users.id, drivers.userId))
           .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(drivers.id, drivers.driverCode, users.displayName).orderBy(desc(sql`count(*)`)).limit(5);

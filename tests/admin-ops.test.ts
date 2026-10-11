@@ -114,6 +114,8 @@ describe.skipIf(!databaseUrl)('Admin operations: order cancel/correct, dashboard
     expect(opsView.services.some((row: { total: number }) => row.total > 0)).toBe(true);
     expect(opsView.queues.low_balances).toBeUndefined();
     expect(opsView.trend).toHaveLength(7);
+    expect(opsView.hourly).toHaveLength(24);
+    expect(opsView.hourly.reduce((sum: number, row: { total: number }) => sum + row.total, 0)).toBeGreaterThan(0);
     expect(opsView.drivers.total).toBeGreaterThan(0);
     expect(opsView.queues).toHaveProperty('driver_applications');
     expect(opsView.queues.deposits).toBeUndefined();

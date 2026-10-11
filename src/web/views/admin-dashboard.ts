@@ -14,6 +14,7 @@ type Overview = {
   today?: { orders_created: number; completed: number; cancelled: number; active: number; waiting_admin: number; oldest_waiting_minutes: number | null; omset: number; commission?: number };
   services?: { code: string; name: string; total: number }[];
   trend?: { date: string; completed: number; omset: number }[];
+  hourly?: { hour: number; total: number }[];
   top_drivers?: { driver_id: string; driver_code: string; full_name: string; completed: number; omset: number }[];
   drivers?: { total: number; on_bid: number; stay: number; on_progress: number; on_break: number; off_bid: number };
   documents_expiring?: { driver_id: string; driver_code: string; full_name: string; document: 'SIM' | 'STNK'; expires_on: string; expired: boolean }[];
@@ -75,6 +76,29 @@ export function trendChart(trend: NonNullable<Overview['trend']>): SVGSVGElement
     const lastPoint = points[points.length - 1]!;
     chart.append(svg('text', { x: lastPoint.x, y: Math.max(14, lastPoint.y - 12), class: 'ce-chart-value', 'text-anchor': 'middle' }, String(lastPoint.row.completed)));
   }
+  return chart;
+}
+
+/** Order masuk per jam hari ini, sebagai bar chart — jam dengan order terbanyak ditonjolkan. */
+export function hourlyChart(hourly: NonNullable<Overview['hourly']>): SVGSVGElement {
+  const W = 520; const H = 190; const left = 24; const right = W - 10; const top = 24; const bottom = 156;
+  const peak = Math.max(4, ...hourly.map((row) => row.total));
+  const slot = (right - left) / hourly.length;
+  const barWidth = Math.min(14, slot * 0.6);
+  const peakHour = hourly.reduce((best, row) => (row.total > best.total ? row : best), hourly[0]!);
+  const chart = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, class: 'ce-chart', role: 'img', 'aria-label': 'Order masuk per jam hari ini, puncak jam ' + String(peakHour.hour).padStart(2, '0') + ' dengan ' + peakHour.total + ' order' });
+  for (const y of [top, (top + bottom) / 2, bottom]) chart.append(svg('line', { x1: left, x2: right, y1: y, y2: y, class: 'ce-chart-grid' }));
+  hourly.forEach((row) => {
+    const index = row.hour;
+    const x = left + index * slot + (slot - barWidth) / 2;
+    const barHeight = (row.total / peak) * (bottom - top);
+    const y = bottom - barHeight;
+    const isPeak = row.total > 0 && row.total === peakHour.total;
+    chart.append(
+      svg('rect', { x, y, width: barWidth, height: row.total > 0 ? Math.max(barHeight, 2) : 0, rx: 2, class: 'ce-chart-bar' + (isPeak ? ' is-peak' : '') }, svg('title', {}, String(row.hour).padStart(2, '0') + '.00: ' + row.total + ' order')),
+    );
+    if (row.hour % 3 === 0) chart.append(svg('text', { x: x + barWidth / 2, y: H - 10, class: 'ce-chart-label', 'text-anchor': 'middle' }, String(row.hour).padStart(2, '0')));
+  });
   return chart;
 }
 
@@ -229,6 +253,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       // ---- Charts + capacity ----------------------------------------------------------------------------
       const charts: HTMLElement[] = [];
       if (data.trend) charts.push(card('Order selesai ' + data.days + ' hari terakhir', trendChart(data.trend)));
+      if (data.hourly?.some((row) => row.total > 0)) charts.push(card('Jam sibuk hari ini', hourlyChart(data.hourly)));
       if (data.services?.length) {
         const { chart, legend } = donut(data.services);
         charts.push(card('Order per layanan (hari ini)', h('div', { class: 'ce-donut-wrap' }, chart, legend)));
