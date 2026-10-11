@@ -6,7 +6,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -16,8 +16,9 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId = '';
   let driver: { userId: string; driverId: string; token: string };
+  let owner: { userId: string; token: string };
 
-  const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown) =>
+  const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...(payload === undefined ? {} : { 'content-type': 'application/json' }), ...(method === 'POST' ? idem() : {}) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const body = (service: string) => ({
     service_code: service, customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
@@ -39,6 +40,7 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3019));
     driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    owner = await createActor(resources.db, 'OWNER', 'Owner Pickup', { type: 'GLOBAL' }, { elevated: true });
   });
   afterAll(async () => {
     await app?.close();
@@ -143,5 +145,43 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
     // Each outlet keeps its own purchase: the second pickup did not replace the first (Owner, 6 Okt 2026).
     const both = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { purchases: { name: string }[] };
     expect(both.purchases.map((row) => row.name).sort()).toEqual(['Outlet 1 — Warung', 'Outlet 2 — Kedai'].sort());
+  });
+
+  // Item 6 (7 Okt 2026): the quantity-tier charge was only ever exercised through computeQuote() directly
+  // (tests/pricing-rounding.test.ts) — never through a real Ed Send order and its pickup popup. This proves the
+  // whole path (master data → pickup_details.order_unit → settleOrderCharges → persisted charge line) end to end.
+  it('prices the pickup quantity charge by the satuan chosen in the popup, not just by a generic tier (Owner, 6 Okt 2026)', async () => {
+    const tierGeneric = await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_SEND', unit: null, min_qty: 1, max_qty: null, ratio_percent: 10 });
+    const tierKarton = await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_SEND', unit: 'Karton', min_qty: 1, max_qty: null, ratio_percent: 25 });
+    expect(tierGeneric.statusCode).toBe(201);
+    expect(tierKarton.statusCode).toBe(201);
+    try {
+      // Pcs has no tier of its own: falls back to the generic (all-satuan) tier.
+      const pcsOrder = await created('ED_SEND');
+      await toArrived(pcsOrder.id);
+      const pcsPicked = await call('POST', '/driver/orders/' + pcsOrder.id + '/progress', driver.token, {
+        progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(33), pickup_details: { order_count: 2, order_unit: 'Pcs' },
+      });
+      expect(pcsPicked.statusCode).toBe(200);
+      const pcsDetail = (await call('GET', '/driver/orders/' + pcsOrder.id, driver.token)).json().data as { delivery_fee: number; lines: { label: string; amount: number }[] };
+      const pcsCharge = pcsDetail.lines.find((line) => line.label.startsWith('Biaya jumlah order'));
+      expect(pcsCharge?.amount).toBe(Math.ceil((pcsDetail.delivery_fee * 0.10) / 1000) * 1000);
+
+      // Karton has its own tier, which wins over the generic one for the same quantity.
+      const kartonOrder = await created('ED_SEND');
+      await toArrived(kartonOrder.id);
+      const kartonPicked = await call('POST', '/driver/orders/' + kartonOrder.id + '/progress', driver.token, {
+        progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(34), pickup_details: { order_count: 2, order_unit: 'Karton' },
+      });
+      expect(kartonPicked.statusCode).toBe(200);
+      const kartonDetail = (await call('GET', '/driver/orders/' + kartonOrder.id, driver.token)).json().data as { delivery_fee: number; lines: { label: string; amount: number }[] };
+      const kartonCharge = kartonDetail.lines.find((line) => line.label.startsWith('Biaya jumlah order'));
+      expect(kartonCharge?.amount).toBe(Math.ceil((kartonDetail.delivery_fee * 0.25) / 1000) * 1000);
+      expect(kartonCharge!.amount).toBeGreaterThan(pcsCharge!.amount);
+    } finally {
+      // ED_SEND is shared with other test files; never leave these tiers ACTIVE for them.
+      await call('PATCH', '/admin/master/quantity-tiers/' + tierGeneric.json().data.id, owner.token, { status: 'INACTIVE' });
+      await call('PATCH', '/admin/master/quantity-tiers/' + tierKarton.json().data.id, owner.token, { status: 'INACTIVE' });
+    }
   });
 });

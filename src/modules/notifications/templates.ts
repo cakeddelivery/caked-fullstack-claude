@@ -12,19 +12,50 @@ type Store = Database | Transaction;
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
 /**
- * The automatic WhatsApp messages that reach a customer, and their default text (Owner, 6 Okt 2026). The Owner can edit the
- * text; the placeholders in braces are filled in when the message is queued. Unknown placeholders are refused on save.
+ * Every automatic WhatsApp message the app sends, to a customer or a driver, and its default text (Owner, 6 & 7 Okt 2026).
+ * The Owner can edit the text; the placeholders in braces are filled in when the message is queued. Unknown placeholders
+ * are refused on save, so a template can never be broken into sending something the code does not expect.
  */
 export const MESSAGE_TEMPLATES = {
   INVOICE_READY: {
-    label: 'Invoice siap (order selesai)',
+    label: 'Invoice siap (ke pelanggan, order selesai)',
     placeholders: ['nama', 'kode_order', 'driver', 'link', 'usaha'] as const,
     body: 'Halo {nama}, pesanan {kode_order} sudah selesai diantar{driver}.\nLihat invoice dan klaim gratis ongkir Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
   },
   CHAT_MESSAGE: {
-    label: 'Pesan baru dari driver',
+    label: 'Pesan baru dari driver (ke pelanggan)',
     placeholders: ['nama', 'kode_order', 'link'] as const,
     body: 'Halo {nama}, ada pesan baru dari driver untuk pesanan {kode_order}. Buka link invoice Anda untuk membalas: {link}',
+  },
+  DEPOSIT_APPROVED: {
+    label: 'Top-up disetujui (ke driver)',
+    placeholders: ['nama', 'nomor', 'nominal', 'saldo', 'usaha'] as const,
+    body: 'Halo {nama}, top-up {nomor} sebesar {nominal} sudah diverifikasi. Saldo Anda sekarang {saldo}.\n— {usaha}',
+  },
+  DEPOSIT_REJECTED: {
+    label: 'Top-up ditolak (ke driver)',
+    placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
+    body: 'Halo {nama}, top-up {nomor} ditolak{catatan}. Ajukan ulang dengan bukti transfer yang jelas.\n— {usaha}',
+  },
+  CLAIM_PAID: {
+    label: 'Klaim transfer dibayar (ke driver)',
+    placeholders: ['nama', 'nomor', 'nominal', 'usaha'] as const,
+    body: 'Halo {nama}, klaim transfer {nomor} sebesar {nominal} sudah dibayarkan ke rekening Anda. Cek bukti pembayaran di aplikasi.\n— {usaha}',
+  },
+  CLAIM_REJECTED: {
+    label: 'Klaim transfer ditolak (ke driver)',
+    placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
+    body: 'Halo {nama}, klaim transfer {nomor} ditolak{catatan}. Ordernya kembali bisa diklaim setelah diperbaiki.\n— {usaha}',
+  },
+  CHANGE_APPROVED: {
+    label: 'Perubahan data disetujui (ke driver)',
+    placeholders: ['nama', 'usaha'] as const,
+    body: 'Halo {nama}, perubahan data Anda sudah disetujui admin dan berlaku sekarang.\n— {usaha}',
+  },
+  CHANGE_REJECTED: {
+    label: 'Perubahan data ditolak (ke driver)',
+    placeholders: ['nama', 'catatan', 'usaha'] as const,
+    body: 'Halo {nama}, perubahan data Anda ditolak admin{catatan}. Ajukan ulang bila perlu.\n— {usaha}',
   },
 } as const;
 

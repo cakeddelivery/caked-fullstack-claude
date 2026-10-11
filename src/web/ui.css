@@ -1019,7 +1019,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-map-pin-queue { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--brand-accent); color: var(--text-inverse); text-align: center; }
 /* Photo and queue number as one unit: the badge sits on the photo's bottom-right corner (6 Okt 2026). */
 /* Product list: one compact row per product (Owner, 6 Okt 2026). */
-.ce-product-item { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
+.ce-product-item { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
 .ce-product-item .ce-ledger-amount { display: grid; justify-items: end; gap: 4px; }
 .ce-product-item .ce-product-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Photo grid in the product form: the nine photos fit in one view as small squares (Owner, 6 Okt 2026). */

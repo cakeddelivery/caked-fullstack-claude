@@ -176,6 +176,41 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect(state.currentOperationalState).toBe('STAY');
   });
 
+  // Item 7 (7 Okt 2026): the Bike/Car lifecycle without "Pesanan diambil" was only changed in code — never driven through
+  // a real order end to end. The real behaviour, confirmed here, skips TWO steps other services have: ARRIVED_PICKUP goes
+  // straight to GOING_TO_CUSTOMER (no PICKED_UP/nota popup), and GOING_TO_CUSTOMER goes straight to COMPLETED (no
+  // ARRIVED_CUSTOMER) — "order diterima, menuju jemput, tiba di jemput, menuju tujuan, selesai" per the code's own comment.
+  it('skips Pesanan diambil AND Tiba di Customer for Bike and Car: five steps, not seven', async () => {
+    for (const service_code of ['ED_BIKE', 'ED_CAR']) {
+      const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+      const order = (await create(solo.token, { service_code })).json().data;
+      await progress(solo.token, order.id, 'GOING_TO_PICKUP');
+      const arrived = await progress(solo.token, order.id, 'ARRIVED_PICKUP');
+      expect(arrived.statusCode).toBe(200);
+      expect(arrived.json().data.next_progress).toBe('GOING_TO_CUSTOMER');
+
+      const refusedPickedUp = await progress(solo.token, order.id, 'PICKED_UP');
+      expect(refusedPickedUp.statusCode).toBe(422);
+      expect(refusedPickedUp.json().error.code).toBe('ORDER_INVALID_STATE');
+
+      const toCustomer = await progress(solo.token, order.id, 'GOING_TO_CUSTOMER');
+      expect(toCustomer.statusCode).toBe(200);
+      expect(toCustomer.json().data.status).toBe('GOING_TO_CUSTOMER');
+      expect(toCustomer.json().data.next_progress).toBe('COMPLETED');
+
+      const refusedArrived = await progress(solo.token, order.id, 'ARRIVED_CUSTOMER');
+      expect(refusedArrived.statusCode).toBe(422);
+      expect(refusedArrived.json().error.code).toBe('ORDER_INVALID_STATE');
+
+      const completed = await progress(solo.token, order.id, 'COMPLETED');
+      expect(completed.statusCode).toBe(200);
+      const detail = (await call('GET', '/driver/orders/' + order.id, solo.token)).json().data;
+      expect(detail.status).toBe('COMPLETED');
+      expect(detail.invoice.status).toBe('FINAL');
+      expect(detail.events.map((event: { to_status: string }) => event.to_status)).toEqual(['ASSIGNED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'GOING_TO_CUSTOMER', 'COMPLETED']);
+    }
+  });
+
   it('cancels with a structured reason and charges 100 percent ongkir only for a location that cannot be found', async () => {
     const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const lost = (await create(solo.token)).json().data;
