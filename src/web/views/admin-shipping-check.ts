@@ -27,13 +27,14 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   const tariff = field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' });
   const origin = field({ name: 'origin_region', label: 'Region asal', maxlength: 120, placeholder: 'Wajib untuk NO LAMKOT' });
   const route = field({ name: 'route', label: 'Rute', buttons: true, options: ROUTES, value: 'BEDA_ARAH' });
-  const count = field({ name: 'order_count', label: 'Jumlah order', type: 'number', inputmode: 'numeric', min: 0, value: '0' });
+  // Empty with a "0" placeholder, not a literal 0 to delete first (Owner, 7 Okt 2026: same pattern as the pickup popup).
+  const count = field({ name: 'order_count', label: 'Jumlah order', type: 'number', inputmode: 'numeric', min: 0, value: '', placeholder: '0' });
   // Satuan sits right of Jumlah order: the quantity tier of the chosen service and satuan is priced (Owner, 6 Okt 2026).
   const unit = field({ name: 'order_unit', label: 'Satuan', options: [{ value: 'Pcs', label: 'Pcs' }], value: 'Pcs' });
-  const length = field({ name: 'length_cm', label: 'Panjang (cm)', type: 'number', inputmode: 'decimal', min: 0 });
-  const width = field({ name: 'width_cm', label: 'Lebar (cm)', type: 'number', inputmode: 'decimal', min: 0 });
-  const height = field({ name: 'height_cm', label: 'Tinggi (cm)', type: 'number', inputmode: 'decimal', min: 0 });
-  const weight = field({ name: 'weight_kg', label: 'Berat (kg)', type: 'number', inputmode: 'decimal', min: 0 });
+  const length = field({ name: 'length_cm', label: 'Panjang (cm)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
+  const width = field({ name: 'width_cm', label: 'Lebar (cm)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
+  const height = field({ name: 'height_cm', label: 'Tinggi (cm)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
+  const weight = field({ name: 'weight_kg', label: 'Berat (kg)', type: 'number', inputmode: 'decimal', min: 0, placeholder: '0' });
   const rain = field({ name: 'rain', label: 'Charge hujan', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
   const roundTrip = field({ name: 'round_trip', label: 'Pulang-pergi (PP)', buttons: true, options: [{ value: 'no', label: 'Tidak' }, { value: 'yes', label: 'Ya' }], value: 'no' });
 
@@ -116,7 +117,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   dimensions.hidden = true;
 
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Cek Ongkir', 'Hitung ongkir dan charge tanpa membuat order.', button('Hapus isian', { variant: 'ghost', icon: 'refresh', onClick: () => { destination.input.value = ''; origin.input.value = ''; count.input.value = '0'; scheduleCheck(); } })),
+    pageHead('Cek Ongkir', 'Hitung ongkir dan charge tanpa membuat order.', button('Hapus isian', { variant: 'ghost', icon: 'refresh', onClick: () => { destination.input.value = ''; origin.input.value = ''; count.input.value = ''; scheduleCheck(); } })),
     h('div', { class: 'ce-shipping-split' },
       h('div', { class: 'ce-shipping-form-col' }, form),
       h('aside', { class: 'ce-shipping-result-col' }, result))));

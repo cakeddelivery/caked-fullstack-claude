@@ -1,7 +1,7 @@
 import { getObjectUrl } from './api.js';
 import { h, mount } from './dom.js';
 /**
- * Live Tracking map: MapLibre GL JS with raster tiles from the configured server (OpenStreetMap by default).
+ * Live Tracking map: MapLibre GL JS with the vector style from the configured server (OpenFreeMap by default).
  * The library is served from /vendor (never a CDN) and only loaded when the Live Tracking page opens.
  */
 export type MapConfig = { style_url: string; attribution: string };
@@ -59,7 +59,12 @@ function pinPhoto(pin: MapPin): HTMLElement {
   return frame;
 }
 
-/** Returns null when the library or WebGL is unavailable, so the caller can fall back to the plain plot. */
+/**
+ * Returns null when the library, WebGL, or the style itself is unavailable, so the caller falls back to the plain plot.
+ * A style that fails to load (blocked origin, DNS, the tile server being down) never makes MapLibre throw — without
+ * waiting for 'load' (or 'error', or a timeout) here, the caller would show an empty map forever with no way to tell
+ * anything was wrong (Owner, 7 Okt 2026: this was the cause of the blank Live Tracking map).
+ */
 export async function createLiveMap(host: HTMLElement, config: MapConfig): Promise<LiveMap | null> {
   let lib: Library;
   try { lib = await loadLibrary(); } catch { return null; }
@@ -71,18 +76,22 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig): Promi
       style: config.style_url,
     });
   } catch { return null; }
+
+  const loaded = await new Promise<boolean>((resolve) => {
+    const timeout = setTimeout(() => resolve(false), 10_000);
+    map.on('load', () => { clearTimeout(timeout); resolve(true); });
+    map.on('error', () => { clearTimeout(timeout); resolve(false); });
+  });
+  if (!loaded) { map.remove(); return null; }
+
   map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
   map.addControl(new lib.ScaleControl({ unit: 'metric' }), 'bottom-left');
+  map.addSource('fence', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'fence-fill', type: 'fill', source: 'fence', paint: { 'fill-color': '#6834a6', 'fill-opacity': 0.06 } });
+  map.addLayer({ id: 'fence-line', type: 'line', source: 'fence', paint: { 'line-color': '#6834a6', 'line-width': 2, 'line-dasharray': [3, 2] } });
 
-  let ready = false; let framed = false; let latest: { pins: MapPin[]; center: MapCenter } = { pins: [], center: null };
+  let framed = false; let latest: { pins: MapPin[]; center: MapCenter } = { pins: [], center: null };
   const markers = new Map<string, Marker>();
-  map.on('load', () => {
-    ready = true;
-    map.addSource('fence', { type: 'geojson', data: EMPTY });
-    map.addLayer({ id: 'fence-fill', type: 'fill', source: 'fence', paint: { 'fill-color': '#6834a6', 'fill-opacity': 0.06 } });
-    map.addLayer({ id: 'fence-line', type: 'line', source: 'fence', paint: { 'line-color': '#6834a6', 'line-width': 2, 'line-dasharray': [3, 2] } });
-    apply();
-  });
 
   function frame(): void {
     const points: LngLat[] = latest.pins.map((pin) => [pin.longitude, pin.latitude]);
@@ -94,7 +103,6 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig): Promi
   }
 
   function apply(): void {
-    if (!ready) return;
     map.getSource('fence')?.setData(latest.center && latest.center.radius_m > 0 ? circle(latest.center, latest.center.radius_m) : EMPTY);
     const seen = new Set<string>();
     for (const pin of latest.pins) {

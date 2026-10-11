@@ -113,8 +113,8 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
     canvas.hidden = !controller; recenter.hidden = !controller;
     const stale = ' Pin pudar berarti posisi belum diperbarui lebih dari ' + Math.round(data.stale_after_seconds / 60) + ' menit.';
     note.textContent = controller
-      ? 'Peta dari OpenStreetMap. Geser dan zoom dengan bebas; ketuk pin untuk melihat detail.' + stale
-      : 'Peta jalan tidak dapat dimuat di perangkat ini, jadi ditampilkan denah jarak dari titik pusat.' + stale;
+      ? 'Geser dan zoom dengan bebas; ketuk pin untuk melihat detail.' + stale
+      : 'Peta jalan tidak dapat dimuat (koneksi atau server peta), jadi ditampilkan denah jarak dari titik pusat.' + stale;
   }
 
   async function load(): Promise<void> {

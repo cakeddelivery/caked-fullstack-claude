@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { renderMessage } from './templates.js';
+import { renderMessage, type TemplateCode } from './templates.js';
 import { appSettings, drivers, orderPortalLinks, users } from '../../db/schema.js';
 import { hasActivePush } from '../push/service.js';
 import { openValue, hashToken, sealValue } from '../../shared/security.js';
@@ -9,7 +9,7 @@ import { enqueueMessage } from './outbox.js';
 
 type Store = Database | Transaction;
 
-const idr = (value: number): string => 'Rp ' + value.toLocaleString('id-ID');
+export const idr = (value: number): string => 'Rp ' + value.toLocaleString('id-ID');
 export const PORTAL_TOKEN_PURPOSE = 'portal-token';
 
 async function businessName(store: Store): Promise<string> {
@@ -67,25 +67,25 @@ export async function queueInvoiceReady(store: Store, context: { tokenSecret: st
   });
 }
 
-const DRIVER_NOTICE_TITLE: Record<string, string> = { DEPOSIT_REVIEWED: 'Top-up', CLAIM_REVIEWED: 'Klaim Transfer', CHANGE_REVIEWED: 'Perubahan Data' };
+/** The push title and a short, fixed push body for each driver-notice template; the WhatsApp text is the editable template itself. */
+const DRIVER_NOTICE_TITLE: Record<string, string> = { DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', CHANGE_APPROVED: 'Perubahan Data', CHANGE_REJECTED: 'Perubahan Data' };
+const DRIVER_NOTICE_PUSH_BODY: Record<string, string> = {
+  DEPOSIT_APPROVED: 'Top-up Anda sudah diverifikasi.', DEPOSIT_REJECTED: 'Top-up Anda ditolak admin.',
+  CLAIM_PAID: 'Klaim transfer Anda sudah dibayarkan.', CLAIM_REJECTED: 'Klaim transfer Anda ditolak admin.',
+  CHANGE_APPROVED: 'Perubahan data Anda disetujui admin.', CHANGE_REJECTED: 'Perubahan data Anda ditolak admin.',
+};
 
-/** A short notice to a driver about something an admin decided. */
-export async function queueDriverNotice(store: Store, input: { driverId: string; kind: string; dedupeKey: string; text: string; entityType?: string; entityId?: string }): Promise<void> {
+/** A notice to a driver about something an admin decided (top-up, klaim TF, perubahan data). The WhatsApp text comes
+ * from the Owner-editable template named by `template`; `nama` and `usaha` are filled in here, the caller only supplies
+ * the decision-specific values (nomor, nominal, saldo, catatan). */
+export async function queueDriverNotice(store: Store, input: { driverId: string; template: TemplateCode; values?: Record<string, string>; dedupeKey: string; entityType?: string; entityId?: string }): Promise<void> {
   const [row] = await store.select({ id: users.id, phone: users.whatsappNumber, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, input.driverId));
   if (!row) return;
   const name = await businessName(store);
+  const body = await renderMessage(store, input.template, { nama: row.name, usaha: name, ...input.values });
   await notify(store, { type: 'USER', id: row.id, phone: row.phone }, {
-    kind: input.kind, dedupeKey: input.dedupeKey, whatsappBody: 'Halo ' + row.name + ', ' + input.text + '\n— ' + name,
-    pushTitle: DRIVER_NOTICE_TITLE[input.kind] ?? name, pushBody: input.text,
+    kind: input.template, dedupeKey: input.dedupeKey, whatsappBody: body,
+    pushTitle: DRIVER_NOTICE_TITLE[input.template] ?? name, pushBody: DRIVER_NOTICE_PUSH_BODY[input.template] ?? body,
     ...(input.entityType ? { entityType: input.entityType } : {}), ...(input.entityId ? { entityId: input.entityId } : {}), ttlHours: 24,
   });
 }
-
-export const messages = {
-  depositApproved: (number: string, amount: number, balance: number) => 'top-up ' + number + ' sebesar ' + idr(amount) + ' sudah diverifikasi. Saldo Anda sekarang ' + idr(balance) + '.',
-  depositRejected: (number: string, note: string | null) => 'top-up ' + number + ' ditolak' + (note ? ' (' + note + ')' : '') + '. Ajukan ulang dengan bukti transfer yang jelas.',
-  claimPaid: (number: string, amount: number) => 'klaim transfer ' + number + ' sebesar ' + idr(amount) + ' sudah dibayarkan ke rekening Anda. Cek bukti pembayaran di aplikasi.',
-  claimRejected: (number: string, note: string | null) => 'klaim transfer ' + number + ' ditolak' + (note ? ' (' + note + ')' : '') + '. Ordernya kembali bisa diklaim setelah diperbaiki.',
-  changeApproved: () => 'perubahan data Anda sudah disetujui admin dan berlaku sekarang.',
-  changeRejected: (note: string | null) => 'perubahan data Anda ditolak admin' + (note ? ' (' + note + ')' : '') + '. Ajukan ulang bila perlu.',
-};

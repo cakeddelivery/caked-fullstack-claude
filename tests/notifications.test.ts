@@ -182,7 +182,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     const deposit = (await call('POST', '/driver/deposits', driver.token, { amount: 50000, proof: tinyJpeg(2) }, idem())).json().data;
     expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE' })).statusCode).toBe(200);
     const row = await rowFor('deposit:' + deposit.id);
-    expect(row.kind).toBe('DEPOSIT_REVIEWED');
+    expect(row.kind).toBe('DEPOSIT_APPROVED');
     expect(row.body).toContain(deposit.deposit_number);
     expect(row.body).toContain('diverifikasi');
     expect(row.body).toMatch(/Saldo Anda sekarang Rp/);

@@ -12,7 +12,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
-import { messages, queueDriverNotice } from '../notifications/triggers.js';
+import { idr, queueDriverNotice } from '../notifications/triggers.js';
 import { LOW_BALANCE_BLOCK, postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
@@ -154,8 +154,10 @@ export function createFinanceService(db: Database, storage: FileStorage) {
           if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: deposit.amount, source: 'DRIVER_DEPOSIT', referenceId: deposit.id, businessDate: businessDate(), description: 'Top-up saldo ' + deposit.depositNumber, createdBy: actor.user.id });
         }
         const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId }).where(eq(driverDeposits.id, deposit.id)).returning();
-        await queueDriverNotice(tx, { driverId: deposit.driverId, kind: 'DEPOSIT_REVIEWED', dedupeKey: 'deposit:' + deposit.id, entityType: 'driver_deposit', entityId: deposit.id,
-          text: input.decision === 'APPROVE' ? messages.depositApproved(deposit.depositNumber, deposit.amount, (await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, deposit.driverId)))[0]?.balance ?? 0) : messages.depositRejected(deposit.depositNumber, input.note ?? null) });
+        await queueDriverNotice(tx, { driverId: deposit.driverId, template: input.decision === 'APPROVE' ? 'DEPOSIT_APPROVED' : 'DEPOSIT_REJECTED', dedupeKey: 'deposit:' + deposit.id, entityType: 'driver_deposit', entityId: deposit.id,
+          values: input.decision === 'APPROVE'
+            ? { nomor: deposit.depositNumber, nominal: idr(deposit.amount), saldo: idr((await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, deposit.driverId)))[0]?.balance ?? 0) }
+            : { nomor: deposit.depositNumber, catatan: input.note ? ' (' + input.note + ')' : '' } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'APPROVE' ? 'finance.deposit.approved' : 'finance.deposit.rejected', entityType: 'driver_deposit', entityId: deposit.id, before: { status: 'PENDING_REVIEW' }, after: { status: updated!.status, amount: deposit.amount } });
         return depositView(updated!);
       });

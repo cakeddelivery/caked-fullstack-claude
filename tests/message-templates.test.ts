@@ -34,11 +34,13 @@ describe.skipIf(!databaseUrl)('Message templates: Owner edits the automatic cust
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('lists the two templates with their default text for the Owner', async () => {
+  it('lists all automatic templates with their default text for the Owner', async () => {
     const res = await call('GET', '/admin/message-templates', owner.token);
     expect(res.statusCode).toBe(200);
     const data = res.json().data as { code: string; body: string }[];
-    expect(data.map((item) => item.code).sort()).toEqual(['CHAT_MESSAGE', 'INVOICE_READY']);
+    expect(data.map((item) => item.code).sort()).toEqual([
+      'CHANGE_APPROVED', 'CHANGE_REJECTED', 'CHAT_MESSAGE', 'CLAIM_PAID', 'CLAIM_REJECTED', 'DEPOSIT_APPROVED', 'DEPOSIT_REJECTED', 'INVOICE_READY',
+    ]);
   });
 
   it('saves an edited text with allowed placeholders and returns it', async () => {
