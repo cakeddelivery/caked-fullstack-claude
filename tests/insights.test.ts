@@ -124,4 +124,19 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     expect(listed[0]).toMatchObject({ whatsapp_number: whatsapp, completed_orders: 1, reward: { progress: { orders_in_cycle: 1, min_orders: 10 } } });
     expect((await call('GET', '/admin/customers', driver.token)).statusCode).toBe(403);
   });
+
+  it('finds a customer by WhatsApp number typed in local form (0812...), not just the stored +62 form', async () => {
+    const whatsapp = uniquePhone();
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const created = await call('POST', '/driver/orders', driver.token, {
+      service_code: 'ED_SEND', customer_name: 'Bu Lokal', customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+      destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
+    }, idem());
+    expect(created.statusCode).toBe(201);
+    const local = '0' + whatsapp.slice(3); // +62812... -> 0812...
+    const byLocal = (await call('GET', '/admin/customers?q=' + encodeURIComponent(local), ops.token)).json().data;
+    expect(byLocal.map((row: { whatsapp_number: string }) => row.whatsapp_number)).toContain(whatsapp);
+    const byFull = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp), ops.token)).json().data;
+    expect(byFull.map((row: { whatsapp_number: string }) => row.whatsapp_number)).toContain(whatsapp);
+  });
 });

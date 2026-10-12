@@ -12,7 +12,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
-import { hashToken, normalizeWhatsapp, sealValue } from '../../shared/security.js';
+import { hashToken, normalizeWhatsapp, phoneSearchDigits, sealValue } from '../../shared/security.js';
 import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -471,9 +471,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      * their most recent destination so picking one fills the whole customer section. */
     async searchCustomers(principal: Principal, query: string) {
       await requireOwnDriver(db, principal, 'orders.create.own');
-      const digits = query.replace(/\D/g, '');
-      if (digits.length < 4) return [];
-      const needle = digits.startsWith('0') ? '62' + digits.slice(1) : digits;
+      const needle = phoneSearchDigits(query, 4);
+      if (!needle) return [];
       const rows = await db.select({ id: customers.id, name: customers.name, whatsapp: customers.whatsappNumber }).from(customers)
         .where(and(isNull(customers.deletedAt), sql`${customers.whatsappNumber} like ${'%' + needle + '%'}`))
         // Numbers that start with what was typed come first, then the most recently created customers, so a short digit fragment still surfaces the likely match.
@@ -1039,14 +1038,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Admin reads --------------------------------------------------------------------------------
-    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
+    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; customer_id?: string | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const statusFilter = query.status === 'ACTIVE' ? notInArray(orders.status, [...TERMINAL]) : query.status ? eq(orders.status, query.status) : undefined;
       const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, driverName: users.displayName, driverCode: drivers.driverCode, serviceName: serviceTypes.name })
         .from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
-        .where(and(isNull(orders.deletedAt), statusFilter, query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined,
+        .where(and(isNull(orders.deletedAt), statusFilter, query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
           term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined,
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);

@@ -10,6 +10,17 @@ export const safeHash = (value: string) => createHash('sha256').update(value).di
 export function normalizeWhatsapp(value: string): string { const compact = value.trim().replace(/[\s()-]/g, ''); if (compact.startsWith('00')) return `+${compact.slice(2)}`; if (compact.startsWith('0')) return `+62${compact.slice(1)}`; return compact.startsWith('+') ? compact : `+${compact}`; }
 
 /**
+ * A typed search fragment reshaped into the digits a stored `+62...` number would contain — a nomor WhatsApp
+ * typed in local form (0812...) never matches the stored +62 form as a raw substring (Owner audit 12 Okt 2026).
+ * Returns null when there aren't enough digits to be worth searching on.
+ */
+export function phoneSearchDigits(raw: string, minLength = 3): string | null {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.length < minLength) return null;
+  return digits.startsWith('0') ? '62' + digits.slice(1) : digits;
+}
+
+/**
  * Reversible protection for values the server must be able to read back later (for example the customer portal token,
  * which is re-sent in the invoice message). AES-256-GCM with a key derived from the server secret: a database leak alone reveals nothing.
  */

@@ -278,6 +278,16 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect((await app.inject('/api/v1/admin/orders')).statusCode).toBe(401);
   });
 
+  it('filters admin orders to one customer, never pulling in another customer by name match', async () => {
+    const whatsappA = uniquePhone();
+    const whatsappB = uniquePhone();
+    const orderA = (await create(driver.token, { customer_whatsapp: whatsappA })).json().data;
+    await create(driver.token, { customer_whatsapp: whatsappB });
+    const [customerA] = await resources.db.select().from(customers).where(eq(customers.whatsappNumber, whatsappA));
+    const list = (await call('GET', '/admin/orders?customer_id=' + customerA!.id, ops.token)).json().data as { id: string }[];
+    expect(list.map((row) => row.id)).toEqual([orderA.id]);
+  });
+
   it('keeps a priced order unchanged when master data changes afterwards', async () => {
     const created = (await create(driver.token)).json().data;
     await resources.db.update(setupCharges).set({ amount: 99000 }).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.regionKey, regionKey('Lamongan Kota'))));
