@@ -85,6 +85,16 @@ describe.skipIf(!databaseUrl)('Admin Ops attendance and mandatory end-of-shift r
     expect(resolved.statusCode).toBe(200);
     expect(resolved.json().data.status).toBe('CLEAR');
     expect((await call('POST', '/admin/staff/shift-complaints/' + complaint.id + '/resolve', finance.token, { resolution: tinyJpeg(3) })).statusCode).toBe(409);
+
+    // STAFF_SHIFT_COMPLAINT was missing from the shared /files/:id dispatcher entirely (every role 404'd on both
+    // the evidence and resolution photos, Finance Admin/Owner included) until this was found in a security audit
+    // (audit, 12 Okt 2026). Evidence is stored against the shift report's own id, resolution against the
+    // complaint's id — both must resolve to the staff member whose shift it was.
+    expect((await call('GET', '/files/' + complaint.evidence_file_id, finance.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + complaint.evidence_file_id, ops.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + resolved.json().data.resolution_file_id, finance.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + resolved.json().data.resolution_file_id, ops.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + complaint.evidence_file_id, anotherOps.token)).statusCode).toBe(404);
   });
 
   it('lets the Admin Ops who filed a complaint resolve their own, but not another Ops’ complaint', async () => {

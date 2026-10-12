@@ -208,4 +208,14 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(saved.statusCode).toBe(200);
     expect(saved.json().data).toMatchObject({ name: 'Cak Ed Indonesia', npwp: '01.234.567.8-901.000' });
   });
+
+  // Every sibling report endpoint requires settlements.read.all; the GET route for this one didn't check any
+  // permission at all until this was found in a security audit — any authenticated session (a Driver, here) could
+  // read the company's legal name/address/NPWP (audit, 12 Okt 2026).
+  it('requires settlements.read.all to read the company profile, not just any authenticated session', async () => {
+    expect((await call('GET', '/admin/reports/company-profile', driver.token)).statusCode).toBe(403);
+    expect((await call('GET', '/admin/reports/company-profile', ops.token)).statusCode).toBe(403);
+    expect((await call('GET', '/admin/reports/company-profile', finance.token)).statusCode).toBe(200);
+    expect((await call('GET', '/admin/reports/company-profile', owner.token)).statusCode).toBe(200);
+  });
 });

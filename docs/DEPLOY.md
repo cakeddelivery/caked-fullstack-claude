@@ -89,7 +89,7 @@ Pesan yang dikirim otomatis: OTP login/verifikasi; invoice pelanggan saat order 
 - Bila cookie yang sudah dirotasi dipakai lagi (indikasi tersalin), seluruh sesi dicabut. Menonaktifkan akun atau mencabut perangkat langsung menghentikan pembaruan.
 - Aplikasi bisa dipasang ke layar utama (PWA): di Chrome Android buka situs → menu → *Pasang aplikasi*; di iPhone Safari → Bagikan → *Tambah ke Layar Utama*. Ikon saat ini placeholder (`npm run icons` / `scripts/make-icons.mjs`); ganti file di `public/icons/` dengan logo asli.
 - Service worker (`public/sw.js`) hanya menyimpan aset aplikasi agar terbuka di sinyal lemah; API, berkas privat, dan halaman invoice pelanggan tidak pernah disimpan.
-- Caddy/HTTPS wajib untuk PWA dan cookie `Secure`; `TRUST_PROXY=true` sudah diatur di compose.
+- Caddy/HTTPS wajib untuk PWA dan cookie `Secure`; `TRUST_PROXY=uniquelocal` sudah diatur di compose (hanya mempercayai hop dari jaringan privat Docker tempat Caddy berada — `app` sendiri tidak membuka port publik, jadi tak ada jalur langsung yang bisa memalsukan alamat IP untuk melewati rate limit).
 
 ## 5d. Impor master data massal (CSV)
 

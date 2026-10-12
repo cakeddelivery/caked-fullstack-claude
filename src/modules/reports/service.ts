@@ -240,7 +240,7 @@ export function createReportService(db: Database) {
       return { current, previous, delta, delta_percent: deltaPercent, status, series };
     },
 
-    async companyProfile() { return loadCompanyProfile(db); },
+    async companyProfile(principal: Principal) { await requireAccess(principal); return loadCompanyProfile(db); },
     async setCompanyProfile(principal: Principal, input: z.infer<typeof profileSchema>) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
       await saveCompanyProfile(db, input, actor.user.id);
@@ -310,8 +310,8 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
     return { data: await service.ringkasanBulanan(principal, query.months), meta: { request_id: request.id } };
   });
   app.get('/api/v1/admin/reports/company-profile', async (request) => {
-    await authenticate(request);
-    return { data: await service.companyProfile(), meta: { request_id: request.id } };
+    const principal = await authenticate(request);
+    return { data: await service.companyProfile(principal), meta: { request_id: request.id } };
   });
   app.put('/api/v1/admin/reports/company-profile', async (request) => {
     const principal = await authenticate(request);
