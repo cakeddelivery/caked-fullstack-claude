@@ -7,6 +7,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
+import { invalidatePricingCache } from '../pricing/context.js';
 import { regionKey } from './region.js';
 
 type Store = Database | Transaction;
@@ -77,7 +78,7 @@ export function createMasterService(db: Database) {
       return rows.map((row) => ({ ...serviceView(row), commission_percent: percentOf.get(row.id) ?? null }));
     },
     async updateService(principal: Principal, serviceId: string, input: { name?: string | undefined; description?: string | undefined; fare_ratio?: number | undefined; minimum_fare?: number | undefined; same_direction_surcharge?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [row] = await tx.select().from(serviceTypes).where(and(eq(serviceTypes.id, serviceId), isNull(serviceTypes.deletedAt))).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Layanan tidak ditemukan.');
@@ -89,6 +90,8 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.service.updated', entityType: 'service_type', entityId: serviceId, ...changed({ name: row.name, description: row.description, fareRatio: row.fareRatio, minimumFare: row.minimumFare, sameDirectionSurcharge: row.sameDirectionSurcharge, status: row.status }, next) });
         return serviceView(updated!);
       });
+      invalidatePricingCache();
+      return result;
     },
 
     // ---- Setup charges (ongkir per region) -------------------------------------------------------
@@ -104,7 +107,7 @@ export function createMasterService(db: Database) {
       return pageOf(rows.map(setupView), query.limit, (row) => ({ t: new Date(row.updated_at).toISOString(), id: row.id }));
     },
     async createSetupCharge(principal: Principal, input: { area_id: string; region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT'; amount: number }, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         await activeArea(tx, input.area_id);
         const key = regionKey(input.region_name);
@@ -116,9 +119,11 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.setup_charge.created', entityType: 'setup_charge', entityId: created!.id, after: { region: input.region_name, tariff_type: input.tariff_type, amount: input.amount } });
         return setupView(created!);
       });
+      invalidatePricingCache();
+      return result;
     },
     async updateSetupCharge(principal: Principal, chargeId: string, input: { region_name?: string | undefined; amount?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [row] = await tx.select().from(setupCharges).where(and(eq(setupCharges.id, chargeId), isNull(setupCharges.deletedAt))).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Tarif tidak ditemukan.');
@@ -133,6 +138,8 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.setup_charge.updated', entityType: 'setup_charge', entityId: chargeId, ...changed({ regionName: row.regionName, amount: row.amount, status: row.status }, next) });
         return setupView(updated!);
       });
+      invalidatePricingCache();
+      return result;
     },
 
     // ---- Additional charges ----------------------------------------------------------------------
@@ -141,7 +148,7 @@ export function createMasterService(db: Database) {
       return (await db.select().from(additionalCharges).orderBy(asc(additionalCharges.code))).map(chargeView);
     },
     async updateCharge(principal: Principal, code: string, input: { name?: string | undefined; ratio_percent?: number | undefined; minimum_amount?: number | undefined; fixed_amount?: number | undefined; threshold_amount?: number | undefined; threshold_minutes?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [row] = await tx.select().from(additionalCharges).where(eq(additionalCharges.code, code)).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Biaya tambahan tidak ditemukan.');
@@ -155,6 +162,8 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.additional_charge.updated', entityType: 'additional_charge', entityId: row.id, ...changed({ name: row.name, ratioPercent: row.ratioPercent, minimumAmount: row.minimumAmount, fixedAmount: row.fixedAmount, thresholdAmount: row.thresholdAmount, thresholdMinutes: row.thresholdMinutes, status: row.status }, next) });
         return chargeView(updated!);
       });
+      invalidatePricingCache();
+      return result;
     },
 
     // ---- Commission (versioned: a change supersedes, never overwrites) --------------------------
@@ -164,7 +173,7 @@ export function createMasterService(db: Database) {
       return rows.map((row) => ({ id: row.id, percent: Number(row.percent), status: row.status, effective_start: row.effectiveStart, effective_end: row.effectiveEnd }));
     },
     async setCommission(principal: Principal, serviceId: string, percent: number, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(and(eq(serviceTypes.id, serviceId), isNull(serviceTypes.deletedAt))).for('update');
         if (!service) throw new AppError(404, 'NOT_FOUND', 'Layanan tidak ditemukan.');
@@ -176,6 +185,8 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.commission.changed', entityType: 'commission_rule', entityId: created!.id, before: { percent: current ? Number(current.percent) : null }, after: { percent } });
         return { id: created!.id, percent, status: created!.status, unchanged: false };
       });
+      if (!result.unchanged) invalidatePricingCache();
+      return result;
     },
 
     // ---- Merchant admin fee (Owner-only, versioned like commission above — AGENTS.md §6.1) ------
@@ -238,7 +249,7 @@ export function createMasterService(db: Database) {
       return rows.map((row) => ({ id: row.id, service_code: row.serviceCode, unit: row.unit, min_qty: row.minQty, max_qty: row.maxQty, ratio_percent: Number(row.ratioPercent), status: row.status }));
     },
     async createQuantityTier(principal: Principal, input: { service_code: string; unit?: string | null | undefined; min_qty: number; max_qty: number | null; ratio_percent: number }, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(and(eq(serviceTypes.code, input.service_code), isNull(serviceTypes.deletedAt)));
         if (!service) throw new AppError(404, 'NOT_FOUND', 'Layanan tidak ditemukan.');
@@ -247,9 +258,11 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.created', entityType: 'service_quantity_tier', entityId: created!.id, after: input });
         return { id: created!.id, service_code: created!.serviceCode, unit: created!.unit, min_qty: created!.minQty, max_qty: created!.maxQty, ratio_percent: Number(created!.ratioPercent), status: created!.status };
       });
+      invalidatePricingCache();
+      return result;
     },
     async updateQuantityTier(principal: Principal, tierId: string, input: { unit?: string | null | undefined; min_qty?: number | undefined; max_qty?: number | null | undefined; ratio_percent?: number | undefined; status?: 'ACTIVE' | 'INACTIVE' | undefined }, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [row] = await tx.select().from(serviceQuantityTiers).where(and(eq(serviceQuantityTiers.id, tierId), isNull(serviceQuantityTiers.deletedAt))).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Tingkatan tidak ditemukan.');
@@ -259,6 +272,8 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.quantity_tier.updated', entityType: 'service_quantity_tier', entityId: tierId, ...changed({ unit: row.unit, minQty: row.minQty, maxQty: row.maxQty, ratioPercent: row.ratioPercent, status: row.status }, next) });
         return { id: updated!.id, service_code: updated!.serviceCode, unit: updated!.unit, min_qty: updated!.minQty, max_qty: updated!.maxQty, ratio_percent: Number(updated!.ratioPercent), status: updated!.status };
       });
+      invalidatePricingCache();
+      return result;
     },
 
     // ---- Ed Send item validation tiers (volumetric kg / real kg -> charge) ---------------------
@@ -300,7 +315,7 @@ export function createMasterService(db: Database) {
       };
     },
     async setOperatingHours(principal: Principal, areaId: string, input: { opens_at: string; closes_at: string; night_starts_at: string; night_ends_at: string }, requestId: string) {
-      return db.transaction(async (tx) => {
+      const result = await db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         await activeArea(tx, areaId);
         const [before] = await tx.select().from(operatingHours).where(eq(operatingHours.areaId, areaId));
@@ -309,6 +324,8 @@ export function createMasterService(db: Database) {
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.operating_hours.updated', entityType: 'area', entityId: areaId, before: before ? { opens_at: before.opensAt, closes_at: before.closesAt, night_starts_at: before.nightStartsAt, night_ends_at: before.nightEndsAt } : null, after: input });
         return input;
       });
+      invalidatePricingCache();
+      return result;
     },
     async setGeofence(principal: Principal, areaId: string, input: { name: string; latitude: number; longitude: number; radius_m: number; enforced: boolean }, requestId: string) {
       return db.transaction(async (tx) => {

@@ -290,13 +290,17 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
 
   it('keeps a priced order unchanged when master data changes afterwards', async () => {
     const created = (await create(driver.token)).json().data;
-    await resources.db.update(setupCharges).set({ amount: 99000 }).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.regionKey, regionKey('Lamongan Kota'))));
+    // Through the real PATCH endpoint, not a raw DB write — master data is cached (src/shared/cache.ts), and only
+    // that endpoint invalidates it, same as production (a direct DB write bypassing the app is not a path anyone
+    // has, per AGENTS.md §10.1: "Business writes are owned by the API and application service layer").
+    const [charge] = await resources.db.select({ id: setupCharges.id }).from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.regionKey, regionKey('Lamongan Kota'))));
+    await call('PATCH', '/admin/setup-charges/' + charge!.id, owner.token, { amount: 99000 });
     const detail = (await call('GET', '/driver/orders/' + created.id, driver.token)).json().data;
     expect(detail.delivery_fee).toBe(10000);
     expect(detail.total_amount).toBe(14000);
     expect(detail.pricing.rates.destination).toMatchObject({ region: 'Lamongan Kota', amount: 10000 });
     expect((await call('POST', '/driver/orders/quote', driver.token, { service_code: 'ED_SEND', tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan Kota' })).json().data.delivery_fee).toBe(99000);
-    await resources.db.update(setupCharges).set({ amount: 10000 }).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.regionKey, regionKey('Lamongan Kota'))));
+    await call('PATCH', '/admin/setup-charges/' + charge!.id, owner.token, { amount: 10000 });
   });
 
   it('rotates the customer portal link', async () => {

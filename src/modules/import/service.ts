@@ -7,6 +7,7 @@ import { createCatalogService } from '../catalog/service.js';
 import { createFinanceService } from '../finance/service.js';
 import { createInsightService } from '../insights/service.js';
 import { createMasterService } from '../master/service.js';
+import { invalidatePricingCache } from '../pricing/context.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { headerKey, parseCsv, parseStatus, type CsvTable } from './csv.js';
 import { SHEETS, sheetByKey, RowError, type Batch, type Env, type Outcome, type Row, type RowStatus, type SheetDef } from './sheets.js';
@@ -113,7 +114,7 @@ export function createImportService(db: Database, storage: FileStorage) {
       const def = definitionOf(sheetKey);
       if (def.unsupported) throw new AppError(422, 'IMPORT_NOT_SUPPORTED', def.unsupported);
       const table = parseCsv(csv);
-      return db.transaction(async (tx) => {
+      const report = await db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, def.permission, def.elevated);
         const { rows, ignored } = bind(def, table);
         const planned = await planSheet(def, rows, envFor(tx as unknown as Database, principal, requestId));
@@ -143,10 +144,16 @@ export function createImportService(db: Database, storage: FileStorage) {
             throw new AppError(409, 'IMPORT_CONFLICT', 'Data berubah saat impor berjalan atau ada data ganda. Tidak ada data yang disimpan; coba unggah ulang.');
           }
         }
-        const report = reportOf(def, planned, ignored, true);
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'import.applied', entityType: 'bulk_import', entityId: null, after: { sheet: def.key, total_rows: report.total_rows, ...report.summary } });
-        return report;
+        const result = reportOf(def, planned, ignored, true);
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'import.applied', entityType: 'bulk_import', entityId: null, after: { sheet: def.key, total_rows: result.total_rows, ...result.summary } });
+        return result;
       });
+      // The 'rates' batch writes setup_charges directly (raw insert/update, not via master.createSetupCharge /
+      // updateSetupCharge) for bulk performance, so it is the one sheet whose writes aren't already covered by
+      // those functions' own invalidatePricingCache() calls. Every other sheet here writes through env.master /
+      // env.insights, which self-invalidate.
+      if (def.key === 'rates') invalidatePricingCache();
+      return report;
     },
   };
 }
