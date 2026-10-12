@@ -189,6 +189,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         const pct = t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0;
         const canvas = h('div', { class: 'ce-livemap-canvas ce-dash-map', role: 'region', 'aria-label': 'Peta posisi driver ON BID dan BREAK' });
         const fallback = h('div', { class: 'ce-dash-plot', hidden: true });
+        const mapNote = h('small', { class: 'ce-muted', hidden: true });
         const stamp = h('small', { class: 'ce-muted', role: 'status' }, 'Diperbarui ' + clock(live.generated_at));
         const progress = h('span', { class: 'ce-progress-bar' }, h('span', { class: 'ce-progress-fill', 'data-pct': String(pct) }));
         (progress.firstElementChild as HTMLElement).style.width = pct + '%';
@@ -203,13 +204,18 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
             h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-mint' }, icon('check', { size: 18 })), h('span', null, h('small', null, 'Selesai'), h('strong', null, String(t.completed)))),
             h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-purple' }, icon('route', { size: 18 })), h('span', null, h('small', null, 'Berjalan'), h('strong', null, String(t.active)))),
             h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-red' }, icon('x', { size: 18 })), h('span', null, h('small', null, 'Dibatalkan'), h('strong', null, String(t.cancelled))))),
-          canvas, fallback,
+          canvas, fallback, mapNote,
           h('div', { class: 'ce-badges' }, badge('Angka = urutan antrean STAY', 'success', 'stay'), badge('P = ON PROGRESS', 'info', 'progress'), badge('B = BREAK', 'warning', 'coffee'), stamp)));
         parts.push(h('div', { class: 'ce-dash-live' }, liveCard, alertCard));
         // The map library loads after the page is on screen; the denah fallback covers devices that cannot run it.
         void (async () => {
-          controller = live.map ? await createLiveMap(canvas, live.map, live.center) : null;
+          const result = live.map ? await createLiveMap(canvas, live.map, live.center) : { map: null, reason: 'Admin belum mengatur server peta.' };
+          controller = result.map;
           canvas.hidden = !controller; fallback.hidden = Boolean(controller);
+          // Shown on-screen (not just console.error) so a failure on a device nobody can attach devtools to
+          // (Owner's phone, 12 Okt 2026) can still be read and reported back.
+          mapNote.hidden = Boolean(controller);
+          mapNote.textContent = controller ? '' : 'Peta jalan tidak dapat dimuat. Detail: ' + result.reason;
           paint(live);
           timer = window.setInterval(() => {
             if (!alive()) { stop(); return; }
