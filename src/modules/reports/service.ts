@@ -157,7 +157,7 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { sinceDate, today } = windowOf(days);
       const flow = await cashFlowOf(db, sinceDate, today);
-      const net = flow.cash_in.driver_topup - flow.cash_out.operating_expense;
+      const net = flow.cash_in.driver_topup - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
       return {
         days,
         operating: { cash_in: flow.cash_in, cash_out: flow.cash_out, net },

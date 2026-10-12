@@ -41,17 +41,17 @@ export async function netIncomeOf(db: Database, since: string, until: string): P
 export const INCEPTION_DATE = '2020-01-01';
 
 /**
- * The company's real cash lives only in the one SALDO account (driver top-ups in, operating expenses out) —
- * Klaim TF never touches it, it only passes through separate PASS_THROUGH accounts. See src/modules/finance/accounts.ts.
+ * The company's real cash lives only in the one SALDO account (driver top-ups in; operating expenses and resigned-driver
+ * refunds out) — Klaim TF never touches it, it only passes through separate PASS_THROUGH accounts. See src/modules/finance/accounts.ts.
  */
-export async function cashFlowOf(db: Database, since: string, until: string): Promise<{ cash_in: { driver_topup: number }; cash_out: { operating_expense: number } }> {
+export async function cashFlowOf(db: Database, since: string, until: string): Promise<{ cash_in: { driver_topup: number }; cash_out: { operating_expense: number; driver_refund: number } }> {
   const saldo = await findActiveSaldoAccount(db);
-  if (!saldo) return { cash_in: { driver_topup: 0 }, cash_out: { operating_expense: 0 } };
+  if (!saldo) return { cash_in: { driver_topup: 0 }, cash_out: { operating_expense: 0, driver_refund: 0 } };
   const rows = await db.select({ direction: accountTransactions.direction, source: accountTransactions.source, total: sql<string>`coalesce(sum(${accountTransactions.amount}), 0)::bigint` })
     .from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)))
     .groupBy(accountTransactions.direction, accountTransactions.source);
   const sum = (direction: 'IN' | 'OUT', source: string) => rows.filter((r) => r.direction === direction && r.source === source).reduce((s, r) => s + Number(r.total), 0);
-  return { cash_in: { driver_topup: sum('IN', 'DRIVER_DEPOSIT') }, cash_out: { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL') } };
+  return { cash_in: { driver_topup: sum('IN', 'DRIVER_DEPOSIT') }, cash_out: { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL'), driver_refund: sum('OUT', 'DRIVER_REFUND') } };
 }
 
 const movementExpr = sql<string>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::bigint`;

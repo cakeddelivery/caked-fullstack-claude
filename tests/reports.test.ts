@@ -163,7 +163,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     const data = response.json().data;
     expect(data.operating.cash_in.driver_topup).toBeGreaterThanOrEqual(75000);
     expect(data.operating.cash_out).not.toHaveProperty('driver_claim_payout');
-    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense);
+    expect(data.net_cash_flow).toBe(data.operating.cash_in.driver_topup - data.operating.cash_out.operating_expense - data.operating.cash_out.driver_refund);
   });
 
   it('computes neraca as-of-today from the real Saldo account balance, with pass-through accounts shown separately', async () => {

@@ -6,6 +6,7 @@ import { h, mount } from '../ui/dom.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
+import { refundRow, refundSection, type RefundRequest } from './driver-refund.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
 
@@ -21,7 +22,7 @@ type Entry = { id: string; type: string; amount: number; balance_after: number; 
 type Deposit = { id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
 
 export const ENTRY_LABEL: Record<string, string> = {
-  ORDER_COMMISSION: 'Komisi order', DAILY_DUES: 'Iuran operasional', DAILY_PENALTY: 'Denda target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward harian', WEEKLY_ABSENCE_PENALTY: 'Denda Bolos', DEPOSIT: 'Top-up saldo', ADJUSTMENT: 'Penyesuaian',
+  ORDER_COMMISSION: 'Komisi order', DAILY_DUES: 'Iuran operasional', DAILY_PENALTY: 'Denda target', DAILY_BPJSTK: 'BPJS Ketenagakerjaan', DAILY_REWARD: 'Reward harian', WEEKLY_ABSENCE_PENALTY: 'Denda Bolos', DEPOSIT: 'Top-up saldo', ADJUSTMENT: 'Penyesuaian', BALANCE_REFUND: 'Refund saldo (resign)',
 };
 export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
@@ -75,7 +76,7 @@ function openTopUp(onDone: () => void): void {
 }
 
 export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
-  let tab: 'ledger' | 'deposits' | 'claims' = 'ledger';
+  let tab: 'ledger' | 'deposits' | 'claims' | 'refunds' = 'ledger';
   let cursor: string | null = null;
   const summary = h('div', { class: 'ce-stack' }, skeleton(4));
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Riwayat saldo' });
@@ -83,7 +84,8 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadList(true)); } });
   more.hidden = true;
 
-  const drawTabs = () => mount(tabs, (['ledger', 'deposits', 'claims'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; drawTabs(); void loadList(false); } }, value === 'ledger' ? 'Mutasi' : value === 'deposits' ? 'Top-up' : 'Klaim TF')));
+  const TAB_LABEL = { ledger: 'Mutasi', deposits: 'Top-up', claims: 'Klaim TF', refunds: 'Resign' } as const;
+  const drawTabs = () => mount(tabs, (['ledger', 'deposits', 'claims', 'refunds'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; drawTabs(); void loadList(false); } }, TAB_LABEL[value])));
 
   async function loadList(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
@@ -101,6 +103,12 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         if (!append) mount(list);
         if (!result.data.length && !append) list.append(emptyState('file', 'Belum ada klaim', 'Klaim untuk order transfer yang sudah selesai tampil di sini.'));
         for (const claim of result.data) list.append(claimRow(claim));
+        page = result.page;
+      } else if (tab === 'refunds') {
+        const result = await get<RefundRequest[]>('driver/refund-requests' + query);
+        if (!append) mount(list);
+        if (!result.data.length && !append) list.append(emptyState('wallet', 'Belum ada pengajuan', 'Pengajuan resign dan refund saldo tampil di sini.'));
+        for (const request of result.data) list.append(refundRow(request));
         page = result.page;
       } else {
         const result = await get<Deposit[]>('driver/deposits' + query);
@@ -135,6 +143,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
           button('Top-up saldo', { variant: 'primary', icon: 'upload', full: true, onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
         data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' top-up (' + rupiah(data.pending_deposits.amount) + ') menunggu verifikasi Admin Keuangan.')) : null,
         claimsSection(() => { if (tab === 'claims') void loadList(false); }),
+        refundSection({ balance: data.balance }, () => { void loadSummary(); if (tab === 'refunds') void loadList(false); }),
         data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Rp7.000 atau kurang. Anda tidak dapat ON BID sampai top-up terverifikasi.')) : null,
         card('Hari ini', [
           h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (ongkir + charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),

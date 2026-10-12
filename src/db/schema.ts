@@ -699,7 +699,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -857,6 +857,31 @@ export const transferClaims = pgTable('transfer_claims', {
   check('transfer_claims_amount_valid', sql`${t.totalAmount} > 0`),
 ]);
 
+/** Owner, 12 Okt 2026: a driver resigning can request their remaining saldo back; Admin Keuangan must verify with
+ * transfer proof before the balance is paid out and the account deactivated. `amount` is the balance snapshot shown
+ * to the driver at submission; `paidAmount` is what was actually paid out (the live balance at approval time). */
+export const driverRefundRequests = pgTable('driver_refund_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  requestNumber: text('request_number').notNull().unique(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  status: text('status').notNull().default('SUBMITTED'),
+  amount: integer('amount').notNull(),
+  reason: text('reason'),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  cancelledAt: time('cancelled_at'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  payProofAssetId: uuid('pay_proof_asset_id').references(() => fileAssets.id),
+  paidAmount: integer('paid_amount'),
+}, (t) => [
+  index('driver_refund_requests_driver_index').on(t.driverId, t.submittedAt),
+  index('driver_refund_requests_status_index').on(t.status, t.submittedAt),
+  uniqueIndex('driver_refund_requests_one_pending').on(t.driverId).where(sql`${t.status} = 'SUBMITTED'`),
+  check('driver_refund_requests_status_valid', sql`${t.status} in ('SUBMITTED', 'CANCELLED', 'APPROVED', 'REJECTED')`),
+  check('driver_refund_requests_amount_valid', sql`${t.amount} > 0`),
+]);
+
 // ---- Module M11: company bank accounts (real cash ledger, separate from driver wallets) -----------------
 
 /**
@@ -893,7 +918,7 @@ export const accountTransactions = pgTable('account_transactions', {
   index('account_transactions_account_index').on(t.accountId, t.businessDate),
   check('account_transactions_direction_valid', sql`${t.direction} in ('IN', 'OUT')`),
   check('account_transactions_amount_valid', sql`${t.amount} > 0`),
-  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'MANUAL')`),
+  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'DRIVER_REFUND', 'MANUAL')`),
 ]);
 
 // ---- Module M9: catalog (outlets, products), rating configuration, application settings ---------------
