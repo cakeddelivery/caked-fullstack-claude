@@ -71,5 +71,6 @@
   --control-height: 44px;
   --icon-size: 20px;
   --motion-fast: 160ms;
+  --motion-page: 220ms;
   --layer-sticky: 10;
 }

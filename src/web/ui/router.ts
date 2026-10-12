@@ -63,6 +63,9 @@ export function createRouter(container: HTMLElement, routes: Record<string, Hand
       entry.names.forEach((name, index) => { route.params[name] = decodeURIComponent(match[index + 1] ?? ''); });
       current = route.path;
       const host = document.createElement('div');
+      // Every route change gets the same soft fade-in (ce-route-enter, ui.css) — one shared transition instead of
+      // each view inventing its own, and it respects prefers-reduced-motion for free (global rule in ui.css).
+      host.className = 'ce-route-enter';
       container.replaceChildren(host);
       await entry.handler(route, host);
       return;

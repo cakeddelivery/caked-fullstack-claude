@@ -22,6 +22,13 @@ type Banner = { id: string; image_url: string; merchant: Merchant };
 const root = document.getElementById('app');
 if (!root) throw new Error('App container missing');
 
+/** Every full-page view mounts through here instead of `mount(root!, ...)` directly, so every page change (and
+ * everything a form submit leads to) gets the same soft fade-in — one shared animation, not one invented per page. */
+function mountPage(node: HTMLElement): void {
+  node.classList.add('ce-route-enter');
+  mount(root!, node);
+}
+
 // The cart is deliberately client-side only and never persisted (AGENTS.md AC-CUS-004: a cart is always an
 // estimate; the real order only exists once checkout submits everything through the service layer in one call).
 let currentMerchant: Merchant | null = null;
@@ -131,7 +138,7 @@ function topRatedSection(): HTMLElement {
 
 async function showBeranda(): Promise<void> {
   resetCart();
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' },
+  mountPage(h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' },
     h('h1', { class: 'ce-page-title' }, 'Mau pesan apa hari ini?'),
     serviceGrid(),
     bannerStrip(),
@@ -182,7 +189,7 @@ async function showBrowse(initialType: 'FOOD' | 'SHOP' = 'FOOD'): Promise<void> 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
   }
 
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, header('Marketplace Cak Ed', () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
+  mountPage(h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, header('Marketplace Cak Ed', () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
 if (window.location.hash.startsWith('#/daftar')) window.location.replace(window.location.hash.startsWith('#/daftar-merchant') ? '/daftar/merchant' : '/daftar/driver');
 else void showBeranda(); }), search.root, tabs, shortcuts, list, marketplaceBottomNav('kategori')));
   drawTabs();
@@ -195,7 +202,7 @@ else void showBeranda(); }), search.root, tabs, shortcuts, list, marketplaceBott
 async function showMerchant(merchant: Merchant): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   const bar = h('div');
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' }, header(merchant.name, () => { void showBrowse(merchant.merchant_type); }), body, bar));
+  mountPage(h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' }, header(merchant.name, () => { void showBrowse(merchant.merchant_type); }), body, bar));
   try {
     const { data } = await get<{ merchant: Merchant; branches: Branch[] }>('marketplace/merchants/' + merchant.id + '/branches', { anonymous: true });
     if (!data.branches.length) { mount(body, emptyState('pin', 'Belum siap menerima order', 'Merchant ini belum memiliki cabang yang siap menerima order Marketplace.')); return; }
@@ -413,7 +420,7 @@ async function showCart(): Promise<void> {
   const footer = h('div', { class: 'ce-sticky-action' }, h('div', { class: 'ce-sticky-action-row' },
     h('div', { class: 'ce-stack' }, h('small', null, 'Subtotal produk'), h('strong', { class: 'ce-money' }, rupiah(cartSubtotal()))),
     button('Checkout', { variant: 'primary', icon: 'check', onClick: () => { void showCheckout(); } })));
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' },
+  mountPage(h('div', { class: 'ce-stack ce-marketplace ce-has-sticky' },
     header('Keranjang', () => { void showMerchant(merchant); }),
     !cart.size ? emptyState('package', 'Keranjang kosong', 'Tambahkan produk terlebih dahulu.') : list, footer));
 }
@@ -500,7 +507,7 @@ async function showCheckout(): Promise<void> {
     }, (error) => { toast(error.message, 'error'); });
   });
 
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+  mountPage(h('div', { class: 'ce-stack ce-marketplace' },
     header('Checkout', () => { void showCart(); }),
     card(merchant.name, h('p', { class: 'ce-muted' }, branch.address)),
     form));
@@ -587,7 +594,7 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
     }, (error) => { toast(error.message, 'error'); });
   });
 
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+  mountPage(h('div', { class: 'ce-stack ce-marketplace' },
     header(service.label, () => { void showBeranda(); }),
     h('p', { class: 'ce-muted' }, service.intro),
     form));
@@ -597,7 +604,7 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
 // ---- Success -----------------------------------------------------------------------------
 
 function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }, scheduledPickupAt: string | null = null): void {
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
+  mountPage(h('div', { class: 'ce-stack ce-marketplace' },
     header('Pesanan Diterima'),
     card('Pesanan ' + order.order_code, keyValues([
       ['Total', rupiah(order.total_amount)], ['Ongkos kirim', rupiah(order.delivery_fee)],
@@ -631,7 +638,7 @@ function marketplaceBottomNav(active: NavTab): HTMLElement {
 
 async function showPesanan(): Promise<void> {
   const list = h('div', { class: 'ce-list' }, skeleton(3));
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, h('h1', { class: 'ce-page-title' }, 'Pesanan Saya'), list, marketplaceBottomNav('pesanan')));
+  mountPage(h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, h('h1', { class: 'ce-page-title' }, 'Pesanan Saya'), list, marketplaceBottomNav('pesanan')));
   await restoreSession();
   if (!credentials.token) {
     mount(list,
@@ -699,7 +706,7 @@ function drawProfile(body: HTMLElement, me: { display_name: string }): void {
 
 async function showProfil(pendingTicket?: string): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
-  mount(root!, h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, h('h1', { class: 'ce-page-title' }, 'Profil'), body, marketplaceBottomNav('profil')));
+  mountPage(h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, h('h1', { class: 'ce-page-title' }, 'Profil'), body, marketplaceBottomNav('profil')));
   if (pendingTicket) { drawCompleteSignup(body, pendingTicket); return; }
   await restoreSession();
   if (!credentials.token) { drawLoggedOut(body); return; }

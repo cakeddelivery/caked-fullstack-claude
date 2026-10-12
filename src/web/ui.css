@@ -21,8 +21,14 @@
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
 
+/* Every page/menu change — Admin/Driver/Merchant's router.ts and Marketplace's mountPage() both apply this to the
+   freshly mounted page root, so every portal's navigation (and whatever a form submit leads to) gets the same
+   soft entrance instead of the old instant, jarring swap. prefers-reduced-motion above collapses it to ~0ms. */
+.ce-route-enter { animation: ce-route-fade-in var(--motion-page) ease-out; }
+@keyframes ce-route-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+
 /* Buttons */
-.ce-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-4); color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; text-decoration: none; transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast); }
+.ce-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-4); color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; text-decoration: none; transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast), color var(--motion-fast); }
 /* An author rule of equal specificity to the UA [hidden] rule always wins, so .ce-btn's own display would otherwise show a button whose .hidden was set true anywhere in the app (pagination "Muat berikutnya", conditional actions, etc.). */
 .ce-btn[hidden] { display: none; }
 .ce-btn:hover { border-color: var(--brand-primary); background: var(--brand-primary-soft); }
@@ -37,7 +43,8 @@
 .ce-btn-lg { min-height: 52px; font-size: var(--text-body); }
 .ce-btn-sm { min-height: 36px; padding: 0 var(--space-3); font-size: var(--text-small); }
 .ce-btn.is-busy { position: relative; color: transparent; }
-.ce-btn.is-busy > * { visibility: hidden; }
+.ce-btn > * { transition: opacity var(--motion-fast); }
+.ce-btn.is-busy > * { opacity: 0; }
 .ce-btn.is-busy::after { position: absolute; width: 18px; height: 18px; content: ''; border: 2px solid var(--brand-primary); border-top-color: transparent; border-radius: 50%; animation: ce-spin .7s linear infinite; }
 .ce-btn-primary.is-busy::after { border-color: var(--brand-on-primary); border-top-color: transparent; }
 @keyframes ce-spin { to { transform: rotate(360deg); } }
