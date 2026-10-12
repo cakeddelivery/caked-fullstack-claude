@@ -45,6 +45,10 @@ import { registerDriverChangeRoutes } from './modules/drivers/changes.js';
 import { registerDriverRoutes } from './modules/drivers/routes.js';
 import { registerClaimRoutes } from './modules/finance/claims.js';
 import { registerFinanceRoutes } from './modules/finance/routes.js';
+import { registerRefundRoutes } from './modules/finance/refunds.js';
+import { registerReconciliationRoutes } from './modules/finance/reconciliation.js';
+import { registerAttendanceRoutes } from './modules/hr/attendance.js';
+import { registerPayrollRoutes } from './modules/hr/payroll.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
@@ -263,6 +267,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerExpenseRoutes(app, resources.db, authenticate);
   registerPlacesRoutes(app, config);
   registerAccountRoutes(app, resources.db, authenticate);
+  registerReconciliationRoutes(app, resources.db, authenticate);
+  registerAttendanceRoutes(app, resources.db, storage, authenticate);
+  registerPayrollRoutes(app, resources.db, storage, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);
   registerNotificationRoutes(app, resources.db, authenticate);
   registerTemplateRoutes(app, resources.db, authenticate);
@@ -288,6 +295,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerItemAssessRoutes(app, resources.db, itemAssessor, authenticate);
   registerFinanceRoutes(app, resources.db, storage, authenticate);
   registerClaimRoutes(app, resources.db, storage, authenticate);
+  registerRefundRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
   registerPortalRoutes(app, resources.db, config, storage);
   registerChatRoutes(app, resources.db, config, authenticate);

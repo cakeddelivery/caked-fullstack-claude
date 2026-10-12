@@ -60,6 +60,14 @@ export function createReportService(db: Database) {
       const byPayment = await db.select({ method: orders.paymentMethod, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int` })
         .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.paymentMethod);
 
+      // Owner, 12 Okt 2026: Omset split by income category — Driver delivery orders vs. Marketplace (Merchant) orders.
+      const byCategoryRows = await db.select({
+        category: sql<'driver' | 'marketplace'>`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
+      }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
+        .groupBy(sql`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`);
+      const byCategory = { driver: byCategoryRows.find((row) => row.category === 'driver') ?? { completed: 0, omset: 0 }, marketplace: byCategoryRows.find((row) => row.category === 'marketplace') ?? { completed: 0, omset: 0 } };
+
       const trendRows = await db.select({
         day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`).orderBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`);
@@ -70,7 +78,7 @@ export function createReportService(db: Database) {
         trend.push({ date: key, completed: byDay.get(key)?.completed ?? 0, omset: byDay.get(key)?.omset ?? 0 });
       }
 
-      return { days, total: total ?? { completed: 0, omset: 0, commission: 0, revenue: 0 }, by_payment: byPayment.map((row) => ({ method: row.method, count: row.count, amount: row.amount })), trend };
+      return { days, total: total ?? { completed: 0, omset: 0, commission: 0, revenue: 0 }, by_category: byCategory, by_payment: byPayment.map((row) => ({ method: row.method, count: row.count, amount: row.amount })), trend };
     },
 
     async setoran(principal: Principal, days: number) {
@@ -78,7 +86,7 @@ export function createReportService(db: Database) {
       const { sinceDate, today } = windowOf(days);
       const perDriver = await db.select({
         driver_id: driverBalanceEntries.driverId, entry_type: driverBalanceEntries.entryType, total: sql<number>`coalesce(sum(${driverBalanceEntries.amount}), 0)::int`,
-      }).from(driverBalanceEntries).where(and(sql`${driverBalanceEntries.entryType} in ('DAILY_DUES','DAILY_PENALTY','DAILY_BPJSTK','DAILY_REWARD')`, gte(driverBalanceEntries.businessDate, sinceDate), lte(driverBalanceEntries.businessDate, today)))
+      }).from(driverBalanceEntries).where(and(sql`${driverBalanceEntries.entryType} in ('DAILY_DUES','DAILY_PENALTY','DAILY_BPJSTK','DAILY_REWARD','WEEKLY_ABSENCE_PENALTY')`, gte(driverBalanceEntries.businessDate, sinceDate), lte(driverBalanceEntries.businessDate, today)))
         .groupBy(driverBalanceEntries.driverId, driverBalanceEntries.entryType);
 
       const driverIds = [...new Set(perDriver.map((row) => row.driver_id))];
@@ -90,7 +98,7 @@ export function createReportService(db: Database) {
       for (const row of perDriver) {
         const current = byDriver.get(row.driver_id) ?? { dues: 0, penalty: 0, bpjstk: 0, reward: 0 };
         if (row.entry_type === 'DAILY_DUES') current.dues += -row.total;
-        else if (row.entry_type === 'DAILY_PENALTY') current.penalty += -row.total;
+        else if (row.entry_type === 'DAILY_PENALTY' || row.entry_type === 'WEEKLY_ABSENCE_PENALTY') current.penalty += -row.total;
         else if (row.entry_type === 'DAILY_BPJSTK') current.bpjstk += -row.total;
         else if (row.entry_type === 'DAILY_REWARD') current.reward += row.total;
         byDriver.set(row.driver_id, current);
@@ -157,7 +165,7 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { sinceDate, today } = windowOf(days);
       const flow = await cashFlowOf(db, sinceDate, today);
-      const net = flow.cash_in.driver_topup - flow.cash_out.operating_expense;
+      const net = flow.cash_in.driver_topup - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
       return {
         days,
         operating: { cash_in: flow.cash_in, cash_out: flow.cash_out, net },

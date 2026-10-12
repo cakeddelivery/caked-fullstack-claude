@@ -97,7 +97,7 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
 
   it('lists the sheets with what each account may use, and refuses drivers', async () => {
     const asOps = (await app.inject({ method: 'GET', url: '/api/v1/admin/import/sheets', headers: authHeader(ops.token) })).json().data as { key: string; allowed: boolean; columns: { name: string }[]; example: string[][] }[];
-    expect(asOps).toHaveLength(14);
+    expect(asOps).toHaveLength(15);
     expect(asOps.find((sheet) => sheet.key === 'produk')!.allowed).toBe(true);
     expect(asOps.find((sheet) => sheet.key === 'rates')!.allowed).toBe(false);
     expect(asOps.find((sheet) => sheet.key === 'rates')!.columns.map((column) => column.name)).toEqual(['Area', 'Region', 'Tipe', 'Ongkir']);

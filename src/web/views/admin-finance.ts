@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
@@ -22,6 +22,7 @@ type LedgerPage = { driver: { id: string; driver_code: string; full_name: string
 type Fee = { code: string; name: string; amount: number; min_orders: number | null; min_delivery_total: number | null; monthly_cap: number | null; status: 'ACTIVE' | 'INACTIVE' };
 type Level = { id: string; name: string; min_orders: number; min_delivery_total: number; reward_percent: number; status: 'ACTIVE' | 'INACTIVE' };
 type Run = { business_date: string; status: string; trigger: string; summary: { drivers_processed?: number; dues?: number; penalties?: number; bpjstk?: number; rewards?: number; drivers_off_bid?: number; forced_off_active_orders?: number }; finished_at: string | null };
+type WeeklyRun = { week_start: string; status: string; trigger: string; summary: { drivers_processed?: number; drivers_fined?: number; penalty_total?: number }; finished_at: string | null };
 type MerchantBalanceRow = { id: string; name: string; balance_amount: number };
 type MerchantSettlementEntry = { id: string; kind: 'AUTO' | 'MANUAL_ADJUSTMENT'; period_start: string | null; period_end: string | null; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number; balance_before: number; balance_after: number; note: string | null; created_at: string };
 const SETTLEMENT_KIND_LABEL = { AUTO: 'Tagihan mingguan otomatis', MANUAL_ADJUSTMENT: 'Koreksi manual' } as const;
@@ -191,6 +192,78 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
   mount(host, pageHead('Klaim transfer', 'Pembayaran pelanggan lewat transfer yang akan diteruskan ke driver.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
+  drawTabs();
+  void load(false);
+}
+
+// ---- Refund resign driver (Owner, 12 Okt 2026) -------------------------------------------------
+
+type RefundRow = { id: string; request_number: string; status: 'SUBMITTED' | 'CANCELLED' | 'APPROVED' | 'REJECTED'; amount: number; reason: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; pay_proof_file_id: string | null; paid_amount: number | null; driver_id: string; driver_code: string; full_name: string; bank_name: string | null; bank_account_number: string | null };
+const REFUND_STATUS: Record<RefundRow['status'], { label: string; tone: Tone }> = { SUBMITTED: { label: 'Menunggu diproses', tone: 'warning' }, CANCELLED: { label: 'Dibatalkan driver', tone: 'neutral' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
+
+/** Driver resigning asks for their saldo back; approving pays it out AND deactivates the account (Owner, 12 Okt 2026). */
+function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): void {
+  const status = REFUND_STATUS[row.status];
+  const proof = photoField('proof', 'Bukti transfer ke rekening driver', { required: true, hint: 'Foto atau tangkapan layar bukti transfer saldo ke rekening driver.' });
+  const note = field({ name: 'note', label: 'Catatan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.', capitalize: true });
+  const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
+    proof.setError(null); note.setError(null);
+    if (decision === 'APPROVE' && !proof.value()) { proof.setError('Unggah bukti transfer.'); return; }
+    if (decision === 'REJECT' && note.value().length < 3) { note.setError('Tulis alasan penolakan (minimal 3 karakter).'); note.input.focus(); return; }
+    void (async () => {
+      const ok = await confirmDialog(decision === 'APPROVE' ? 'Setujui refund dan nonaktifkan akun' : 'Tolak pengajuan',
+        decision === 'APPROVE' ? 'Saldo ' + row.full_name + ' dicairkan dan akunnya langsung nonaktif. Pastikan transfer sudah dilakukan.' : 'Driver tetap aktif dan bisa ON BID lagi seperti biasa.',
+        decision === 'APPROVE' ? 'Setujui' : 'Tolak', decision === 'REJECT');
+      if (!ok) return;
+      await withBusy(target, async () => {
+        await post('admin/finance/refund-requests/' + row.id + '/review', { decision, ...(decision === 'APPROVE' ? { proof: proof.value() } : {}), ...(note.value() ? { note: note.value() } : {}) }, { timeoutMs: 45_000 });
+        toast(decision === 'APPROVE' ? 'Refund disetujui, akun driver dinonaktifkan.' : 'Pengajuan ditolak.', 'success');
+        dialog.close();
+        onDecided();
+      });
+    })();
+  };
+  const dialog = openDialog({
+    title: row.request_number, variant: 'drawer',
+    body: h('div', { class: 'ce-stack' },
+      h('div', null, badge(status.label, status.tone)),
+      row.bank_account_number ? null : h('div', { class: 'ce-inline-notice', role: 'status' }, 'Rekening driver belum diisi. Minta driver melengkapinya lewat Ajukan perubahan data di profil.'),
+      card('Driver', keyValues([['Nama', row.driver_code + ' · ' + row.full_name], ['Bank', row.bank_name ?? '—'], ['Nomor rekening', row.bank_account_number ?? '—'], ['Saldo saat diajukan', rupiah(row.amount)], ['Alasan', row.reason ?? '—'], ['Diajukan', dateTime(row.submitted_at)]])),
+      row.pay_proof_file_id ? card('Bukti transfer ke driver', [authImage(row.pay_proof_file_id, 'Bukti transfer ' + row.request_number), row.paid_amount !== null ? h('p', null, 'Dibayarkan: ', h('strong', null, rupiah(row.paid_amount))) : null]) : null,
+      row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
+      row.status === 'SUBMITTED' && canVerify ? card('Verifikasi', h('div', { class: 'ce-form' }, proof.root, note.root, button('Setujui dan nonaktifkan akun', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+  });
+}
+
+function refundsTab(host: HTMLElement, canVerify: boolean): void {
+  let status: RefundRow['status'] = 'SUBMITTED';
+  let cursor: string | null = null;
+  let rows: RefundRow[] = [];
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter refund resign' });
+  const list = h('div', { class: 'ce-stack' });
+  const more = loadMore((append) => load(append));
+  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const, Object.fromEntries((['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => [value, REFUND_STATUS[value].label])) as Record<RefundRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs));
+
+  async function load(append: boolean): Promise<void> {
+    if (!append) { rows = []; mount(list, skeleton(3)); }
+    try {
+      const { data, page } = await get<RefundRow[]>('admin/finance/refund-requests?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      rows = append ? rows.concat(data) : data;
+      if (!rows.length) {
+        mount(list, emptyState('wallet', 'Tidak ada pengajuan', status === 'SUBMITTED' ? 'Semua pengajuan refund resign sudah diproses.' : 'Belum ada data pada status ini.'));
+      } else {
+        mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'No. pengajuan' }, { label: 'Diajukan' }, { label: 'Saldo', num: true }, { label: 'Aksi', action: true }],
+          rows.map((row) => [
+            h('strong', null, row.full_name), row.request_number, dateTime(row.submitted_at), rupiah(row.amount),
+            button(row.status === 'SUBMITTED' && canVerify ? 'Proses' : 'Lihat', { variant: row.status === 'SUBMITTED' && canVerify ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openRefund(row, canVerify, () => { void load(false); }) }),
+          ])));
+      }
+      const info: PageInfo | null = page;
+      cursor = info?.next_cursor ?? null;
+      more.hidden = !info?.has_more || !cursor;
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+  }
+  mount(host, pageHead('Refund resign driver', 'Driver yang resign mengajukan pencairan saldo. Menyetujui langsung menonaktifkan akunnya.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);
 }
@@ -407,13 +480,14 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
     try {
       const { data } = await get<{ fees: Fee[]; reward_levels: Level[] }>('admin/finance/rules');
       const fee = (code: string) => data.fees.find((row) => row.code === code)!;
-      const dues = fee('DAILY_DUES'); const penalty = fee('DAILY_PENALTY'); const bpjs = fee('BPJSTK_DAILY');
+      const dues = fee('DAILY_DUES'); const penalty = fee('DAILY_PENALTY'); const bpjs = fee('BPJSTK_DAILY'); const absence = fee('WEEKLY_ABSENCE_PENALTY');
       const duesAmount = numberField('dues_amount', 'Iuran operasional per hari (Rp)', dues.amount); const duesStatus = statusField('dues_status', dues.status);
       const penaltyAmount = numberField('penalty_amount', 'Nominal denda (Rp)', penalty.amount); const penaltyOrders = numberField('penalty_orders', 'Target minimal order', penalty.min_orders ?? 0);
       const penaltyTotal = numberField('penalty_total', 'Target minimal omset (Rp)', penalty.min_delivery_total ?? 0, 'Denda hanya jika order DAN omset sama-sama di bawah target.'); const penaltyStatus = statusField('penalty_status', penalty.status);
       const bpjsAmount = numberField('bpjs_amount', 'Iuran BPJS Ketenagakerjaan per hari (Rp)', bpjs.amount, 'Hanya untuk driver yang terdaftar BPJSTK.'); const bpjsStatus = statusField('bpjs_status', bpjs.status);
       const bpjsCap = numberField('bpjs_cap', 'Target BPJSTK per bulan (Rp)', bpjs.monthly_cap ?? 28400, 'Setelah total potongan bulan ini mencapai target, potongan harian berhenti otomatis sampai bulan berikutnya.');
-      const all = [duesAmount, duesStatus, penaltyAmount, penaltyOrders, penaltyTotal, penaltyStatus, bpjsAmount, bpjsCap, bpjsStatus];
+      const absenceAmount = numberField('absence_amount', 'Nominal Denda Bolos (Rp)', absence.amount, 'Driver dapat 1x OFF BID gratis per minggu (Senin-Sabtu bebas syarat; Minggu boleh asal Senin-Sabtu lain ON BID + minimal 1 order selesai). OFF BID lebih dari 1x dalam seminggu kena denda ini, flat per minggu. Dipotong otomatis Minggu 23:59 WIB.'); const absenceStatus = statusField('absence_status', absence.status);
+      const all = [duesAmount, duesStatus, penaltyAmount, penaltyOrders, penaltyTotal, penaltyStatus, bpjsAmount, bpjsCap, bpjsStatus, absenceAmount, absenceStatus];
       const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
       const save = button('Simpan aturan potongan', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         void withBusy(target, async () => {
@@ -422,6 +496,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
             DAILY_DUES: { amount: asNumber(duesAmount), status: duesStatus.value() },
             DAILY_PENALTY: { amount: asNumber(penaltyAmount), status: penaltyStatus.value(), min_orders: asNumber(penaltyOrders), min_delivery_total: asNumber(penaltyTotal) },
             BPJSTK_DAILY: { amount: asNumber(bpjsAmount), status: bpjsStatus.value(), monthly_cap: asNumber(bpjsCap) },
+            WEEKLY_ABSENCE_PENALTY: { amount: asNumber(absenceAmount), status: absenceStatus.value() },
           });
           toast('Aturan potongan disimpan.', 'success');
         }, (error) => { notice.hidden = false; notice.textContent = friendlyError(error); });
@@ -433,6 +508,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
           h('div', { class: 'ce-section-title' }, 'Iuran operasional'), h('div', { class: 'ce-form-row' }, duesAmount.root, duesStatus.root),
           h('div', { class: 'ce-section-title' }, 'Denda target harian'), h('div', { class: 'ce-form-row' }, penaltyAmount.root, penaltyStatus.root), h('div', { class: 'ce-form-row' }, penaltyOrders.root, penaltyTotal.root),
           h('div', { class: 'ce-section-title' }, 'BPJS Ketenagakerjaan'), h('div', { class: 'ce-form-row' }, bpjsAmount.root, bpjsCap.root), bpjsStatus.root,
+          h('div', { class: 'ce-section-title' }, 'Denda Bolos (absensi mingguan)'), h('div', { class: 'ce-form-row' }, absenceAmount.root, absenceStatus.root),
           notice, canManage ? save : null), { className: 'ce-settings' }),
         card('Level reward harian', data.reward_levels.length
           ? dataTable([{ label: 'Level', title: true }, { label: 'Syarat' }, { label: 'Reward', num: true }, { label: 'Status' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])],
@@ -483,7 +559,39 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
       }, (error) => toast(friendlyError(error), 'error'));
     })();
   } });
-  mount(host, pageHead('Tutup hari', 'Setiap pukul 23:59 WIB sistem memotong iuran, denda, dan BPJSTK, menambah reward, lalu mengubah driver ON BID menjadi OFF BID.', canRun ? run : null), list);
+
+  const weeklyList = h('div', { class: 'ce-stack' });
+  async function loadWeekly(): Promise<void> {
+    mount(weeklyList, skeleton(3));
+    try {
+      const { data } = await get<WeeklyRun[]>('admin/finance/weekly-attendance-close');
+      if (!data.length) { mount(weeklyList, emptyState('history', 'Belum ada penutupan mingguan', 'Berjalan otomatis setiap Minggu pukul 23:59 WIB.')); return; }
+      mount(weeklyList, dataTable([{ label: 'Minggu mulai', title: true }, { label: 'Pemicu' }, { label: 'Driver diproses', num: true }, { label: 'Driver kena denda', num: true }, { label: 'Total denda', num: true }, { label: 'Status' }],
+        data.map((run) => {
+          const s = run.summary;
+          return [
+            h('strong', null, run.week_start),
+            run.trigger === 'SCHEDULE' ? 'Otomatis' : 'Manual',
+            String(s.drivers_processed ?? 0), String(s.drivers_fined ?? 0), rupiah(s.penalty_total ?? 0),
+            run.status === 'COMPLETED' ? badge('Selesai', 'success') : run.status === 'FAILED' ? badge('Gagal', 'danger') : badge('Berjalan', 'info'),
+          ] as Child[];
+        })));
+    } catch (error) { mount(weeklyList, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void loadWeekly(); })); }
+  }
+  const runWeekly = button('Jalankan penutupan minggu lalu sekarang', { icon: 'refresh', onClick: (_event, target) => {
+    void (async () => {
+      if (!(await confirmDialog('Jalankan penutupan mingguan', 'Denda Bolos untuk minggu Senin-Minggu yang baru selesai diposting sekarang.', 'Jalankan'))) return;
+      await withBusy(target, async () => {
+        const { data } = await post<{ drivers_fined: number; already_done: boolean }>('admin/finance/weekly-attendance-close', {});
+        toast(data.already_done ? 'Penutupan minggu ini sudah pernah dijalankan.' : 'Penutupan selesai, ' + data.drivers_fined + ' driver kena Denda Bolos.', 'success');
+        await loadWeekly();
+      }, (error) => toast(friendlyError(error), 'error'));
+    })();
+  } });
+
+  mount(host, pageHead('Tutup hari', 'Setiap pukul 23:59 WIB sistem memotong iuran, denda, dan BPJSTK, menambah reward, lalu mengubah driver ON BID menjadi OFF BID.', canRun ? run : null), list,
+    pageHead('Denda Bolos mingguan', 'Setiap Minggu pukul 23:59 WIB: driver dapat 1x OFF BID gratis per minggu (Senin-Sabtu bebas syarat, Minggu boleh asal Senin-Sabtu lain ON BID + minimal 1 order selesai). OFF BID lebih dari 1x kena denda flat per minggu.', canRun ? runWeekly : null), weeklyList);
+  void loadWeekly();
   void load();
 }
 
@@ -491,10 +599,11 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
 
 export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?: string): void {
   const can = (permission: string) => app.identity.permissions.includes(permission);
-  const pending = { deposits: 0, claims: 0, low: 0 };
+  const pending = { deposits: 0, claims: 0, low: 0, refunds: 0 };
   const sections: HubSection[] = [
     { id: 'deposits', label: 'Top-up saldo', group: 'Verifikasi', icon: 'upload', badge: () => pending.deposits, render: (panel) => { depositsTab(panel, can('settlements.verify')); } },
     { id: 'claims', label: 'Klaim transfer', group: 'Verifikasi', icon: 'file', badge: () => pending.claims, render: (panel) => { claimsTab(panel, can('settlements.verify')); } },
+    { id: 'refunds', label: 'Refund resign driver', group: 'Verifikasi', icon: 'wallet', badge: () => pending.refunds, render: (panel) => { refundsTab(panel, can('settlements.verify')); } },
     { id: 'balances', label: 'Saldo Driver', group: 'Saldo', icon: 'bike', badge: () => pending.low, render: (panel) => { balancesTab(panel, can('settlements.adjust')); } },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', group: 'Saldo', icon: 'history', render: (panel) => { allEntriesTab(panel); } },
     { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); } },
@@ -505,13 +614,19 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
   ];
   let hub: { select: (id: string) => void } | null = null;
   const kpis = async (): Promise<HTMLElement | null> => {
-    const { data } = await get<{ today?: { omset: number; commission?: number; completed: number }; queues: Record<string, number> }>('admin/dashboard?days=1');
-    pending.deposits = data.queues.deposits ?? 0; pending.claims = data.queues.claims ?? 0; pending.low = data.queues.low_balances ?? 0;
+    const [{ data }, accounts] = await Promise.all([
+      get<{ today?: { omset: number; commission?: number; completed: number }; queues: Record<string, number> }>('admin/dashboard?days=1'),
+      get<{ type: 'SALDO' | 'PASS_THROUGH'; balance: number }[]>('admin/accounts').then((res) => res.data).catch(() => []),
+    ]);
+    pending.deposits = data.queues.deposits ?? 0; pending.claims = data.queues.claims ?? 0; pending.low = data.queues.low_balances ?? 0; pending.refunds = data.queues.refunds ?? 0;
+    const saldoKas = accounts.find((account) => account.type === 'SALDO')?.balance ?? null;
     return kpiGrid([
       kpiCard('orange', 'upload', 'Top-up menunggu', String(pending.deposits), pending.deposits > 0 ? 'Perlu diverifikasi' : 'Semua sudah diverifikasi', () => hub?.select('deposits')),
       kpiCard('purple', 'file', 'Klaim transfer menunggu', String(pending.claims), pending.claims > 0 ? 'Perlu dibayarkan ke driver' : 'Tidak ada klaim menunggu', () => hub?.select('claims')),
+      kpiCard('skin', 'wallet', 'Refund resign menunggu', String(pending.refunds), pending.refunds > 0 ? 'Perlu diverifikasi' : 'Tidak ada pengajuan menunggu', () => hub?.select('refunds')),
       kpiCard('mint', 'wallet', 'Driver saldo minim', String(pending.low), 'Saldo Rp7.000 atau kurang', () => hub?.select('balances')),
       kpiCard('skin', 'chart', 'Omset hari ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' order selesai' : 'Komisi ' + rupiah(data.today.commission), () => { window.location.hash = '/laporan'; }),
+      kpiCard('purple', 'wallet', 'Saldo kas rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime dari rekening Saldo · crosscheck di Rekening', () => hub?.select('accounts')),
     ]);
   };
   hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });

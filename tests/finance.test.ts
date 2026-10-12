@@ -48,6 +48,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     // Deterministic rules regardless of seeded defaults.
     const rules = await call('PUT', '/admin/finance/rules/fees', financeElevated.token, {
       DAILY_DUES: { amount: 5000, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 10000, status: 'ACTIVE', min_orders: 6, min_delivery_total: 60000 }, BPJSTK_DAILY: { amount: 1000, status: 'ACTIVE', monthly_cap: 28400 },
+      WEEKLY_ABSENCE_PENALTY: { amount: 6000, status: 'ACTIVE' },
     });
     expect(rules.statusCode).toBe(200);
     const level = await call('POST', '/admin/finance/rules/reward-levels', financeElevated.token, { name: 'Tes', min_orders: 2, min_delivery_total: 0, reward_percent: 10, status: 'ACTIVE' });
@@ -220,6 +221,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(ledger.entries[0]).toMatchObject({ type: 'ADJUSTMENT', amount: 5000, balance_after: 5000 });
     const unverified = await call('PUT', '/admin/finance/rules/fees', finance.token, {
       DAILY_DUES: { amount: 1, status: 'ACTIVE' }, DAILY_PENALTY: { amount: 1, status: 'ACTIVE', min_orders: 1, min_delivery_total: 1 }, BPJSTK_DAILY: { amount: 1, status: 'ACTIVE', monthly_cap: 0 },
+      WEEKLY_ABSENCE_PENALTY: { amount: 1, status: 'ACTIVE' },
     });
     expect(unverified.statusCode).toBe(403);
     expect((await call('GET', '/admin/finance/rules', ops.token)).statusCode).toBe(403);

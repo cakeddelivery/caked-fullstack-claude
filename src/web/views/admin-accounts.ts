@@ -1,11 +1,12 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, type Tone } from '../ui/components.js';
+import { badge, button, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
 type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; opening_balance: number; status: 'ACTIVE' | 'INACTIVE'; balance: number };
 type AccountTx = { id: string; direction: 'IN' | 'OUT'; amount: number; source: string; business_date: string; description: string | null; created_by: string | null; created_at: string };
+type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; note: string | null; created_by: string | null; created_at: string };
 
 const TYPE_LABEL: Record<string, string> = { SALDO: 'Saldo (kas perusahaan)', PASS_THROUGH: 'Klaim TF (pass-through)' };
 const SOURCE_LABEL: Record<string, string> = {
@@ -60,6 +61,51 @@ function openManualEntryDialog(account: Account, onSaved: () => void): void {
   });
 }
 
+/** Owner, 12 Okt 2026: crosscheck the computed ledger balance against the real bank balance. Admin types what the
+ * bank actually shows; the system compares it to the running ledger total and records the difference — it never
+ * changes the ledger itself. A real difference is still fixed the existing way, with "Koreksi manual". */
+function openReconcile(account: Account, onSaved: () => void): void {
+  const history = h('div', { class: 'ce-stack' }, skeleton(2));
+  const actualBalance = field({ name: 'actual_balance', label: 'Saldo riil di rekening bank (Rp)', type: 'number', required: true, min: 0, hint: 'Lihat langsung dari mutasi/aplikasi bank, lalu masukkan angkanya di sini.' });
+  const note = field({ name: 'note', label: 'Catatan (opsional)', multiline: true, maxlength: 300 });
+  const submit = button('Simpan crosscheck', { variant: 'primary', icon: 'check', type: 'submit' });
+  const form = h('form', { class: 'ce-form', novalidate: true,
+    onSubmit: (event: Event) => {
+      event.preventDefault();
+      void withBusy(submit, async () => {
+        const value = Number(actualBalance.value());
+        if (!Number.isInteger(value) || value < 0) { actualBalance.setError('Masukkan angka saldo yang valid.'); return; }
+        await post('admin/accounts/' + account.id + '/reconciliations', { actual_balance: value, note: note.value() || undefined });
+        toast('Crosscheck tersimpan.', 'success');
+        actualBalance.input.value = ''; note.input.value = '';
+        onSaved();
+        void loadHistory();
+      });
+    },
+  }, h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo ledger saat ini (realtime)'), h('strong', { class: 'ce-money' }, rupiah(account.balance))),
+  actualBalance.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
+
+  async function loadHistory(): Promise<void> {
+    mount(history, skeleton(2));
+    try {
+      const { data } = await get<Reconciliation[]>('admin/accounts/' + account.id + '/reconciliations?limit=20');
+      if (!data.length) { mount(history, emptyState('history', 'Belum ada crosscheck', 'Riwayat crosscheck saldo akan muncul di sini setelah disimpan.')); return; }
+      mount(history, dataTable([{ label: 'Tanggal' }, { label: 'Ledger', num: true }, { label: 'Riil', num: true }, { label: 'Selisih', num: true }, { label: 'Catatan', title: true }],
+        data.map((row) => [
+          row.business_date,
+          rupiah(row.ledger_balance),
+          rupiah(row.actual_balance),
+          h('strong', { class: row.difference === 0 ? '' : row.difference > 0 ? 'ce-money-in' : 'ce-money-out' }, (row.difference > 0 ? '+ ' : row.difference < 0 ? '- ' : '') + rupiah(Math.abs(row.difference))),
+          h('div', null, row.note ?? '—', row.created_by ? h('small', { class: 'ce-hint ce-block' }, row.created_by) : null),
+        ])));
+    } catch (error) { mount(history, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void loadHistory(); })); }
+  }
+
+  openDialog({ title: 'Crosscheck saldo — ' + account.name, variant: 'drawer', guard: false,
+    body: h('div', { class: 'ce-stack' }, form, h('h3', { class: 'ce-section-title' }, 'Riwayat crosscheck'), history) });
+  void loadHistory();
+}
+
 /** Mutasi of one account, opened from its row so the account table stays one row per account. */
 function openHistory(account: Account): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
@@ -99,6 +145,7 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
           account.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'),
           h('div', { class: 'ce-actions' },
             button('Riwayat', { size: 'sm', icon: 'history', onClick: () => openHistory(account) }),
+            account.type === 'SALDO' && canManage ? button('Crosscheck', { size: 'sm', icon: 'check', onClick: () => openReconcile(account, () => { void load(); }) }) : null,
             canManage ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }) : null,
             canManage ? button('Koreksi', { size: 'sm', icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) }) : null),
         ])));

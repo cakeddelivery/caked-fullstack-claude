@@ -699,7 +699,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'DEPOSIT', 'ADJUSTMENT'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -776,7 +776,7 @@ export const driverFeeRules = pgTable('driver_fee_rules', {
   updatedBy: uuid('updated_by').references(() => users.id),
   updatedAt: time('updated_at').notNull().defaultNow(),
 }, (t) => [
-  check('driver_fee_rules_code_valid', sql`${t.code} in ('DAILY_DUES', 'DAILY_PENALTY', 'BPJSTK_DAILY')`),
+  check('driver_fee_rules_code_valid', sql`${t.code} in ('DAILY_DUES', 'DAILY_PENALTY', 'BPJSTK_DAILY', 'WEEKLY_ABSENCE_PENALTY')`),
   check('driver_fee_rules_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('driver_fee_rules_amount_valid', sql`${t.amount} >= 0`),
 ]);
@@ -801,6 +801,19 @@ export const dailyCloseRuns = pgTable('daily_close_runs', {
   finishedAt: time('finished_at'),
   runBy: uuid('run_by').references(() => users.id),
 }, (t) => [check('daily_close_status_valid', sql`${t.status} in ('RUNNING', 'COMPLETED', 'FAILED')`)]);
+
+/** Weekly ON BID attendance close (Owner, 11 Okt 2026): runs every Sunday 23:59 WIB alongside the daily close.
+ * `weekStart` is the Monday of the week just evaluated, so one row covers one Senin-Sabtu window. */
+export const driverWeeklyCloseRuns = pgTable('driver_weekly_close_runs', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  weekStart: text('week_start').notNull().unique(),
+  status: text('status').notNull(),
+  trigger: text('trigger').notNull(),
+  summary: jsonb('summary').notNull().default({}),
+  startedAt: time('started_at').notNull().defaultNow(),
+  finishedAt: time('finished_at'),
+  runBy: uuid('run_by').references(() => users.id),
+}, (t) => [check('driver_weekly_close_status_valid', sql`${t.status} in ('RUNNING', 'COMPLETED', 'FAILED')`)]);
 
 // ---- Module M7: driver profile change requests (every self-service change needs admin verification) -----
 
@@ -844,6 +857,123 @@ export const transferClaims = pgTable('transfer_claims', {
   check('transfer_claims_amount_valid', sql`${t.totalAmount} > 0`),
 ]);
 
+/** Owner, 12 Okt 2026: a driver resigning can request their remaining saldo back; Admin Keuangan must verify with
+ * transfer proof before the balance is paid out and the account deactivated. `amount` is the balance snapshot shown
+ * to the driver at submission; `paidAmount` is what was actually paid out (the live balance at approval time). */
+export const driverRefundRequests = pgTable('driver_refund_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  requestNumber: text('request_number').notNull().unique(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  status: text('status').notNull().default('SUBMITTED'),
+  amount: integer('amount').notNull(),
+  reason: text('reason'),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+  cancelledAt: time('cancelled_at'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  payProofAssetId: uuid('pay_proof_asset_id').references(() => fileAssets.id),
+  paidAmount: integer('paid_amount'),
+}, (t) => [
+  index('driver_refund_requests_driver_index').on(t.driverId, t.submittedAt),
+  index('driver_refund_requests_status_index').on(t.status, t.submittedAt),
+  uniqueIndex('driver_refund_requests_one_pending').on(t.driverId).where(sql`${t.status} = 'SUBMITTED'`),
+  check('driver_refund_requests_status_valid', sql`${t.status} in ('SUBMITTED', 'CANCELLED', 'APPROVED', 'REJECTED')`),
+  check('driver_refund_requests_amount_valid', sql`${t.amount} > 0`),
+]);
+
+// ---- Module M10b: Admin Ops staff attendance and payroll (Owner, 12 Okt 2026) -----------------------------
+
+/** Daily wage per staff member (Admin Ops). Owner-only (sensitive compensation data), set/changed via the same
+ * elevated staff-account path as account creation. "Insentif" is deliberately NOT stored here — the Owner wants it
+ * entered manually each time a payroll slip is generated, since it varies period to period. */
+export const staffProfiles = pgTable('staff_profiles', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id).unique(),
+  dailyRate: integer('daily_rate').notNull().default(0),
+  ...timestamps(),
+}, (t) => [check('staff_profiles_daily_rate_valid', sql`${t.dailyRate} >= 0`)]);
+
+/** Simple clock-in/clock-out for Admin Ops — no photo/geofence (Owner, 12 Okt 2026: office staff, not field Driver). */
+export const staffAttendance = pgTable('staff_attendance', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  attendanceType: text('attendance_type').notNull(),
+  businessDate: text('business_date').notNull(),
+  occurredAt: time('occurred_at').notNull().defaultNow(),
+}, (t) => [
+  index('staff_attendance_user_date_index').on(t.userId, t.businessDate),
+  uniqueIndex('staff_attendance_once_per_type_day').on(t.userId, t.businessDate, t.attendanceType),
+  check('staff_attendance_type_valid', sql`${t.attendanceType} in ('CHECK_IN', 'CHECK_OUT')`),
+]);
+
+/** Mandatory end-of-shift report (Owner, 12 Okt 2026): checkout only succeeds once this is submitted alongside it. */
+export const staffShiftReports = pgTable('staff_shift_reports', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  businessDate: text('business_date').notNull(),
+  rejectedOrderCount: integer('rejected_order_count').notNull().default(0),
+  pendingOrderCount: integer('pending_order_count').notNull().default(0),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('staff_shift_reports_once_per_day').on(t.userId, t.businessDate),
+  index('staff_shift_reports_date_index').on(t.businessDate),
+  check('staff_shift_reports_counts_valid', sql`${t.rejectedOrderCount} >= 0 and ${t.pendingOrderCount} >= 0`),
+]);
+
+/** Zero or more complaint tickets attached to a shift report, so Owner can monitor what happened that shift
+ * (Owner, 12 Okt 2026). `status` can still be updated after the shift ends, since a complaint is often not resolved
+ * by checkout time. */
+export const staffShiftComplaints = pgTable('staff_shift_complaints', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  shiftReportId: uuid('shift_report_id').notNull().references(() => staffShiftReports.id),
+  reason: text('reason').notNull(),
+  customerId: uuid('customer_id').references(() => customers.id),
+  driverId: uuid('driver_id').references(() => drivers.id),
+  evidenceAssetId: uuid('evidence_asset_id').notNull().references(() => fileAssets.id),
+  resolutionAssetId: uuid('resolution_asset_id').references(() => fileAssets.id),
+  status: text('status').notNull().default('PROSES'),
+  resolvedBy: uuid('resolved_by').references(() => users.id),
+  resolvedAt: time('resolved_at'),
+  ...timestamps(),
+}, (t) => [
+  index('staff_shift_complaints_report_index').on(t.shiftReportId),
+  index('staff_shift_complaints_status_index').on(t.status),
+  check('staff_shift_complaints_status_valid', sql`${t.status} in ('PROSES', 'CLEAR')`),
+]);
+
+/** One slip per staff per calendar month (Owner, 12 Okt 2026): base = attendance days that month x dailyRate
+ * (snapshotted at generation time), plus a manually-entered Insentif. DRAFT can be regenerated freely (no cash
+ * moved yet); marking PAID posts an OPERATING_EXPENSE ("Gaji") the same way admin-entered expenses do, debiting the
+ * Saldo account; a wrong PAID slip is VOID-ed (never deleted — AGENTS.md §8.2), reversing that same posting. */
+export const payrollSlips = pgTable('payroll_slips', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  slipNumber: text('slip_number').notNull().unique(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  periodMonth: text('period_month').notNull(),
+  attendanceDays: integer('attendance_days').notNull(),
+  dailyRate: integer('daily_rate').notNull(),
+  baseAmount: integer('base_amount').notNull(),
+  incentiveAmount: integer('incentive_amount').notNull().default(0),
+  totalAmount: integer('total_amount').notNull(),
+  status: text('status').notNull().default('DRAFT'),
+  note: text('note'),
+  expenseId: uuid('expense_id').references(() => operatingExpenses.id),
+  payProofAssetId: uuid('pay_proof_asset_id').references(() => fileAssets.id),
+  paidAt: time('paid_at'),
+  paidBy: uuid('paid_by').references(() => users.id),
+  generatedBy: uuid('generated_by').references(() => users.id),
+  voidedAt: time('voided_at'),
+  voidedBy: uuid('voided_by').references(() => users.id),
+  voidReason: text('void_reason'),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('payroll_slips_user_period_active_unique').on(t.userId, t.periodMonth).where(sql`${t.status} != 'VOID'`),
+  index('payroll_slips_status_index').on(t.status, t.periodMonth),
+  check('payroll_slips_status_valid', sql`${t.status} in ('DRAFT', 'PAID', 'VOID')`),
+  check('payroll_slips_amounts_valid', sql`${t.attendanceDays} >= 0 and ${t.dailyRate} >= 0 and ${t.baseAmount} >= 0 and ${t.incentiveAmount} >= 0 and ${t.totalAmount} >= 0`),
+]);
+
 // ---- Module M11: company bank accounts (real cash ledger, separate from driver wallets) -----------------
 
 /**
@@ -880,7 +1010,25 @@ export const accountTransactions = pgTable('account_transactions', {
   index('account_transactions_account_index').on(t.accountId, t.businessDate),
   check('account_transactions_direction_valid', sql`${t.direction} in ('IN', 'OUT')`),
   check('account_transactions_amount_valid', sql`${t.amount} > 0`),
-  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'MANUAL')`),
+  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'DRIVER_REFUND', 'MANUAL')`),
+]);
+
+/** Owner, 12 Okt 2026: Admin Keuangan periodically enters the REAL bank balance so the computed ledger balance
+ * (`cashBalanceAsOf`) can be crosschecked against it — the system never had an external check before this. A row is
+ * a point-in-time snapshot (ledger balance at that moment vs. what Admin counted/saw in the bank); it does not
+ * mutate the ledger itself, it only records the comparison for audit history. */
+export const accountReconciliations = pgTable('account_reconciliations', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id').notNull().references(() => companyAccounts.id),
+  businessDate: text('business_date').notNull(),
+  ledgerBalance: integer('ledger_balance').notNull(),
+  actualBalance: integer('actual_balance').notNull(),
+  difference: integer('difference').notNull(),
+  note: text('note'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('account_reconciliations_account_index').on(t.accountId, t.businessDate),
 ]);
 
 // ---- Module M9: catalog (outlets, products), rating configuration, application settings ---------------

@@ -16,6 +16,8 @@ import { renderOwnerApiKeys } from '../views/owner-api-keys.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
+import { renderAdminStaff } from '../views/admin-staff.js';
+import { renderStaffAttendance } from '../views/staff-attendance.js';
 import { renderAdminLive } from '../views/admin-live.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
 import { renderAdminOperations } from '../views/admin-operations.js';
@@ -44,6 +46,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/cek-ongkir', label: 'Cek Ongkir', icon: 'search', permission: 'orders.read.all' },
       { path: '/pesan', label: 'Pesan WhatsApp', icon: 'whatsapp', permission: 'notifications.manage' },
       { path: '/informasi', label: 'Informasi Driver', icon: 'bell', permission: 'notifications.manage' },
+      { path: '/absensi', label: 'Absensi', icon: 'history', permission: 'staff.attendance.submit.own' },
     ] },
     { label: 'Driver', items: [
       { path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' },
@@ -55,6 +58,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Keuangan', items: [
       { path: '/keuangan', label: 'Verifikasi & Saldo', icon: 'wallet', permission: 'settlements.read.all' },
       { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' },
+      { path: '/absensi-gaji', label: 'Absensi & Gaji', icon: 'users', permission: 'staff.attendance.read.all' },
     ] },
     { label: 'Pengaturan', items: [
       { path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
@@ -204,6 +208,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/pesan': guarded('/pesan', 'notifications.manage', (host) => renderAdminMessages(host, app)),
       '/informasi': guarded('/informasi', 'notifications.manage', (host) => renderAdminAnnouncements(host, app)),
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', (host) => renderAdminAttendance(host, app)),
+      '/absensi': guarded('/absensi', 'staff.attendance.submit.own', (host) => renderStaffAttendance(host, app)),
+      '/absensi-gaji': guarded('/absensi-gaji', 'staff.attendance.read.all', (host) => renderAdminStaff(host, app)),
       '/keuangan': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app)),
       '/laporan': guarded('/laporan', 'settlements.read.all', (host) => renderAdminReports(host, app)),
       '/keuangan/biaya': guarded('/keuangan', 'settlements.adjust', (host) => renderAdminFinance(host, app, 'expenses')),

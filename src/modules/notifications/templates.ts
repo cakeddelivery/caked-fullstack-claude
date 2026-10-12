@@ -47,6 +47,16 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
     body: 'Halo {nama}, klaim transfer {nomor} ditolak{catatan}. Ordernya kembali bisa diklaim setelah diperbaiki.\n— {usaha}',
   },
+  REFUND_APPROVED: {
+    label: 'Refund saldo resign disetujui (ke driver)',
+    placeholders: ['nama', 'nomor', 'nominal', 'usaha'] as const,
+    body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} sebesar {nominal} sudah disetujui dan ditransfer ke rekening Anda. Akun Anda sekarang nonaktif. Terima kasih atas kerja sama Anda selama ini di {usaha}.',
+  },
+  REFUND_REJECTED: {
+    label: 'Refund saldo resign ditolak (ke driver)',
+    placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
+    body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} ditolak{catatan}. Akun Anda tetap aktif.\n— {usaha}',
+  },
   CHANGE_APPROVED: {
     label: 'Perubahan data disetujui (ke driver)',
     placeholders: ['nama', 'usaha'] as const,

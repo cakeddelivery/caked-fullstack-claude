@@ -68,10 +68,11 @@ export async function queueInvoiceReady(store: Store, context: { tokenSecret: st
 }
 
 /** The push title and a short, fixed push body for each driver-notice template; the WhatsApp text is the editable template itself. */
-const DRIVER_NOTICE_TITLE: Record<string, string> = { DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', CHANGE_APPROVED: 'Perubahan Data', CHANGE_REJECTED: 'Perubahan Data' };
+const DRIVER_NOTICE_TITLE: Record<string, string> = { DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', REFUND_APPROVED: 'Refund Saldo', REFUND_REJECTED: 'Refund Saldo', CHANGE_APPROVED: 'Perubahan Data', CHANGE_REJECTED: 'Perubahan Data' };
 const DRIVER_NOTICE_PUSH_BODY: Record<string, string> = {
   DEPOSIT_APPROVED: 'Top-up Anda sudah diverifikasi.', DEPOSIT_REJECTED: 'Top-up Anda ditolak admin.',
   CLAIM_PAID: 'Klaim transfer Anda sudah dibayarkan.', CLAIM_REJECTED: 'Klaim transfer Anda ditolak admin.',
+  REFUND_APPROVED: 'Refund saldo resign Anda sudah ditransfer.', REFUND_REJECTED: 'Refund saldo resign Anda ditolak admin.',
   CHANGE_APPROVED: 'Perubahan data Anda disetujui admin.', CHANGE_REJECTED: 'Perubahan data Anda ditolak admin.',
 };
 

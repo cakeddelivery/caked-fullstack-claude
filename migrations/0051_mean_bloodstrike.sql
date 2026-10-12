@@ -1,0 +1,2 @@
+ALTER TABLE "driver_fee_rules" DROP CONSTRAINT "driver_fee_rules_code_valid";--> statement-breakpoint
+ALTER TABLE "driver_fee_rules" ADD CONSTRAINT "driver_fee_rules_code_valid" CHECK ("driver_fee_rules"."code" in ('DAILY_DUES', 'DAILY_PENALTY', 'BPJSTK_DAILY', 'WEEKLY_ABSENCE_PENALTY'));

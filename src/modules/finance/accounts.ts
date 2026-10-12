@@ -10,7 +10,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 
-export type AccountSource = 'OPENING_BALANCE' | 'DRIVER_DEPOSIT' | 'OPERATING_EXPENSE' | 'OPERATING_EXPENSE_REVERSAL' | 'CLAIM_RECEIVED' | 'CLAIM_PAYOUT' | 'MANUAL';
+export type AccountSource = 'OPENING_BALANCE' | 'DRIVER_DEPOSIT' | 'OPERATING_EXPENSE' | 'OPERATING_EXPENSE_REVERSAL' | 'CLAIM_RECEIVED' | 'CLAIM_PAYOUT' | 'DRIVER_REFUND' | 'MANUAL';
 
 /**
  * Single writer of account_transactions. Sources tied to a reference (a deposit, an expense, a claim) only ever

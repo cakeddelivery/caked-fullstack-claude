@@ -491,7 +491,7 @@ const driverRewards: SheetDef = {
 
 type FeeInput = z.infer<typeof feeRuleSchema>;
 function feeSheet(config: {
-  key: string; label: string; order: number; description: string; code: 'DAILY_DUES' | 'DAILY_PENALTY' | 'BPJSTK_DAILY'; columns: Column[]; example: string[][];
+  key: string; label: string; order: number; description: string; code: 'DAILY_DUES' | 'DAILY_PENALTY' | 'BPJSTK_DAILY' | 'WEEKLY_ABSENCE_PENALTY'; columns: Column[]; example: string[][];
   read(row: Row): { amount: number; min_orders?: number; min_delivery_total?: number };
 }): SheetDef {
   return {
@@ -514,11 +514,12 @@ function feeSheet(config: {
         write: async () => {
           // updateFees takes all three rules at once, so start from what is stored now.
           const stored = new Map((await env.store.select().from(driverFeeRules)).map((item) => [item.code, item]));
-          const pick = (code: 'DAILY_DUES' | 'DAILY_PENALTY' | 'BPJSTK_DAILY') => stored.get(code)!;
+          const pick = (code: 'DAILY_DUES' | 'DAILY_PENALTY' | 'BPJSTK_DAILY' | 'WEEKLY_ABSENCE_PENALTY') => stored.get(code)!;
           const input: FeeInput = {
             DAILY_DUES: { amount: pick('DAILY_DUES').amount, status: pick('DAILY_DUES').status as 'ACTIVE' | 'INACTIVE' },
             DAILY_PENALTY: { amount: pick('DAILY_PENALTY').amount, status: pick('DAILY_PENALTY').status as 'ACTIVE' | 'INACTIVE', min_orders: pick('DAILY_PENALTY').minOrders ?? 0, min_delivery_total: pick('DAILY_PENALTY').minDeliveryTotal ?? 0 },
             BPJSTK_DAILY: { amount: pick('BPJSTK_DAILY').amount, status: pick('BPJSTK_DAILY').status as 'ACTIVE' | 'INACTIVE', monthly_cap: pick('BPJSTK_DAILY').monthlyCap ?? 0 },
+            WEEKLY_ABSENCE_PENALTY: { amount: pick('WEEKLY_ABSENCE_PENALTY').amount, status: pick('WEEKLY_ABSENCE_PENALTY').status as 'ACTIVE' | 'INACTIVE' },
           };
           if (config.code === 'DAILY_PENALTY') input.DAILY_PENALTY = { amount: values.amount, status: wanted, min_orders: values.min_orders ?? input.DAILY_PENALTY.min_orders, min_delivery_total: values.min_delivery_total ?? input.DAILY_PENALTY.min_delivery_total };
           else if (config.code === 'BPJSTK_DAILY') input.BPJSTK_DAILY = { amount: values.amount, status: wanted, monthly_cap: input.BPJSTK_DAILY.monthly_cap };
@@ -546,11 +547,16 @@ const finBpjs = feeSheet({
   columns: [{ name: 'Nominal_Harian', required: true, note: 'Rupiah per hari' }], example: [['1000', 'Aktif']],
   read: (row) => ({ amount: money(row, 'Nominal_Harian', true)! }),
 });
+const finAbsence = feeSheet({
+  key: 'fin-denda-bolos', label: 'Denda Bolos Mingguan (Fin_DendaBolos_Config)', order: 14, code: 'WEEKLY_ABSENCE_PENALTY', description: 'Denda flat per minggu untuk driver yang OFF BID lebih dari 1x dalam seminggu (Senin-Minggu).',
+  columns: [{ name: 'Nominal_Denda', required: true, note: 'Rupiah per hari' }], example: [['6000', 'Aktif']],
+  read: (row) => ({ amount: money(row, 'Nominal_Denda', true)! }),
+});
 
 // ---- Rating_Config -> rating_configs -----------------------------------------------------------
 
 const rating: SheetDef = {
-  key: 'rating', label: 'Rating Driver (Rating_Config)', order: 14, permission: 'masterdata.manage', elevated: true, singleRow: true,
+  key: 'rating', label: 'Rating Driver (Rating_Config)', order: 15, permission: 'masterdata.manage', elevated: true, singleRow: true,
   description: 'Periode dan bobot Rating 3 Poin. Total bobot harus 100.',
   columns: [{ name: 'Periode_Hari', required: true, note: '7 – 365' }, { name: 'Bobot_Pelanggan', required: true }, { name: 'Bobot_Performa', required: true }, { name: 'Bobot_Profesionalitas', required: true }, { name: 'Target_Hari_ON_BID', required: true }, { name: 'Target_Order', required: true }, { name: 'Status', note: 'Aktif / Nonaktif' }],
   ignored: ['ID_Config'],
@@ -571,6 +577,6 @@ const rating: SheetDef = {
   },
 };
 
-export const SHEETS: SheetDef[] = [layanan, biaya, rates, chargeRules, systemConfig, outlet, produk, loyalty, driverRewards, finIuran, finDenda, finBpjs, rating, charge].sort((a, b) => a.order - b.order);
+export const SHEETS: SheetDef[] = [layanan, biaya, rates, chargeRules, systemConfig, outlet, produk, loyalty, driverRewards, finIuran, finDenda, finBpjs, finAbsence, rating, charge].sort((a, b) => a.order - b.order);
 export const sheetByKey = (key: string): SheetDef | undefined => SHEETS.find((item) => item.key === key);
 export { headerKey };

@@ -39,7 +39,7 @@ describe.skipIf(!databaseUrl)('Message templates: Owner edits the automatic cust
     expect(res.statusCode).toBe(200);
     const data = res.json().data as { code: string; body: string }[];
     expect(data.map((item) => item.code).sort()).toEqual([
-      'CHANGE_APPROVED', 'CHANGE_REJECTED', 'CHAT_MESSAGE', 'CLAIM_PAID', 'CLAIM_REJECTED', 'DEPOSIT_APPROVED', 'DEPOSIT_REJECTED', 'INVOICE_READY',
+      'CHANGE_APPROVED', 'CHANGE_REJECTED', 'CHAT_MESSAGE', 'CLAIM_PAID', 'CLAIM_REJECTED', 'DEPOSIT_APPROVED', 'DEPOSIT_REJECTED', 'INVOICE_READY', 'REFUND_APPROVED', 'REFUND_REJECTED',
     ]);
   });
 

@@ -714,6 +714,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-chart-dot.is-last { fill: var(--brand-hero); stroke: var(--surface-card); }
 .ce-chart-label { fill: var(--text-secondary); font-size: 11px; }
 .ce-chart-value { fill: var(--brand-hero); font-size: 12px; font-weight: 700; }
+.ce-chart-bar.is-peak { fill: var(--brand-hero); }
 .ce-donut-wrap { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
 .ce-donut { flex: none; width: 132px; height: 132px; }
 .ce-donut-total { fill: var(--text-primary); font-size: 22px; font-weight: 700; }
@@ -847,17 +848,18 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-data-wrap { overflow: visible; border: 0; background: transparent; }
   .ce-data { min-width: 0; }
   .ce-data thead { display: none; }
-  .ce-data, .ce-data tbody, .ce-data tr, .ce-data td { display: block; width: 100%; }
-  .ce-data tbody tr { margin-bottom: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
-  .ce-data td { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: 6px 0; border: 0; text-align: right; }
-  .ce-data td::before { content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
-  /* A value that needs to fill the remaining row width (e.g. a progress bar, not plain text) otherwise shrinks to 0
-     next to ::before in this flex row — only flex-grow makes it actually take the space (Owner, 11 Okt 2026). */
-  .ce-data td > .ce-stack { flex: 1 1 auto; min-width: 0; }
-  .ce-data td.is-title { display: block; padding: 0 0 var(--space-2); font-size: var(--text-body); text-align: left; }
+  .ce-data, .ce-data tbody, .ce-data tr { display: block; width: 100%; }
+  /* Owner, 11 Okt 2026: a card per row still, but its fields sit two to a line (each with its own small label
+     above the value) instead of one full-width line per field — shorter cards, less scrolling through a long list. */
+  .ce-data tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px var(--space-3); margin-bottom: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+  .ce-data td { display: block; min-width: 0; padding: 4px 0; border: 0; text-align: left; }
+  .ce-data td::before { display: block; content: attr(data-label); margin-bottom: 2px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
+  .ce-data .is-num { text-align: left; white-space: normal; }
+  .ce-data td.is-title { grid-column: 1 / -1; padding: 0 0 var(--space-2); font-size: var(--text-body); }
   .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
-  /* The action cell keeps the full card width on phones; a 1% width here pushed Detail/Mutasi off the left edge (6 Okt 2026). */
-  .ce-data td.is-action { justify-content: flex-end; width: 100%; padding-top: var(--space-2); }
+  /* The desktop rule above sets `.is-action` to `width: 1%` (a table-cell auto-width trick) and `white-space: nowrap` —
+     both wrong for this grid item and, together with flex-end, pushed the button off the left edge (11 Okt 2026). */
+  .ce-data td.is-action { grid-column: 1 / -1; width: auto; display: flex; justify-content: flex-end; padding-top: var(--space-2); white-space: normal; }
   .ce-toolbar-search { max-width: none; flex-basis: 100%; }
 }
 .ce-shell-admin .ce-stat-grid > .ce-stat { padding: var(--space-3) var(--space-4); }
