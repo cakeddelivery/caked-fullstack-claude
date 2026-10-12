@@ -104,7 +104,9 @@ export function createClaimService(db: Database, storage: FileStorage) {
     async review(principal: Principal, claimId: string, input: { decision: 'PAY' | 'REJECT'; proof?: string | undefined; note?: string | undefined; account_id?: string | undefined }, requestId: string) {
       const image = input.proof ? decodeImageDataUrl(input.proof, 'proof') : null;
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify');
+        // Elevated (fresh Google re-login) since PAY moves money to the driver, same as settlements.adjust (Owner
+        // decision, 12 Okt 2026 — previously inconsistent, found in a security audit).
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify', true);
         const [claim] = await tx.select().from(transferClaims).where(eq(transferClaims.id, claimId)).for('update');
         if (!claim) throw new AppError(404, 'NOT_FOUND', 'Klaim tidak ditemukan.');
         if (claim.status !== 'SUBMITTED') throw new AppError(409, 'CLAIM_ALREADY_REVIEWED', 'Klaim ini sudah diproses.', { status: claim.status });

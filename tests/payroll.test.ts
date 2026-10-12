@@ -82,6 +82,14 @@ describe.skipIf(!databaseUrl)('Payroll: attendance-based slip generation, pay, a
     expect(paid.json().data).toMatchObject({ status: 'PAID', total_amount: 220000 });
     expect(paid.json().data.pay_proof_file_id).toBeTruthy();
 
+    // PAYROLL_SLIP was missing from the shared /files/:id dispatcher entirely (every role 404'd on it, Finance
+    // Admin/Owner included) until this was found in a security audit (audit, 12 Okt 2026).
+    const proofId = paid.json().data.pay_proof_file_id;
+    expect((await call('GET', '/files/' + proofId, finance.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + proofId, ops.token)).statusCode).toBe(200);
+    const strangerStaff = await createActor(db, 'OPS_ADMIN', 'Ops Payroll Stranger');
+    expect((await call('GET', '/files/' + proofId, strangerStaff.token)).statusCode).toBe(404);
+
     const expenseRows = await db.select().from(operatingExpenses).where(eq(operatingExpenses.category, 'Gaji'));
     expect(expenseRows.some((row) => row.amount === 220000)).toBe(true);
     const txRows = await db.select().from(accountTransactions).where(eq(accountTransactions.accountId, saldoBefore!.id));

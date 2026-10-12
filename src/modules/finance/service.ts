@@ -145,7 +145,9 @@ export function createFinanceService(db: Database, storage: FileStorage) {
 
     async reviewDeposit(principal: Principal, depositId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify');
+        // Elevated (fresh Google re-login) since this moves money, same as settlements.adjust (Owner decision,
+        // 12 Okt 2026 — previously inconsistent, found in a security audit).
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify', true);
         const [deposit] = await tx.select().from(driverDeposits).where(eq(driverDeposits.id, depositId)).for('update');
         if (!deposit) throw new AppError(404, 'NOT_FOUND', 'Top-up tidak ditemukan.');
         if (deposit.status !== 'PENDING_REVIEW') throw new AppError(409, 'DEPOSIT_ALREADY_REVIEWED', 'Top-up ini sudah diproses.', { status: deposit.status });

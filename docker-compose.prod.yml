@@ -57,7 +57,12 @@ services:
     environment:
       DATABASE_URL: postgresql://cak_ed:${POSTGRES_PASSWORD}@db:5432/cak_ed
       NODE_ENV: production
-      TRUST_PROXY: "true"
+      # 'uniquelocal' (RFC1918 ranges), not "true": app publishes no port of its own (only reachable over the
+      # internal Docker network from caddy below), so only a private-range hop is ever trusted. "true" trusted
+      # every hop in X-Forwarded-For, letting a client prepend a fake address that Fastify used as request.ip —
+      # defeating every per-IP rate limit (login, OTP, merchant-application spam guard) with a single machine
+      # (audit, 12 Okt 2026).
+      TRUST_PROXY: "uniquelocal"
       TZ: Asia/Jakarta
     volumes:
       # Only used when R2_* is not configured; with R2 this folder stays empty.

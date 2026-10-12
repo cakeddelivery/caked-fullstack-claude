@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, ilike, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims } from '../../db/schema.js';
+import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -228,6 +228,20 @@ export function createDriverService(db: Database, storage: FileStorage) {
         // A broadcast picture is meant for every driver, so any driver account may read it (plus its Admin authors).
         const [ownDriver] = await db.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.userId, userId), isNull(drivers.deletedAt)));
         allowed = has('notifications.manage') || Boolean(ownDriver);
+      } else if (asset.ownerType === 'DRIVER_REFUND_REQUEST' && asset.ownerId) {
+        // The refund payout proof Finance uploads when approving a driver's resign/balance refund (finance/refunds.ts).
+        const [owner] = await db.select({ userId: drivers.userId }).from(driverRefundRequests).innerJoin(drivers, eq(drivers.id, driverRefundRequests.driverId)).where(eq(driverRefundRequests.id, asset.ownerId));
+        allowed = has('settlements.read.all') || owner?.userId === userId;
+      } else if (asset.ownerType === 'PAYROLL_SLIP' && asset.ownerId) {
+        // The payroll payment proof (hr/payroll.ts); payrollSlips.userId is the staff member directly, not a driver.
+        const [owner] = await db.select({ userId: payrollSlips.userId }).from(payrollSlips).where(eq(payrollSlips.id, asset.ownerId));
+        allowed = has('payroll.manage') || owner?.userId === userId;
+      } else if (asset.ownerType === 'STAFF_SHIFT_COMPLAINT' && asset.ownerId) {
+        // Shift-complaint evidence/resolution photos (hr/attendance.ts): evidence is stored against the shift
+        // report's own id, resolution against the complaint's id — try both to find the staff member whose shift it was.
+        const [byReport] = await db.select({ userId: staffShiftReports.userId }).from(staffShiftReports).where(eq(staffShiftReports.id, asset.ownerId));
+        const ownerUserId = byReport?.userId ?? (await db.select({ userId: staffShiftReports.userId }).from(staffShiftComplaints).innerJoin(staffShiftReports, eq(staffShiftReports.id, staffShiftComplaints.shiftReportId)).where(eq(staffShiftComplaints.id, asset.ownerId)))[0]?.userId;
+        allowed = has('staff.attendance.read.all') || ownerUserId === userId;
       }
       if (!allowed) throw new AppError(404, 'NOT_FOUND', 'File tidak ditemukan.');
       return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };

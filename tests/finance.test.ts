@@ -119,11 +119,16 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
 
     expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', driver.token, { decision: 'APPROVE' })).statusCode).toBe(403);
     expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', ops.token, { decision: 'APPROVE' })).statusCode).toBe(403);
-    const approved = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE' });
+    // Approving moves money into the driver's balance — requires a fresh Google re-login (elevated), same as
+    // settlements.adjust (Owner decision, 12 Okt 2026 — previously inconsistent, found in a security audit).
+    const notElevated = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE' });
+    expect(notElevated.statusCode).toBe(403);
+    expect(notElevated.json().error.code).toBe('ELEVATION_REQUIRED');
+    const approved = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', financeElevated.token, { decision: 'APPROVE' });
     expect(approved.statusCode).toBe(200);
     expect(approved.json().data.status).toBe('APPROVED');
     expect(await balanceOf(driver.driverId)).toBe(48000);
-    const again = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE' });
+    const again = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', financeElevated.token, { decision: 'APPROVE' });
     expect(again.statusCode).toBe(409);
     expect(again.json().error.code).toBe('DEPOSIT_ALREADY_REVIEWED');
     expect(await balanceOf(driver.driverId)).toBe(48000);
@@ -133,8 +138,8 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
   it('rejects a top-up only with a reason and leaves the balance alone', async () => {
     const driver = await createDriver(resources.db, areaId, { balanceAmount: 1000 });
     const deposit = (await call('POST', '/driver/deposits', driver.token, { amount: 20000, proof: tinyJpeg(4) }, idem())).json().data;
-    expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'REJECT' })).statusCode).toBe(400);
-    const rejected = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'REJECT', note: 'Bukti tidak terbaca' });
+    expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', financeElevated.token, { decision: 'REJECT' })).statusCode).toBe(400);
+    const rejected = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', financeElevated.token, { decision: 'REJECT', note: 'Bukti tidak terbaca' });
     expect(rejected.json().data).toMatchObject({ status: 'REJECTED', review_note: 'Bukti tidak terbaca' });
     expect(await balanceOf(driver.driverId)).toBe(1000);
     const listed = (await call('GET', '/admin/finance/deposits?status=REJECTED&driver_id=' + driver.driverId, finance.token)).json().data;

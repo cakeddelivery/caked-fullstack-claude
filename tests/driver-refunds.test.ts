@@ -119,6 +119,14 @@ describe.skipIf(!databaseUrl)('Driver refund requests (resign)', () => {
     expect(approved.json().data).toMatchObject({ status: 'APPROVED', paid_amount: 170000 });
     expect(approved.json().data.pay_proof_file_id).toBeTruthy();
 
+    // DRIVER_REFUND_REQUEST was missing from the shared /files/:id dispatcher entirely (every role 404'd on it,
+    // Finance/Owner included) until this was found in a security audit (audit, 12 Okt 2026).
+    const proofId = approved.json().data.pay_proof_file_id;
+    expect((await call('GET', '/files/' + proofId, finance.token)).statusCode).toBe(200);
+    expect((await call('GET', '/files/' + proofId, driver.token)).statusCode).toBe(200);
+    const stranger = await createDriver(resources.db, areaId);
+    expect((await call('GET', '/files/' + proofId, stranger.token)).statusCode).toBe(404);
+
     const after = await driverRow(driver.driverId);
     expect(after.balanceAmount).toBe(0);
     expect(after.status).toBe('INACTIVE');

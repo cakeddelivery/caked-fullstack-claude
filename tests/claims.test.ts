@@ -37,7 +37,7 @@ describe.skipIf(!databaseUrl)('Transfer claims (Klaim TF)', () => {
     areaId = await createArea(resources.db, 'CLM');
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3010));
-    finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Claim');
+    finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Claim', { type: 'GLOBAL' }, { elevated: true });
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Claim');
     const [account] = await resources.db.insert(companyAccounts).values({ name: 'BRI Klaim TF Uji', type: 'PASS_THROUGH' }).returning();
     accountId = account!.id;

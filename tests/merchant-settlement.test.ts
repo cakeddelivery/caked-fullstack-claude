@@ -114,4 +114,43 @@ describe.skipIf(!databaseUrl)('Merchant settlement: weekly billing and Admin Keu
     // Restore for hygiene (not strictly required, but keeps this merchant's balance sane if other tests run after).
     await call('POST', '/admin/finance/merchants/' + merchantId + '/adjustments', finance.token, { amount: 50000, note: 'Pulihkan' }, idem());
   });
+
+  it('clamps the AUTOMATIC weekly settlement at the same -50000 floor as the manual correction path (Owner decision, 12 Okt 2026 — previously unenforced here)', async () => {
+    const otherMerchant = await createActor(resources.db, 'MERCHANT', 'Pemilik Settlement Floor');
+    await call('POST', '/merchant/profile', otherMerchant.token, { name: 'Toko Floor ' + Date.now(), merchant_type: 'FOOD', area_id: areaId, address: 'Jl. Floor No. 1' });
+    const otherBranches = await call('GET', '/merchant/branches', otherMerchant.token);
+    const otherBranchId = otherBranches.json().data[0].id as string;
+    await call('PATCH', '/admin/merchant-branches/' + otherBranchId + '/region', ops.token, { region_name: 'Lamongan Kota', tariff_type: 'LAMKOT' });
+    // A cheap item (price well under the Rp500/transaction admin fee) so this single order's netAmount is negative,
+    // the pathological case the audit flagged (many near-zero-subtotal orders in one week).
+    const otherProduct = await call('POST', '/merchant/products', otherMerchant.token, { branch_id: otherBranchId, name: 'Produk Floor', price: 100 });
+    const otherMerchantId = (await call('GET', '/merchant/profile', otherMerchant.token)).json().data.id as string;
+
+    // Already close to the floor (merchants.balance_amount has its own DB check constraint of >= -50000, so the
+    // precondition itself must respect it — this is simulating several prior weeks' worth of correction, not one
+    // settlement run breaching it directly).
+    await resources.db.update(merchants).set({ balanceAmount: -49_800 }).where(eq(merchants.id, otherMerchantId));
+
+    const guest = await guestToken();
+    const checkout = await call('POST', '/customer/orders', guest, {
+      merchant_branch_id: otherBranchId, items: [{ product_id: otherProduct.json().data.id, quantity: 1 }],
+      destination: { address: 'Jl. Floor Selesai No. 1', region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD',
+    }, idem());
+    const orderId = checkout.json().data.id as string;
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID' });
+    await call('POST', '/admin/orders/' + orderId + '/assign-driver', ops.token, { driver_id: driver.driverId });
+    for (const step of DRIVER_PROGRESS_CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step });
+
+    // Without the clamp this would try to write -49800 + (100 - 500) = -50200, which the DB constraint rejects —
+    // throwing mid-transaction would have rolled back the ENTIRE weekly batch, not just this one merchant.
+    await runWeeklyMerchantSettlement(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-settlement-floor' });
+
+    const [floored] = await resources.db.select({ balance: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, otherMerchantId));
+    expect(floored!.balance).toBe(-50000);
+
+    const [row] = await resources.db.select().from(merchantSettlements).where(eq(merchantSettlements.merchantId, otherMerchantId));
+    expect(row).toMatchObject({ balanceBefore: -49800, balanceAfter: -50000, netAmount: 100 - 500 });
+    expect(row!.note).toContain('Lantai saldo -Rp50.000');
+    expect(row!.note).toContain('Rp200'); // the written-off remainder: -50200 raw vs -50000 clamped
+  });
 });

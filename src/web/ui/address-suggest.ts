@@ -21,26 +21,44 @@ export function addressSuggestions(item: Field): Field {
   input.replaceWith(wrap);
   wrap.append(input, dropdown);
   input.setAttribute('autocomplete', 'off');
+  input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-controls', id);
 
   let timer = 0;
   let token = 0;
   let picking = false;
+  let places: Place[] = [];
+  let active = -1;
 
   function close(): void {
     dropdown.hidden = true;
     wrap.classList.remove('is-open');
     input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    active = -1;
   }
 
-  function show(places: Place[]): void {
-    if (!places.length || document.activeElement !== input) { close(); return; }
-    mount(dropdown, places.map((place) => h('button', { type: 'button', class: 'ce-combo-option', role: 'option', 'aria-selected': 'false', tabindex: '-1',
+  // Keyboard parity with region-combobox.ts: Arrow Up/Down move `active`, Enter picks it, Escape closes.
+  function highlight(next: number): void {
+    active = next;
+    const rows = dropdown.querySelectorAll<HTMLElement>('[role=option]');
+    rows.forEach((row, index) => row.setAttribute('aria-selected', String(index === active)));
+    const row = rows[active];
+    if (row) { input.setAttribute('aria-activedescendant', row.id); row.scrollIntoView({ block: 'nearest' }); }
+    else input.removeAttribute('aria-activedescendant');
+  }
+
+  function show(found: Place[]): void {
+    places = found;
+    if (!found.length || document.activeElement !== input) { close(); return; }
+    mount(dropdown, found.map((place, index) => h('button', { type: 'button', class: 'ce-combo-option', role: 'option', id: id + '-' + index, 'aria-selected': 'false', tabindex: '-1',
       onMouseDown: (event: MouseEvent) => event.preventDefault(),
       onClick: () => pick(place) }, h('span', null, place.label))));
     dropdown.hidden = false;
     wrap.classList.add('is-open');
     input.setAttribute('aria-expanded', 'true');
+    active = -1;
   }
 
   function pick(place: Place): void {
@@ -76,5 +94,13 @@ export function addressSuggestions(item: Field): Field {
     timer = window.setTimeout(() => { void search(); }, DEBOUNCE_MS);
   });
   input.addEventListener('blur', () => { window.setTimeout(close, 150); });
+  input.addEventListener('keydown', (raw: Event) => {
+    if (dropdown.hidden || !places.length) return;
+    const event = raw as KeyboardEvent;
+    if (event.key === 'Escape') { event.preventDefault(); close(); return; }
+    if (event.key === 'ArrowDown') { event.preventDefault(); highlight((active + 1) % places.length); }
+    else if (event.key === 'ArrowUp') { event.preventDefault(); highlight((active - 1 + places.length) % places.length); }
+    else if (event.key === 'Enter' && active >= 0) { event.preventDefault(); pick(places[active]!); }
+  });
   return item;
 }

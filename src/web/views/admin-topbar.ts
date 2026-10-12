@@ -72,7 +72,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
 
   // ---- Order manual --------------------------------------------------------------------------------------------
   if (can('orders.correct')) {
-    root.append(h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-topbar-order', onClick: () => openAdminOrderDialog(navigate, () => { void load(); }) }, icon('plus', { size: 18 }), h('span', { class: 'ce-topbar-label' }, 'Order manual')));
+    root.append(h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-topbar-order', 'aria-label': 'Order manual', onClick: () => openAdminOrderDialog(navigate, () => { void load(); }) }, icon('plus', { size: 18 }), h('span', { class: 'ce-topbar-label' }, 'Order manual')));
   }
 
   // ---- Bell ----------------------------------------------------------------------------------------------------
@@ -81,7 +81,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
   const panelList = h('div', { class: 'ce-bell-list' });
   const filters = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring notifikasi' });
   const live = h('small', { class: 'ce-muted', role: 'status' }, 'Memuat…');
-  const panel = h('section', { class: 'ce-bell-panel', role: 'dialog', 'aria-label': 'Notifikasi', hidden: true },
+  const panel = h('section', { class: 'ce-bell-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Notifikasi', hidden: true },
     h('header', { class: 'ce-bell-head' }, h('strong', null, 'Notifikasi'), live), filters, panelList);
   const wrap = h('div', { class: 'ce-bell-wrap' }, bell, panel);
   let feed: Feed | null = null; let filter: (typeof FILTERS)[number]['key'] = 'ALL'; let highlight = new Set<string>(); let known: Set<string> | null = null; let open = false;
@@ -110,6 +110,8 @@ export function createAdminTools(options: { can: (permission: string) => boolean
       paint();
     } catch { live.textContent = 'Notifikasi tidak dapat dimuat sekarang.'; }
   }
+  // Focusable rows inside the panel, in DOM order — used both for the initial focus on open and for trapping Tab.
+  const panelFocusables = (): HTMLElement[] => Array.from(panel.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
   function setOpen(next: boolean): void {
     open = next;
     panel.hidden = !next;
@@ -119,15 +121,26 @@ export function createAdminTools(options: { can: (permission: string) => boolean
       setBadge(0);
       paint();
       void post('admin/feed/seen', {}).catch(() => undefined);
+      panelFocusables()[0]?.focus();
     } else highlight = new Set();
   }
   bell.addEventListener('click', () => setOpen(!open));
   // composedPath, not contains(): clicking a filter pill re-renders (and detaches) the pill before this handler runs.
   const outsideBell = (event: MouseEvent) => { if (open && !event.composedPath().includes(wrap)) setOpen(false); };
-  const escapeBell = (event: KeyboardEvent) => { if (open && event.key === 'Escape') { setOpen(false); bell.focus(); } };
+  // Escape closes and returns focus to the bell; Tab/Shift+Tab wrap inside the panel so focus never escapes it silently.
+  const keydownBell = (event: KeyboardEvent) => {
+    if (!open) return;
+    if (event.key === 'Escape') { setOpen(false); bell.focus(); return; }
+    if (event.key !== 'Tab') return;
+    const items = panelFocusables();
+    if (!items.length) return;
+    const first = items[0]!; const last = items[items.length - 1]!;
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  };
   document.addEventListener('click', outsideBell);
-  document.addEventListener('keydown', escapeBell);
-  cleanups.push(() => { document.removeEventListener('click', outsideBell); document.removeEventListener('keydown', escapeBell); });
+  document.addEventListener('keydown', keydownBell);
+  cleanups.push(() => { document.removeEventListener('click', outsideBell); document.removeEventListener('keydown', keydownBell); });
   root.append(wrap);
 
   const tick = () => { if (!document.hidden) void load(); };

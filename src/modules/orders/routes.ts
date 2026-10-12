@@ -99,6 +99,13 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     z.object({}).strict().parse(request.body ?? {});
     return envelope(request, await service.myOrderPortalLink(await authenticate(request), id(request.params), request.id));
   });
+  app.get('/api/v1/customer/order-cancel-reasons', async (request) => envelope(request, await service.myCancelReasons(await authenticate(request))));
+  app.post('/api/v1/customer/orders/:order_id/cancel', async (request, reply) => {
+    const principal = await authenticate(request);
+    const orderId = id(request.params);
+    const input = cancelSchema.parse(request.body);
+    return idempotent(request, reply, principal, '/customer/orders/' + orderId + '/cancel', input, 200, false, () => service.myCancel(principal, orderId, input, request.id));
+  });
 
   app.get('/api/v1/admin/orders', async (request) => {
     const principal = await authenticate(request);

@@ -42,22 +42,31 @@ export async function runWeeklyMerchantSettlement(db: Database, input: { weekSta
     const rows = await tx.select({ id: merchants.id, balanceAmount: merchants.balanceAmount }).from(merchants).where(inArray(merchants.id, merchantIds));
     const balanceById = new Map(rows.map((row) => [row.id, row.balanceAmount]));
 
+    // Same -Rp50.000 floor as the manual correction path (finance/service.ts adjustMerchantBalance), but AUTO can
+    // never reject — a merchant with completed orders that week must always get a settlement row — so it clamps
+    // instead, with a note recording how much was written off (Owner decision, 12 Okt 2026: previously unenforced
+    // here at all, found in a security audit).
+    const MERCHANT_BALANCE_FLOOR = -50_000;
     let processed = 0;
     let totalNet = 0;
     for (const stat of stats) {
       const balanceBefore = balanceById.get(stat.merchantId) ?? 0;
       const netAmount = stat.grossSales - stat.adminFeeTotal;
-      const balanceAfter = balanceBefore + netAmount;
+      const rawBalanceAfter = balanceBefore + netAmount;
+      const balanceAfter = Math.max(rawBalanceAfter, MERCHANT_BALANCE_FLOOR);
+      const clamped = balanceAfter !== rawBalanceAfter;
       const [inserted] = await tx.insert(merchantSettlements).values({
         merchantId: stat.merchantId, kind: 'AUTO', periodStart, periodEnd, orderCount: stat.orderCount,
-        grossSales: stat.grossSales, adminFeeTotal: stat.adminFeeTotal, netAmount, balanceBefore, balanceAfter, createdBy: input.runBy,
+        grossSales: stat.grossSales, adminFeeTotal: stat.adminFeeTotal, netAmount, balanceBefore, balanceAfter,
+        ...(clamped ? { note: 'Lantai saldo -Rp50.000 diterapkan otomatis; Rp' + (balanceAfter - rawBalanceAfter) + ' tidak tercatat di saldo.' } : {}),
+        createdBy: input.runBy,
       }).onConflictDoNothing({ target: [merchantSettlements.merchantId, merchantSettlements.periodStart], where: sql`${merchantSettlements.kind} = 'AUTO'` }).returning({ id: merchantSettlements.id });
       if (!inserted) continue; // already settled for this merchant+week (idempotent re-run / catch-up)
       await tx.update(merchants).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(merchants.id, stat.merchantId));
       await writeAudit(tx, {
         correlationId: input.requestId, actorId: input.runBy, source: input.trigger === 'SCHEDULE' ? 'system' : 'human',
         action: 'finance.merchant_settlement', entityType: 'merchant_settlement', entityId: inserted.id,
-        after: { merchant_id: stat.merchantId, period_start: start, net_amount: netAmount, balance_after: balanceAfter },
+        after: { merchant_id: stat.merchantId, period_start: start, net_amount: netAmount, balance_after: balanceAfter, ...(clamped ? { floor_clamped: true, raw_balance_after: rawBalanceAfter } : {}) },
       });
       processed += 1;
       totalNet += netAmount;

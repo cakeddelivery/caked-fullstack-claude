@@ -30,7 +30,14 @@ const envSchema = z.object({
   R2_BUCKET: z.string().min(3).optional(),
   R2_ACCESS_KEY_ID: z.string().min(8).optional(),
   R2_SECRET_ACCESS_KEY: z.string().min(16).optional(),
-  TRUST_PROXY: z.enum(['true', 'false']).default('false'),
+  /** 'false' (default) = trust nobody. 'true' = trust every hop in X-Forwarded-For — only safe if NOTHING but the
+   * reverse proxy can ever reach this process, and even then lets a client-injected X-Forwarded-For prefix spoof
+   * request.ip (defeats per-IP rate limiting) unless the deploy topology guarantees that. Anything else is passed
+   * straight to Fastify's trustProxy as a CIDR/preset string (e.g. 'uniquelocal' for RFC1918 — the Docker bridge
+   * range Caddy reaches this app from in docker-compose.prod.yml, where `app` publishes no port of its own): only
+   * hops inside that range are trusted, so a spoofed X-Forwarded-For prefix is discarded and the real client
+   * address (appended by Caddy, which the client cannot control) is used instead (audit, 12 Okt 2026). */
+  TRUST_PROXY: z.string().default('false'),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   /** Google AI Studio key for the order parser and the Ed Send item photo check (Owner, 5 Okt 2026). */
   GEMINI_API_KEY: z.string().min(10).optional(),
@@ -103,8 +110,10 @@ export interface Config {
   aiWorkspaceId?: string;
   /** Set all four to store media in Cloudflare R2 (or any S3-compatible bucket) instead of the local folder. */
   objectStorage?: { endpoint: string; bucket: string; accessKeyId: string; secretAccessKey: string };
-  /** True behind a reverse proxy (Caddy) so rate limits and audit use the real client address. */
-  trustProxy?: boolean;
+  /** Behind a reverse proxy (Caddy) so rate limits and audit use the real client address. `true` trusts every hop
+   * (only safe if the app is truly unreachable except via that proxy); a string is a CIDR/preset (e.g.
+   * 'uniquelocal') naming exactly which hop to trust, so a client-supplied X-Forwarded-For prefix can't spoof it. */
+  trustProxy?: boolean | string;
   aiParserModel?: string;
   /** Vector style URL for the Live Tracking map (OpenFreeMap by default). */
   map?: { styleUrl: string; attribution: string };
@@ -171,7 +180,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.OTP_PROVIDER_TOKEN ? { otpProviderToken: value.OTP_PROVIDER_TOKEN } : {}),
     ...(value.STORAGE_DIR ? { storageDir: value.STORAGE_DIR } : {}),
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
-    trustProxy: value.TRUST_PROXY === 'true',
+    trustProxy: value.TRUST_PROXY === 'false' ? false : value.TRUST_PROXY === 'true' ? true : value.TRUST_PROXY,
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
     ...(value.GEMINI_API_KEY ? { geminiApiKey: value.GEMINI_API_KEY } : {}),
     geminiModel: value.GEMINI_MODEL,

@@ -97,7 +97,9 @@ export function createRefundService(db: Database, storage: FileStorage) {
     async review(principal: Principal, requestIdParam: string, input: { decision: 'APPROVE' | 'REJECT'; proof?: string | undefined; note?: string | undefined }, requestId: string) {
       const image = input.proof ? decodeImageDataUrl(input.proof, 'proof') : null;
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify');
+        // Elevated (fresh Google re-login) since APPROVE pays out the driver's whole balance, same as
+        // settlements.adjust (Owner decision, 12 Okt 2026 — previously inconsistent, found in a security audit).
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify', true);
         const [row] = await tx.select().from(driverRefundRequests).where(eq(driverRefundRequests.id, requestIdParam)).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Pengajuan tidak ditemukan.');
         if (row.status !== 'SUBMITTED') throw new AppError(409, 'REFUND_ALREADY_REVIEWED', 'Pengajuan ini sudah diproses.', { status: row.status });

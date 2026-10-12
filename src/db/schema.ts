@@ -79,6 +79,35 @@ export const aiAgents = pgTable('ai_agents', {
   ...timestamps(),
 }, (t) => [check('ai_agents_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE', 'DEPRECATED')`)]);
 
+/** AI action governance queue (AGENTS.md §7.4-§7.5, Owner decision 12 Okt 2026): every AI tool call is checked
+ * against the calling agent's `allowedTools` (ai_agents, above) before anything else, and any tool classified as
+ * high-impact (AI_TOOLS_REQUIRING_APPROVAL in ai/governance.ts) is recorded here as PENDING instead of executing —
+ * a human must Approve/Reject before a caller may proceed. Separate from ai_action_requests (that one is the
+ * pre-existing HUMAN dual-control table for Owner/permission changes — a different flow with a different actor
+ * model, not reused here to avoid conflating the two). No tool any agent is allowed today needs this path (every
+ * current tool is already within AGENTS.md §7.3's pre-approved list) — this exists so the gate is ready before
+ * any agent is ever given a genuinely restricted tool, per Owner decision. */
+export const aiActionProposals = pgTable('ai_action_proposals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  agentKey: text('agent_key').notNull(),
+  toolKey: text('tool_key').notNull(),
+  targetType: text('target_type').notNull(),
+  targetId: uuid('target_id'),
+  proposedAction: text('proposed_action').notNull(),
+  dataChange: jsonb('data_change').notNull(),
+  impact: text('impact').notNull(),
+  evidence: text('evidence').notNull(),
+  status: text('status').notNull().default('PENDING'),
+  decidedBy: uuid('decided_by').references(() => users.id),
+  decidedAt: time('decided_at'),
+  decisionNote: text('decision_note'),
+  correlationId: text('correlation_id').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('ai_action_proposals_status_index').on(t.status, t.createdAt),
+  check('ai_action_proposals_status_valid', sql`${t.status} in ('PENDING', 'APPROVED', 'REJECTED')`),
+]);
+
 // ---- Module M1: areas, files, drivers and onboarding (DATABASE.md §6, §9, §14.4) ----------------
 
 export const areas = pgTable('areas', {

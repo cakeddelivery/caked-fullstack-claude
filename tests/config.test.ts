@@ -24,3 +24,19 @@ describe('loadConfig: Tahap 5 subdomain origins', () => {
     expect(config.driverBaseUrl).toBe('https://app.caked.id');
   });
 });
+
+describe('loadConfig: TRUST_PROXY', () => {
+  it('defaults to false (trust nobody) when unset', () => {
+    expect(loadConfig(base as unknown as NodeJS.ProcessEnv).trustProxy).toBe(false);
+  });
+
+  it('maps the literal strings "true"/"false" to real booleans', () => {
+    expect(loadConfig({ ...base, TRUST_PROXY: 'true' } as unknown as NodeJS.ProcessEnv).trustProxy).toBe(true);
+    expect(loadConfig({ ...base, TRUST_PROXY: 'false' } as unknown as NodeJS.ProcessEnv).trustProxy).toBe(false);
+  });
+
+  it('passes any other value through as a CIDR/preset string for Fastify to trust only that hop (e.g. the production "uniquelocal" setting)', () => {
+    expect(loadConfig({ ...base, TRUST_PROXY: 'uniquelocal' } as unknown as NodeJS.ProcessEnv).trustProxy).toBe('uniquelocal');
+    expect(loadConfig({ ...base, TRUST_PROXY: '172.20.0.0/16' } as unknown as NodeJS.ProcessEnv).trustProxy).toBe('172.20.0.0/16');
+  });
+});
