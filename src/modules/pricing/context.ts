@@ -1,14 +1,29 @@
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { additionalCharges, commissionRules, operatingHours, serviceQuantityTiers, serviceTypes, setupCharges } from '../../db/schema.js';
+import { createCache } from '../../shared/cache.js';
 import { AppError } from '../../shared/errors.js';
 import type { ChargeCode, ChargeRule, PricingRules, Rate } from './quote.js';
 import type { OperatingWindow } from './window.js';
 
 type Store = Database | Transaction;
+type PricingContext = { rates: Rate[]; rules: PricingRules; hours: OperatingWindow | null };
+
+// Keyed by (area, service, unit): every write to one of the 6 tables below — service type, setup charge
+// (ongkir), commission, operating hours, additional charge, or quantity tier — must call
+// invalidatePricingCache(). Call sites: master/service.ts (updateService, createSetupCharge,
+// updateSetupCharge, updateCharge, setCommission, createQuantityTier, updateQuantityTier,
+// setOperatingHours) and import/sheets.ts (bulk setup-charge import).
+const cache = createCache<PricingContext>();
+
+export function invalidatePricingCache(): void { cache.clear(); }
 
 /** Reads the master data a quote needs, at one moment, so the priced order and its snapshot agree. */
-export async function loadPricingContext(store: Store, areaId: string, serviceCode: string, unit?: string | null): Promise<{ rates: Rate[]; rules: PricingRules; hours: OperatingWindow | null }> {
+export async function loadPricingContext(store: Store, areaId: string, serviceCode: string, unit?: string | null): Promise<PricingContext> {
+  return cache.getOrLoad(areaId + '|' + serviceCode + '|' + (unit ?? ''), () => loadFreshPricingContext(store, areaId, serviceCode, unit));
+}
+
+async function loadFreshPricingContext(store: Store, areaId: string, serviceCode: string, unit?: string | null): Promise<PricingContext> {
   const [service] = await store.select().from(serviceTypes).where(and(eq(serviceTypes.code, serviceCode), isNull(serviceTypes.deletedAt)));
   if (!service) throw new AppError(422, 'SERVICE_UNKNOWN', 'Layanan tidak dikenal.', { service_code: serviceCode });
   const rateRows = await store.select().from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));

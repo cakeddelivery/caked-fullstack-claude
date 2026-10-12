@@ -3,6 +3,7 @@ import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { customers, driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, ratingConfigs, ratings, rewardRules, users } from '../../db/schema.js';
+import { createCache } from '../../shared/cache.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
@@ -36,12 +37,20 @@ const customersQuery = pageQuery.extend({ q: z.string().trim().max(80).optional(
 
 type Config = typeof ratingConfigs.$inferSelect;
 
+// One row globally, read on every rating computation. Module-scope so every createInsightService(...)
+// instantiation (the main app's, and the one bulk-import makes per request) shares one cache; invalidated by
+// setConfig below and by the 'rating' bulk-import sheet, which writes through setConfig too.
+const ratingConfigCache = createCache<Config>();
+export function invalidateRatingConfigCache(): void { ratingConfigCache.clear(); }
+
 export function createInsightService(db: Database) {
   async function config(): Promise<Config> {
-    const [existing] = await db.select().from(ratingConfigs).limit(1);
-    if (existing) return existing;
-    const [created] = await db.insert(ratingConfigs).values({}).returning();
-    return created!;
+    return ratingConfigCache.getOrLoad('singleton', async () => {
+      const [existing] = await db.select().from(ratingConfigs).limit(1);
+      if (existing) return existing;
+      const [created] = await db.insert(ratingConfigs).values({}).returning();
+      return created!;
+    });
   }
 
   const configView = (row: Config) => ({
@@ -202,6 +211,7 @@ export function createInsightService(db: Database) {
         targetOnBidDays: input.target_on_bid_days, targetOrders: input.target_orders, status: input.status, updatedAt: new Date(),
       }).where(eq(ratingConfigs.id, current.id)).returning();
       await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'master.rating_config.updated', entityType: 'rating_config', entityId: current.id, before: configView(current), after: input });
+      invalidateRatingConfigCache();
       return configView(updated!);
     },
 
