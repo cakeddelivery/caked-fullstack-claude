@@ -50,14 +50,32 @@ function stayQueueCard(queue: StayQueue | null): HTMLElement {
 export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
 
+  // The rating score is a weighted average over days of history — it cannot meaningfully change inside 5 seconds,
+  // so it's fetched on its own, slower cadence (below) instead of every `load()` tick. driver/rating runs 7 queries
+  // (composite score) per call; polling it every 5s like the rest of the page multiplied that needlessly across
+  // every ON BID driver with the app open (Owner audit 12 Okt 2026).
+  let score: number | null = null;
+  let latest: { data: Home; orders: OrderRow[]; announcements: Announcement[]; queue: StayQueue | null } | null = null;
+
+  function redraw(): void {
+    if (latest) draw(latest.data, latest.orders, score, latest.announcements, latest.queue);
+  }
+
+  async function loadRating(): Promise<void> {
+    const rating = await get<{ active: boolean; score: number | null }>('driver/rating').catch(() => null);
+    score = rating?.data.active ? rating.data.score : null;
+    redraw();
+  }
+
   async function load(): Promise<void> {
     try {
-      const [{ data }, orders, rating, announcements, queue] = await Promise.all([
-        get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null), get<{ active: boolean; score: number | null }>('driver/rating').catch(() => null),
+      const [{ data }, orders, announcements, queue] = await Promise.all([
+        get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null),
         get<Announcement[]>('driver/announcements').catch(() => null),
         get<StayQueue>('driver/stay-queue').catch(() => null),
       ]);
-      draw(data, orders?.data ?? [], rating?.data.active ? rating.data.score : null, announcements?.data ?? [], queue?.data ?? null);
+      latest = { data, orders: orders?.data ?? [], announcements: announcements?.data ?? [], queue: queue?.data ?? null };
+      redraw();
     } catch (error) {
       mount(host, errorState(error instanceof Error ? error.message : 'Beranda tidak dapat dimuat.', () => renderDriverHome(host, app, navigate)));
     }
@@ -168,12 +186,16 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
   }
 
   void load();
+  void loadRating();
   // Balance and status change outside this screen (a top-up verified by Finance, an Admin override). Refresh while the
   // page is visible, and at once when the driver comes back to it, so the numbers are never stale for long.
   const refresh = window.setInterval(() => {
-    if (!host.isConnected) { window.clearInterval(refresh); document.removeEventListener('visibilitychange', onVisible); return; }
+    if (!host.isConnected) { window.clearInterval(refresh); window.clearInterval(ratingRefresh); document.removeEventListener('visibilitychange', onVisible); return; }
     if (!document.hidden) void load();
   }, 5_000);
-  const onVisible = (): void => { if (!document.hidden && host.isConnected) void load(); };
+  // Same 60s cadence as other slow-changing admin summaries in this app (e.g. the topbar's 20s and Live Tracking's
+  // 30s are for genuinely live data; a rating average has no such need).
+  const ratingRefresh = window.setInterval(() => { if (!document.hidden && host.isConnected) void loadRating(); }, 60_000);
+  const onVisible = (): void => { if (!document.hidden && host.isConnected) { void load(); void loadRating(); } };
   document.addEventListener('visibilitychange', onVisible);
 }
