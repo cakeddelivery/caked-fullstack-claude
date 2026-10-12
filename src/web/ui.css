@@ -740,10 +740,17 @@ button.ce-alert:hover { filter: brightness(.97); }
 @media (max-width: 1279px) { .ce-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ce-dash-live, .ce-dash-two { grid-template-columns: minmax(0, 1fr); } .ce-dash-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
   .ce-dash-three { grid-template-columns: minmax(0, 1fr); }
-  .ce-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
-  .ce-kpi { flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3); border-radius: 18px; }
-  .ce-kpi-icon { width: 40px; height: 40px; border-radius: 14px; }
-  .ce-kpi-value { font-size: 26px; line-height: 30px; }
+  /* Owner, 12 Okt 2026: 3 across instead of 2 — 6 cards reads as two full rows (3+3) and 5 as 3+2, instead of an
+     uneven trailing row; CSS grid auto-flow does this on its own once the column count is 3. */
+  .ce-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+  .ce-kpi { flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-2); border-radius: 16px; width: 100%; min-width: 0; }
+  .ce-kpi-icon { width: 36px; height: 36px; border-radius: 12px; }
+  /* Intl.NumberFormat('id-ID', {currency:'IDR'}) joins "Rp" to the digits with a non-breaking space, so a big
+     rupiah value is one unbreakable run of characters — at 3 cards across that run is wider than the card itself
+     unless it's allowed to break mid-string (Owner, 12 Okt 2026: values were spilling past the card edge). */
+  .ce-kpi-value { width: 100%; font-size: 18px; line-height: 22px; overflow-wrap: anywhere; word-break: break-word; }
+  .ce-kpi-label { width: 100%; font-size: var(--text-caption); overflow-wrap: anywhere; }
+  .ce-kpi-text small { display: none; }
   .ce-mini { padding: var(--space-2); gap: var(--space-2); }
   .ce-mini-icon { display: none; }
   .ce-dash-order { grid-template-columns: minmax(0, 1fr) auto; }
@@ -860,6 +867,9 @@ button.ce-alert:hover { filter: brightness(.97); }
   /* The desktop rule above sets `.is-action` to `width: 1%` (a table-cell auto-width trick) and `white-space: nowrap` —
      both wrong for this grid item and, together with flex-end, pushed the button off the left edge (11 Okt 2026). */
   .ce-data td.is-action { grid-column: 1 / -1; width: auto; display: flex; justify-content: flex-end; padding-top: var(--space-2); white-space: normal; }
+  /* The desktop rule forces a single nowrap row of action buttons (right-aligned) — fine for 2-3 buttons, but a
+     row with 4 (e.g. Riwayat/Crosscheck/Ubah/Koreksi) overflowed the card edge on a phone (12 Okt 2026). */
+  .ce-data .ce-actions { flex-wrap: wrap; }
   .ce-toolbar-search { max-width: none; flex-basis: 100%; }
 }
 .ce-shell-admin .ce-stat-grid > .ce-stat { padding: var(--space-3) var(--space-4); }

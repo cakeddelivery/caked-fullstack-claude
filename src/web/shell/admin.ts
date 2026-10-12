@@ -16,6 +16,7 @@ import { renderOwnerApiKeys } from '../views/owner-api-keys.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
+import { renderHub } from '../views/admin-hub.js';
 import { renderAdminStaff } from '../views/admin-staff.js';
 import { renderStaffAttendance } from '../views/staff-attendance.js';
 import { renderAdminLive } from '../views/admin-live.js';
@@ -219,10 +220,16 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
         mount(host, accountHost);
         renderAccount(accountHost, app);
       }),
+      // Owner, 12 Okt 2026: was one long page (person list immediately followed by the whole Akses Owner panel) —
+      // now the same one-row-per-section, tap-to-expand pattern as Keuangan/Laporan/Absensi & Gaji.
       '/akses-owner': guarded('/akses-owner', 'owner.users.manage', (host) => {
-        mount(host, h('div', { class: 'ce-stack' }, ownerPeopleHost, h('h2', { class: 'ce-section-title' }, 'Peran dan persetujuan akses'), h('p', { class: 'ce-muted' }, 'Perubahan peran lewat persetujuan.'), ownerAccessHost));
-        setOwnerAccessIdentity();
-        renderOwnerPeople(ownerPeopleHost, app);
+        renderHub(host, {
+          title: 'Data Pengguna', subtitle: 'Ubah data akun, driver, dan kendaraan, atau atur peran dan persetujuan akses.',
+          sections: [
+            { id: 'people', label: 'Data Pengguna', group: 'Pengguna', icon: 'users', render: (panel) => { mount(panel, ownerPeopleHost); renderOwnerPeople(ownerPeopleHost, app); } },
+            { id: 'access', label: 'Peran dan Persetujuan Akses', group: 'Pengguna', icon: 'shield', render: (panel) => { mount(panel, ownerAccessHost); setOwnerAccessIdentity(); } },
+          ],
+        });
       }),
       '/akses-api': guarded('/akses-api', 'owner.users.manage', (host) => renderOwnerApiKeys(host, app)),
     },
