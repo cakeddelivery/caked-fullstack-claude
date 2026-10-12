@@ -64,6 +64,55 @@ export async function customerRewardSummary(store: Store, customerId: string) {
   };
 }
 
+/**
+ * Batched form of customerRewardSummary for a whole page of customers at once — same per-customer rules, but as a
+ * fixed number of grouped queries instead of 2-3 queries repeated per row (the admin Pelanggan list's N+1, Owner
+ * audit 12 Okt 2026).
+ */
+export async function customerRewardSummaries(store: Store, customerIds: string[]): Promise<Map<string, Awaited<ReturnType<typeof customerRewardSummary>>>> {
+  const result = new Map<string, Awaited<ReturnType<typeof customerRewardSummary>>>();
+  if (customerIds.length === 0) return result;
+  const rule = await loyaltyRule(store);
+  const now = new Date();
+
+  const openRows = await store.select().from(rewards).where(and(inArray(rewards.customerId, customerIds), inArray(rewards.status, ['AVAILABLE', 'CLAIMED']))).orderBy(asc(rewards.earnedAt));
+  const openByCustomer = new Map<string, typeof openRows>();
+  for (const row of openRows) {
+    const list = openByCustomer.get(row.customerId);
+    if (list) list.push(row); else openByCustomer.set(row.customerId, [row]);
+  }
+
+  const cycleCountByCustomer = new Map<string, number>();
+  if (rule) {
+    const windowStart = new Date(Date.now() - rule.windowDays * 86_400_000);
+    const lastRows = await store.select({ customerId: rewards.customerId, lastEarnedAt: sql<Date>`max(${rewards.earnedAt})` }).from(rewards)
+      .where(inArray(rewards.customerId, customerIds)).groupBy(rewards.customerId);
+    const lastByCustomer = new Map(lastRows.map((row) => [row.customerId, row.lastEarnedAt]));
+    const completedRows = await store.select({ customerId: orders.customerId, completedAt: orders.completedAt }).from(orders)
+      .where(and(inArray(orders.customerId, customerIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, windowStart)));
+    for (const row of completedRows) {
+      const last = lastByCustomer.get(row.customerId);
+      if (last && row.completedAt && row.completedAt <= last) continue;
+      cycleCountByCustomer.set(row.customerId, (cycleCountByCustomer.get(row.customerId) ?? 0) + 1);
+    }
+  }
+
+  for (const customerId of customerIds) {
+    const open = openByCustomer.get(customerId) ?? [];
+    const live = open.filter((row) => !row.expiresAt || row.expiresAt > now);
+    const available = live.find((row) => row.status === 'AVAILABLE');
+    const claimed = live.find((row) => row.status === 'CLAIMED');
+    const cycleLength = cycleCountByCustomer.get(customerId) ?? 0;
+    result.set(customerId, {
+      program: rule ? { name: rule.name, min_orders: rule.minOrders, window_days: rule.windowDays, reward_percent: Number(rule.rewardPercent) } : null,
+      progress: rule ? { orders_in_cycle: Math.min(cycleLength, rule.minOrders), min_orders: rule.minOrders } : null,
+      available: available ? { id: available.id, amount: available.amount, expires_at: available.expiresAt } : null,
+      claimed: claimed ? { id: claimed.id, amount: claimed.amount, expires_at: claimed.expiresAt } : null,
+    });
+  }
+  return result;
+}
+
 export async function claimReward(tx: Transaction, customerId: string, requestId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'reward:' + customerId}))`);
   await expireDue(tx, customerId);

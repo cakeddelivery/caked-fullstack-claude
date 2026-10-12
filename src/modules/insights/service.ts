@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, gte, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { customers, driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, ratingConfigs, ratings, rewardRules, users } from '../../db/schema.js';
@@ -10,7 +10,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
-import { customerRewardSummary } from '../rewards/service.js';
+import { customerRewardSummaries } from '../rewards/service.js';
 
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -48,6 +48,52 @@ export function createInsightService(db: Database) {
     target_on_bid_days: row.targetOnBidDays, target_orders: row.targetOrders, status: row.status,
   });
 
+  type CompositeParts = {
+    ratedTotal: number; ratedAverage: number; onBidDays: number; orderCount: number; cancelled: number;
+    rewardDaysTotal: number; checkedIn: number; complete: number; measured: number[]; lifetimeTotal: number;
+  };
+
+  /**
+   * Pure scoring step shared by `composite` (one driver, e.g. the driver's own rating screen) and `compositeMany`
+   * (a whole page of drivers at once, for the admin Laporan Performa list) — same business rules either way, just
+   * fed from a single-driver query or a batched/grouped one (Owner audit 12 Okt 2026: the per-row version was
+   * 7 queries x N drivers per page).
+   */
+  function scoreFromParts(parts: CompositeParts, cfg: Config) {
+    const { ratedTotal, ratedAverage, onBidDays, orderCount, cancelled, rewardDaysTotal, checkedIn, complete, measured, lifetimeTotal } = parts;
+    // Owner, 6 Okt 2026: a driver with fewer than 50 completed orders in all has no rating yet.
+    const ratedEnough = lifetimeTotal >= RATING_MIN_ORDERS;
+    // Owner decision, 29 Sep 2026: a driver with no history at all (no rating, no ON BID day, no completed or
+    // cancelled order, no attendance) has not earned a score yet, so the UI shows "Belum ada rating" instead of a
+    // number. Neutral midpoints below only apply once the driver has SOME data to average against.
+    const hasHistory = ratedTotal > 0 || onBidDays > 0 || orderCount > 0 || cancelled > 0 || checkedIn > 0 || measured.length > 0;
+    if (!hasHistory) {
+      return {
+        score: null, customer: null, performance: null, professional: null, period_days: cfg.periodDays,
+        counts: { rating_count: 0, on_bid_days: 0, completed_orders: 0, reward_days: 0, driver_cancelled: 0, attendance_days: 0, attendance_complete_days: 0, dresscode_measured_days: 0 },
+      };
+    }
+
+    const customer = ratedTotal > 0 ? ratedAverage : 3;
+    const onBidScore = clamp(onBidDays / cfg.targetOnBidDays, 0, 1) * 5;
+    const orderScore = clamp(orderCount / cfg.targetOrders, 0, 1) * 5;
+    const rewardScore = onBidDays > 0 ? clamp(rewardDaysTotal / onBidDays, 0, 1) * 5 : 2.5;
+    const performance = 0.4 * onBidScore + 0.35 * orderScore + 0.25 * rewardScore;
+    const attendanceScore = checkedIn > 0 ? (complete / checkedIn) * 5 : 2.5;
+    const completionScore = orderCount + cancelled > 0 ? (orderCount / (orderCount + cancelled)) * 5 : 2.5;
+    // Dresscode (Owner decision, 28 Sep 2026): half of Profesionalitas, from the purple share of each check-in photo
+    // (full marks at DRESSCODE_FULL_PERCENT); days without a measurement are ignored, and no data at all is neutral.
+    const dresscodeScore = measured.length ? (measured.reduce((sum, percent) => sum + clamp(percent / DRESSCODE_FULL_PERCENT, 0, 1), 0) / measured.length) * 5 : 2.5;
+    const professional = 0.5 * dresscodeScore + 0.25 * attendanceScore + 0.25 * completionScore;
+    const weights = cfg.weightCustomer + cfg.weightPerformance + cfg.weightProfessional;
+    const score = weights > 0 ? clamp((cfg.weightCustomer * customer + cfg.weightPerformance * performance + cfg.weightProfessional * professional) / weights, 0, 5) : 0;
+    return {
+      // Under 50 completed orders the score is withheld and the driver sees "Belum ada rating" (Owner, 6 Okt 2026).
+      score: ratedEnough ? round1(score) : null, customer: round1(customer), performance: round1(performance), professional: round1(professional), period_days: cfg.periodDays,
+      counts: { rating_count: ratedTotal, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDaysTotal, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete, dresscode_measured_days: measured.length },
+    };
+  }
+
   /**
    * Composite driver score (legacy "Rating 3 Poin") over the configured period:
    * customer rating, performance (ON BID days, completed orders, reward days) and professionalism
@@ -68,42 +114,78 @@ export function createInsightService(db: Database) {
     for (const row of attendance) byDay.set(row.date, (byDay.get(row.date) ?? new Set()).add(row.type));
     const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
     const complete = [...byDay.values()].filter((types) => types.has('CHECK_IN') && types.has('CHECK_OUT')).length;
-
-    // Owner, 6 Okt 2026: a driver with fewer than 50 completed orders in all has no rating yet.
     const [lifetime] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'COMPLETED')));
-    const ratedEnough = (lifetime?.total ?? 0) >= RATING_MIN_ORDERS;
-    const orderCount = done?.total ?? 0;
-    const cancelled = driverCancelled?.total ?? 0;
     const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
-    // Owner decision, 29 Sep 2026: a driver with no history at all (no rating, no ON BID day, no completed or
-    // cancelled order, no attendance) has not earned a score yet, so the UI shows "Belum ada rating" instead of a
-    // number. Neutral midpoints below only apply once the driver has SOME data to average against.
-    const hasHistory = (rated?.total ?? 0) > 0 || onBidDays > 0 || orderCount > 0 || cancelled > 0 || checkedIn > 0 || measured.length > 0;
-    if (!hasHistory) {
-      return {
-        score: null, customer: null, performance: null, professional: null, period_days: cfg.periodDays,
-        counts: { rating_count: 0, on_bid_days: 0, completed_orders: 0, reward_days: 0, driver_cancelled: 0, attendance_days: 0, attendance_complete_days: 0, dresscode_measured_days: 0 },
-      };
+    return scoreFromParts({
+      ratedTotal: rated?.total ?? 0, ratedAverage: rated?.average ?? 0, onBidDays, orderCount: done?.total ?? 0, cancelled: driverCancelled?.total ?? 0,
+      rewardDaysTotal: rewardDays?.total ?? 0, checkedIn, complete, measured, lifetimeTotal: lifetime?.total ?? 0,
+    }, cfg);
+  }
+
+  /** Batched form of `composite` for a whole page of drivers — same 7 shapes of query, grouped by driver instead of repeated per driver. */
+  async function compositeMany(driverIds: string[], cfg: Config): Promise<Map<string, ReturnType<typeof scoreFromParts>>> {
+    const result = new Map<string, ReturnType<typeof scoreFromParts>>();
+    if (driverIds.length === 0) return result;
+    const since = new Date(Date.now() - cfg.periodDays * 24 * 60 * 60 * 1000);
+    const sinceDate = businessDate(since);
+
+    const ratedRows = await db.select({ driverId: ratings.subjectId, total: sql<number>`count(*)::int`, average: sql<number>`coalesce(avg(${ratings.score}), 0)::float` }).from(ratings)
+      .where(and(eq(ratings.subjectType, 'DRIVER'), inArray(ratings.subjectId, driverIds), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, since)))
+      .groupBy(ratings.subjectId);
+    const ratedByDriver = new Map(ratedRows.map((row) => [row.driverId, row]));
+
+    const eventRows = await db.select({ driverId: driverStatusEvents.driverId, at: driverStatusEvents.occurredAt }).from(driverStatusEvents)
+      .where(and(inArray(driverStatusEvents.driverId, driverIds), eq(driverStatusEvents.toState, 'ON_BID'), gte(driverStatusEvents.occurredAt, since)));
+    const onBidDaysByDriver = new Map<string, Set<string>>();
+    for (const row of eventRows) {
+      const set = onBidDaysByDriver.get(row.driverId) ?? new Set<string>();
+      set.add(businessDate(row.at));
+      onBidDaysByDriver.set(row.driverId, set);
     }
 
-    const customer = (rated?.total ?? 0) > 0 ? rated!.average : 3;
-    const onBidScore = clamp(onBidDays / cfg.targetOnBidDays, 0, 1) * 5;
-    const orderScore = clamp(orderCount / cfg.targetOrders, 0, 1) * 5;
-    const rewardScore = onBidDays > 0 ? clamp((rewardDays?.total ?? 0) / onBidDays, 0, 1) * 5 : 2.5;
-    const performance = 0.4 * onBidScore + 0.35 * orderScore + 0.25 * rewardScore;
-    const attendanceScore = checkedIn > 0 ? (complete / checkedIn) * 5 : 2.5;
-    const completionScore = orderCount + cancelled > 0 ? (orderCount / (orderCount + cancelled)) * 5 : 2.5;
-    // Dresscode (Owner decision, 28 Sep 2026): half of Profesionalitas, from the purple share of each check-in photo
-    // (full marks at DRESSCODE_FULL_PERCENT); days without a measurement are ignored, and no data at all is neutral.
-    const dresscodeScore = measured.length ? (measured.reduce((sum, percent) => sum + clamp(percent / DRESSCODE_FULL_PERCENT, 0, 1), 0) / measured.length) * 5 : 2.5;
-    const professional = 0.5 * dresscodeScore + 0.25 * attendanceScore + 0.25 * completionScore;
-    const weights = cfg.weightCustomer + cfg.weightPerformance + cfg.weightProfessional;
-    const score = weights > 0 ? clamp((cfg.weightCustomer * customer + cfg.weightPerformance * performance + cfg.weightProfessional * professional) / weights, 0, 5) : 0;
-    return {
-      // Under 50 completed orders the score is withheld and the driver sees "Belum ada rating" (Owner, 6 Okt 2026).
-      score: ratedEnough ? round1(score) : null, customer: round1(customer), performance: round1(performance), professional: round1(professional), period_days: cfg.periodDays,
-      counts: { rating_count: rated?.total ?? 0, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDays?.total ?? 0, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete, dresscode_measured_days: measured.length },
-    };
+    const doneRows = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders)
+      .where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since)))
+      .groupBy(orders.assignedDriverId);
+    const doneByDriver = new Map(doneRows.map((row) => [row.driverId as string, row.total]));
+
+    const cancelledRows = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders)
+      .where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since)))
+      .groupBy(orders.assignedDriverId);
+    const cancelledByDriver = new Map(cancelledRows.map((row) => [row.driverId as string, row.total]));
+
+    const rewardRows = await db.select({ driverId: driverBalanceEntries.driverId, total: sql<number>`count(distinct ${driverBalanceEntries.businessDate})::int` }).from(driverBalanceEntries)
+      .where(and(inArray(driverBalanceEntries.driverId, driverIds), eq(driverBalanceEntries.entryType, 'DAILY_REWARD'), gte(driverBalanceEntries.businessDate, sinceDate)))
+      .groupBy(driverBalanceEntries.driverId);
+    const rewardDaysByDriver = new Map(rewardRows.map((row) => [row.driverId, row.total]));
+
+    const attendanceRows = await db.select({ driverId: driverAttendance.driverId, date: driverAttendance.businessDate, type: driverAttendance.attendanceType, purple: driverAttendance.dresscodePurplePercent }).from(driverAttendance)
+      .where(and(inArray(driverAttendance.driverId, driverIds), gte(driverAttendance.businessDate, sinceDate)));
+    const attendanceByDriver = new Map<string, typeof attendanceRows>();
+    for (const row of attendanceRows) {
+      const list = attendanceByDriver.get(row.driverId);
+      if (list) list.push(row); else attendanceByDriver.set(row.driverId, [row]);
+    }
+
+    const lifetimeRows = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders)
+      .where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'COMPLETED')))
+      .groupBy(orders.assignedDriverId);
+    const lifetimeByDriver = new Map(lifetimeRows.map((row) => [row.driverId as string, row.total]));
+
+    for (const driverId of driverIds) {
+      const rated = ratedByDriver.get(driverId);
+      const attendance = attendanceByDriver.get(driverId) ?? [];
+      const byDay = new Map<string, Set<string>>();
+      for (const row of attendance) byDay.set(row.date, (byDay.get(row.date) ?? new Set()).add(row.type));
+      const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
+      const complete = [...byDay.values()].filter((types) => types.has('CHECK_IN') && types.has('CHECK_OUT')).length;
+      const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
+      result.set(driverId, scoreFromParts({
+        ratedTotal: rated?.total ?? 0, ratedAverage: rated?.average ?? 0, onBidDays: onBidDaysByDriver.get(driverId)?.size ?? 0,
+        orderCount: doneByDriver.get(driverId) ?? 0, cancelled: cancelledByDriver.get(driverId) ?? 0, rewardDaysTotal: rewardDaysByDriver.get(driverId) ?? 0,
+        checkedIn, complete, measured, lifetimeTotal: lifetimeByDriver.get(driverId) ?? 0,
+      }, cfg));
+    }
+    return result;
   }
 
   return {
@@ -136,8 +218,9 @@ export function createInsightService(db: Database) {
         .where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), query.q ? or(ilike(users.displayName, like(query.q)), ilike(drivers.driverCode, like(query.q))) : undefined,
           cursor ? or(lt(drivers.createdAt, new Date(cursor.t)), and(eq(drivers.createdAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
         .orderBy(desc(drivers.createdAt), desc(drivers.id)).limit(query.limit + 1);
-      const scored = [];
-      for (const row of rows.slice(0, query.limit)) scored.push({ ...row, ...(await composite(row.id, cfg)) });
+      const pageRows = rows.slice(0, query.limit);
+      const scoreByDriver = await compositeMany(pageRows.map((row) => row.id), cfg);
+      const scored = pageRows.map((row) => ({ ...row, ...scoreByDriver.get(row.id)! }));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
       return { data: scored, page: page.page, active: cfg.status === 'ACTIVE' };
     },
@@ -165,8 +248,8 @@ export function createInsightService(db: Database) {
         cursor ? or(lt(customers.createdAt, new Date(cursor.t)), and(eq(customers.createdAt, new Date(cursor.t)), lt(customers.id, cursor.id))) : undefined))
         .orderBy(desc(customers.createdAt), desc(customers.id)).limit(query.limit + 1);
       const page = pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
-      const withRewards = [];
-      for (const row of page.data) withRewards.push({ ...row, reward: await customerRewardSummary(db, row.id) });
+      const rewardByCustomer = await customerRewardSummaries(db, page.data.map((row) => row.id));
+      const withRewards = page.data.map((row) => ({ ...row, reward: rewardByCustomer.get(row.id)! }));
       return { data: withRewards, page: page.page };
     },
 

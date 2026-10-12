@@ -84,9 +84,20 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const selfStepUp = createSelfStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const googleAuth = createGoogleAuthService(resources.db, config, service, options.googleFetcher ? { fetcher: options.googleFetcher } : {});
   const app = Fastify({ trustProxy: config.trustProxy ?? false, logger: config.nodeEnv === 'production' ? { level: 'info', redact: ['req.headers.authorization', 'req.headers.cookie'] } : false, logController: new LogController({ disableRequestLogging: true }), bodyLimit: 16384, genReqId: request => requestId(typeof request.headers['x-request-id'] === 'string' ? request.headers['x-request-id'] : undefined) });
-  // Only the configured map style's origin is added (style, vector tiles, sprites and glyphs are fetched from it): no script from any third party is ever allowed.
+  // The configured map style's own origin is added (style, vector tiles, sprites and glyphs are fetched from it):
+  // no script from any third party is ever allowed. A style's TileJSON source can point its actual tile/sprite/glyph
+  // requests at a sibling subdomain of the same provider (a CDN split, e.g. a.example.com vs tiles.example.com) —
+  // the style JSON itself loading while the map stays blank, with the browser console showing CSP "Refused to
+  // connect" for a sibling host, is exactly that case. A same-provider subdomain wildcard covers it without opening
+  // CSP to unrelated hosts (Owner, 12 Okt 2026 — Live Tracking map blank in production).
   const mapOrigin = config.map ? new URL(config.map.styleUrl).origin : null;
-  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...(mapOrigin ? [mapOrigin] : [])], connectSrc: ["'self'", ...(mapOrigin ? [mapOrigin] : [])], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
+  const mapWildcard = (() => {
+    if (!config.map) return null;
+    const parts = new URL(config.map.styleUrl).hostname.split('.');
+    return parts.length > 2 ? 'https://*.' + parts.slice(-2).join('.') : null;
+  })();
+  const mapSources = [...(mapOrigin ? [mapOrigin] : []), ...(mapWildcard ? [mapWildcard] : [])];
+  await app.register(helmet, { contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'"], fontSrc: ["'self'"], imgSrc: ["'self'", 'data:', 'blob:', ...mapSources], connectSrc: ["'self'", ...mapSources], workerSrc: ["'self'", 'blob:'], childSrc: ["'self'", 'blob:'], manifestSrc: ["'self'", 'blob:'], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } });
   await app.register(cors, { origin: config.corsOrigins ?? [config.allowedOrigin] });
   // The default budget is a production anti-abuse limit; the test suite runs many legitimate sequential admin
   // requests per file well within a few seconds of wall-clock time, so it needs a much higher ceiling to avoid

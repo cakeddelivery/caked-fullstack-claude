@@ -13,7 +13,7 @@ export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recente
 type LngLat = [number, number];
 type Marker = { setLngLat(position: LngLat): Marker; addTo(map: MapLike): Marker; remove(): void; getElement(): HTMLElement; setPopup(popup: unknown): Marker };
 type MapLike = {
-  on(event: string, handler: () => void): void; addSource(id: string, source: unknown): void; addLayer(layer: unknown): void; getSource(id: string): { setData(data: unknown): void } | undefined;
+  on(event: string, handler: (payload?: unknown) => void): void; addSource(id: string, source: unknown): void; addLayer(layer: unknown): void; getSource(id: string): { setData(data: unknown): void } | undefined;
   fitBounds(bounds: [LngLat, LngLat], options: unknown): void; easeTo(options: unknown): void; resize(): void; remove(): void; addControl(control: unknown, position?: string): void;
 };
 export type Library = {
@@ -59,30 +59,59 @@ function pinPhoto(pin: MapPin): HTMLElement {
   return frame;
 }
 
+/** Jakarta-wide default when the admin hasn't configured a centre point for this area yet. */
+const FALLBACK_CENTER: LngLat = [113.9, -0.8];
+const FALLBACK_ZOOM = 4;
+
 /**
  * Returns null when the library, WebGL, or the style itself is unavailable, so the caller falls back to the plain plot.
  * A style that fails to load (blocked origin, DNS, the tile server being down) never makes MapLibre throw — without
  * waiting for 'load' (or 'error', or a timeout) here, the caller would show an empty map forever with no way to tell
  * anything was wrong (Owner, 7 Okt 2026: this was the cause of the blank Live Tracking map).
+ *
+ * Owner, 12 Okt 2026: opens one attempt at the admin's own centre point (not a hardcoded Indonesia-wide view) so
+ * there's no visible jump once data arrives, and retries the style load once — a transient network/WAF hiccup on
+ * the first cross-origin fetch (different from opening the style URL directly in a browser tab, which never goes
+ * through CORS at all) shouldn't need a full page reload to recover from.
  */
-export async function createLiveMap(host: HTMLElement, config: MapConfig): Promise<LiveMap | null> {
+export async function createLiveMap(host: HTMLElement, config: MapConfig, initialCenter?: { latitude: number; longitude: number } | null): Promise<LiveMap | null> {
   let lib: Library;
-  try { lib = await loadLibrary(); } catch { return null; }
-  let map: MapLike;
-  try {
-    map = new lib.Map({
-      container: host, center: [113.9, -0.8], zoom: 4, attributionControl: { compact: true }, cooperativeGestures: true,
-      // The vector style is loaded from its own URL; the style carries the attribution shown on the map.
-      style: config.style_url,
-    });
-  } catch { return null; }
+  try { lib = await loadLibrary(); } catch (error) { console.error('[live-map] gagal memuat library MapLibre:', error); return null; }
 
-  const loaded = await new Promise<boolean>((resolve) => {
-    const timeout = setTimeout(() => resolve(false), 10_000);
-    map.on('load', () => { clearTimeout(timeout); resolve(true); });
-    map.on('error', () => { clearTimeout(timeout); resolve(false); });
-  });
-  if (!loaded) { map.remove(); return null; }
+  const startCenter: LngLat = initialCenter ? [initialCenter.longitude, initialCenter.latitude] : FALLBACK_CENTER;
+  const startZoom = initialCenter ? 13 : FALLBACK_ZOOM;
+
+  async function attempt(): Promise<MapLike | null> {
+    let map: MapLike;
+    try {
+      map = new lib.Map({
+        container: host, center: startCenter, zoom: startZoom, attributionControl: { compact: true }, cooperativeGestures: true,
+        // The vector style is loaded from its own URL; the style carries the attribution shown on the map.
+        style: config.style_url,
+      });
+    } catch (error) { console.error('[live-map] gagal membuat instance peta:', error); return null; }
+    let lastError: unknown;
+    const loaded = await new Promise<boolean>((resolve) => {
+      const timeout = setTimeout(() => resolve(false), 10_000);
+      map.on('load', () => { clearTimeout(timeout); resolve(true); });
+      map.on('error', (event: unknown) => {
+        clearTimeout(timeout);
+        lastError = (event as { error?: unknown })?.error ?? event;
+        resolve(false);
+      });
+    });
+    if (!loaded) {
+      console.error('[live-map] peta gagal dimuat (style/tile/sprite/glyphs) — kemungkinan koneksi, CORS, atau server peta:', lastError ?? '(timeout 10 detik, tidak ada event error spesifik)');
+      map.remove();
+      return null;
+    }
+    return map;
+  }
+
+  let created = await attempt();
+  if (!created) { created = await attempt(); } // one retry: a transient first-fetch hiccup shouldn't force the SVG fallback.
+  if (!created) return null;
+  const map: MapLike = created;
   // A container with no on-screen size yet when the map was constructed (e.g. mid layout pass) can leave MapLibre's
   // internal canvas sized 0x0 even after 'load' fires — nothing ever paints, but no error is raised either. One
   // resize() once the container is definitely in the layout clears that up cheaply either way (Owner, 12 Okt 2026).
