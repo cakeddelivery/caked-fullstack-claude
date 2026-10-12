@@ -14,6 +14,7 @@ const databaseUrl = requireTestDatabase();
 // A fixed, safely-past Monday (2025-01-06), independent of whenever this suite actually runs.
 const WEEK_START = '2025-01-06';
 const WEEKDAYS = ['2025-01-06', '2025-01-07', '2025-01-08', '2025-01-09', '2025-01-10', '2025-01-11']; // Senin..Sabtu
+const SUNDAY = '2025-01-12';
 
 describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', () => {
   const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
@@ -41,9 +42,12 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
       pricingSnapshot: {}, completedAt: new Date(day + 'T15:00:00+07:00'),
     });
   };
+  /** ON BID + 1 completed order, for a day that should fully qualify. */
+  const workDay = async (driverId: string, day: string) => { await onBid(driverId, day); await completedOrder(driverId, day); };
 
   const entriesOf = (driverId: string) => resources.db.select().from(driverBalanceEntries).where(eq(driverBalanceEntries.driverId, driverId));
   const balanceOf = async (driverId: string) => (await resources.db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driverId)))[0]!.balance;
+  const newDriver = () => createDriver(resources.db, areaId, { joinedAt: new Date('2024-12-01T00:00:00+07:00') });
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
@@ -59,67 +63,69 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('gives 1 free non-qualifying day per week, fines every Senin-Sabtu day beyond that, and leaves Minggu alone', async () => {
-    const allQualify = await createDriver(resources.db, areaId, { joinedAt: new Date('2024-12-01T00:00:00+07:00') });
-    const oneOff = await createDriver(resources.db, areaId, { joinedAt: new Date('2024-12-01T00:00:00+07:00') });
-    const twoOff = await createDriver(resources.db, areaId, { joinedAt: new Date('2024-12-01T00:00:00+07:00') });
-    const allFail = await createDriver(resources.db, areaId, { joinedAt: new Date('2024-12-01T00:00:00+07:00') });
-    const sundayOff = await createDriver(resources.db, areaId, { joinedAt: new Date('2024-12-01T00:00:00+07:00') });
+  it('gives 1 free OFF BID day per week (Senin-Sabtu unconditional, Minggu only if the other 6 days all qualify), and fines a flat amount once OFF BID more than once', async () => {
+    const worksAllWeek = await newDriver(); // 0 OFF BID days at all -> compliant
+    const oneWeekdayOff = await newDriver(); // exactly 1 OFF BID day, Rabu -> compliant unconditionally
+    const sundayOffQualifies = await newDriver(); // exactly 1 OFF BID day, Minggu, and the other 6 all qualify -> compliant
+    const sundayOffShortfall = await newDriver(); // exactly 1 OFF BID day, Minggu, but one Senin-Sabtu day has 0 orders -> fined
+    const twoWeekdaysOff = await newDriver(); // 2 OFF BID days, both Senin-Sabtu, Minggu worked -> fined
+    const wholeWeekOff = await newDriver(); // OFF BID all 7 days -> fined (still just the one flat amount)
     const midweekJoiner = await createDriver(resources.db, areaId, { joinedAt: new Date(WEEKDAYS[2] + 'T08:00:00+07:00') }); // joined Rabu this same week
 
-    // allQualify: ON BID + 1 order selesai every Senin-Sabtu day -> 0 non-qualifying -> no fine.
-    for (const day of WEEKDAYS) { await onBid(allQualify.driverId, day); await completedOrder(allQualify.driverId, day); }
+    for (const day of [...WEEKDAYS, SUNDAY]) await workDay(worksAllWeek.driverId, day);
 
-    // oneOff: qualifies 5 days, Sabtu is OFF entirely -> exactly 1 non-qualifying day -> within the free quota, no fine.
-    for (const day of WEEKDAYS.slice(0, 5)) { await onBid(oneOff.driverId, day); await completedOrder(oneOff.driverId, day); }
+    for (const day of WEEKDAYS.filter((d) => d !== WEEKDAYS[2])) await workDay(oneWeekdayOff.driverId, day);
+    await workDay(oneWeekdayOff.driverId, SUNDAY); // Minggu worked too, so Rabu is the only OFF BID day
 
-    // twoOff: qualifies 4 days; Jumat is OFF (no ON BID at all), Sabtu goes ON BID but completes 0 orders.
-    // -> 2 non-qualifying days -> 1 fine, dated to the second one chronologically (Sabtu).
-    for (const day of WEEKDAYS.slice(0, 4)) { await onBid(twoOff.driverId, day); await completedOrder(twoOff.driverId, day); }
-    await onBid(twoOff.driverId, WEEKDAYS[5]!);
+    for (const day of WEEKDAYS) await workDay(sundayOffQualifies.driverId, day); // Minggu left OFF BID entirely
 
-    // allFail: never goes ON BID the whole week -> 6 non-qualifying days -> 5 fines (first day is still the free one).
-    // (no setup needed: absence of any driverStatusEvents/orders rows is the failing state itself)
+    for (const day of WEEKDAYS.filter((d) => d !== WEEKDAYS[5])) await workDay(sundayOffShortfall.driverId, day);
+    await onBid(sundayOffShortfall.driverId, WEEKDAYS[5]!); // ON BID Sabtu but completes 0 orders -> shortfall
 
-    // sundayOff: qualifies all 6 Senin-Sabtu days, but is OFF on Minggu -> Minggu must never be evaluated -> no fine.
-    for (const day of WEEKDAYS) { await onBid(sundayOff.driverId, day); await completedOrder(sundayOff.driverId, day); }
+    for (const day of WEEKDAYS.filter((d) => d !== WEEKDAYS[1] && d !== WEEKDAYS[4])) await workDay(twoWeekdaysOff.driverId, day);
+    await workDay(twoWeekdaysOff.driverId, SUNDAY); // worked Minggu too; still 2 OFF BID weekdays (Selasa, Jumat)
 
+    // wholeWeekOff: no setup at all — absence of any driverStatusEvents/orders rows is the failing state itself.
     // midweekJoiner: joined mid-week, never ON BID -> excluded entirely by the joinedAt gate, never fined.
 
     const result = await runWeeklyAttendanceClose(resources.db, { weekStartDate: WEEK_START, trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-weekly-1' });
     expect(result.already_done).toBe(false);
     expect(result.week_start).toBe(WEEK_START);
-    // 5 candidates are joined-before-the-week; midweekJoiner is excluded from the count entirely.
-    expect(result.drivers_processed).toBe(5);
-    expect(result.drivers_fined).toBe(2); // twoOff and allFail
-    expect(result.days_fined).toBe(1 + 5); // twoOff: 1, allFail: 5
-    expect(result.penalty_total).toBe(6 * 6000);
+    // 6 candidates are joined-before-the-week; midweekJoiner is excluded from the count entirely.
+    expect(result.drivers_processed).toBe(6);
+    expect(result.drivers_fined).toBe(3); // sundayOffShortfall, twoWeekdaysOff, wholeWeekOff
+    expect(result.penalty_total).toBe(3 * 6000);
 
-    expect(await entriesOf(allQualify.driverId)).toHaveLength(0);
-    expect(await balanceOf(allQualify.driverId)).toBe(1_000_000);
+    expect(await entriesOf(worksAllWeek.driverId)).toHaveLength(0);
+    expect(await balanceOf(worksAllWeek.driverId)).toBe(1_000_000);
 
-    expect(await entriesOf(oneOff.driverId)).toHaveLength(0);
-    expect(await balanceOf(oneOff.driverId)).toBe(1_000_000);
+    expect(await entriesOf(oneWeekdayOff.driverId)).toHaveLength(0);
+    expect(await balanceOf(oneWeekdayOff.driverId)).toBe(1_000_000);
 
-    const twoOffEntries = await entriesOf(twoOff.driverId);
-    expect(twoOffEntries).toHaveLength(1);
-    expect(twoOffEntries[0]).toMatchObject({ entryType: 'WEEKLY_ABSENCE_PENALTY', amount: -6000, businessDate: WEEKDAYS[5], description: 'Denda Bolos ' + WEEKDAYS[5] });
-    expect(await balanceOf(twoOff.driverId)).toBe(1_000_000 - 6000);
+    expect(await entriesOf(sundayOffQualifies.driverId)).toHaveLength(0);
+    expect(await balanceOf(sundayOffQualifies.driverId)).toBe(1_000_000);
 
-    const allFailEntries = await entriesOf(allFail.driverId);
-    expect(allFailEntries).toHaveLength(5);
-    expect(allFailEntries.map((row) => row.businessDate).sort()).toEqual(WEEKDAYS.slice(1)); // Senin (first day) is the free one
-    expect(await balanceOf(allFail.driverId)).toBe(1_000_000 - 5 * 6000);
+    const shortfallEntries = await entriesOf(sundayOffShortfall.driverId);
+    expect(shortfallEntries).toHaveLength(1);
+    expect(shortfallEntries[0]).toMatchObject({ entryType: 'WEEKLY_ABSENCE_PENALTY', amount: -6000, businessDate: SUNDAY, description: 'Denda Bolos minggu ' + WEEK_START });
+    expect(await balanceOf(sundayOffShortfall.driverId)).toBe(1_000_000 - 6000);
 
-    expect(await entriesOf(sundayOff.driverId)).toHaveLength(0); // Minggu never counted
+    const twoOffEntries = await entriesOf(twoWeekdaysOff.driverId);
+    expect(twoOffEntries).toHaveLength(1); // one flat fine, not one per extra OFF BID day
+    expect(twoOffEntries[0]).toMatchObject({ amount: -6000, businessDate: SUNDAY });
+    expect(await balanceOf(twoWeekdaysOff.driverId)).toBe(1_000_000 - 6000);
+
+    const wholeWeekEntries = await entriesOf(wholeWeekOff.driverId);
+    expect(wholeWeekEntries).toHaveLength(1); // still just one flat fine, even OFF BID the entire week
+    expect(await balanceOf(wholeWeekOff.driverId)).toBe(1_000_000 - 6000);
 
     expect(await entriesOf(midweekJoiner.driverId)).toHaveLength(0);
 
     // Re-running the same week is a no-op: the run is claimed COMPLETED and never re-enters posting.
     const rerun = await runWeeklyAttendanceClose(resources.db, { weekStartDate: WEEK_START, trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-weekly-2' });
     expect(rerun.already_done).toBe(true);
-    expect(await entriesOf(twoOff.driverId)).toHaveLength(1);
-    expect(await balanceOf(twoOff.driverId)).toBe(1_000_000 - 6000);
+    expect(await entriesOf(twoWeekdaysOff.driverId)).toHaveLength(1);
+    expect(await balanceOf(twoWeekdaysOff.driverId)).toBe(1_000_000 - 6000);
   });
 
   it('refuses a future week and exposes the run history to Finance over the API', async () => {

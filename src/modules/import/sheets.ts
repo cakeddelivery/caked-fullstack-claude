@@ -548,7 +548,7 @@ const finBpjs = feeSheet({
   read: (row) => ({ amount: money(row, 'Nominal_Harian', true)! }),
 });
 const finAbsence = feeSheet({
-  key: 'fin-denda-bolos', label: 'Denda Bolos Mingguan (Fin_DendaBolos_Config)', order: 14, code: 'WEEKLY_ABSENCE_PENALTY', description: 'Denda per hari Senin-Sabtu di luar jatah 1 hari libur per minggu yang gagal ON BID + minimal 1 order selesai.',
+  key: 'fin-denda-bolos', label: 'Denda Bolos Mingguan (Fin_DendaBolos_Config)', order: 14, code: 'WEEKLY_ABSENCE_PENALTY', description: 'Denda flat per minggu untuk driver yang OFF BID lebih dari 1x dalam seminggu (Senin-Minggu).',
   columns: [{ name: 'Nominal_Denda', required: true, note: 'Rupiah per hari' }], example: [['6000', 'Aktif']],
   read: (row) => ({ amount: money(row, 'Nominal_Denda', true)! }),
 });

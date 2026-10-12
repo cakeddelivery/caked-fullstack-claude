@@ -22,7 +22,7 @@ type LedgerPage = { driver: { id: string; driver_code: string; full_name: string
 type Fee = { code: string; name: string; amount: number; min_orders: number | null; min_delivery_total: number | null; monthly_cap: number | null; status: 'ACTIVE' | 'INACTIVE' };
 type Level = { id: string; name: string; min_orders: number; min_delivery_total: number; reward_percent: number; status: 'ACTIVE' | 'INACTIVE' };
 type Run = { business_date: string; status: string; trigger: string; summary: { drivers_processed?: number; dues?: number; penalties?: number; bpjstk?: number; rewards?: number; drivers_off_bid?: number; forced_off_active_orders?: number }; finished_at: string | null };
-type WeeklyRun = { week_start: string; status: string; trigger: string; summary: { drivers_processed?: number; drivers_fined?: number; days_fined?: number; penalty_total?: number }; finished_at: string | null };
+type WeeklyRun = { week_start: string; status: string; trigger: string; summary: { drivers_processed?: number; drivers_fined?: number; penalty_total?: number }; finished_at: string | null };
 type MerchantBalanceRow = { id: string; name: string; balance_amount: number };
 type MerchantSettlementEntry = { id: string; kind: 'AUTO' | 'MANUAL_ADJUSTMENT'; period_start: string | null; period_end: string | null; order_count: number; gross_sales: number; admin_fee_total: number; net_amount: number; balance_before: number; balance_after: number; note: string | null; created_at: string };
 const SETTLEMENT_KIND_LABEL = { AUTO: 'Tagihan mingguan otomatis', MANUAL_ADJUSTMENT: 'Koreksi manual' } as const;
@@ -414,7 +414,7 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
       const penaltyTotal = numberField('penalty_total', 'Target minimal omset (Rp)', penalty.min_delivery_total ?? 0, 'Denda hanya jika order DAN omset sama-sama di bawah target.'); const penaltyStatus = statusField('penalty_status', penalty.status);
       const bpjsAmount = numberField('bpjs_amount', 'Iuran BPJS Ketenagakerjaan per hari (Rp)', bpjs.amount, 'Hanya untuk driver yang terdaftar BPJSTK.'); const bpjsStatus = statusField('bpjs_status', bpjs.status);
       const bpjsCap = numberField('bpjs_cap', 'Target BPJSTK per bulan (Rp)', bpjs.monthly_cap ?? 28400, 'Setelah total potongan bulan ini mencapai target, potongan harian berhenti otomatis sampai bulan berikutnya.');
-      const absenceAmount = numberField('absence_amount', 'Nominal Denda Bolos (Rp)', absence.amount, 'Dikenakan per hari Senin-Sabtu (di luar jatah 1 hari libur per minggu) yang gagal ON BID + minimal 1 order selesai. Dipotong otomatis Minggu 23:59 WIB.'); const absenceStatus = statusField('absence_status', absence.status);
+      const absenceAmount = numberField('absence_amount', 'Nominal Denda Bolos (Rp)', absence.amount, 'Driver dapat 1x OFF BID gratis per minggu (Senin-Sabtu bebas syarat; Minggu boleh asal Senin-Sabtu lain ON BID + minimal 1 order selesai). OFF BID lebih dari 1x dalam seminggu kena denda ini, flat per minggu. Dipotong otomatis Minggu 23:59 WIB.'); const absenceStatus = statusField('absence_status', absence.status);
       const all = [duesAmount, duesStatus, penaltyAmount, penaltyOrders, penaltyTotal, penaltyStatus, bpjsAmount, bpjsCap, bpjsStatus, absenceAmount, absenceStatus];
       const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
       const save = button('Simpan aturan potongan', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
@@ -494,13 +494,13 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
     try {
       const { data } = await get<WeeklyRun[]>('admin/finance/weekly-attendance-close');
       if (!data.length) { mount(weeklyList, emptyState('history', 'Belum ada penutupan mingguan', 'Berjalan otomatis setiap Minggu pukul 23:59 WIB.')); return; }
-      mount(weeklyList, dataTable([{ label: 'Minggu mulai', title: true }, { label: 'Pemicu' }, { label: 'Driver diproses', num: true }, { label: 'Driver kena denda', num: true }, { label: 'Hari didenda', num: true }, { label: 'Total denda', num: true }, { label: 'Status' }],
+      mount(weeklyList, dataTable([{ label: 'Minggu mulai', title: true }, { label: 'Pemicu' }, { label: 'Driver diproses', num: true }, { label: 'Driver kena denda', num: true }, { label: 'Total denda', num: true }, { label: 'Status' }],
         data.map((run) => {
           const s = run.summary;
           return [
             h('strong', null, run.week_start),
             run.trigger === 'SCHEDULE' ? 'Otomatis' : 'Manual',
-            String(s.drivers_processed ?? 0), String(s.drivers_fined ?? 0), String(s.days_fined ?? 0), rupiah(s.penalty_total ?? 0),
+            String(s.drivers_processed ?? 0), String(s.drivers_fined ?? 0), rupiah(s.penalty_total ?? 0),
             run.status === 'COMPLETED' ? badge('Selesai', 'success') : run.status === 'FAILED' ? badge('Gagal', 'danger') : badge('Berjalan', 'info'),
           ] as Child[];
         })));
@@ -518,7 +518,7 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
   } });
 
   mount(host, pageHead('Tutup hari', 'Setiap pukul 23:59 WIB sistem memotong iuran, denda, dan BPJSTK, menambah reward, lalu mengubah driver ON BID menjadi OFF BID.', canRun ? run : null), list,
-    pageHead('Denda Bolos mingguan', 'Setiap Minggu pukul 23:59 WIB: driver dapat 1 hari bebas per minggu, tiap hari Senin-Sabtu lain yang gagal ON BID + minimal 1 order selesai kena denda.', canRun ? runWeekly : null), weeklyList);
+    pageHead('Denda Bolos mingguan', 'Setiap Minggu pukul 23:59 WIB: driver dapat 1x OFF BID gratis per minggu (Senin-Sabtu bebas syarat, Minggu boleh asal Senin-Sabtu lain ON BID + minimal 1 order selesai). OFF BID lebih dari 1x kena denda flat per minggu.', canRun ? runWeekly : null), weeklyList);
   void loadWeekly();
   void load();
 }

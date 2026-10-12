@@ -22,8 +22,9 @@ export const FEE_DEFAULTS = [
   { code: 'DAILY_DUES', name: 'Iuran operasional harian', amount: 5000, minOrders: null, minDeliveryTotal: null },
   { code: 'DAILY_PENALTY', name: 'Denda target harian', amount: 10000, minOrders: 6, minDeliveryTotal: 60000 },
   { code: 'BPJSTK_DAILY', name: 'BPJS Ketenagakerjaan harian', amount: 1000, minOrders: null, minDeliveryTotal: null, monthlyCap: 28400 },
-  // Owner, 11 Okt 2026: driver dapat 1 hari "tidak memenuhi syarat" gratis per minggu (Senin-Minggu); tiap hari
-  // Senin-Sabtu di luar jatah itu yang gagal ON BID + >=1 order selesai kena denda ini, dipotong Minggu 23:59 WIB.
+  // Owner, 11-12 Okt 2026: driver dapat 1x OFF BID gratis per minggu (Senin-Minggu). Diambil Senin-Sabtu: bebas
+  // syarat. Diambil Minggu: bebas hanya jika Senin-Sabtu lain semuanya ON BID + >=1 order selesai. OFF BID lebih
+  // dari 1x dalam seminggu kena denda ini, flat per minggu, dipotong Minggu 23:59 WIB.
   { code: 'WEEKLY_ABSENCE_PENALTY', name: 'Denda Bolos (ON BID Senin-Sabtu)', amount: 6000, minOrders: null, minDeliveryTotal: null },
 ] as const;
 
