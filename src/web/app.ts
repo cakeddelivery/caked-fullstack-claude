@@ -2,9 +2,6 @@ import { loadIdentity, shellFor, type AppContext } from './session.js';
 import { credentials, onSessionExpired, post, restoreSession } from './ui/api.js';
 import { button, card, openDialog, toast } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
-import { mountAdminShell } from './shell/admin.js';
-import { mountDriverShell } from './shell/driver.js';
-import { mountMerchantShell } from './shell/merchant.js';
 import { locationReporter } from './ui/location-reporter.js';
 import { discard, list, retry, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
 import { brandHeader, renderLogin } from './views/login.js';
@@ -89,7 +86,11 @@ async function enter(): Promise<void> {
   }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
   if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' ? '/beranda' : kind === 'merchant' ? '/profil' : '/dashboard';
-  teardown = kind === 'driver' ? mountDriverShell(root!, app) : kind === 'merchant' ? mountMerchantShell(root!, app) : mountAdminShell(root!, app);
+  // Dynamic import per shell: a static import here would make the browser fetch all three shells' module
+  // graphs (and every view they import) on every portal host, even though each host only ever uses one.
+  teardown = kind === 'driver' ? (await import('./shell/driver.js')).mountDriverShell(root!, app)
+    : kind === 'merchant' ? (await import('./shell/merchant.js')).mountMerchantShell(root!, app)
+    : (await import('./shell/admin.js')).mountAdminShell(root!, app);
 }
 
 onSessionExpired(() => showLogin('Sesi berakhir. Masuk kembali untuk melanjutkan.'));

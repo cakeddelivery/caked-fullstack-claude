@@ -136,7 +136,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       const done = openDialog({ title: 'Order dibuat', variant: 'drawer', body: h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), badge('Menunggu admin', 'info', 'stay')),
         h('p', { class: 'ce-muted' }, 'Tugaskan driver dari daftar Order. Kirim invoice ke pelanggan:'),
-        shareLinkRow(link, message, data.customer_whatsapp, 'Link berlaku sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID') + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
+        shareLinkRow(link, message, data.customer_whatsapp, 'Link berlaku sampai ' + new Date(data.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.'),
         button('Buka di daftar Order', { variant: 'primary', icon: 'package', onClick: () => { done.close(); navigate('/order?q=' + data.order_code); } }),
         button('Buat order lagi', { full: true, icon: 'plus', onClick: () => { done.close(); openAdminOrderDialog(navigate, onCreated); } })) });
     }, (error) => {

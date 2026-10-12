@@ -1,6 +1,7 @@
 import { get, put, request } from '../ui/api.js';
 import { badge, button, card, confirmDialog, errorState, field, friendlyError, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { dateTime } from '../ui/format.js';
 
 type Messaging = {
   source: 'database' | 'environment' | 'none'; provider: string | null; ready: boolean; token_saved: boolean; environment_token: boolean;
@@ -17,7 +18,7 @@ type SystemStatus = {
 
 const SOURCE_LABEL: Record<Messaging['source'], string> = { database: 'Disimpan di pengaturan ini (terenkripsi)', environment: 'File konfigurasi server (.env)', none: 'Belum dikonfigurasi' };
 const size = (bytes: number | null): string => (bytes === null ? '-' : bytes >= 1_073_741_824 ? (bytes / 1_073_741_824).toFixed(2) + ' GB' : bytes >= 1_048_576 ? (bytes / 1_048_576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB');
-const when = (iso: string): string => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+const when = dateTime;
 
 // ---- WhatsApp (Fonnte / WhatsApp Resmi Meta) — dipakai untuk NOTIFIKASI (invoice, top-up, klaim, perubahan profil). OTP login pelanggan tetap Fonnte/lingkungan, tidak terpengaruh pilihan di sini. ----
 
