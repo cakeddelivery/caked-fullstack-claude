@@ -108,7 +108,7 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
   async function ensureMap(data: Live): Promise<void> {
     if (mapState !== 'idle') return;
     mapState = 'loading';
-    controller = data.map ? await createLiveMap(canvas, data.map) : null;
+    controller = data.map ? await createLiveMap(canvas, data.map, data.center) : null;
     mapState = controller ? 'ready' : 'fallback';
     canvas.hidden = !controller; recenter.hidden = !controller;
     const stale = ' Pin pudar berarti posisi belum diperbarui lebih dari ' + Math.round(data.stale_after_seconds / 60) + ' menit.';

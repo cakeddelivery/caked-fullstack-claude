@@ -208,7 +208,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         parts.push(h('div', { class: 'ce-dash-live' }, liveCard, alertCard));
         // The map library loads after the page is on screen; the denah fallback covers devices that cannot run it.
         void (async () => {
-          controller = live.map ? await createLiveMap(canvas, live.map) : null;
+          controller = live.map ? await createLiveMap(canvas, live.map, live.center) : null;
           canvas.hidden = !controller; fallback.hidden = Boolean(controller);
           paint(live);
           timer = window.setInterval(() => {
