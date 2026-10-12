@@ -1,7 +1,8 @@
-import { and, eq, gte, isNull, lte, sql } from 'drizzle-orm';
-import type { Database } from '../../db/client.js';
-import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, operatingExpenses } from '../../db/schema.js';
+import { and, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
+import type { Database, Transaction } from '../../db/client.js';
+import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, operatingExpenses, orders } from '../../db/schema.js';
 import { findActiveSaldoAccount } from '../finance/accounts.js';
+import { dayRange } from '../finance/daily-close.js';
 
 /** The company's actual earned revenue — what it keeps from a driver's balance, not the delivery fee the driver
  * mostly keeps. Confirmed from src/modules/orders/service.ts: ORDER_COMMISSION debits the driver, and
@@ -24,6 +25,16 @@ export async function revenueOf(db: Database, since: string, until: string): Pro
 export async function rewardExpenseOf(db: Database, since: string, until: string): Promise<number> {
   return sumEntryMagnitude(db, ['DAILY_REWARD'], since, until);
 }
+/** The company's cut of Marketplace orders — `orders.merchant_fee_amount`, previously recorded on every completed
+ * Marketplace order but never read by any report (Owner, 12 Okt 2026: fold it into Laba Rugi alongside Driver
+ * revenue, since it is real company income too). `completedAt` is the same basis `omset()` uses for Marketplace. */
+export async function merchantRevenueOf(db: Database, since: string, until: string): Promise<number> {
+  const sinceAt = dayRange(since).start;
+  const untilAt = dayRange(until).end;
+  const [row] = await db.select({ total: sql<string>`coalesce(sum(${orders.merchantFeeAmount}), 0)::bigint` }).from(orders)
+    .where(and(eq(orders.status, 'COMPLETED'), sql`${orders.merchantBranchId} is not null`, gte(orders.completedAt, sinceAt), lt(orders.completedAt, untilAt)));
+  return Number(row?.total ?? 0);
+}
 export async function operatingExpenseOf(db: Database, since: string, until: string): Promise<{ total: number; by_category: { category: string; amount: number }[] }> {
   const raw = await db.select({ category: operatingExpenses.category, amount: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses)
     .where(and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until))).groupBy(operatingExpenses.category);
@@ -31,10 +42,13 @@ export async function operatingExpenseOf(db: Database, since: string, until: str
   return { total: rows.reduce((sum, row) => sum + row.amount, 0), by_category: rows };
 }
 
-export type NetIncome = { revenue: number; reward_expense: number; operating_expense: number; net: number };
+/** `revenue` is Driver-side income (commission, dues, penalties); `merchant_revenue` is the Marketplace admin fee —
+ * kept as two fields rather than folded into one so a reader can still see where the money came from, but `net`
+ * already counts both (Owner, 12 Okt 2026: Laba Rugi must reflect the whole company, not just Driver operations). */
+export type NetIncome = { revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number };
 export async function netIncomeOf(db: Database, since: string, until: string): Promise<NetIncome> {
-  const [revenue, rewardExpense, opex] = await Promise.all([revenueOf(db, since, until), rewardExpenseOf(db, since, until), operatingExpenseOf(db, since, until)]);
-  return { revenue, reward_expense: rewardExpense, operating_expense: opex.total, net: revenue - rewardExpense - opex.total };
+  const [revenue, merchantRevenue, rewardExpense, opex] = await Promise.all([revenueOf(db, since, until), merchantRevenueOf(db, since, until), rewardExpenseOf(db, since, until), operatingExpenseOf(db, since, until)]);
+  return { revenue, merchant_revenue: merchantRevenue, reward_expense: rewardExpense, operating_expense: opex.total, net: revenue + merchantRevenue - rewardExpense - opex.total };
 }
 
 /** No transaction predates this; a safe lower bound for "since the beginning" cumulative figures (Neraca). */
@@ -56,12 +70,19 @@ export async function cashFlowOf(db: Database, since: string, until: string): Pr
 
 const movementExpr = sql<string>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::bigint`;
 
+/** Running ledger balance of any one company account — opening balance plus every posted movement. Used both for
+ * the SALDO account (company cash) and, since 12 Okt 2026, as the "computed" side of a Saldo crosscheck against the
+ * real bank balance (see src/modules/finance/reconciliation.ts). */
+export async function accountBalanceAsOf(db: Database | Transaction, accountId: string): Promise<number> {
+  const [row] = await db.select({ opening: companyAccounts.openingBalance, movement: movementExpr })
+    .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(eq(companyAccounts.id, accountId)).groupBy(companyAccounts.id);
+  return (row?.opening ?? 0) + Number(row?.movement ?? 0);
+}
+
 export async function cashBalanceAsOf(db: Database): Promise<number> {
   const saldo = await findActiveSaldoAccount(db);
   if (!saldo) return 0;
-  const [row] = await db.select({ opening: companyAccounts.openingBalance, movement: movementExpr })
-    .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(eq(companyAccounts.id, saldo.id)).groupBy(companyAccounts.id);
-  return (row?.opening ?? 0) + Number(row?.movement ?? 0);
+  return accountBalanceAsOf(db, saldo.id);
 }
 
 export async function passThroughBalances(db: Database): Promise<{ name: string; balance: number }[]> {

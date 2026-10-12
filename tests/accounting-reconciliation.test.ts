@@ -1,0 +1,90 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { customers, merchantBranches, merchants, orders, serviceTypes } from '../src/db/schema.js';
+import { merchantRevenueOf, netIncomeOf } from '../src/modules/reports/accounting.js';
+import { businessDate } from '../src/shared/time.js';
+import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+
+describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketplace revenue in Laba Rugi (Owner, 12 Okt 2026)', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  const db = resources.db;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId = '';
+  let finance: { token: string };
+  let ops: { token: string };
+
+  const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+
+  beforeAll(async () => {
+    const prepared = await prepareDatabase(db);
+    areaId = prepared.areaId;
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3041));
+    finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Reconcile', { type: 'GLOBAL' }, { elevated: true });
+    ops = await createActor(db, 'OPS_ADMIN', 'Ops Reconcile');
+  });
+  afterAll(async () => {
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('records a crosscheck comparing the real bank balance to the ledger balance, without changing the ledger', async () => {
+    const accountsRes = await call('GET', '/admin/accounts', finance.token);
+    const saldo = (accountsRes.json().data as { id: string; type: string; balance: number }[]).find((row) => row.type === 'SALDO');
+    expect(saldo).toBeTruthy();
+    const ledgerBefore = saldo!.balance;
+
+    const forbidden = await call('POST', '/admin/accounts/' + saldo!.id + '/reconciliations', ops.token, { actual_balance: ledgerBefore });
+    expect(forbidden.statusCode).toBe(403);
+
+    const res = await call('POST', '/admin/accounts/' + saldo!.id + '/reconciliations', finance.token, { actual_balance: ledgerBefore + 15000, note: 'Dicek langsung di m-banking' });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().data).toMatchObject({ ledger_balance: ledgerBefore, actual_balance: ledgerBefore + 15000, difference: 15000, note: 'Dicek langsung di m-banking' });
+
+    const after = await call('GET', '/admin/accounts', finance.token);
+    const saldoAfter = (after.json().data as { id: string; type: string; balance: number }[]).find((row) => row.type === 'SALDO');
+    expect(saldoAfter!.balance).toBe(ledgerBefore); // the reconciliation never mutates the ledger itself
+
+    const history = await call('GET', '/admin/accounts/' + saldo!.id + '/reconciliations', finance.token);
+    expect(history.json().data.length).toBeGreaterThanOrEqual(1);
+    expect(history.json().data[0]).toMatchObject({ actual_balance: ledgerBefore + 15000 });
+  });
+
+  it('includes a completed Marketplace order\'s merchant fee as company revenue, separate from Driver revenue', async () => {
+    const owner = await createActor(db, 'MERCHANT', 'Merchant Owner Reconcile');
+    const [merchant] = await db.insert(merchants).values({ ownerId: owner.userId, name: 'Toko Uji', nameNormalized: 'toko uji', slug: 'toko-uji-' + Date.now(), merchantType: 'FOOD', areaId }).returning();
+    const [branch] = await db.insert(merchantBranches).values({ merchantId: merchant!.id, name: 'Cabang Utama', address: 'Jl. Uji' }).returning();
+    const [service] = await db.select().from(serviceTypes).limit(1);
+    const [customerRow] = await db.insert(customers).values({ whatsappNumber: uniquePhone(), name: 'Pelanggan Uji' }).returning();
+    const since = businessDate();
+
+    await db.insert(orders).values({
+      orderCode: 'MKT-TEST-' + Date.now(), serviceTypeId: service!.id, customerId: customerRow!.id, areaId, source: 'CUSTOMER_PORTAL', status: 'COMPLETED',
+      paymentMethod: 'CASH_COD', merchantBranchId: branch!.id, merchantFeeAmount: 2500, customerNameSnapshot: 'Pelanggan Uji', customerWhatsappSnapshot: '+6281200000999',
+      pickupSnapshot: {}, destinationSnapshot: {}, deliveryFeeAmount: 10000, totalAmount: 10000, commissionPercent: '0', commissionAmount: 0, pricingSnapshot: {}, completedAt: new Date(),
+    });
+
+    const merchantRevenue = await merchantRevenueOf(db, since, since);
+    expect(merchantRevenue).toBeGreaterThanOrEqual(2500);
+    const income = await netIncomeOf(db, since, since);
+    expect(income.merchant_revenue).toBeGreaterThanOrEqual(2500);
+    expect(income.net).toBe(income.revenue + income.merchant_revenue - income.reward_expense - income.operating_expense);
+  });
+
+  it('exposes Omset split by category (Driver vs Marketplace) from the report endpoint', async () => {
+    const res = await call('GET', '/admin/reports?type=omset&days=1', finance.token);
+    expect(res.statusCode).toBe(200);
+    const data = res.json().data;
+    expect(data.by_category).toHaveProperty('driver');
+    expect(data.by_category).toHaveProperty('marketplace');
+    expect(data.by_category.marketplace.omset).toBeGreaterThanOrEqual(0);
+  });
+});

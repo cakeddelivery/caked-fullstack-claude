@@ -60,6 +60,14 @@ export function createReportService(db: Database) {
       const byPayment = await db.select({ method: orders.paymentMethod, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int` })
         .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.paymentMethod);
 
+      // Owner, 12 Okt 2026: Omset split by income category — Driver delivery orders vs. Marketplace (Merchant) orders.
+      const byCategoryRows = await db.select({
+        category: sql<'driver' | 'marketplace'>`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
+      }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
+        .groupBy(sql`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`);
+      const byCategory = { driver: byCategoryRows.find((row) => row.category === 'driver') ?? { completed: 0, omset: 0 }, marketplace: byCategoryRows.find((row) => row.category === 'marketplace') ?? { completed: 0, omset: 0 } };
+
       const trendRows = await db.select({
         day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`).orderBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`);
@@ -70,7 +78,7 @@ export function createReportService(db: Database) {
         trend.push({ date: key, completed: byDay.get(key)?.completed ?? 0, omset: byDay.get(key)?.omset ?? 0 });
       }
 
-      return { days, total: total ?? { completed: 0, omset: 0, commission: 0, revenue: 0 }, by_payment: byPayment.map((row) => ({ method: row.method, count: row.count, amount: row.amount })), trend };
+      return { days, total: total ?? { completed: 0, omset: 0, commission: 0, revenue: 0 }, by_category: byCategory, by_payment: byPayment.map((row) => ({ method: row.method, count: row.count, amount: row.amount })), trend };
     },
 
     async setoran(principal: Principal, days: number) {

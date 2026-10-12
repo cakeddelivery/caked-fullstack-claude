@@ -11,6 +11,7 @@ import { dateOnly, rupiah } from '../ui/format.js';
 
 type Omset = {
   days: number; total: { completed: number; omset: number; commission: number; revenue: number };
+  by_category: { driver: { completed: number; omset: number }; marketplace: { completed: number; omset: number } };
   by_payment: { method: string; count: number; amount: number }[];
   trend: { date: string; completed: number; omset: number }[];
 };
@@ -20,7 +21,7 @@ type StatusCount = { count: number; amount: number };
 type TopupKlaim = { days: number; deposits: Record<string, StatusCount>; claims: Record<string, StatusCount> };
 type PerformaDriver = { driver_id: string; driver_code: string; full_name: string; completed: number; omset: number; rating_average: number; rating_count: number };
 type Performa = { days: number; drivers: PerformaDriver[] };
-type LabaRugi = { days: number; revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
+type LabaRugi = { days: number; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
 type ArusKas = { days: number; operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number }; net: number }; net_cash_flow: number };
 type Neraca = {
   as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
@@ -65,6 +66,10 @@ async function omsetTab(host: HTMLElement, days: number): Promise<void> {
           kpiCard('mint', 'chart', 'Omset (ongkir + charge)', rupiah(data.total.omset)),
           kpiCard('orange', 'wallet', 'Komisi', rupiah(data.total.commission), 'Dari ongkos kirim'),
           kpiCard('skin', 'package', 'Total nilai order', rupiah(data.total.revenue))])),
+        card('Omset per kategori', h('div', { class: 'ce-list' },
+          [{ label: 'Driver (Ed Bike/Send/Car)', row: data.by_category.driver }, { label: 'Marketplace (Merchant)', row: data.by_category.marketplace }].map(({ label, row }) =>
+            h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, label), h('strong', null, row.completed + ' order · ' + rupiah(row.omset))),
+              progressBar((row.omset / Math.max(1, data.by_category.driver.omset + data.by_category.marketplace.omset)) * 100, label))))),
         card('Komposisi cara bayar', data.by_payment.length
           ? h('div', { class: 'ce-list' }, data.by_payment.map((row) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, PAYMENT_LABEL[row.method] ?? row.method), h('strong', null, row.count + ' order · ' + rupiah(row.amount))),
             progressBar((row.amount / Math.max(1, ...data.by_payment.map((item) => item.amount))) * 100, PAYMENT_LABEL[row.method] ?? row.method))))
@@ -144,7 +149,8 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
       exportBar('laba-rugi', days),
       h('p', { class: 'ce-muted' }, 'Model akuntansi sederhana dari data sistem, bukan pembukuan bersertifikat akuntan.'),
       card('Laba Rugi · ' + data.days + ' hari terakhir', kpiGrid([
-        kpiCard('purple', 'chart', 'Pendapatan', rupiah(data.revenue), 'Komisi + iuran + denda'),
+        kpiCard('purple', 'chart', 'Pendapatan Driver', rupiah(data.revenue), 'Komisi + iuran + denda'),
+        kpiCard('purple', 'shop', 'Pendapatan Marketplace', rupiah(data.merchant_revenue), 'Biaya admin Merchant'),
         kpiCard('orange', 'wallet', 'Biaya reward', rupiah(data.reward_expense)),
         kpiCard('orange', 'file', 'Biaya operasional', rupiah(data.operating_expense)),
         kpiCard('mint', 'gauge', 'Laba bersih', rupiah(data.net))])),

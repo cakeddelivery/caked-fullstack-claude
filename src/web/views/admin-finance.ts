@@ -614,14 +614,19 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
   ];
   let hub: { select: (id: string) => void } | null = null;
   const kpis = async (): Promise<HTMLElement | null> => {
-    const { data } = await get<{ today?: { omset: number; commission?: number; completed: number }; queues: Record<string, number> }>('admin/dashboard?days=1');
+    const [{ data }, accounts] = await Promise.all([
+      get<{ today?: { omset: number; commission?: number; completed: number }; queues: Record<string, number> }>('admin/dashboard?days=1'),
+      get<{ type: 'SALDO' | 'PASS_THROUGH'; balance: number }[]>('admin/accounts').then((res) => res.data).catch(() => []),
+    ]);
     pending.deposits = data.queues.deposits ?? 0; pending.claims = data.queues.claims ?? 0; pending.low = data.queues.low_balances ?? 0; pending.refunds = data.queues.refunds ?? 0;
+    const saldoKas = accounts.find((account) => account.type === 'SALDO')?.balance ?? null;
     return kpiGrid([
       kpiCard('orange', 'upload', 'Top-up menunggu', String(pending.deposits), pending.deposits > 0 ? 'Perlu diverifikasi' : 'Semua sudah diverifikasi', () => hub?.select('deposits')),
       kpiCard('purple', 'file', 'Klaim transfer menunggu', String(pending.claims), pending.claims > 0 ? 'Perlu dibayarkan ke driver' : 'Tidak ada klaim menunggu', () => hub?.select('claims')),
       kpiCard('skin', 'wallet', 'Refund resign menunggu', String(pending.refunds), pending.refunds > 0 ? 'Perlu diverifikasi' : 'Tidak ada pengajuan menunggu', () => hub?.select('refunds')),
       kpiCard('mint', 'wallet', 'Driver saldo minim', String(pending.low), 'Saldo Rp7.000 atau kurang', () => hub?.select('balances')),
       kpiCard('skin', 'chart', 'Omset hari ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' order selesai' : 'Komisi ' + rupiah(data.today.commission), () => { window.location.hash = '/laporan'; }),
+      kpiCard('purple', 'wallet', 'Saldo kas rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime dari rekening Saldo · crosscheck di Rekening', () => hub?.select('accounts')),
     ]);
   };
   hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });

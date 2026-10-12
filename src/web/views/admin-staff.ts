@@ -1,0 +1,147 @@
+import type { AppContext } from '../session.js';
+import { get, post, put } from '../ui/api.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { authImage } from '../ui/files.js';
+import { dateOnly, rupiah } from '../ui/format.js';
+import { photoField } from './register.js';
+import { renderHub, type HubSection } from './admin-hub.js';
+import { kpiCard, kpiGrid } from './admin-kpi.js';
+
+type Staff = { user_id: string; display_name: string; status: string; daily_rate: number };
+type Complaint = { id: string; reason: string; customer_id: string | null; customer_name: string | null; driver_id: string | null; driver_name: string | null; evidence_file_id: string; resolution_file_id: string | null; status: 'PROSES' | 'CLEAR'; resolved_at: string | null };
+type ShiftReport = { id: string; user_id: string; display_name: string | null; business_date: string; rejected_order_count: number; pending_order_count: number; submitted_at: string; complaints: Complaint[] };
+type PayrollSlip = { id: string; slip_number: string; user_id: string; display_name: string | null; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; note: string | null; pay_proof_file_id: string | null; paid_at: string | null; void_reason: string | null; created_at: string };
+
+const COMPLAINT_STATUS: Record<string, { label: string; tone: Tone }> = { PROSES: { label: 'Diproses', tone: 'warning' }, CLEAR: { label: 'Selesai', tone: 'success' } };
+const SLIP_STATUS: Record<string, { label: string; tone: Tone }> = { DRAFT: { label: 'Draf', tone: 'neutral' }, PAID: { label: 'Dibayar', tone: 'success' }, VOID: { label: 'Dibatalkan', tone: 'danger' } };
+const thisMonth = () => new Date().toISOString().slice(0, 7);
+
+function openRateDialog(staff: Staff, onSaved: () => void): void {
+  const rate = field({ name: 'daily_rate', label: 'Gaji per hari (Rp)', type: 'number', required: true, min: 0, value: String(staff.daily_rate) });
+  formDialog({
+    title: 'Ubah gaji per hari — ' + staff.display_name, fields: [rate], submitLabel: 'Simpan', successMessage: 'Gaji per hari diperbarui.',
+    intro: 'Dipakai untuk menghitung slip gaji bulanan: jumlah hari kehadiran x gaji per hari.',
+    onSubmit: async () => { await put('admin/staff/' + staff.user_id + '/rate', { daily_rate: Number(rate.value()) || 0 }); onSaved(); },
+  });
+}
+
+async function staffTab(host: HTMLElement, canManageRate: boolean): Promise<void> {
+  mount(host, skeleton(3));
+  try {
+    const { data } = await get<Staff[]>('admin/staff');
+    if (!data.length) { mount(host, emptyState('users', 'Belum ada Admin Ops', 'Akun Admin Ops dibuat lewat Data Pengguna.')); return; }
+    mount(host, dataTable([{ label: 'Nama', title: true }, { label: 'Status' }, { label: 'Gaji per hari', num: true }, { label: 'Aksi', action: true }],
+      data.map((staff) => [
+        h('strong', null, staff.display_name),
+        staff.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'),
+        rupiah(staff.daily_rate),
+        canManageRate ? button('Ubah gaji', { size: 'sm', icon: 'sliders', onClick: () => openRateDialog(staff, () => { void staffTab(host, canManageRate); }) }) : h('span', { class: 'ce-muted' }, '—'),
+      ])));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Data karyawan tidak dapat dimuat.', () => { void staffTab(host, canManageRate); })); }
+}
+
+function complaintRow(row: Complaint, onResolved: () => void): HTMLElement {
+  const status = COMPLAINT_STATUS[row.status]!;
+  return h('article', { class: 'ce-list-item' },
+    h('div', null, h('strong', null, row.reason), badge(status.label, status.tone),
+      h('small', { class: 'ce-block' }, [row.customer_name ? 'Pelanggan: ' + row.customer_name : null, row.driver_name ? 'Driver: ' + row.driver_name : null].filter(Boolean).join(' · ') || '—'),
+      h('div', { class: 'ce-doc-grid' }, authImage(row.evidence_file_id, 'Bukti komplain'), row.resolution_file_id ? authImage(row.resolution_file_id, 'Bukti penyelesaian') : null)),
+    row.status === 'PROSES' ? button('Tandai selesai', { size: 'sm', icon: 'check', onClick: () => openResolveDialog(row.id, onResolved) }) : null);
+}
+
+function openResolveDialog(complaintId: string, onResolved: () => void): void {
+  const proof = photoField('resolution', 'Bukti penyelesaian', { required: true, hint: 'Foto atau tangkapan layar bukti komplain ini sudah selesai ditangani.' });
+  const submit = button('Simpan', { variant: 'primary', icon: 'check', type: 'submit' });
+  const form = h('form', { class: 'ce-form', novalidate: true, onSubmit: (event: Event) => {
+    event.preventDefault();
+    if (!proof.value()) { proof.setError('Unggah bukti penyelesaian.'); return; }
+    void withBusy(submit, async () => { await post('admin/staff/shift-complaints/' + complaintId + '/resolve', { resolution: proof.value() }); toast('Komplain ditandai selesai.', 'success'); dialog.close(); onResolved(); });
+  } }, proof.root, h('div', { class: 'ce-dialog-foot' }, submit));
+  const dialog = openDialog({ title: 'Tandai komplain selesai', variant: 'drawer', body: form });
+}
+
+async function shiftReportsTab(host: HTMLElement): Promise<void> {
+  mount(host, skeleton(3));
+  try {
+    const { data } = await get<ShiftReport[]>('admin/staff/shift-reports?limit=30');
+    if (!data.length) { mount(host, emptyState('history', 'Belum ada laporan shift', 'Laporan akhir shift Admin Ops akan muncul di sini.')); return; }
+    mount(host, data.map((report) => card(dateOnly(report.business_date) + ' · ' + (report.display_name ?? '—'), [
+      h('div', { class: 'ce-two' }, h('div', null, h('small', { class: 'ce-muted' }, 'Order ditolak'), h('strong', { class: 'ce-block' }, String(report.rejected_order_count))),
+        h('div', null, h('small', { class: 'ce-muted' }, 'Order pending'), h('strong', { class: 'ce-block' }, String(report.pending_order_count)))),
+      report.complaints.length ? h('div', { class: 'ce-stack' }, report.complaints.map((row) => complaintRow(row, () => { void shiftReportsTab(host); }))) : h('p', { class: 'ce-muted' }, 'Tidak ada komplain pada shift ini.'),
+    ])));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan shift tidak dapat dimuat.', () => { void shiftReportsTab(host); })); }
+}
+
+function openGenerateDialog(staffList: Staff[], onGenerated: () => void): void {
+  const staffField = field({ name: 'user_id', label: 'Karyawan', required: true, options: staffList.map((staff) => ({ value: staff.user_id, label: staff.display_name })) });
+  const period = field({ name: 'period_month', label: 'Periode (bulan)', type: 'month', required: true, value: thisMonth() });
+  const incentive = field({ name: 'incentive_amount', label: 'Insentif (Rp)', type: 'number', min: 0, value: '0', hint: 'Diisi manual tiap kali membuat slip — tidak tersimpan otomatis.' });
+  const note = field({ name: 'note', label: 'Catatan (opsional)', multiline: true, maxlength: 300 });
+  formDialog({
+    title: 'Buat slip gaji', fields: [staffField, period, incentive, note], submitLabel: 'Buat / perbarui draf', successMessage: 'Draf slip gaji dibuat. Hari kehadiran dan gaji dihitung otomatis.',
+    intro: 'Jumlah hari kehadiran dan gaji pokok dihitung otomatis dari absensi bulan ini x gaji per hari. Membuat ulang untuk periode yang sama (sebelum dibayar) akan memperbarui draf, bukan menduplikasi.',
+    onSubmit: async () => { await post('admin/payroll/slips', { user_id: staffField.value(), period_month: period.value(), incentive_amount: Number(incentive.value()) || 0, note: note.value() || undefined }); onGenerated(); },
+  });
+}
+
+function openPayDialog(slip: PayrollSlip, onPaid: () => void): void {
+  const proof = photoField('proof', 'Bukti transfer gaji', { required: true, hint: 'Foto atau tangkapan layar bukti transfer ke rekening karyawan.' });
+  const submit = button('Tandai dibayar', { variant: 'primary', icon: 'check', type: 'submit' });
+  const form = h('form', { class: 'ce-form', novalidate: true, onSubmit: (event: Event) => {
+    event.preventDefault();
+    if (!proof.value()) { proof.setError('Unggah bukti transfer.'); return; }
+    void withBusy(submit, async () => { await post('admin/payroll/slips/' + slip.id + '/pay', { proof: proof.value() }); toast('Slip gaji ditandai dibayar.', 'success'); dialog.close(); onPaid(); });
+  } }, h('div', { class: 'ce-row-between' }, h('span', null, 'Total dibayarkan'), h('strong', { class: 'ce-money' }, rupiah(slip.total_amount))), proof.root, h('div', { class: 'ce-dialog-foot' }, submit));
+  const dialog = openDialog({ title: 'Bayar ' + slip.slip_number, variant: 'drawer', body: form });
+}
+
+function openVoidSlip(slip: PayrollSlip, onVoided: () => void): void {
+  void (async () => {
+    const ok = await confirmDialog('Batalkan slip gaji', slip.status === 'PAID' ? 'Pembayaran yang sudah tercatat di rekening akan dibalik (reversal).' : 'Draf ini dibatalkan dan tidak dipakai.', 'Batalkan', true);
+    if (!ok) return;
+    try { await post('admin/payroll/slips/' + slip.id + '/void', { reason: 'Dibatalkan dari halaman Slip Gaji' }); toast('Slip gaji dibatalkan.', 'success'); onVoided(); }
+    catch (error) { toast(error instanceof Error ? error.message : 'Gagal membatalkan.', 'error'); }
+  })();
+}
+
+async function payrollTab(host: HTMLElement): Promise<void> {
+  mount(host, skeleton(3));
+  try {
+    const [{ data: slips }, { data: staffList }] = await Promise.all([get<PayrollSlip[]>('admin/payroll/slips?limit=50'), get<Staff[]>('admin/staff')]);
+    const refresh = () => { void payrollTab(host); };
+    mount(host, h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, h('span', null), button('Buat slip gaji', { variant: 'primary', icon: 'plus', onClick: () => openGenerateDialog(staffList, refresh) })),
+      slips.length ? dataTable([{ label: 'Slip', title: true }, { label: 'Karyawan' }, { label: 'Periode' }, { label: 'Kehadiran', num: true }, { label: 'Total', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
+        slips.map((slip) => [
+          h('strong', null, slip.slip_number),
+          slip.display_name ?? '—',
+          slip.period_month,
+          slip.attendance_days + ' hari',
+          rupiah(slip.total_amount),
+          badge(SLIP_STATUS[slip.status]!.label, SLIP_STATUS[slip.status]!.tone),
+          h('div', { class: 'ce-actions' },
+            slip.pay_proof_file_id ? authImage(slip.pay_proof_file_id, 'Bukti transfer ' + slip.slip_number) : null,
+            slip.status === 'DRAFT' ? button('Bayar', { size: 'sm', variant: 'primary', icon: 'check', onClick: () => openPayDialog(slip, refresh) }) : null,
+            slip.status !== 'VOID' ? button('Batalkan', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => openVoidSlip(slip, refresh) }) : null),
+        ])) : emptyState('wallet', 'Belum ada slip gaji', 'Buat slip gaji untuk karyawan dan periode yang diinginkan.')));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Slip gaji tidak dapat dimuat.', () => { void payrollTab(host); })); }
+}
+
+/** Owner/Admin Keuangan view: Admin Ops attendance, shift complaints, and payroll (Owner, 12 Okt 2026). */
+export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: string): void {
+  const can = (permission: string) => app.identity.permissions.includes(permission);
+  const sections: HubSection[] = [
+    { id: 'staff', label: 'Karyawan', group: 'Absensi & Gaji', icon: 'users', render: (panel) => { void staffTab(panel, can('payroll.rates.manage')); } },
+    { id: 'shift-reports', label: 'Laporan Shift', group: 'Absensi & Gaji', icon: 'file', render: (panel) => { void shiftReportsTab(panel); } },
+    ...(can('payroll.manage') ? [{ id: 'payroll', label: 'Slip Gaji', group: 'Absensi & Gaji', icon: 'wallet' as const, render: (panel: HTMLElement) => { void payrollTab(panel); } }] : []),
+  ];
+  let hub: { select: (id: string) => void } | null = null;
+  const kpis = async (): Promise<HTMLElement | null> => {
+    const { data } = await get<ShiftReport[]>('admin/staff/shift-reports?limit=100');
+    const openComplaints = data.reduce((sum, report) => sum + report.complaints.filter((c) => c.status === 'PROSES').length, 0);
+    return kpiGrid([kpiCard('orange', 'alert', 'Komplain diproses', String(openComplaints), openComplaints > 0 ? 'Perlu ditindaklanjuti' : 'Tidak ada komplain terbuka', () => hub?.select('shift-reports'))]);
+  };
+  hub = renderHub(host, { title: 'Absensi & Gaji', subtitle: 'Absensi Admin Ops, laporan akhir shift, dan slip gaji bulanan.', sections, ...(initial ? { initial } : {}), kpis });
+}

@@ -153,7 +153,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(data.revenue).toBeGreaterThan(0);
     expect(data.reward_expense).toBeGreaterThanOrEqual(6000);
     expect(data.operating_expense).toBeGreaterThanOrEqual(30000);
-    expect(data.net).toBe(data.revenue - data.reward_expense - data.operating_expense);
+    expect(data.net).toBe(data.revenue + data.merchant_revenue - data.reward_expense - data.operating_expense);
     expect(data.operating_expense_by_category.some((row: { category: string }) => row.category === 'Listrik & Air')).toBe(true);
   });
 

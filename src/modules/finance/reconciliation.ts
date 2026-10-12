@@ -1,0 +1,66 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { accountReconciliations, companyAccounts, users } from '../../db/schema.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { accountBalanceAsOf } from '../reports/accounting.js';
+import { authorize } from '../rbac/policy.js';
+
+/**
+ * Owner, 12 Okt 2026: the ledger balance (`accountBalanceAsOf`) is already realtime — it updates the moment any
+ * transaction posts. What was missing was a way to crosscheck it against the REAL balance in the bank. A row here
+ * is a point-in-time comparison, not a correction: it never mutates account_transactions. If Admin finds a real
+ * difference, they still use the existing "Koreksi manual" entry to fix the ledger itself.
+ */
+const createSchema = z.object({ actual_balance: z.number().int().min(0).max(1_000_000_000_000), note: z.string().trim().max(300).optional() }).strict();
+const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20) }).strict();
+
+export function createReconciliationService(db: Database) {
+  const view = (row: typeof accountReconciliations.$inferSelect & { created_by_name: string | null }) => ({
+    id: row.id, account_id: row.accountId, business_date: row.businessDate, ledger_balance: row.ledgerBalance, actual_balance: row.actualBalance,
+    difference: row.difference, note: row.note, created_by: row.created_by_name, created_at: row.createdAt,
+  });
+
+  return {
+    async create(principal: Principal, accountId: string, input: z.infer<typeof createSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const [account] = await tx.select({ id: companyAccounts.id }).from(companyAccounts).where(and(eq(companyAccounts.id, accountId), isNull(companyAccounts.deletedAt)));
+        if (!account) throw new AppError(404, 'NOT_FOUND', 'Rekening tidak ditemukan.');
+        const ledgerBalance = await accountBalanceAsOf(tx, accountId);
+        const difference = input.actual_balance - ledgerBalance;
+        const [row] = await tx.insert(accountReconciliations).values({
+          accountId, businessDate: businessDate(), ledgerBalance, actualBalance: input.actual_balance, difference, note: input.note ?? null, createdBy: actor.user.id,
+        }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.account.reconciled', entityType: 'company_account', entityId: accountId, after: { ledger_balance: ledgerBalance, actual_balance: input.actual_balance, difference } });
+        return view({ ...row!, created_by_name: actor.user.displayName ?? null });
+      });
+    },
+
+    async list(principal: Principal, accountId: string, query: z.infer<typeof listQuery>) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const rows = await db.select({ row: accountReconciliations, created_by_name: users.displayName }).from(accountReconciliations)
+        .leftJoin(users, eq(users.id, accountReconciliations.createdBy)).where(eq(accountReconciliations.accountId, accountId))
+        .orderBy(desc(accountReconciliations.createdAt)).limit(query.limit);
+      return rows.map((r) => view({ ...r.row, created_by_name: r.created_by_name }));
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+export function registerReconciliationRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate): void {
+  const service = createReconciliationService(db);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const id = (params: unknown): string => z.object({ id: z.string().uuid() }).parse(params).id;
+
+  app.get('/api/v1/admin/accounts/:id/reconciliations', async (request) => envelope(request, await service.list(await authenticate(request), id(request.params), listQuery.parse(request.query))));
+  app.post('/api/v1/admin/accounts/:id/reconciliations', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = createSchema.parse(request.body);
+    reply.code(201).send(envelope(request, await service.create(principal, id(request.params), input, request.id)));
+  });
+}
