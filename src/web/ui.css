@@ -141,6 +141,10 @@ button.ce-list-item:hover { background: var(--surface-section); }
 
 /* Driver shell: mobile-first, bottom navigation */
 .ce-shell-driver { max-width: 480px; min-height: 100vh; margin: 0 auto; background: var(--surface-page); }
+/* Marketplace (Customer) is the same mobile-first shape as Driver but had no container constraint at all — on a
+   wide screen its content sat flush against the left edge instead of centered under the already-centered
+   .ce-bottom-nav (max-width:480px/margin:auto below), leaving most of the viewport empty (audit, 12 Okt 2026). */
+.ce-marketplace { max-width: 480px; min-height: 100vh; margin: 0 auto; }
 .ce-driver-content { display: grid; align-content: start; gap: var(--space-4); padding: var(--space-4) var(--space-4) calc(var(--bottom-nav-height) + var(--space-6)); }
 .ce-bottom-nav { position: fixed; z-index: var(--layer-sticky); right: 0; bottom: 0; left: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: var(--bottom-nav-height); max-width: 480px; margin: 0 auto; padding-bottom: env(safe-area-inset-bottom); border-top: 1px solid var(--border-default); background: var(--surface-card); }
 .ce-nav-item { display: grid; place-items: center; align-content: center; gap: var(--space-1); min-height: 56px; min-width: 0; padding: 0 var(--space-1); color: var(--text-tertiary); border: 0; background: transparent; font-size: var(--text-caption); font-weight: 600; }
@@ -322,8 +326,10 @@ img.ce-camera { transform: none; }
 .ce-sticky-action { position: fixed; z-index: calc(var(--layer-sticky) + 1); right: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); left: 0; display: grid; gap: var(--space-2); max-width: 480px; margin: 0 auto; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; background: var(--surface-card); box-shadow: var(--shadow-overlay); }
 .ce-sticky-action-row { display: grid; grid-template-columns: 1fr 3fr; gap: var(--space-2); align-items: stretch; }
 .ce-sticky-action-row > .ce-btn { height: 100%; }
-/* The order form keeps its last buttons clear of the sticky totals bar (poin 4, 6 Okt 2026). */
-.ce-order-form { padding-bottom: 150px; }
+/* The order form keeps its last buttons clear of the sticky totals bar (poin 4, 6 Okt 2026). 150px left only a
+   ~4px margin against the real measured sticky-bar height (133.6px) — any small growth (a wrapped stats label,
+   an extra stop) would overlap "Tambah tempat" (audit, 12 Okt 2026); 190px keeps a real safety margin. */
+.ce-order-form { padding-bottom: 190px; }
 /* A page that hides the bottom nav (order detail) needs its sticky bar to sit at the true bottom instead of
  * leaving the space the (now invisible) nav would have occupied. */
 .ce-shell-driver.is-nav-hidden .ce-sticky-action { bottom: env(safe-area-inset-bottom); }
@@ -669,7 +675,11 @@ button.ce-kpi:hover { transform: translateY(-2px); }
 .ce-kpi-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 18px; background: var(--surface-section); color: var(--brand-primary); }
 .ce-kpi-text { display: grid; min-width: 0; }
 .ce-kpi-label { color: var(--text-secondary); font-size: var(--text-small); }
-.ce-kpi-value { font-size: 30px; line-height: 36px; letter-spacing: -.02em; }
+/* overflow-wrap/word-break here (not just in the ≤767px block below): Intl.NumberFormat joins "Rp" to the digits
+   with a non-breaking space, so a big rupiah value is one unbreakable run — at the 768-1279px 2-column grid
+   (max-width:1279px rule below) it was spilling past the card edge exactly like the mobile case this was first
+   fixed for (Owner, 12 Okt 2026), just never guarded at this width. */
+.ce-kpi-value { width: 100%; font-size: 30px; line-height: 36px; letter-spacing: -.02em; overflow-wrap: anywhere; word-break: break-word; }
 .ce-kpi-text small { color: var(--text-secondary); font-size: var(--text-caption); }
 
 .ce-dash-live { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
@@ -846,7 +856,17 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-tabs.ce-seg .ce-tab { flex: 0 0 auto; }
 .ce-btn-text-danger { border-color: transparent; background: transparent; color: var(--status-danger); }
 .ce-btn-text-danger:hover { background: var(--status-danger-soft); border-color: transparent; }
-.ce-data-wrap { overflow-x: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+/* At tablet width (e.g. 1024px, Admin sidebar still full-width) a row's trailing columns (Total/Aksi) are often
+   scrolled out of view with no visual hint there is more to the right — this is the classic CSS "scroll shadow"
+   trick (two gradients that scroll with the content to hide at each edge, two that stay fixed to the container to
+   reveal a shadow only while that edge is scrolled past), so the hint appears/disappears with the real scroll
+   position, pure CSS, no JS (audit, 12 Okt 2026). */
+.ce-data-wrap {
+  overflow-x: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card);
+  background-image: linear-gradient(to right, var(--surface-card) 30%, rgb(255 255 255 / 0%)), linear-gradient(to right, rgb(255 255 255 / 0%), var(--surface-card) 70%), linear-gradient(to right, rgb(0 0 0 / 12%), rgb(0 0 0 / 0%)), linear-gradient(to left, rgb(0 0 0 / 12%), rgb(0 0 0 / 0%));
+  background-repeat: no-repeat; background-color: var(--surface-card); background-size: 24px 100%, 24px 100%, 10px 100%, 10px 100%;
+  background-position: left center, right center, left center, right center; background-attachment: local, local, scroll, scroll;
+}
 .ce-data { width: 100%; min-width: 640px; border-collapse: collapse; font-size: var(--text-small); }
 .ce-data th { padding: var(--space-3) var(--space-4); color: var(--text-tertiary); background: var(--surface-section); border-bottom: 1px solid var(--border-default); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-align: left; text-transform: uppercase; white-space: nowrap; }
 .ce-data td { padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-default); vertical-align: middle; }
@@ -859,7 +879,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-dialog-drawer .ce-form { display: flex; flex-direction: column; gap: var(--space-4); min-height: 100%; }
 .ce-dialog-drawer .ce-form > .ce-dialog-foot { margin-top: auto; }
 @media (max-width: 767px) {
-  .ce-data-wrap { overflow: visible; border: 0; background: transparent; }
+  .ce-data-wrap { overflow: visible; border: 0; background: transparent; background-image: none; }
   .ce-data { min-width: 0; }
   .ce-data thead { display: none; }
   .ce-data, .ce-data tbody, .ce-data tr { display: block; width: 100%; }
@@ -1047,7 +1067,10 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-map-pin-photo { display: grid; place-items: center; flex: none; width: 30px; height: 30px; overflow: hidden; border-radius: 50%; background: var(--brand-primary); color: var(--brand-on-primary); font-size: 11px; }
 .ce-map-pin-photo img { width: 100%; height: 100%; object-fit: cover; }
 .ce-map-pin-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ce-map-pin-queue { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--brand-accent); color: var(--text-inverse); text-align: center; }
+/* --brand-on-accent (not --text-inverse/white) is the token this brand-accent background was designed to pair
+   with — .ce-hero-code already uses it correctly; this one and two more below didn't (white-on-accent measures
+   ~2.17:1, well under WCAG AA; brand-on-accent measures ~4.75:1 — audit, 12 Okt 2026). */
+.ce-map-pin-queue { flex: none; min-width: 22px; padding: 1px 6px; border-radius: 999px; background: var(--brand-accent); color: var(--brand-on-accent); text-align: center; }
 /* Photo and queue number as one unit: the badge sits on the photo's bottom-right corner (6 Okt 2026). */
 /* Product list: one compact row per product (Owner, 6 Okt 2026). */
 .ce-product-item { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); }
@@ -1057,7 +1080,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-photo-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
 .ce-photo-tile { position: relative; margin: 0; aspect-ratio: 1 / 1; min-width: 0; overflow: hidden; border-radius: var(--radius-control); border: 1px solid var(--border-default); background: var(--surface-section); }
 .ce-photo-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.ce-photo-index { position: absolute; top: 2px; left: 2px; padding: 0 4px; border-radius: 999px; background: var(--brand-accent); color: var(--text-inverse); font-size: 9px; font-weight: 800; }
+.ce-photo-index { position: absolute; top: 2px; left: 2px; padding: 0 4px; border-radius: 999px; background: var(--brand-accent); color: var(--brand-on-accent); font-size: 9px; font-weight: 800; }
 .ce-photo-tile > .ce-btn { position: absolute; top: 2px; right: 2px; padding: 0; min-width: 22px; width: 22px; height: 22px; background: var(--surface-card); }
 .ce-photo-grid + .ce-hint, .ce-photo-grid ~ small { display: block; }
 .ce-product-thumb { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: var(--radius-control); background: var(--surface-section); }
@@ -1085,8 +1108,6 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-rating-own-stars { color: var(--status-warning); font-size: 40px; line-height: 1; letter-spacing: 4px; }
 .ce-rating-own-review { margin: 0; max-width: 100%; padding: var(--space-3) var(--space-4); border-left: 3px solid var(--status-warning); background: var(--surface-section); border-radius: var(--radius-control); text-align: left; overflow-wrap: anywhere; }
 
-/* Tap-to-open photo on the invoice (bukti transfer): looks like a plain frame, opens the popup on click. */
-.ce-doc-open { display: block; width: 100
 /* Tap-to-open photo on the invoice (bukti transfer): looks like the plain frame, opens the popup on click. */
 .ce-doc-open { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
 
@@ -1122,7 +1143,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-queue-row.is-me { background: var(--brand-primary); color: var(--brand-on-primary); }
 .ce-queue-pos { min-width: 28px; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .ce-queue-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ce-queue-you { flex: none; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--brand-accent); color: var(--text-inverse); font-size: var(--text-caption); font-weight: 700; }
+.ce-queue-you { flex: none; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--brand-accent); color: var(--brand-on-accent); font-size: var(--text-caption); font-weight: 700; }
 
 /* Location pin for the Merchant registration: the map moves under a fixed centre pin. */
 .ce-location-box { position: relative; min-width: 0; }
