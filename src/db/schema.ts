@@ -7,11 +7,22 @@ const timestamps = () => ({ createdAt: time('created_at').notNull().defaultNow()
 export const users = pgTable('users', {
   id: uuid('id').primaryKey().defaultRandom(), userType: text('user_type').notNull(), displayName: text('display_name').notNull(),
   whatsappNumber: text('whatsapp_number').notNull(), email: text('email'), status: text('status').notNull().default('ACTIVE'), permissionsVersion: uuid('permissions_version').notNull().defaultRandom(), lastLoginAt: time('last_login_at'), ...timestamps(),
-}, (t) => [uniqueIndex('users_whatsapp_active_unique').on(t.whatsappNumber).where(sql`${t.deletedAt} is null`)]);
+}, (t) => [
+  uniqueIndex('users_whatsapp_active_unique').on(t.whatsappNumber).where(sql`${t.deletedAt} is null`),
+  // Substring search (admin global search, driver list "q"): a leading wildcard ilike('%term%') can never use a
+  // plain btree index, so without pg_trgm it's a full table scan — Owner audit 12 Okt 2026.
+  index('users_display_name_trgm_index').using('gin', t.displayName.op('gin_trgm_ops')),
+  index('users_whatsapp_trgm_index').using('gin', t.whatsappNumber.op('gin_trgm_ops')),
+]);
 export const customers = pgTable('customers', {
   id: uuid('id').primaryKey().defaultRandom(), userId: uuid('user_id').references(() => users.id), whatsappNumber: text('whatsapp_number').notNull(),
   name: text('name').notNull(), status: text('status').notNull().default('ACTIVE'), guestSince: time('guest_since'), accountConvertedAt: time('account_converted_at'), ...timestamps(),
-}, (t) => [uniqueIndex('customers_whatsapp_active_unique').on(t.whatsappNumber).where(sql`${t.deletedAt} is null`), uniqueIndex('customers_user_unique').on(t.userId)]);
+}, (t) => [
+  uniqueIndex('customers_whatsapp_active_unique').on(t.whatsappNumber).where(sql`${t.deletedAt} is null`),
+  uniqueIndex('customers_user_unique').on(t.userId),
+  index('customers_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
+  index('customers_whatsapp_trgm_index').using('gin', t.whatsappNumber.op('gin_trgm_ops')),
+]);
 export const roles = pgTable('roles', { id: uuid('id').primaryKey().defaultRandom(), code: text('code').notNull().unique(), name: text('name').notNull(), status: text('status').notNull().default('ACTIVE'), ...timestamps() });
 export const permissions = pgTable('permissions', { id: uuid('id').primaryKey().defaultRandom(), code: text('code').notNull().unique(), resource: text('resource').notNull(), action: text('action').notNull(), scope: text('scope').notNull() });
 export const rolePermissions = pgTable('role_permissions', { roleId: uuid('role_id').notNull().references(() => roles.id), permissionId: uuid('permission_id').notNull().references(() => permissions.id) }, (t) => [primaryKey({ columns: [t.roleId, t.permissionId] })]);
@@ -140,6 +151,7 @@ export const drivers = pgTable('drivers', {
 }, (t) => [
   index('drivers_area_state_index').on(t.areaId, t.currentOperationalState, t.verificationStatus),
   uniqueIndex('drivers_nik_active_unique').on(t.nik).where(sql`${t.deletedAt} is null and ${t.nik} is not null`),
+  index('drivers_driver_code_trgm_index').using('gin', t.driverCode.op('gin_trgm_ops')),
   check('drivers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE', 'SUSPENDED')`),
   check('drivers_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('drivers_bid_valid', sql`${t.bidStatus} in ('OFF_BID', 'ON_BID', 'BREAK')`),
@@ -323,6 +335,7 @@ export const setupCharges = pgTable('setup_charges', {
 }, (t) => [
   uniqueIndex('setup_charges_active_unique').on(t.areaId, t.regionKey, t.tariffType).where(sql`${t.status} = 'ACTIVE' and ${t.deletedAt} is null`),
   index('setup_charges_lookup_index').on(t.areaId, t.status, t.regionKey),
+  index('setup_charges_region_name_trgm_index').using('gin', t.regionName.op('gin_trgm_ops')),
   check('setup_charges_type_valid', sql`${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
   check('setup_charges_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('setup_charges_amount_valid', sql`${t.amount} > 0`),
@@ -519,6 +532,9 @@ export const orders = pgTable('orders', {
   index('orders_driver_status_index').on(t.assignedDriverId, t.status),
   index('orders_customer_created_index').on(t.customerId, t.createdAt),
   index('orders_merchant_branch_index').on(t.merchantBranchId, t.createdAt),
+  index('orders_order_code_trgm_index').using('gin', t.orderCode.op('gin_trgm_ops')),
+  index('orders_customer_name_trgm_index').using('gin', t.customerNameSnapshot.op('gin_trgm_ops')),
+  index('orders_customer_whatsapp_trgm_index').using('gin', t.customerWhatsappSnapshot.op('gin_trgm_ops')),
   check('orders_status_valid', sql`${t.status} in (${statusList})`),
   check('orders_merchant_prep_status_valid', sql`${t.merchantPrepStatus} is null or ${t.merchantPrepStatus} in ('NEW', 'PREPARING', 'READY')`),
   check('orders_source_valid', sql`${t.source} in ('CUSTOMER_PORTAL', 'ADMIN_INPUT', 'DRIVER_SELF_INPUT', 'WHATSAPP_DRAFT')`),
@@ -1049,6 +1065,8 @@ export const outlets = pgTable('outlets', {
 }, (t) => [
   uniqueIndex('outlets_area_name_unique').on(t.areaId, t.nameNormalized).where(sql`${t.deletedAt} is null`),
   index('outlets_area_status_index').on(t.areaId, t.status),
+  index('outlets_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
+  index('outlets_address_trgm_index').using('gin', t.address.op('gin_trgm_ops')),
   check('outlets_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
 ]);
 
@@ -1067,6 +1085,8 @@ export const products = pgTable('products', {
   ...timestamps(),
 }, (t) => [
   uniqueIndex('products_name_unique').on(t.nameNormalized).where(sql`${t.deletedAt} is null`),
+  index('products_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
+  index('products_sku_trgm_index').using('gin', t.sku.op('gin_trgm_ops')),
   check('products_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('products_type_valid', sql`${t.productType} in ('FOOD', 'DRINK', 'GOODS', 'SERVICE')`),
   check('products_price_valid', sql`${t.price} >= 0`),
@@ -1247,6 +1267,7 @@ export const merchants = pgTable('merchants', {
 }, (t) => [
   uniqueIndex('merchants_slug_unique').on(t.slug).where(sql`${t.deletedAt} is null`),
   index('merchants_area_status_index').on(t.areaId, t.status),
+  index('merchants_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
   check('merchants_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('merchants_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('merchants_type_valid', sql`${t.merchantType} in ('FOOD', 'SHOP')`),
@@ -1275,6 +1296,8 @@ export const merchantBranches = pgTable('merchant_branches', {
   ...timestamps(),
 }, (t) => [
   index('merchant_branches_merchant_index').on(t.merchantId),
+  index('merchant_branches_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
+  index('merchant_branches_address_trgm_index').using('gin', t.address.op('gin_trgm_ops')),
   check('merchant_branches_operating_valid', sql`${t.operatingStatus} in ('OPEN', 'CLOSED')`),
   check('merchant_branches_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('merchant_branches_tariff_valid', sql`${t.tariffType} is null or ${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
