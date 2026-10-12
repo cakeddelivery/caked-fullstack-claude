@@ -83,6 +83,10 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig): Promi
     map.on('error', () => { clearTimeout(timeout); resolve(false); });
   });
   if (!loaded) { map.remove(); return null; }
+  // A container with no on-screen size yet when the map was constructed (e.g. mid layout pass) can leave MapLibre's
+  // internal canvas sized 0x0 even after 'load' fires — nothing ever paints, but no error is raised either. One
+  // resize() once the container is definitely in the layout clears that up cheaply either way (Owner, 12 Okt 2026).
+  requestAnimationFrame(() => map.resize());
 
   map.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
   map.addControl(new lib.ScaleControl({ unit: 'metric' }), 'bottom-left');
