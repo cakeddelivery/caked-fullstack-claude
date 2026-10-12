@@ -15,7 +15,7 @@ async function main() {
   initSentry(config);
   process.on('uncaughtException', (error) => { captureError(error); console.error('Uncaught exception:', error instanceof Error ? error.message : error); });
   process.on('unhandledRejection', (reason) => { captureError(reason); console.error('Unhandled rejection:', reason instanceof Error ? reason.message : reason); });
-  const database = createDatabase(config.databaseUrl);
+  const database = createDatabase(config.databaseUrl, config.dbPoolMax);
   const messaging = createMessagingSettings(database.db, config);
   const app = await buildApp(config, { messaging });
   // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
