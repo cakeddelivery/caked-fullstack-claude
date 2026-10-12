@@ -5,6 +5,11 @@ const envSchema = z.object({
   HOST: z.string().default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   DATABASE_URL: z.string().url(),
+  /** Postgres connection pool size for the app's single long-running instance (not the one-off migrate/seed
+   * scripts, which never need more than a couple). Default headroom under Postgres's own default
+   * max_connections=100, leaving room for manual psql/backup access (Owner audit 12 Okt 2026: 150+ concurrent
+   * order submissions are safe either way — this only shortens the queueing latency under heavy bursts). */
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(100).default(20),
   ALLOWED_ORIGIN: z.string().url().default('http://localhost:3000'),
   /** Extra CORS origins for the Admin/Driver/Merchant subdomains (Tahap 5 rollout). Each is optional and additive:
    * leaving all three unset reproduces today's exact single-origin behavior, so this is safe to deploy before the
@@ -59,6 +64,9 @@ const envSchema = z.object({
 
 export interface Config {
   databaseUrl: string;
+  /** Postgres pool size for the app's own long-running connection pool. Defaults to 10 (today's hardcoded value)
+   * when unset — tests and scripts that build a Config by hand never need to set this. */
+  dbPoolMax?: number;
   host: string;
   port: number;
   nodeEnv: 'development' | 'test' | 'production';
@@ -143,6 +151,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (value.NODE_ENV === 'production' && value.STORAGE_DIR === undefined && !r2.every(Boolean)) console.warn('Media uses the local folder. Configure R2_* for production so files survive a server rebuild.');
   return {
     databaseUrl: value.DATABASE_URL,
+    dbPoolMax: value.DB_POOL_MAX,
     host: value.HOST,
     port: value.PORT,
     nodeEnv: value.NODE_ENV,

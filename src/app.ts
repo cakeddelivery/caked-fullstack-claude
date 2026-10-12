@@ -77,7 +77,7 @@ const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).d
 export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
-  const resources = createDatabase(config.databaseUrl);
+  const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
   const messaging = options.messaging ?? createMessagingSettings(resources.db, config);
   const service = createAuthService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
   const stepUp = createStepUpService(resources.db, config, messaging, options.emailFetcher ? { fetcher: options.emailFetcher } : {});
