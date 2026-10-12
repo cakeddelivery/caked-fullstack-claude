@@ -37,26 +37,34 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
   if (claimed.done) return { ...claimed.done, already_done: true };
 
   try {
-    const summary = await db.transaction(async (tx) => {
-      const rules = await tx.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE'));
-      const rule = (code: string) => rules.find((row) => row.code === code);
-      const levels = await tx.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE'));
+    // Shared master data and the day's stats are read once, up front, as a snapshot for the whole batch — same as
+    // before. What changed (Owner audit 12 Okt 2026) is that each driver's postings now commit in their own short
+    // transaction instead of all drivers sharing one transaction for the whole batch: `postEntry`/`applyBidStatus`
+    // both take a row lock (`for('update')`) that Postgres holds until commit, so one mega-transaction held every
+    // processed driver's row locked for the ENTIRE remaining batch duration — capable of blocking a commission
+    // posting from an order completing concurrently in that window. Each posting was already documented as
+    // idempotent per driver and day specifically so the close can be re-run safely; per-driver transactions lean
+    // on that same guarantee — a crash mid-batch leaves earlier drivers committed and only needs the remainder
+    // re-run, rather than losing the whole batch to one rolled-back mega-transaction.
+    const rules = await db.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE'));
+    const rule = (code: string) => rules.find((row) => row.code === code);
+    const levels = await db.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE'));
 
-      const started = await tx.selectDistinct({ id: driverStatusEvents.driverId }).from(driverStatusEvents).where(and(eq(driverStatusEvents.toState, 'ON_BID'), gte(driverStatusEvents.occurredAt, start), lt(driverStatusEvents.occurredAt, end)));
-      const stillOn = isToday ? await tx.select({ id: drivers.id }).from(drivers).where(ne(drivers.bidStatus, 'OFF_BID')) : [];
-      const driverIds = [...new Set([...started.map((row) => row.id), ...stillOn.map((row) => row.id)])];
-      const summary: CloseSummary = { business_date: date, drivers_processed: 0, drivers_off_bid: 0, dues: 0, penalties: 0, bpjstk: 0, rewards: 0, forced_off_active_orders: 0 };
-      if (driverIds.length === 0) return summary;
+    const started = await db.selectDistinct({ id: driverStatusEvents.driverId }).from(driverStatusEvents).where(and(eq(driverStatusEvents.toState, 'ON_BID'), gte(driverStatusEvents.occurredAt, start), lt(driverStatusEvents.occurredAt, end)));
+    const stillOn = isToday ? await db.select({ id: drivers.id }).from(drivers).where(ne(drivers.bidStatus, 'OFF_BID')) : [];
+    const driverIds = [...new Set([...started.map((row) => row.id), ...stillOn.map((row) => row.id)])];
+    const summary: CloseSummary = { business_date: date, drivers_processed: 0, drivers_off_bid: 0, dues: 0, penalties: 0, bpjstk: 0, rewards: 0, forced_off_active_orders: 0 };
 
-      const stats = await tx.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
+    if (driverIds.length > 0) {
+      const stats = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
         .from(orders).where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end))).groupBy(orders.assignedDriverId);
       const dayStats = new Map(stats.map((row) => [row.driverId, row]));
-      const rows = await tx.select().from(drivers).where(inArray(drivers.id, driverIds));
+      const rows = await db.select().from(drivers).where(inArray(drivers.id, driverIds));
 
       const bpjs = rule('BPJSTK_DAILY');
       const monthStart = date.slice(0, 7) + '-01';
       const bpjsPaidRows = bpjs?.monthlyCap
-        ? await tx.select({ driverId: driverBalanceEntries.driverId, paid: sql<number>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::int` })
+        ? await db.select({ driverId: driverBalanceEntries.driverId, paid: sql<number>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::int` })
             .from(driverBalanceEntries)
             .where(and(inArray(driverBalanceEntries.driverId, driverIds), eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'), gte(driverBalanceEntries.businessDate, monthStart), lt(driverBalanceEntries.businessDate, date)))
             .groupBy(driverBalanceEntries.driverId)
@@ -67,42 +75,44 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
         if (driver.status !== 'ACTIVE') continue;
         const day = dayStats.get(driver.id) ?? { total: 0, omset: 0 };
         const common = { driverId: driver.id, businessDate: date, createdBy: input.runBy, metadata: { day_orders: day.total, day_omset: day.omset, trigger: input.trigger } };
-        summary.drivers_processed += 1;
 
-        const dues = rule('DAILY_DUES');
-        if (dues && dues.amount > 0 && await postEntry(tx, { ...common, type: 'DAILY_DUES', amount: -dues.amount, description: 'Iuran operasional ' + date })) summary.dues += dues.amount;
+        await db.transaction(async (tx) => {
+          summary.drivers_processed += 1;
 
-        const penalty = rule('DAILY_PENALTY');
-        // Legacy rule: the fine applies only when BOTH targets are missed.
-        if (penalty && penalty.amount > 0 && day.total < (penalty.minOrders ?? 0) && day.omset < (penalty.minDeliveryTotal ?? 0)
-          && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -penalty.amount, description: 'Denda target harian ' + date })) summary.penalties += penalty.amount;
+          const dues = rule('DAILY_DUES');
+          if (dues && dues.amount > 0 && await postEntry(tx, { ...common, type: 'DAILY_DUES', amount: -dues.amount, description: 'Iuran operasional ' + date })) summary.dues += dues.amount;
 
-        if (bpjs && bpjs.amount > 0 && driver.bpjstkActive) {
-          const paidSoFar = bpjsPaidMap.get(driver.id) ?? 0;
-          const charge = bpjs.monthlyCap ? Math.max(0, Math.min(bpjs.amount, bpjs.monthlyCap - paidSoFar)) : bpjs.amount;
-          if (charge > 0 && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -charge, description: 'BPJS Ketenagakerjaan ' + date })) summary.bpjstk += charge;
-        }
+          const penalty = rule('DAILY_PENALTY');
+          // Legacy rule: the fine applies only when BOTH targets are missed.
+          if (penalty && penalty.amount > 0 && day.total < (penalty.minOrders ?? 0) && day.omset < (penalty.minDeliveryTotal ?? 0)
+            && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -penalty.amount, description: 'Denda target harian ' + date })) summary.penalties += penalty.amount;
 
-        let reward = 0;
-        let levelName = '';
-        for (const level of levels) {
-          const hit = (level.minOrders > 0 && day.total >= level.minOrders) || (level.minDeliveryTotal > 0 && day.omset >= level.minDeliveryTotal);
-          const value = Math.round(day.omset * (Number(level.rewardPercent) / 100));
-          if (hit && value > reward) { reward = value; levelName = level.name; }
-        }
-        if (reward > 0 && await postEntry(tx, { ...common, type: 'DAILY_REWARD', amount: reward, description: 'Reward ' + levelName + ' ' + date, metadata: { ...common.metadata, level: levelName } })) summary.rewards += reward;
+          if (bpjs && bpjs.amount > 0 && driver.bpjstkActive) {
+            const paidSoFar = bpjsPaidMap.get(driver.id) ?? 0;
+            const charge = bpjs.monthlyCap ? Math.max(0, Math.min(bpjs.amount, bpjs.monthlyCap - paidSoFar)) : bpjs.amount;
+            if (charge > 0 && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -charge, description: 'BPJS Ketenagakerjaan ' + date })) summary.bpjstk += charge;
+          }
 
-        // Shift ends at close for everyone (Owner decision, 28 Sep 2026: every day needs a fresh ON BID). A driver with
-        // a live order goes OFF BID too; the order stays assigned and its progress can still be updated.
-        if (driver.bidStatus !== 'OFF_BID' && (isToday || input.trigger === 'SCHEDULE')) {
-          if (driver.currentActiveOrderCount > 0) summary.forced_off_active_orders += 1;
-          await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'SYSTEM', actorId: null, requestId: input.requestId, reason: 'Tutup hari otomatis ' + date });
-          summary.drivers_off_bid += 1;
-        }
+          let reward = 0;
+          let levelName = '';
+          for (const level of levels) {
+            const hit = (level.minOrders > 0 && day.total >= level.minOrders) || (level.minDeliveryTotal > 0 && day.omset >= level.minDeliveryTotal);
+            const value = Math.round(day.omset * (Number(level.rewardPercent) / 100));
+            if (hit && value > reward) { reward = value; levelName = level.name; }
+          }
+          if (reward > 0 && await postEntry(tx, { ...common, type: 'DAILY_REWARD', amount: reward, description: 'Reward ' + levelName + ' ' + date, metadata: { ...common.metadata, level: levelName } })) summary.rewards += reward;
+
+          // Shift ends at close for everyone (Owner decision, 28 Sep 2026: every day needs a fresh ON BID). A driver with
+          // a live order goes OFF BID too; the order stays assigned and its progress can still be updated.
+          if (driver.bidStatus !== 'OFF_BID' && (isToday || input.trigger === 'SCHEDULE')) {
+            if (driver.currentActiveOrderCount > 0) summary.forced_off_active_orders += 1;
+            await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'SYSTEM', actorId: null, requestId: input.requestId, reason: 'Tutup hari otomatis ' + date });
+            summary.drivers_off_bid += 1;
+          }
+        });
       }
-      await writeAudit(tx, { correlationId: input.requestId, actorId: input.runBy, source: input.trigger === 'SCHEDULE' ? 'system' : 'human', action: 'finance.daily_close', entityType: 'daily_close', entityId: null, after: summary });
-      return summary;
-    });
+    }
+    await writeAudit(db, { correlationId: input.requestId, actorId: input.runBy, source: input.trigger === 'SCHEDULE' ? 'system' : 'human', action: 'finance.daily_close', entityType: 'daily_close', entityId: null, after: summary });
     await db.update(dailyCloseRuns).set({ status: 'COMPLETED', summary, finishedAt: new Date() }).where(eq(dailyCloseRuns.businessDate, date));
     return { ...summary, already_done: false };
   } catch (error) {
