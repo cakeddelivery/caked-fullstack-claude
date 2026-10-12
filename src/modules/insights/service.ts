@@ -6,6 +6,7 @@ import { customers, driverAttendance, driverBalanceEntries, drivers, driverStatu
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { phoneSearchDigits } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -240,11 +241,13 @@ export function createInsightService(db: Database) {
     async customers(principal: Principal, query: { q?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const cursor = decodeCursor(query.cursor);
+      const phoneNeedle = query.q ? phoneSearchDigits(query.q) : null;
       const rows = await db.select({
         id: customers.id, name: customers.name, whatsapp_number: customers.whatsappNumber, created_at: customers.createdAt,
         completed_orders: sql<number>`(select count(*)::int from orders o where o.customer_id = "customers"."id" and o.status = 'COMPLETED')`,
         last_order_at: sql<Date | null>`(select max(o.created_at) from orders o where o.customer_id = "customers"."id")`,
-      }).from(customers).where(and(isNull(customers.deletedAt), query.q ? or(ilike(customers.name, like(query.q)), ilike(customers.whatsappNumber, like(query.q))) : undefined,
+      }).from(customers).where(and(isNull(customers.deletedAt),
+        query.q ? or(ilike(customers.name, like(query.q)), ilike(customers.whatsappNumber, like(query.q)), phoneNeedle ? ilike(customers.whatsappNumber, like(phoneNeedle)) : undefined) : undefined,
         cursor ? or(lt(customers.createdAt, new Date(cursor.t)), and(eq(customers.createdAt, new Date(cursor.t)), lt(customers.id, cursor.id))) : undefined))
         .orderBy(desc(customers.createdAt), desc(customers.id)).limit(query.limit + 1);
       const page = pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));

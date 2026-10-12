@@ -79,6 +79,9 @@ type DialogOptions = {
   dirty?: () => boolean;
   /** Set false for dialogs whose fields are only filters, so closing them never asks for confirmation. */
   guard?: boolean;
+  /** 'left' puts the close (X) before the title instead of after it (Owner, 12 Okt 2026: Data Pelanggan's detail
+   * and order-list panels). Default 'right' — every other dialog in the app keeps its close button unchanged. */
+  closeAlign?: 'left' | 'right';
 };
 export type DialogHandle = { root: HTMLDialogElement; close: () => void };
 
@@ -88,7 +91,9 @@ export function openDialog(options: DialogOptions): DialogHandle {
   const dismissible = options.dismissible ?? true;
   const root = h('dialog', { class: 'ce-dialog ce-dialog-' + (options.variant ?? 'modal'), 'aria-labelledby': titleId });
   const closeButton = dismissible ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => requestClose() }) : null;
-  root.append(h('header', { class: 'ce-dialog-head' }, h('h2', { id: titleId }, options.title), closeButton), h('div', { class: 'ce-dialog-body' }, options.body));
+  const titleEl = h('h2', { id: titleId }, options.title);
+  const headerChildren = options.closeAlign === 'left' ? [closeButton, titleEl] : [titleEl, closeButton];
+  root.append(h('header', { class: 'ce-dialog-head' }, headerChildren), h('div', { class: 'ce-dialog-body' }, options.body));
   if (options.footer) root.append(h('footer', { class: 'ce-dialog-foot' }, options.footer));
   // close() is the programmatic path (a successful save, a chosen action) and never asks; the X button, a tap on
   // the backdrop and Esc go through requestClose(), which confirms first when the form holds unsaved input.

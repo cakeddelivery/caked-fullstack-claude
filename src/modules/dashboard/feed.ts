@@ -4,6 +4,7 @@ import {
   appSettings, cancelReasons, customers, driverApplications, driverChangeRequests, driverDeposits, drivers, merchantApplications, merchantBannerSubmissions, merchants, orderMessages, orders, ratings, serviceTypes, transferClaims, users,
 } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
+import { phoneSearchDigits } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext } from '../rbac/policy.js';
 
@@ -120,16 +121,19 @@ export function createFeedService(db: Database) {
       const term = query.trim();
       if (term.length < 2) return [];
       const results: { type: 'order' | 'customer' | 'driver'; title: string; detail: string; path: string }[] = [];
+      // A nomor WhatsApp typed in local form (0812...) never matches the stored +62... form as a raw substring.
+      const phoneNeedle = phoneSearchDigits(term);
+      const phoneLike = (column: Parameters<typeof ilike>[0]) => (phoneNeedle ? ilike(column, like(phoneNeedle)) : undefined);
       if (has('orders.read.all')) {
         const rows = await db.select({ code: orders.orderCode, customer: orders.customerNameSnapshot, status: orders.status, total: orders.totalAmount }).from(orders)
-          .where(and(isNull(orders.deletedAt), or(ilike(orders.orderCode, like(term)), ilike(orders.customerNameSnapshot, like(term)), ilike(orders.customerWhatsappSnapshot, like(term))))).orderBy(desc(orders.createdAt)).limit(5);
+          .where(and(isNull(orders.deletedAt), or(ilike(orders.orderCode, like(term)), ilike(orders.customerNameSnapshot, like(term)), ilike(orders.customerWhatsappSnapshot, like(term)), phoneLike(orders.customerWhatsappSnapshot)))).orderBy(desc(orders.createdAt)).limit(5);
         for (const row of rows) results.push({ type: 'order', title: row.code, detail: row.customer + ' · ' + row.status.replaceAll('_', ' ').toLowerCase() + ' · ' + rupiah(row.total), path: '/order?q=' + row.code });
-        const people = await db.select({ name: customers.name, whatsapp: customers.whatsappNumber }).from(customers).where(and(isNull(customers.deletedAt), or(ilike(customers.name, like(term)), ilike(customers.whatsappNumber, like(term))))).orderBy(customers.name).limit(5);
+        const people = await db.select({ name: customers.name, whatsapp: customers.whatsappNumber }).from(customers).where(and(isNull(customers.deletedAt), or(ilike(customers.name, like(term)), ilike(customers.whatsappNumber, like(term)), phoneLike(customers.whatsappNumber)))).orderBy(customers.name).limit(5);
         for (const row of people) results.push({ type: 'customer', title: row.name, detail: row.whatsapp, path: '/pelanggan?q=' + encodeURIComponent(row.name) });
       }
       if (has('drivers.read.all')) {
         const rows = await db.select({ code: drivers.driverCode, name: users.displayName, bid: drivers.bidStatus }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
-          .where(and(isNull(drivers.deletedAt), or(ilike(users.displayName, like(term)), ilike(drivers.driverCode, like(term)), ilike(users.whatsappNumber, like(term))))).orderBy(users.displayName).limit(5);
+          .where(and(isNull(drivers.deletedAt), or(ilike(users.displayName, like(term)), ilike(drivers.driverCode, like(term)), ilike(users.whatsappNumber, like(term)), phoneLike(users.whatsappNumber)))).orderBy(users.displayName).limit(5);
         for (const row of rows) results.push({ type: 'driver', title: row.name, detail: row.code + ' · ' + row.bid.replace('_', ' '), path: '/driver?q=' + encodeURIComponent(row.code) });
       }
       return results;

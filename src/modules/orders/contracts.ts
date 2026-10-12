@@ -194,7 +194,7 @@ export const adminOrderSchema = z.object({
 export type AdminOrderRequest = z.infer<typeof adminOrderSchema>;
 export const orderListQuery =z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
 export const adminOrderListQuery = z
-  .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(), driver_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
+  .object({ status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(), driver_id: z.string().uuid().optional(), customer_id: z.string().uuid().optional(), q: text(60).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
   .strict();
 
 export const correctionSchema = z.object({

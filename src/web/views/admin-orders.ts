@@ -11,7 +11,7 @@ import { routeQuery } from '../ui/router.js';
 import { openAdminOrderDialog } from './admin-order-create.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
-type Row = {
+export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null }; total_amount: number; payment_method: string; payment_status: string;
   created_at: string; driver_name: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
@@ -86,7 +86,7 @@ function openCorrection(detail: { id: string; order_code: string; customer_name:
   });
 }
 
-function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
+export function openOrder(row: Row, app: AppContext, onChanged: () => void): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   const dialog = openDialog({ title: row.order_code, body, variant: 'drawer' });
   void (async () => {
