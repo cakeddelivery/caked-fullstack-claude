@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createLiveMap, type LiveMap } from '../ui/live-map.js';
+import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { livePins, plot, type Live } from './admin-live.js';
 import { STATUS_LABEL, statusTone } from './order-meta.js';
@@ -22,6 +23,7 @@ type Overview = {
   last_close?: { business_date: string; status: string; trigger: string; finished_at: string | null } | null;
 };
 type OrderRow = { id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null }; total_amount: number; service_name: string; created_at: string };
+type Alert = { tone: Tone; icon: IconName; title: string; note: string; path: string };
 
 const NS = 'http://www.w3.org/2000/svg';
 const SLOW_ORDER_MINUTES = 30;
@@ -127,12 +129,6 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
   const title = h('div', { class: 'ce-dash-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, greeting() + ', ' + firstName), h('p', { class: 'ce-muted' }, 'Ringkasan operasional Cak Ed hari ini.')));
   mount(host, h('div', { class: 'ce-stack' }, title, skeleton(5)));
 
-  let controller: LiveMap | null = null;
-  let timer = 0;
-  const stop = () => { window.clearInterval(timer); controller?.destroy(); controller = null; };
-  // The router replaces this view without telling it, so the refresh loop ends itself once its host is gone.
-  const alive = () => host.isConnected;
-
   void (async () => {
     try {
       const wantsLive = can('operations.read');
@@ -141,9 +137,8 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         wantsLive ? get<Live>('admin/operations/live').then((result) => result.data, () => null) : Promise.resolve(null),
         can('orders.read.all') ? get<OrderRow[]>('admin/orders?limit=30').then((result) => result.data, () => [] as OrderRow[]) : Promise.resolve(null),
       ]);
-      const parts: (HTMLElement | null)[] = [];
 
-      // ---- KPI cards -------------------------------------------------------------------------------------
+      // ---- KPI cards (always visible, above the collapsed sections below) -------------------------------
       const kpis: HTMLElement[] = [];
       const kpi = (tone: 'purple' | 'orange' | 'mint' | 'skin', iconName: IconName, label: string, value: string, note: string, path?: string) => kpiCard(tone, iconName, label, value, note, path ? () => navigate(path) : undefined);
       if (data.today) {
@@ -162,10 +157,9 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         const expiredCount = data.queues.documents_expired ?? 0;
         kpis.push(kpi('orange', 'alert', 'Dokumen ≤30 hari', String(data.queues.documents_expiring ?? 0), expiredCount > 0 ? expiredCount + ' sudah kedaluwarsa' : 'SIM/STNK driver', can('drivers.read.all') ? '/driver' : undefined));
       }
-      if (kpis.length) parts.push(kpiGrid(kpis));
 
-      // ---- Live operations (map + attention list) -------------------------------------------------------
-      const alerts: { tone: Tone; icon: IconName; title: string; note: string; path: string }[] = [];
+      // ---- Alerts (shared by the "live" section's body and its hub-row badge count) ---------------------
+      const alerts: Alert[] = [];
       if (data.today && data.today.waiting_admin > 0) alerts.push({ tone: 'warning', icon: 'stay', title: data.today.waiting_admin + ' order menunggu admin', note: data.today.oldest_waiting_minutes !== null ? 'Terlama ' + minutesText(data.today.oldest_waiting_minutes) : 'Segera tugaskan driver', path: '/order' });
       const slow = live ? live.drivers.filter((driver) => driver.order && driver.order.minutes_in_status >= SLOW_ORDER_MINUTES) : [];
       if (slow.length) alerts.push({ tone: 'danger', icon: 'alert', title: slow.length + ' order tersendat', note: 'Tidak berubah lebih dari ' + SLOW_ORDER_MINUTES + ' menit. Terlama ' + slow[0]!.order!.order_code + '.', path: '/live' });
@@ -179,12 +173,15 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         const total = data.queues[queue.key] ?? 0;
         if (total > 0) alerts.push({ tone: 'info', icon: queue.icon, title: total + ' ' + queue.label.toLowerCase(), note: 'Buka untuk meninjau.', path: queue.path });
       }
-      const alertCard = card('Perlu perhatian', h('div', { class: 'ce-alert-list' }, alerts.length
-        ? alerts.map((item) => h('button', { type: 'button', class: 'ce-alert ce-alert-' + item.tone, onClick: () => navigate(item.path) }, h('span', { class: 'ce-alert-icon' }, icon(item.icon, { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, item.title), h('small', null, item.note))))
-        : [h('div', { class: 'ce-alert ce-alert-success' }, h('span', { class: 'ce-alert-icon' }, icon('check', { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, 'Semua aman'), h('small', null, 'Tidak ada yang perlu ditangani saat ini.')))]),
-      { footer: wantsLive ? button('Buka Live Tracking', { variant: 'primary', icon: 'radar', onClick: () => navigate('/live') }) : null });
 
-      if (live && data.today) {
+      // ---- Section: Operasional langsung (live map + Perlu perhatian) ------------------------------------
+      function renderLiveSection(container: HTMLElement): void {
+        const alertCard = card('Perlu perhatian', h('div', { class: 'ce-alert-list' }, alerts.length
+          ? alerts.map((item) => h('button', { type: 'button', class: 'ce-alert ce-alert-' + item.tone, onClick: () => navigate(item.path) }, h('span', { class: 'ce-alert-icon' }, icon(item.icon, { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, item.title), h('small', null, item.note))))
+          : [h('div', { class: 'ce-alert ce-alert-success' }, h('span', { class: 'ce-alert-icon' }, icon('check', { size: 20 })), h('span', { class: 'ce-alert-text' }, h('strong', null, 'Semua aman'), h('small', null, 'Tidak ada yang perlu ditangani saat ini.')))]),
+        { footer: wantsLive ? button('Buka Live Tracking', { variant: 'primary', icon: 'radar', onClick: () => navigate('/live') }) : null });
+
+        if (!live || !data.today) { mount(container, alertCard); return; }
         const t = data.today;
         const pct = t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0;
         const canvas = h('div', { class: 'ce-livemap-canvas ce-dash-map', role: 'region', 'aria-label': 'Peta posisi driver ON BID dan BREAK' });
@@ -193,6 +190,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         const stamp = h('small', { class: 'ce-muted', role: 'status' }, 'Diperbarui ' + clock(live.generated_at));
         const progress = h('span', { class: 'ce-progress-bar' }, h('span', { class: 'ce-progress-fill', 'data-pct': String(pct) }));
         (progress.firstElementChild as HTMLElement).style.width = pct + '%';
+        let controller: LiveMap | null = null;
         const paint = (state: Live) => {
           stamp.textContent = 'Diperbarui ' + clock(state.generated_at) + ' · otomatis tiap ' + state.refresh_seconds + ' detik';
           if (controller) controller.update(livePins(state), state.center);
@@ -206,101 +204,115 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
             h('div', { class: 'ce-mini' }, h('span', { class: 'ce-mini-icon ce-mini-red' }, icon('x', { size: 18 })), h('span', null, h('small', null, 'Dibatalkan'), h('strong', null, String(t.cancelled))))),
           canvas, fallback, mapNote,
           h('div', { class: 'ce-badges' }, badge('Angka = urutan antrean STAY', 'success', 'stay'), badge('P = ON PROGRESS', 'info', 'progress'), badge('B = BREAK', 'warning', 'coffee'), stamp)));
-        parts.push(h('div', { class: 'ce-dash-live' }, liveCard, alertCard));
-        // The map library loads after the page is on screen; the denah fallback covers devices that cannot run it.
+        mount(container, h('div', { class: 'ce-dash-live' }, liveCard, alertCard));
+        // The map library loads after the section is on screen; the denah fallback covers devices that cannot run
+        // it. Checking canvas.isConnected (not a page-level flag) lets this self-stop both when the admin leaves
+        // the page AND when they just switch to a different hub section — either way `canvas` is detached once
+        // renderHub replaces this section's body with another one's.
         void (async () => {
           const result = live.map ? await createLiveMap(canvas, live.map, live.center) : { map: null, reason: 'Admin belum mengatur server peta.' };
           controller = result.map;
           canvas.hidden = !controller; fallback.hidden = Boolean(controller);
-          // Shown on-screen (not just console.error) so a failure on a device nobody can attach devtools to
-          // (Owner's phone, 12 Okt 2026) can still be read and reported back.
           mapNote.hidden = Boolean(controller);
           mapNote.textContent = controller ? '' : 'Peta jalan tidak dapat dimuat. Detail: ' + result.reason;
           paint(live);
-          timer = window.setInterval(() => {
-            if (!alive()) { stop(); return; }
-            void get<Live>('admin/operations/live').then((result) => { if (alive()) paint(result.data); }, () => undefined);
+          const timer = window.setInterval(() => {
+            if (!canvas.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; return; }
+            void get<Live>('admin/operations/live').then((result) => { if (canvas.isConnected) paint(result.data); }, () => undefined);
           }, Math.max(15, live.refresh_seconds) * 1000);
         })();
-      } else {
-        parts.push(alertCard);
       }
 
-      // ---- Orders + STAY queue ---------------------------------------------------------------------------
-      const bottomLeft: HTMLElement[] = [];
-      if (orders) {
-        let tab = TABS[0]!.key;
-        const tabs = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring order' });
-        const list = h('div', { class: 'ce-dash-orders' });
-        const drawOrders = () => {
-          const active = TABS.find((item) => item.key === tab)!;
-          mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === tab), onClick: () => { tab = item.key; drawOrders(); } }, item.label)));
-          const rows = orders.filter((row) => active.match(row.status)).slice(0, 6);
-          mount(list, rows.length
-            ? rows.map((row) => h('button', { type: 'button', class: 'ce-dash-order', onClick: () => navigate('/order') },
-              h('span', { class: 'ce-dash-order-main' }, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.destination.region_name ?? row.destination.address))),
-              h('span', { class: 'ce-dash-order-service' }, row.service_name),
-              badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status)),
-              h('strong', { class: 'ce-dash-order-total' }, rupiah(row.total_amount))))
-            : [emptyState('package', 'Belum ada order', 'Order yang cocok dengan saringan ini akan tampil di sini.')]);
-        };
-        drawOrders();
-        bottomLeft.push(card('Order terbaru', h('div', { class: 'ce-stack' }, tabs, list), { action: button('Semua order', { variant: 'ghost', onClick: () => navigate('/order') }) }));
+      // ---- Section: Order terbaru + Antrean STAY ---------------------------------------------------------
+      function renderOrdersSection(container: HTMLElement): void {
+        const parts: HTMLElement[] = [];
+        if (orders) {
+          let tab = TABS[0]!.key;
+          const tabs = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring order' });
+          const list = h('div', { class: 'ce-dash-orders' });
+          const drawOrders = () => {
+            const active = TABS.find((item) => item.key === tab)!;
+            mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === tab), onClick: () => { tab = item.key; drawOrders(); } }, item.label)));
+            const rows = orders.filter((row) => active.match(row.status)).slice(0, 6);
+            mount(list, rows.length
+              ? rows.map((row) => h('button', { type: 'button', class: 'ce-dash-order', onClick: () => navigate('/order') },
+                h('span', { class: 'ce-dash-order-main' }, h('strong', null, row.order_code), h('small', null, row.customer_name + ' · ' + (row.destination.region_name ?? row.destination.address))),
+                h('span', { class: 'ce-dash-order-service' }, row.service_name),
+                badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status)),
+                h('strong', { class: 'ce-dash-order-total' }, rupiah(row.total_amount))))
+              : [emptyState('package', 'Belum ada order', 'Order yang cocok dengan saringan ini akan tampil di sini.')]);
+          };
+          drawOrders();
+          parts.push(card('Order terbaru', h('div', { class: 'ce-stack' }, tabs, list), { action: button('Semua order', { variant: 'ghost', onClick: () => navigate('/order') }) }));
+        }
+        const queueRows = live ? live.drivers.filter((driver) => driver.operational_state === 'STAY').sort((a, b) => (a.queue_position ?? 999) - (b.queue_position ?? 999)) : [];
+        const blocked = live ? live.drivers.filter((driver) => driver.low_balance && driver.bid_status === 'BREAK') : [];
+        if (live) {
+          const rows = [...queueRows.slice(0, 5).map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
+            h('span', { class: 'ce-queue-no' }, String(driver.queue_position ?? '-')), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + (driver.stay_minutes === null ? '-' : minutesText(driver.stay_minutes)))))),
+          ...blocked.slice(0, 3).map((driver) => h('li', { class: 'is-blocked' }, h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · saldo minim, top-up dulu'))))];
+          parts.push(card('Antrean STAY', rows.length ? h('ol', { class: 'ce-queue-list' }, rows) : emptyState('stay', 'Tidak ada driver STAY', 'Driver yang ON BID dan menunggu order muncul di sini.'), { action: button('Detail', { variant: 'ghost', onClick: () => navigate('/live') }) }));
+        }
+        mount(container, parts.length ? h('div', { class: 'ce-dash-two' }, parts) : emptyState('package', 'Belum ada data', 'Order dan antrean driver akan tampil di sini.'));
       }
-      const queueRows = live ? live.drivers.filter((driver) => driver.operational_state === 'STAY').sort((a, b) => (a.queue_position ?? 999) - (b.queue_position ?? 999)) : [];
-      const blocked = live ? live.drivers.filter((driver) => driver.low_balance && driver.bid_status === 'BREAK') : [];
-      if (live) {
-        const rows = [...queueRows.slice(0, 5).map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
-          h('span', { class: 'ce-queue-no' }, String(driver.queue_position ?? '-')), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + (driver.stay_minutes === null ? '-' : minutesText(driver.stay_minutes)))))),
-        ...blocked.slice(0, 3).map((driver) => h('li', { class: 'is-blocked' }, h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · saldo minim, top-up dulu'))))];
-        bottomLeft.push(card('Antrean STAY', rows.length ? h('ol', { class: 'ce-queue-list' }, rows) : emptyState('stay', 'Tidak ada driver STAY', 'Driver yang ON BID dan menunggu order muncul di sini.'), { action: button('Detail', { variant: 'ghost', onClick: () => navigate('/live') }) }));
-      }
-      if (bottomLeft.length) parts.push(h('div', { class: 'ce-dash-two' }, bottomLeft));
 
-      // ---- Charts + capacity ----------------------------------------------------------------------------
-      const charts: HTMLElement[] = [];
-      if (data.trend) charts.push(card('Order selesai ' + data.days + ' hari terakhir', trendChart(data.trend)));
-      if (data.hourly?.some((row) => row.total > 0)) charts.push(card('Jam sibuk hari ini', hourlyChart(data.hourly)));
-      if (data.services?.length) {
-        const { chart, legend } = donut(data.services);
-        charts.push(card('Order per layanan (hari ini)', h('div', { class: 'ce-donut-wrap' }, chart, legend)));
+      // ---- Section: Grafik & analitik --------------------------------------------------------------------
+      function renderChartsSection(container: HTMLElement): void {
+        const charts: HTMLElement[] = [];
+        if (data.trend) charts.push(card('Order selesai ' + data.days + ' hari terakhir', trendChart(data.trend)));
+        if (data.hourly?.some((row) => row.total > 0)) charts.push(card('Jam sibuk hari ini', hourlyChart(data.hourly)));
+        if (data.services?.length) {
+          const { chart, legend } = donut(data.services);
+          charts.push(card('Order per layanan (hari ini)', h('div', { class: 'ce-donut-wrap' }, chart, legend)));
+        }
+        if (data.drivers) {
+          const d = data.drivers;
+          const share = d.total ? Math.round((d.on_bid / d.total) * 100) : 0;
+          const bar = h('span', { class: 'ce-progress-bar' }, h('span', { class: 'ce-progress-fill' }));
+          (bar.firstElementChild as HTMLElement).style.width = share + '%';
+          charts.push(card('Kapasitas driver', h('div', { class: 'ce-stack' },
+            h('div', { class: 'ce-capacity' }, h('strong', null, String(d.on_bid)), h('span', null, 'dari ' + d.total + ' driver aktif sedang ON BID')), bar,
+            h('div', { class: 'ce-state-grid' },
+              h('div', { class: 'ce-state ce-state-mint' }, h('small', null, 'STAY'), h('strong', null, String(d.stay))),
+              h('div', { class: 'ce-state ce-state-purple' }, h('small', null, 'ON PROGRESS'), h('strong', null, String(d.on_progress))),
+              h('div', { class: 'ce-state ce-state-orange' }, h('small', null, 'BREAK'), h('strong', null, String(d.on_break)))),
+            h('small', { class: 'ce-muted' }, d.off_bid + ' driver OFF BID'))));
+        }
+        mount(container, charts.length ? h('div', { class: 'ce-dash-three' }, charts) : emptyState('chart', 'Belum ada data', 'Grafik muncul begitu ada aktivitas hari ini.'));
       }
-      if (data.drivers) {
-        const d = data.drivers;
-        const share = d.total ? Math.round((d.on_bid / d.total) * 100) : 0;
-        const bar = h('span', { class: 'ce-progress-bar' }, h('span', { class: 'ce-progress-fill' }));
-        (bar.firstElementChild as HTMLElement).style.width = share + '%';
-        charts.push(card('Kapasitas driver', h('div', { class: 'ce-stack' },
-          h('div', { class: 'ce-capacity' }, h('strong', null, String(d.on_bid)), h('span', null, 'dari ' + d.total + ' driver aktif sedang ON BID')), bar,
-          h('div', { class: 'ce-state-grid' },
-            h('div', { class: 'ce-state ce-state-mint' }, h('small', null, 'STAY'), h('strong', null, String(d.stay))),
-            h('div', { class: 'ce-state ce-state-purple' }, h('small', null, 'ON PROGRESS'), h('strong', null, String(d.on_progress))),
-            h('div', { class: 'ce-state ce-state-orange' }, h('small', null, 'BREAK'), h('strong', null, String(d.on_break)))),
-          h('small', { class: 'ce-muted' }, d.off_bid + ' driver OFF BID'))));
-      }
-      if (charts.length) parts.push(h('div', { class: 'ce-dash-three' }, charts));
 
-      // ---- Finance + leaderboard (only what the role may see) ----------------------------------------------
-      const extra: HTMLElement[] = [];
-      if (data.today && data.today.commission !== undefined) extra.push(card('Keuangan hari ini', h('dl', { class: 'ce-kv' },
-        h('div', null, h('dt', null, 'Omset (ongkir + charge)'), h('dd', null, rupiah(data.today.omset))), h('div', null, h('dt', null, 'Komisi'), h('dd', null, rupiah(data.today.commission))))));
-      else if (data.today) extra.push(card('Omset hari ini', h('strong', { class: 'ce-money' }, rupiah(data.today.omset))));
-      if (data.top_drivers?.length) extra.push(card('Driver teratas', h('div', { class: 'ce-list' }, data.top_drivers.map((row, index) =>
-        h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, (index + 1) + '. ' + row.full_name), h('small', null, row.driver_code)), h('div', { class: 'ce-ledger-amount' }, h('strong', null, row.completed + ' order'), h('small', null, rupiah(row.omset))))))));
-      if (data.documents_expiring?.length) {
-        const docRows: HTMLElement[] = data.documents_expiring.slice(0, 8).map((row) =>
-          h('button', { type: 'button', class: 'ce-list-item', onClick: () => navigate('/driver?q=' + encodeURIComponent(row.driver_code)) },
-            h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code)),
-            h('div', { class: 'ce-ledger-amount' }, badge(row.document, row.expired ? 'danger' : 'warning'), h('small', null, (row.expired ? 'Expired ' : 'Sampai ') + dateOnly(row.expires_on)))));
-        if (data.documents_expiring.length > 8) docRows.push(h('small', { class: 'ce-muted' }, '+' + (data.documents_expiring.length - 8) + ' lagi — buka Data Driver untuk daftar lengkap.'));
-        extra.push(card('Dokumen SIM/STNK perlu diperpanjang', h('div', { class: 'ce-list' }, docRows)));
+      // ---- Section: Keuangan, driver teratas, dokumen, penutupan harian ----------------------------------
+      function renderFinanceSection(container: HTMLElement): void {
+        const extra: HTMLElement[] = [];
+        if (data.today && data.today.commission !== undefined) extra.push(card('Keuangan hari ini', h('dl', { class: 'ce-kv' },
+          h('div', null, h('dt', null, 'Omset (ongkir + charge)'), h('dd', null, rupiah(data.today.omset))), h('div', null, h('dt', null, 'Komisi'), h('dd', null, rupiah(data.today.commission))))));
+        else if (data.today) extra.push(card('Omset hari ini', h('strong', { class: 'ce-money' }, rupiah(data.today.omset))));
+        if (data.top_drivers?.length) extra.push(card('Driver teratas', h('div', { class: 'ce-list' }, data.top_drivers.map((row, index) =>
+          h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, (index + 1) + '. ' + row.full_name), h('small', null, row.driver_code)), h('div', { class: 'ce-ledger-amount' }, h('strong', null, row.completed + ' order'), h('small', null, rupiah(row.omset))))))));
+        if (data.documents_expiring?.length) {
+          const docRows: HTMLElement[] = data.documents_expiring.slice(0, 8).map((row) =>
+            h('button', { type: 'button', class: 'ce-list-item', onClick: () => navigate('/driver?q=' + encodeURIComponent(row.driver_code)) },
+              h('div', null, h('strong', null, row.full_name), h('small', null, row.driver_code)),
+              h('div', { class: 'ce-ledger-amount' }, badge(row.document, row.expired ? 'danger' : 'warning'), h('small', null, (row.expired ? 'Expired ' : 'Sampai ') + dateOnly(row.expires_on)))));
+          if (data.documents_expiring.length > 8) docRows.push(h('small', { class: 'ce-muted' }, '+' + (data.documents_expiring.length - 8) + ' lagi — buka Data Driver untuk daftar lengkap.'));
+          extra.push(card('Dokumen SIM/STNK perlu diperpanjang', h('div', { class: 'ce-list' }, docRows)));
+        }
+        if (data.last_close !== undefined) extra.push(card('Penutupan harian 23:59', data.last_close
+          ? h('div', { class: 'ce-row-between' }, h('span', { class: 'ce-truncate' }, data.last_close.business_date + ' · ' + (data.last_close.trigger === 'SCHEDULE' ? 'otomatis' : 'manual') + ' · ' + dateTime(data.last_close.finished_at)), data.last_close.status === 'COMPLETED' ? badge('Selesai', 'success') : badge(data.last_close.status, 'danger'))
+          : h('p', { class: 'ce-muted' }, 'Belum ada penutupan harian.')));
+        mount(container, extra.length ? h('div', { class: 'ce-dash-three' }, extra) : emptyState('wallet', 'Belum ada data', 'Ringkasan keuangan dan dokumen muncul di sini.'));
       }
-      if (data.last_close !== undefined) extra.push(card('Penutupan harian 23:59', data.last_close
-        ? h('div', { class: 'ce-row-between' }, h('span', { class: 'ce-truncate' }, data.last_close.business_date + ' · ' + (data.last_close.trigger === 'SCHEDULE' ? 'otomatis' : 'manual') + ' · ' + dateTime(data.last_close.finished_at)), data.last_close.status === 'COMPLETED' ? badge('Selesai', 'success') : badge(data.last_close.status, 'danger'))
-        : h('p', { class: 'ce-muted' }, 'Belum ada penutupan harian.')));
-      if (extra.length) parts.push(h('div', { class: 'ce-dash-three' }, extra));
 
-      mount(host, h('div', { class: 'ce-stack ce-dash' }, title, parts));
-    } catch (error) { stop(); mount(host, errorState(error instanceof Error ? error.message : 'Dashboard tidak dapat dimuat.', () => renderAdminDashboard(host, app, navigate))); }
+      // ---- Collapsed-by-default sections (Owner, 12 Okt 2026: Dashboard mobile was one long scroll of up to
+      // 13 stacked cards; grouped into the same hub pattern already used for Keuangan/Laporan/Master Data). ----
+      const sections: HubSection[] = [
+        { id: 'live', label: 'Operasional langsung', group: 'Ringkasan', icon: 'radar', badge: () => alerts.length, render: (panel) => { renderLiveSection(panel); } },
+        { id: 'orders', label: 'Order & antrean', group: 'Order', icon: 'package', render: (panel) => { renderOrdersSection(panel); } },
+        { id: 'charts', label: 'Grafik & analitik', group: 'Analitik', icon: 'chart', render: (panel) => { renderChartsSection(panel); } },
+        { id: 'finance', label: 'Keuangan & lainnya', group: 'Lainnya', icon: 'wallet', render: (panel) => { renderFinanceSection(panel); } },
+      ];
+
+      renderHub(host, { title: greeting() + ', ' + firstName, subtitle: 'Ringkasan operasional Cak Ed hari ini.', sections, kpis: async () => (kpis.length ? kpiGrid(kpis) : null) });
+    } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Dashboard tidak dapat dimuat.', () => renderAdminDashboard(host, app, navigate))); }
   })();
 }
