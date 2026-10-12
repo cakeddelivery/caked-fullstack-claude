@@ -63,25 +63,56 @@ function pinPhoto(pin: MapPin): HTMLElement {
 const FALLBACK_CENTER: LngLat = [113.9, -0.8];
 const FALLBACK_ZOOM = 4;
 
+/** Short, human-readable form of whatever MapLibre/the browser threw — shown on-screen, not just logged, so a
+ * failure on a device nobody can attach devtools to (Owner's phone, 12 Okt 2026) can still be read and reported. */
+function describe(error: unknown): string {
+  if (error instanceof Error) return error.message || error.name;
+  if (error && typeof error === 'object' && 'message' in error) return String((error as { message: unknown }).message);
+  if (typeof error === 'string') return error;
+  return 'tidak ada detail dari browser';
+}
+
+/** Cheap feature check so a device with WebGL truly disabled (some iOS Low Power Mode / data-saver states) gets a
+ * specific reason immediately, instead of waiting out MapLibre's own 10 detik timeout twice. */
+function hasWebGl(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    return Boolean(canvas.getContext('webgl2') ?? canvas.getContext('webgl') ?? canvas.getContext('experimental-webgl'));
+  } catch { return false; }
+}
+
+export type LiveMapResult = { map: LiveMap; reason: null } | { map: null; reason: string };
+
 /**
- * Returns null when the library, WebGL, or the style itself is unavailable, so the caller falls back to the plain plot.
- * A style that fails to load (blocked origin, DNS, the tile server being down) never makes MapLibre throw — without
- * waiting for 'load' (or 'error', or a timeout) here, the caller would show an empty map forever with no way to tell
- * anything was wrong (Owner, 7 Okt 2026: this was the cause of the blank Live Tracking map).
+ * `map` is null when the library, WebGL, or the style itself is unavailable, so the caller falls back to the plain
+ * plot; `reason` is always a short message the caller can show on-screen (not just console.error) — a style that
+ * fails to load (blocked origin, DNS, the tile server being down, or WebGL unavailable on the device) never makes
+ * MapLibre throw, so without this the caller would show an empty map forever with no way to tell anything was wrong
+ * (Owner, 7 Okt 2026: this was the cause of the blank Live Tracking map).
  *
  * Owner, 12 Okt 2026: opens one attempt at the admin's own centre point (not a hardcoded Indonesia-wide view) so
  * there's no visible jump once data arrives, and retries the style load once — a transient network/WAF hiccup on
  * the first cross-origin fetch (different from opening the style URL directly in a browser tab, which never goes
  * through CORS at all) shouldn't need a full page reload to recover from.
  */
-export async function createLiveMap(host: HTMLElement, config: MapConfig, initialCenter?: { latitude: number; longitude: number } | null): Promise<LiveMap | null> {
+export async function createLiveMap(host: HTMLElement, config: MapConfig, initialCenter?: { latitude: number; longitude: number } | null): Promise<LiveMapResult> {
+  if (!hasWebGl()) {
+    const reason = 'WebGL tidak tersedia di browser/perangkat ini (coba matikan mode hemat daya, atau ganti browser).';
+    console.error('[live-map]', reason);
+    return { map: null, reason };
+  }
+
   let lib: Library;
-  try { lib = await loadLibrary(); } catch (error) { console.error('[live-map] gagal memuat library MapLibre:', error); return null; }
+  try { lib = await loadLibrary(); } catch (error) {
+    const reason = 'Gagal memuat pustaka peta: ' + describe(error);
+    console.error('[live-map] gagal memuat library MapLibre:', error);
+    return { map: null, reason };
+  }
 
   const startCenter: LngLat = initialCenter ? [initialCenter.longitude, initialCenter.latitude] : FALLBACK_CENTER;
   const startZoom = initialCenter ? 13 : FALLBACK_ZOOM;
 
-  async function attempt(): Promise<MapLike | null> {
+  async function attempt(): Promise<{ map: MapLike; reason: null } | { map: null; reason: string }> {
     let map: MapLike;
     try {
       map = new lib.Map({
@@ -89,7 +120,11 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
         // The vector style is loaded from its own URL; the style carries the attribution shown on the map.
         style: config.style_url,
       });
-    } catch (error) { console.error('[live-map] gagal membuat instance peta:', error); return null; }
+    } catch (error) {
+      const reason = 'Gagal membuat instance peta: ' + describe(error);
+      console.error('[live-map] gagal membuat instance peta:', error);
+      return { map: null, reason };
+    }
     let lastError: unknown;
     const loaded = await new Promise<boolean>((resolve) => {
       const timeout = setTimeout(() => resolve(false), 10_000);
@@ -101,17 +136,18 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
       });
     });
     if (!loaded) {
-      console.error('[live-map] peta gagal dimuat (style/tile/sprite/glyphs) — kemungkinan koneksi, CORS, atau server peta:', lastError ?? '(timeout 10 detik, tidak ada event error spesifik)');
+      const reason = lastError ? describe(lastError) : 'Timeout 10 detik — tidak ada respons dari server peta (koneksi, CORS, atau server peta).';
+      console.error('[live-map] peta gagal dimuat (style/tile/sprite/glyphs):', lastError ?? '(timeout 10 detik, tidak ada event error spesifik)');
       map.remove();
-      return null;
+      return { map: null, reason };
     }
-    return map;
+    return { map, reason: null };
   }
 
   let created = await attempt();
-  if (!created) { created = await attempt(); } // one retry: a transient first-fetch hiccup shouldn't force the SVG fallback.
-  if (!created) return null;
-  const map: MapLike = created;
+  if (!created.map) { created = await attempt(); } // one retry: a transient first-fetch hiccup shouldn't force the SVG fallback.
+  if (!created.map) return created;
+  const map: MapLike = created.map;
   // A container with no on-screen size yet when the map was constructed (e.g. mid layout pass) can leave MapLibre's
   // internal canvas sized 0x0 even after 'load' fires — nothing ever paints, but no error is raised either. One
   // resize() once the container is definitely in the layout clears that up cheaply either way (Owner, 12 Okt 2026).
@@ -166,8 +202,11 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
   }
 
   return {
-    update(pins, center) { latest = { pins, center }; apply(); },
-    recenter() { frame(); },
-    destroy() { for (const marker of markers.values()) marker.remove(); markers.clear(); map.remove(); },
+    map: {
+      update(pins, center) { latest = { pins, center }; apply(); },
+      recenter() { frame(); },
+      destroy() { for (const marker of markers.values()) marker.remove(); markers.clear(); map.remove(); },
+    },
+    reason: null,
   };
 }

@@ -108,13 +108,16 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
   async function ensureMap(data: Live): Promise<void> {
     if (mapState !== 'idle') return;
     mapState = 'loading';
-    controller = data.map ? await createLiveMap(canvas, data.map, data.center) : null;
+    const result = data.map ? await createLiveMap(canvas, data.map, data.center) : { map: null, reason: 'Admin belum mengatur server peta.' };
+    controller = result.map;
     mapState = controller ? 'ready' : 'fallback';
     canvas.hidden = !controller; recenter.hidden = !controller;
     const stale = ' Pin pudar berarti posisi belum diperbarui lebih dari ' + Math.round(data.stale_after_seconds / 60) + ' menit.';
     note.textContent = controller
       ? 'Geser dan zoom dengan bebas; ketuk pin untuk melihat detail.' + stale
-      : 'Peta jalan tidak dapat dimuat (koneksi atau server peta), jadi ditampilkan denah jarak dari titik pusat.' + stale;
+      // The specific reason is shown on-screen (not just console.error) so a failure on a device nobody can attach
+      // devtools to (Owner's phone, 12 Okt 2026) can still be read and reported back.
+      : 'Peta jalan tidak dapat dimuat, jadi ditampilkan denah jarak dari titik pusat. Detail: ' + result.reason + stale;
   }
 
   async function load(): Promise<void> {
