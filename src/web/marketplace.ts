@@ -636,6 +636,43 @@ function marketplaceBottomNav(active: NavTab): HTMLElement {
 
 // ---- Pesanan: own order history, once signed in as a Customer ---------------------------------
 
+type PesananRow = { id: string; order_code: string; status: string; total_amount: number; delivery_fee: number; created_at: string };
+type CancelReason = { code: string; label: string; fee_percent: number };
+let cancelReasonsCache: CancelReason[] | null = null;
+
+/** Reason + fee warning before confirming, same pattern as the Driver/Admin cancel dialog (AGENTS.md §5.5: the fee
+ * warning must appear before Customer confirmation). Guest sessions can cancel too (same backend endpoint Guest
+ * checkout itself uses), but this page only renders for a signed-in Customer — see the login gate above. */
+function openCancelDialog(order: PesananRow, onDone: () => void): void {
+  void (async () => {
+    if (!cancelReasonsCache) {
+      try { cancelReasonsCache = (await get<CancelReason[]>('customer/order-cancel-reasons')).data; }
+      catch { toast('Alasan pembatalan tidak dapat dimuat.', 'error'); return; }
+    }
+    const reasons = cancelReasonsCache;
+    const choice = field({ name: 'reason_code', label: 'Alasan pembatalan', required: true, options: reasons.map((reason) => ({ value: reason.code, label: reason.label })) });
+    const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib diisi bila memilih "Alasan lain".', capitalize: true });
+    const warning = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
+    const confirm = button('Batalkan pesanan', { variant: 'danger', icon: 'cross', full: true });
+    choice.input.addEventListener('change', () => {
+      const reason = reasons.find((item) => item.code === choice.value());
+      warning.hidden = !reason || reason.fee_percent === 0;
+      if (reason && reason.fee_percent > 0) warning.textContent = 'Alasan ini dikenakan biaya ' + reason.fee_percent + '% dari ongkos kirim (' + rupiah(Math.round(order.delivery_fee * reason.fee_percent / 100)) + ').';
+    });
+    const dialog = openDialog({ title: 'Batalkan pesanan ' + order.order_code, variant: 'sheet', body: [choice.root, warning, note.root], footer: confirm });
+    confirm.addEventListener('click', () => {
+      choice.setError(null); note.setError(null);
+      if (!choice.value()) { choice.setError('Pilih alasan pembatalan.'); return; }
+      void withBusy(confirm, async () => {
+        await post('customer/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
+        toast('Pesanan dibatalkan.', 'success');
+        dialog.close();
+        onDone();
+      }, (error) => { if (error.issues.some((issue) => issue.field === 'note')) note.setError(error.message); else toast(error.message, 'error'); });
+    });
+  })();
+}
+
 async function showPesanan(): Promise<void> {
   const list = h('div', { class: 'ce-list' }, skeleton(3));
   mountPage(h('div', { class: 'ce-stack ce-marketplace ce-has-bottom-nav' }, h('h1', { class: 'ce-page-title' }, 'Pesanan Saya'), list, marketplaceBottomNav('pesanan')));
@@ -648,14 +685,15 @@ async function showPesanan(): Promise<void> {
     return;
   }
   try {
-    type Row = { id: string; order_code: string; status: string; total_amount: number; created_at: string };
-    const [active, history] = await Promise.all([get<Row[]>('customer/orders?scope=active&limit=10'), get<Row[]>('customer/orders?scope=history&limit=10')]);
+    const [active, history] = await Promise.all([get<PesananRow[]>('customer/orders?scope=active&limit=10'), get<PesananRow[]>('customer/orders?scope=history&limit=10')]);
     const rows = [...active.data, ...history.data];
     mount(list);
     if (!rows.length) { list.append(emptyState('package', 'Belum ada pesanan', 'Pesanan Anda akan muncul di sini.')); return; }
+    const activeIds = new Set(active.data.map((row) => row.id));
     for (const row of rows) list.append(h('article', { class: 'ce-list-item' },
       h('div', null, h('strong', null, row.order_code), h('small', null, new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })), badge(row.status, 'neutral')),
-      h('strong', { class: 'ce-money' }, rupiah(row.total_amount))));
+      h('strong', { class: 'ce-money' }, rupiah(row.total_amount)),
+      activeIds.has(row.id) ? button('Batalkan', { variant: 'ghost', icon: 'cross', onClick: () => { openCancelDialog(row, () => { void showPesanan(); }); } }) : null));
   } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void showPesanan(); })); }
 }
 

@@ -8,6 +8,7 @@ export const PERMISSION_KEYS = [
   'owner.permissions.manage',
   'owner.audit.read',
   'owner.access.approve',
+  'owner.ai_actions.approve',
   'orders.create.own',
   'orders.cancel.own',
   'orders.read.own',

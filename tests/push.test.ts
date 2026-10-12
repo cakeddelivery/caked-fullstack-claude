@@ -65,7 +65,7 @@ describe.skipIf(!databaseUrl)('Push notification: subscribe and push-first, What
     const depositResponse = await call('POST', '/driver/deposits', driver.token, { amount: 20000, proof: tinyJpeg(7) }, idem());
     if (depositResponse.statusCode !== 201) throw new Error('deposit failed: ' + depositResponse.statusCode + ' ' + depositResponse.body);
     const deposit = depositResponse.json().data as { id: string };
-    const finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Push');
+    const finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Push', { type: 'GLOBAL' }, { elevated: true });
     expect((await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', finance.token, { decision: 'APPROVE' })).statusCode).toBe(200);
     const row = await rowFor('deposit:' + deposit.id);
     expect(row).toMatchObject({ channel: 'PUSH', recipient: 'user:' + driver.userId });

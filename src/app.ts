@@ -30,6 +30,7 @@ import { registerReportRoutes } from './modules/reports/service.js';
 import { registerExpenseRoutes } from './modules/reports/expenses.js';
 import { registerPlacesRoutes } from './modules/places/routes.js';
 import { registerAccountRoutes } from './modules/finance/accounts.js';
+import { registerAiGovernanceRoutes } from './modules/ai/governance.js';
 import { registerNotificationRoutes } from './modules/notifications/routes.js';
 import { registerTemplateRoutes } from './modules/notifications/templates.js';
 import { registerApiKeyRoutes } from './modules/reports/api-keys.js';
@@ -278,6 +279,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerExpenseRoutes(app, resources.db, authenticate);
   registerPlacesRoutes(app, config);
   registerAccountRoutes(app, resources.db, authenticate);
+  registerAiGovernanceRoutes(app, resources.db, authenticate);
   registerReconciliationRoutes(app, resources.db, authenticate);
   registerAttendanceRoutes(app, resources.db, storage, authenticate);
   registerPayrollRoutes(app, resources.db, storage, authenticate);

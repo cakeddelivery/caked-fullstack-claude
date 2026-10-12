@@ -13,6 +13,7 @@ import { renderAdminCustomers } from '../views/admin-customers.js';
 import { renderAdminShippingCheck } from '../views/admin-shipping-check.js';
 import { renderOwnerPeople } from '../views/owner-people.js';
 import { renderOwnerApiKeys } from '../views/owner-api-keys.js';
+import { renderOwnerAiActions } from '../views/owner-ai-actions.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
 import { renderAdminFinance } from '../views/admin-finance.js';
@@ -65,6 +66,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
       { path: '/akses-owner', label: 'Data Pengguna', icon: 'shield', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', icon: 'key', permission: 'owner.users.manage' },
+      { path: '/aksi-ai', label: 'Aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
       { path: '/profil', label: 'Profil Saya', icon: 'user' },
     ] },
   ];
@@ -232,6 +234,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
         });
       }),
       '/akses-api': guarded('/akses-api', 'owner.users.manage', (host) => renderOwnerApiKeys(host, app)),
+      '/aksi-ai': guarded('/aksi-ai', 'owner.ai_actions.approve', (host) => renderOwnerAiActions(host, app)),
     },
     '/dashboard',
   );

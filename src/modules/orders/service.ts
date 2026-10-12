@@ -100,7 +100,7 @@ export type OrderService = ReturnType<typeof createOrderService>;
 /** Shared by driver, admin, and Merchant-reject cancellation so all three apply the same reasons, fee and side
  * effects. Merchant rejection always carries fee 0 (never the Customer's or Driver's fault) — enforced by only
  * ever calling this with the MERCHANT_REJECTED reason (feePercent 0), never by a special-case here. */
-export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT'; actorId: string }, requestId: string) {
+export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
   if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
   const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
   if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
@@ -854,6 +854,27 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const link = await issuePortalLink(tx, order.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.portal_link_rotated', entityType: 'order', entityId: order.id });
         return { portal_url: '/portal/' + link.token, portal_expires_at: link.expiresAt };
+      });
+    },
+
+    /** Reasons a Customer may give when cancelling their own order, with the fee percent so the checkout UI can
+     * show the AGENTS.md §5.5 warning before the Customer confirms. No RBAC permission here (matches
+     * requireCustomerIdentity below) — a Guest session must see this list too, same as checkout itself. */
+    async myCancelReasons(principal: Principal) {
+      requireCustomerIdentity(principal);
+      const rows = await db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent, allowed: cancelReasons.allowedActors }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder);
+      return rows.filter((row) => row.allowed.split(',').includes('CUSTOMER')).map(({ allowed, ...rest }) => { void allowed; return rest; });
+    },
+
+    /** Customer cancelling their own order (AGENTS.md §5.5) — Guest or verified, same as checkout itself
+     * (requireCustomerIdentity, not requireOwnCustomer: a Guest session has no users row for RBAC to check).
+     * Reasons/fee are the same shared cancelInTx used by Driver and Admin cancellation. */
+    async myCancel(principal: Principal, orderId: string, input: { reason_code: string; note?: string | undefined }, requestId: string) {
+      const customerId = requireCustomerIdentity(principal);
+      return db.transaction(async (tx) => {
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.customerId, customerId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        return summary(await cancelInTx(tx, order, input, { type: 'CUSTOMER', actorId: customerId }, requestId), null);
       });
     },
 

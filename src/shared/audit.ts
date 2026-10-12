@@ -19,7 +19,7 @@ export async function writeAuditBatch(store: Database | Transaction, entries: re
     await store.insert(auditLogs).values(entries.slice(start, start + 500).map((entry) => {
       const source = entry.source ?? 'human';
       return {
-        actorType: source === 'system' ? 'SYSTEM' : entry.actorId ? 'USER' : 'ANONYMOUS', actorId: entry.actorId, source, action: entry.action, entityType: entry.entityType, entityId: entry.entityId,
+        actorType: source === 'system' ? 'SYSTEM' : source === 'ai' ? 'AI' : entry.actorId ? 'USER' : 'ANONYMOUS', actorId: entry.actorId, source, action: entry.action, entityType: entry.entityType, entityId: entry.entityId,
         beforeData: entry.before ?? null, afterData: entry.after ?? null, metadata: entry.metadata ?? {}, correlationId: entry.correlationId,
       };
     }));
@@ -30,7 +30,7 @@ export async function writeAuditBatch(store: Database | Transaction, entries: re
 export function writeAudit(store: Database | Transaction, entry: AuditEntry) {
   const source = entry.source ?? 'human';
   return store.insert(auditLogs).values({
-    actorType: source === 'system' ? 'SYSTEM' : entry.actorId ? 'USER' : 'ANONYMOUS',
+    actorType: source === 'system' ? 'SYSTEM' : source === 'ai' ? 'AI' : entry.actorId ? 'USER' : 'ANONYMOUS',
     actorId: entry.actorId,
     source,
     action: entry.action,

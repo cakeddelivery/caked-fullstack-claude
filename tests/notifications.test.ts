@@ -92,7 +92,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3016));
     ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Notif');
-    finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Notif');
+    finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Notif', { type: 'GLOBAL' }, { elevated: true });
     driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
   });
   afterAll(async () => {

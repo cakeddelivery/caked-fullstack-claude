@@ -59,7 +59,7 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
         toast(decision === 'APPROVE' ? 'Top-up terverifikasi. Saldo driver bertambah.' : 'Top-up ditolak.', 'success');
         dialog.close();
         onDecided();
-      });
+      }, (error) => toast(friendlyError(error), 'error'));
     })();
   };
   const dialog = openDialog({
@@ -143,7 +143,7 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
         toast(decision === 'PAY' ? 'Klaim ditandai sudah dibayar.' : 'Klaim ditolak.', 'success');
         dialog.close();
         onDecided();
-      });
+      }, (error) => toast(friendlyError(error), 'error'));
     })();
   };
   const dialog = openDialog({
@@ -220,7 +220,7 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
         toast(decision === 'APPROVE' ? 'Refund disetujui, akun driver dinonaktifkan.' : 'Pengajuan ditolak.', 'success');
         dialog.close();
         onDecided();
-      });
+      }, (error) => toast(friendlyError(error), 'error'));
     })();
   };
   const dialog = openDialog({
