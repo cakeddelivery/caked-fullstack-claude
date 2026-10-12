@@ -626,7 +626,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const family = familyNow();
       mount(host, h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-success' }, icon('check', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order dibuat'), h('p', { class: 'ce-muted' }, order.order_code + ' · Invoice ' + order.invoice.number + ' · ' + rupiah(order.total_amount))),
-        card('Kirim invoice ke pelanggan', shareLinkRow(link, message, order.customer_whatsapp, 'Link berlaku sampai ' + new Date(order.portal_expires_at).toLocaleDateString('id-ID') + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.')),
+        card('Kirim invoice ke pelanggan', shareLinkRow(link, message, order.customer_whatsapp, 'Link berlaku sampai ' + new Date(order.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.')),
         button('Buka order', { variant: 'primary', full: true, icon: 'route', onClick: () => navigate('/order/' + order.id) }),
         button('Buat order lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) }),
         badge('Progress order dimulai dari Menuju ' + PICKUP_LABEL[family], 'info', 'progress')));

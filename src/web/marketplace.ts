@@ -3,7 +3,7 @@ import { badge, button, card, emptyState, errorState, field, keyValues, openDial
 import { h, mount } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { compressImage } from './ui/files.js';
-import { rupiah } from './ui/format.js';
+import { dateTime, rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
@@ -87,7 +87,14 @@ function bannerStrip(): HTMLElement {
         setActive(nearest);
       }, 100);
     });
-    window.setInterval(() => { const next = (active + 1) % items.length; strip.scrollTo({ left: items[next]!.offsetLeft, behavior: 'smooth' }); setActive(next); }, 4000);
+    // The SPA router swaps page content without an unmount hook, so this interval must stop itself
+    // once the carousel's own element leaves the document (same pattern as admin-live.ts's map refresh).
+    const timer = window.setInterval(() => {
+      if (!wrap.isConnected) { window.clearInterval(timer); return; }
+      const next = (active + 1) % items.length;
+      strip.scrollTo({ left: items[next]!.offsetLeft, behavior: 'smooth' });
+      setActive(next);
+    }, 4000);
   }, () => {});
   return wrap;
 }
@@ -446,7 +453,9 @@ async function showCheckout(): Promise<void> {
   });
   payment.input.addEventListener('change', () => { proofField.hidden = payment.value() !== 'BANK_TRANSFER'; });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Pilih wilayah untuk melihat estimasi ongkir.');
-  const submit = button('Buat Pesanan', { variant: 'primary', icon: 'check', full: true });
+  const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const submit = button('Buat Pesanan', { variant: 'primary', type: 'submit', icon: 'check', full: true });
+  const all: Field[] = [...(needsIdentity ? [name, phone] : []), address, region, notes, payment];
 
   async function loadRegions(): Promise<void> {
     try {
@@ -468,7 +477,18 @@ async function showCheckout(): Promise<void> {
   }
   region.input.addEventListener('change', () => { void refreshQuote(); });
 
-  submit.addEventListener('click', () => {
+  const form = h('form', { class: 'ce-form', novalidate: true },
+    summary, needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
+    address.root, region.root, notes.root, payment.root, proofField,
+    card('Estimasi', quoteBox), submit);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    summary.hidden = true;
+    for (const part of all) part.setError(null);
+    const missing = all.filter((part) => part.input.required && part.value() === '');
+    if (missing.length) { for (const part of missing) part.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib.'; missing[0]!.input.focus(); return; }
+    if (payment.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah bukti transfer terlebih dahulu.'; return; }
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
       const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }>('customer/orders', {
@@ -483,10 +503,7 @@ async function showCheckout(): Promise<void> {
   mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
     header('Checkout', () => { void showCart(); }),
     card(merchant.name, h('p', { class: 'ce-muted' }, branch.address)),
-    h('form', { class: 'ce-form', novalidate: true },
-      needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
-      address.root, region.root, notes.root, payment.root, proofField,
-      card('Estimasi', quoteBox), submit)));
+    form));
   void loadRegions();
 }
 
@@ -527,7 +544,10 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
   });
   payment.input.addEventListener('change', () => { proofField.hidden = payment.value() !== 'BANK_TRANSFER'; });
   const quoteBox = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Pilih wilayah tujuan untuk melihat estimasi ongkir.');
-  const submit = button('Buat Pesanan', { variant: 'primary', icon: 'check', full: true });
+  const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const submit = button('Buat Pesanan', { variant: 'primary', type: 'submit', icon: 'check', full: true });
+  const all: Field[] = [...(needsIdentity ? [name, phone] : []), pickupAddress, destAddress, region,
+    ...(kind === 'SEND' ? [recipientName, recipientPhone, itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes, payment];
 
   async function refreshQuote(): Promise<void> {
     if (!region.value()) return;
@@ -538,7 +558,20 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
   }
   region.input.addEventListener('change', () => { void refreshQuote(); });
 
-  submit.addEventListener('click', () => {
+  const form = h('form', { class: 'ce-form', novalidate: true },
+    summary, needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
+    pickupAddress.root, destAddress.root, region.root,
+    ...(kind === 'SEND' ? [recipientName.root, recipientPhone.root, itemDescription.root] : []),
+    ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
+    notes.root, payment.root, proofField, card('Estimasi', quoteBox), submit);
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    summary.hidden = true;
+    for (const part of all) part.setError(null);
+    const missing = all.filter((part) => part.input.required && part.value() === '');
+    if (missing.length) { for (const part of missing) part.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib.'; missing[0]!.input.focus(); return; }
+    if (payment.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah bukti transfer terlebih dahulu.'; return; }
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
       const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
@@ -557,12 +590,7 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
   mount(root!, h('div', { class: 'ce-stack ce-marketplace' },
     header(service.label, () => { void showBeranda(); }),
     h('p', { class: 'ce-muted' }, service.intro),
-    h('form', { class: 'ce-form', novalidate: true },
-      needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
-      pickupAddress.root, destAddress.root, region.root,
-      ...(kind === 'SEND' ? [recipientName.root, recipientPhone.root, itemDescription.root] : []),
-      ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
-      notes.root, payment.root, proofField, card('Estimasi', quoteBox), submit)));
+    form));
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => { /* suggestion list stays empty; validation still catches a bad region */ });
 }
 
@@ -574,7 +602,7 @@ function showSuccess(order: { order_code: string; total_amount: number; delivery
     card('Pesanan ' + order.order_code, keyValues([
       ['Total', rupiah(order.total_amount)], ['Ongkos kirim', rupiah(order.delivery_fee)],
       ...(order.promo_discount > 0 ? [['Diskon promo', '− ' + rupiah(order.promo_discount)] as const] : []),
-      ...(scheduledPickupAt ? [['Jadwal jemput', new Date(scheduledPickupAt).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })] as const] : []),
+      ...(scheduledPickupAt ? [['Jadwal jemput', dateTime(scheduledPickupAt)] as const] : []),
       ['Status', badge('Menunggu admin', 'info', 'bell')],
     ])),
     h('p', { class: 'ce-muted' }, 'Admin kami akan meninjau dan menugaskan driver untuk pesanan Anda.'),
@@ -619,7 +647,7 @@ async function showPesanan(): Promise<void> {
     mount(list);
     if (!rows.length) { list.append(emptyState('package', 'Belum ada pesanan', 'Pesanan Anda akan muncul di sini.')); return; }
     for (const row of rows) list.append(h('article', { class: 'ce-list-item' },
-      h('div', null, h('strong', null, row.order_code), h('small', null, new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium' })), badge(row.status, 'neutral')),
+      h('div', null, h('strong', null, row.order_code), h('small', null, new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })), badge(row.status, 'neutral')),
       h('strong', { class: 'ce-money' }, rupiah(row.total_amount))));
   } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void showPesanan(); })); }
 }
