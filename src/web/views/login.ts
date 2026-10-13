@@ -131,7 +131,13 @@ function passwordFlow(notice: HTMLElement, onLoggedIn: () => Promise<void>) {
 
 export function renderLogin(root: HTMLElement, options: { notice?: string; onLoggedIn: () => Promise<void>; onRegister: (kind: RegisterKind) => void }): void {
   // Registration lives on the customer host; from a portal host (or the customer host itself) it is a normal page link.
-  const goRegister = (kind: RegisterKind) => { if (portalKind() === 'generic') options.onRegister(kind); else window.location.href = '/daftar/' + kind; };
+  const goRegister = (kind: RegisterKind) => {
+    const here = portalKind();
+    if (here === 'generic') { options.onRegister(kind); return; }
+    // The short canonical link (driver.caked.id/daftar) only makes sense when this host already IS that kind's
+    // own portal; app. still uses the long form since it offers both kinds (Owner, 13 Okt 2026).
+    window.location.href = here === kind ? '/daftar' : '/daftar/' + kind;
+  };
   const notice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: !options.notice }, options.notice ?? '');
 
   const emailFlow = otpFlow('email', notice, options.onLoggedIn);

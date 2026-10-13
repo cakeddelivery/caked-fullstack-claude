@@ -54,19 +54,45 @@ describe.skipIf(!databaseUrl)('Each host shows only its own portal, and sign-in 
     for (const host of [ADMIN, DRIVER, MERCHANT, 'localhost:3000']) expect(await root(host)).toContain('Portal Mitra');
   });
 
-  it('sends a page that belongs to the customer host away from a portal host, and serves the registration forms only on the customer host', async () => {
+  it('sends a page that belongs to the customer host away from a portal host', async () => {
     for (const host of [ADMIN, DRIVER, MERCHANT]) {
       const marketplace = await on(host, { url: '/marketplace' });
       expect(marketplace.statusCode).toBe(302);
       expect(marketplace.headers.location).toBe('https://' + APP + '/marketplace');
-      expect((await on(host, { url: '/daftar/merchant' })).headers.location).toBe('https://' + APP + '/daftar/merchant');
     }
     expect((await on(APP, { url: '/marketplace' })).statusCode).toBe(200);
+    const invoice = await on(DRIVER, { url: '/portal/' + 'a'.repeat(43) });
+    expect(invoice.headers.location).toBe('https://' + APP + '/portal/' + 'a'.repeat(43));
+  });
+
+  it('serves each registration form on the customer host, and on its own portal host at the short canonical link (13 Okt 2026)', async () => {
+    // Old links (shared before this change) keep working on the customer host, for both kinds.
     expect((await on(APP, { url: '/daftar/driver' })).statusCode).toBe(200);
     expect((await on(APP, { url: '/daftar/merchant' })).body).toContain('Portal Mitra');
     expect((await on(APP, { url: '/daftar/bukan-portal' })).statusCode).toBe(400);
-    const invoice = await on(DRIVER, { url: '/portal/' + 'a'.repeat(43) });
-    expect(invoice.headers.location).toBe('https://' + APP + '/portal/' + 'a'.repeat(43));
+
+    // A portal host now serves its OWN kind directly, at both the long and the new short path.
+    expect((await on(DRIVER, { url: '/daftar/driver' })).statusCode).toBe(200);
+    expect((await on(DRIVER, { url: '/daftar' })).statusCode).toBe(200);
+    expect((await on(MERCHANT, { url: '/daftar/merchant' })).statusCode).toBe(200);
+    expect((await on(MERCHANT, { url: '/daftar' })).statusCode).toBe(200);
+
+    // A host never shows a registration form that is not its own — the WRONG kind on a portal host still redirects.
+    expect((await on(DRIVER, { url: '/daftar/merchant' })).headers.location).toBe('https://' + APP + '/daftar/merchant');
+    expect((await on(MERCHANT, { url: '/daftar/driver' })).headers.location).toBe('https://' + APP + '/daftar/driver');
+
+    // Admin has no registration form of its own at all — always redirected, including the bare short path.
+    expect((await on(ADMIN, { url: '/daftar/driver' })).headers.location).toBe('https://' + APP + '/daftar/driver');
+    expect((await on(ADMIN, { url: '/daftar/merchant' })).headers.location).toBe('https://' + APP + '/daftar/merchant');
+    expect((await on(ADMIN, { url: '/daftar' })).statusCode).toBe(302);
+
+    // app. itself has no single default kind to collapse the bare short path to — redirected to the long driver link.
+    const appBare = await on(APP, { url: '/daftar' });
+    expect(appBare.statusCode).toBe(302);
+    expect(appBare.headers.location).toBe('https://' + APP + '/daftar/driver');
+
+    // A development host (localhost, an IP, an unconfigured domain) stays unrestricted, like '/' and '/masuk' already are.
+    expect((await on('localhost:3000', { url: '/daftar' })).statusCode).toBe(200);
   });
 
   it('offers portal sign-in on the customer host only for portals that have no host of their own yet', async () => {
