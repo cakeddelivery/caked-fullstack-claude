@@ -477,13 +477,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         .where(and(isNull(customers.deletedAt), sql`${customers.whatsappNumber} like ${'%' + needle + '%'}`))
         // Numbers that start with what was typed come first, then the most recently created customers, so a short digit fragment still surfaces the likely match.
         .orderBy(sql`(${customers.whatsappNumber} like ${'+' + needle + '%'}) desc`, desc(customers.createdAt)).limit(5);
-      const result = [];
-      for (const row of rows) {
-        const [lastOrder] = await db.select({ destination: orders.destinationSnapshot }).from(orders).where(eq(orders.customerId, row.id)).orderBy(desc(orders.createdAt)).limit(1);
-        const destination = (lastOrder?.destination ?? null) as { address?: string; region_name?: string } | null;
-        result.push({ name: row.name, whatsapp: row.whatsapp, address: destination?.address ?? null, region_name: destination?.region_name ?? null });
-      }
-      return result;
+      // Batched instead of one "last order" query per matched customer — up to 5 extra round trips per keystroke
+      // of this type-ahead (perf audit, 13 Okt 2026). DISTINCT ON picks exactly one (the most recent) order per
+      // customer in a single query, same intent as the per-row loop but without the N+1.
+      const ids = rows.map((row) => row.id);
+      const lastOrders = ids.length
+        ? await db.selectDistinctOn([orders.customerId], { customerId: orders.customerId, destination: orders.destinationSnapshot }).from(orders).where(inArray(orders.customerId, ids)).orderBy(orders.customerId, desc(orders.createdAt))
+        : [];
+      const byCustomer = new Map(lastOrders.map((row) => [row.customerId, row.destination as { address?: string; region_name?: string } | null]));
+      return rows.map((row) => {
+        const destination = byCustomer.get(row.id) ?? null;
+        return { name: row.name, whatsapp: row.whatsapp, address: destination?.address ?? null, region_name: destination?.region_name ?? null };
+      });
     },
 
     async quote(principal: Principal, input: QuoteRequest) {
