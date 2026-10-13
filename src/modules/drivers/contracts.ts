@@ -22,7 +22,7 @@ export const applicationSchema = z
     region_name: text(120, 2),
     vehicle_brand_model: text(120, 2),
     plate_number: z.string().trim().toUpperCase().regex(/^[A-Z0-9 ]{3,12}$/),
-    vehicle_year: z.number().int().min(1990).max(new Date().getUTCFullYear() + 1).optional(),
+    vehicle_year: z.number().int().min(1990).max(new Date().getUTCFullYear() + 1),
     sim_expires_on: isoDate,
     stnk_expires_on: isoDate,
     bank_name: text(80, 2).optional(),
