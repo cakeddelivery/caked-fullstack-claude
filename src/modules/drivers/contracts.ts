@@ -31,7 +31,7 @@ export const applicationSchema = z
     sim_photo: photo,
     stnk_photo: photo,
     vehicle_photo: photo,
-    ktp_photo: photo.optional(),
+    ktp_photo: photo,
     consent: z.literal(true, { errorMap: () => ({ message: 'Anda harus menyetujui persetujuan data dan lokasi sebelum mendaftar.' }) }),
   })
   .strict()

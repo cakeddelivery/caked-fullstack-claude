@@ -8,7 +8,7 @@ import { brandHeader } from './login.js';
 import { portalLinkButton } from './portal-link.js';
 import { photoField, type PhotoField } from './register.js';
 
-const TYPES = [{ value: 'FOOD', label: 'Makanan dan minuman (Ed Food)' }, { value: 'SHOP', label: 'Toko dan belanja (Ed Shop)' }] as const;
+const TYPES = [{ value: 'FOOD', label: 'Makanan Dan Minuman (Ed Food)' }, { value: 'SHOP', label: 'Toko Dan Belanja (Ed Shop)' }] as const;
 type Category = { id: string; name: string };
 type MapConfig = { style_url: string; attribution: string } | null;
 
@@ -18,14 +18,14 @@ type MapConfig = { style_url: string; attribution: string } | null;
 export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () => void; backLabel?: string }): void {
   const idempotencyKey = crypto.randomUUID();
   const text = {
-    owner_name: field({ name: 'owner_name', label: 'Nama pemilik', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
+    owner_name: field({ name: 'owner_name', label: 'Nama Pemilik', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
     whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Dihubungi Admin Cak Ed. Harus nomor yang belum dipakai akun lain, termasuk akun driver.' }),
-    email: field({ name: 'email', label: 'Email akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk dengan Google. Harus email yang belum dipakai akun lain, termasuk akun driver.' }),
-    outlet_name: field({ name: 'outlet_name', label: 'Nama outlet', required: true, maxlength: 120, capitalize: true, hint: 'Setiap outlet punya pendaftaran sendiri dengan nama berbeda.' }),
-    merchant_type: field({ name: 'merchant_type', label: 'Jenis usaha', required: true, buttons: true, options: TYPES }),
-    address_text: field({ name: 'address_text', label: 'Alamat outlet', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.' }),
-    contact_reference: field({ name: 'contact_reference', label: 'Kontak outlet (opsional)', maxlength: 160, hint: 'Nomor atau nama yang bisa dihubungi driver saat menjemput pesanan.' }),
+    email: field({ name: 'email', label: 'Email Akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk dengan Google. Harus email yang belum dipakai akun lain, termasuk akun driver.' }),
+    outlet_name: field({ name: 'outlet_name', label: 'Nama Outlet', required: true, maxlength: 120, capitalize: true, hint: 'Setiap outlet punya pendaftaran sendiri dengan nama berbeda.' }),
+    merchant_type: field({ name: 'merchant_type', label: 'Jenis Usaha', required: true, buttons: true, options: TYPES }),
+    address_text: field({ name: 'address_text', label: 'Alamat Outlet', required: true, multiline: true, maxlength: 500, capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.', capitalize: true }),
+    contact_reference: field({ name: 'contact_reference', label: 'Kontak Outlet (Opsional)', maxlength: 160, hint: 'Nomor atau nama yang bisa dihubungi driver saat menjemput pesanan.', capitalize: true }),
   };
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(text.region_name, () => regionOptions);
@@ -41,23 +41,23 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     void get<Category[]>('public/merchant-categories?merchant_type=' + type, { anonymous: true }).then(({ data }) => {
       if (text.merchant_type.value() !== type) return;
       if (!data.length) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Belum ada kategori untuk jenis usaha ini. Hubungi Admin Cak Ed.')); return; }
-      category = field({ name: 'category_id', label: 'Kategori usaha', required: true, buttons: true, options: data.map((item) => ({ value: item.id, label: item.name })) });
+      category = field({ name: 'category_id', label: 'Kategori Usaha', required: true, buttons: true, options: data.map((item) => ({ value: item.id, label: item.name })) });
       mount(categoryHost, category.root);
     }, () => { mount(categoryHost, h('p', { class: 'ce-inline-notice ce-inline-notice-danger' }, 'Kategori belum dapat dimuat. Muat ulang halaman.')); });
   };
   text.merchant_type.input.addEventListener('change', () => renderCategories(text.merchant_type.value()));
   renderCategories('');
 
-  const logo: PhotoField = photoField('logo', 'Logo outlet', { required: true, hint: 'Logo dipakai sebagai identitas outlet di Marketplace. JPG atau PNG.' });
-  const front: PhotoField = photoField('front_photo', 'Foto depan outlet/toko', { required: true, hint: 'Foto depan dipakai sebagai sampul toko di Marketplace dan membantu driver menemukan tempatnya. JPG atau PNG.' });
+  const logo: PhotoField = photoField('logo', 'Logo Outlet', { required: true, hint: 'Logo dipakai sebagai identitas outlet di Marketplace. JPG atau PNG.' });
+  const front: PhotoField = photoField('front_photo', 'Foto Depan Outlet/Toko', { required: true, hint: 'Foto depan dipakai sebagai sampul toko di Marketplace dan membantu driver menemukan tempatnya. JPG atau PNG.' });
 
   // The pin needs the map style from the server, so it appears once that answer arrives.
   const pinHost = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat peta…'));
   let pin: LocationPickerField | null = null;
   void get<MapConfig>('public/map-config', { anonymous: true }).then(({ data }) => {
-    pin = locationPicker({ label: 'Pin lokasi outlet (opsional)', hint: 'Geser peta sampai titik di tengah tepat di outlet. Mulai dari lokasi HP Anda.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null });
+    pin = locationPicker({ label: 'Pin Lokasi Outlet (Opsional)', hint: 'Geser peta sampai titik di tengah tepat di outlet. Mulai dari lokasi HP Anda.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null });
     mount(pinHost, pin.root);
-  }, () => { pin = locationPicker({ label: 'Pin lokasi outlet (opsional)', hint: 'Peta belum tersedia.', styleUrl: null, attribution: null }); mount(pinHost, pin.root); });
+  }, () => { pin = locationPicker({ label: 'Pin Lokasi Outlet (Opsional)', hint: 'Peta belum tersedia.', styleUrl: null, attribution: null }); mount(pinHost, pin.root); });
 
   const consentId = 'f-consent';
   const consentError = h('small', { id: consentId + '-error', class: 'ce-field-error' });
@@ -74,9 +74,9 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   const submit = button('Kirim Pendaftaran', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'check' });
   const form = h('form', { class: 'ce-form', novalidate: true },
     summary,
-    card('Data pemilik', [text.owner_name.root, text.whatsapp_number.root, text.email.root]),
-    card('Data outlet', [text.outlet_name.root, text.merchant_type.root, categoryHost, text.address_text.root, text.region_name.root, text.contact_reference.root]),
-    card('Logo, foto, dan lokasi', [logo.root, front.root, pinHost]),
+    card('Data Pemilik', [text.owner_name.root, text.whatsapp_number.root, text.email.root]),
+    card('Data Outlet', [text.outlet_name.root, text.merchant_type.root, categoryHost, text.address_text.root, text.region_name.root, text.contact_reference.root]),
+    card('Logo, Foto, Dan Lokasi', [logo.root, front.root, pinHost]),
     card('Persetujuan', [h('p', { class: 'ce-muted' }, 'Data yang Anda kirim hanya dipakai Admin Cak Ed untuk memverifikasi outlet. Setelah disetujui, Anda masuk ke Portal Merchant dengan akun Google memakai email di atas.'), consent.root]),
     submit,
   );
@@ -119,8 +119,8 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data outlet Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi pendaftaran. Setelah disetujui, masuk dengan akun Google yang sama dengan email yang Anda daftarkan.')),
-          portalLinkButton('merchant'), button(options.backLabel ?? 'Kembali ke halaman masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi pendaftaran. Setelah disetujui, masuk dengan akun Google yang sama dengan email yang Anda daftarkan.')),
+          portalLinkButton('merchant'), button(options.backLabel ?? 'Kembali Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
       if (showIssues(required(), error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }
       else { summary.hidden = false; summary.textContent = error.message; toast(error.message, 'error'); }
@@ -130,6 +130,6 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
       brandHeader('DAFTAR MERCHANT', 'Isi data pemilik dan outlet. Pendaftaran diperiksa Admin sebelum akun dibuat.'),
-      h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah punya akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
+      h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
     h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Satu email dan satu nomor WhatsApp hanya untuk satu akun Merchant.')));
 }
