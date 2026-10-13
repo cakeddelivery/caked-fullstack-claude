@@ -22,10 +22,15 @@ export function registrationKinds(): ('driver' | 'merchant')[] {
   return kind === 'admin' ? [] : kind === 'driver' ? ['driver'] : kind === 'merchant' ? ['merchant'] : ['driver', 'merchant'];
 }
 
-/** Registration pages are served at /daftar/driver and /daftar/merchant on the customer host; older links used #/daftar. */
+/** Registration pages are served at /daftar/driver and /daftar/merchant on the customer host, and at the bare
+ * /daftar on their own driver./merchant. host (the host itself picks the kind, 13 Okt 2026); older links used #/daftar. */
 export function registrationRoute(): 'driver' | 'merchant' | null {
   const match = /^\/daftar\/(driver|merchant)\/?$/.exec(window.location.pathname);
   if (match) return match[1] as 'driver' | 'merchant';
+  if (/^\/daftar\/?$/.test(window.location.pathname)) {
+    const kind = portalKind();
+    if (kind === 'driver' || kind === 'merchant') return kind;
+  }
   if (window.location.hash.startsWith('#/daftar-merchant')) return 'merchant';
   return window.location.hash.startsWith('#/daftar') ? 'driver' : null;
 }

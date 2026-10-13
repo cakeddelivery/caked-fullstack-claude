@@ -106,7 +106,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
   const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/'];
-  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk']);
+  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk', '/daftar']);
   await app.register(rateLimit, {
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
     allowList: (request) => { const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
@@ -324,9 +324,22 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   app.get('/riwayat', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/riwayat') : reply.sendFile('riwayat.html')));
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : reply.sendFile('marketplace.html')));
+  const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
   app.get('/daftar/:kind', async (request, reply) => {
-    const { kind } = z.object({ kind: z.enum(['driver', 'merchant']) }).parse(request.params);
-    return isPortalHost(request) ? reply.redirect(appOrigin + '/daftar/' + kind) : reply.sendFile('index.html');
+    const { kind } = daftarKind.parse(request.params);
+    const hostKind = portalKindOf(config, request.headers.host);
+    // A portal host now serves its OWN kind directly (driver.caked.id/daftar/driver), not just app.; any other
+    // kind on a portal host (driver.caked.id/daftar/merchant) still redirects to app. — a host never shows a
+    // registration form that is not its own (Owner, 13 Okt 2026).
+    return hostKind === 'app' || hostKind === kind ? reply.sendFile('index.html') : reply.redirect(appOrigin + '/daftar/' + kind);
+  });
+  // Canonical short link on a portal's own host (driver.caked.id/daftar, merchant.caked.id/daftar). 'other' (dev/
+  // localhost) is served like '/' and '/masuk' already are, so local development is not broken; admin./app. have
+  // no single "own kind" to default to, so they fall back to the driver form on app. — same default order as
+  // registrationKinds()/NAMES elsewhere in the codebase.
+  app.get('/daftar', async (request, reply) => {
+    const hostKind = portalKindOf(config, request.headers.host);
+    return hostKind === 'driver' || hostKind === 'merchant' || hostKind === 'other' ? reply.sendFile('index.html') : reply.redirect(appOrigin + '/daftar/driver');
   });
   // Portal sign-in on the customer host exists only while some portal has no host of its own yet (see signInRoles).
   app.get('/masuk', async (request, reply) => {
