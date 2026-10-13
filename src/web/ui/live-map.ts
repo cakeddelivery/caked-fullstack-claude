@@ -171,18 +171,35 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
   // 'idle' (nothing left to load, no pending errors) is treated as recovery.
   let tileErrorHandler: ((message: string | null) => void) | null = null;
   let tileErrorActive = false;
+  function reportStuck(detail: string): void {
+    tileErrorActive = true;
+    tileErrorHandler?.('Koneksi ke server peta sempat terputus (' + detail + ') — biasanya jaringan perangkat ini, bukan server Cak Ed. Mencoba menyambung ulang otomatis.');
+  }
   map.on('error', (event: unknown) => {
     const detail = describe((event as { error?: unknown })?.error ?? event);
     console.error('[live-map] gagal memuat ubin peta setelah peta tampil:', detail);
-    tileErrorActive = true;
-    tileErrorHandler?.('Koneksi ke server peta sempat terputus (' + detail + ') — biasanya jaringan perangkat ini, bukan server Cak Ed. Mencoba menyambung ulang otomatis.');
+    window.clearTimeout(stallTimer);
+    reportStuck(detail);
   });
-  map.on('idle', () => { if (tileErrorActive) { tileErrorActive = false; tileErrorHandler?.(null); } });
+  map.on('idle', () => { window.clearTimeout(stallTimer); if (tileErrorActive) { tileErrorActive = false; tileErrorHandler?.(null); } });
+
+  // A slow/congested connection (weak mobile signal, data-saver throttling) often never fires MapLibre's own
+  // 'error' at all — the tile fetch just never resolves, so the listeners above never trigger and the canvas sits
+  // blank indefinitely with nothing shown (Owner report, 13 Okt 2026: happened on 4G with 2 of 4 signal bars,
+  // right after the 'error'-only fix above shipped). Treat "nothing painted ~8s after a viewport change" as the
+  // same situation as an explicit error, since from the admin's side it looks identical either way.
+  let stallTimer = 0;
+  function armStallWatch(): void {
+    window.clearTimeout(stallTimer);
+    stallTimer = window.setTimeout(() => { if (!tileErrorActive) reportStuck('koneksi lambat, belum ada respons dalam 8 detik'); }, 8_000);
+  }
+  armStallWatch(); // tiles for the first viewport may still be in flight even though 'load' already fired.
 
   function frame(): void {
     const points: LngLat[] = latest.pins.map((pin) => [pin.longitude, pin.latitude]);
     if (latest.center) points.push([latest.center.longitude, latest.center.latitude]);
     if (!points.length) return;
+    armStallWatch();
     if (points.length === 1) { map.easeTo({ center: points[0], zoom: 15, duration: 0 }); return; }
     const lngs = points.map((point) => point[0]); const lats = points.map((point) => point[1]);
     map.fitBounds([[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]], { padding: 56, maxZoom: 16, duration: 0 });
@@ -222,7 +239,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
     map: {
       update(pins, center) { latest = { pins, center }; apply(); },
       recenter() { frame(); },
-      destroy() { for (const marker of markers.values()) marker.remove(); markers.clear(); map.remove(); },
+      destroy() { window.clearTimeout(stallTimer); for (const marker of markers.values()) marker.remove(); markers.clear(); map.remove(); },
       onTileError(handler) { tileErrorHandler = handler; },
     },
     reason: null,
