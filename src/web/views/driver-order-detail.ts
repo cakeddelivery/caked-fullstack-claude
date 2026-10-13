@@ -313,7 +313,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-sticky-action' }, input, send)));
     void loadMessages();
     window.clearInterval(chatPollTimer);
-    chatPollTimer = window.setInterval(() => { void loadMessages(); }, 5_000);
+    // Unlike the in-page back button, the router (router.ts) mounts every route into a fresh child of the
+    // container, so navigating away via bottom-nav while chat is open used to leave this polling forever against
+    // a detached page — a 5s network request for the rest of the session (audit finding, 13 Okt 2026).
+    chatPollTimer = window.setInterval(() => {
+      if (!host.isConnected) { window.clearInterval(chatPollTimer); return; }
+      void loadMessages();
+    }, 5_000);
   }
 
   async function downloadInvoice(order: Detail): Promise<void> {

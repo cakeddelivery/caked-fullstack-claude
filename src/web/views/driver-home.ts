@@ -131,7 +131,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       onClick: (event: MouseEvent) => {
         const control = event.currentTarget as HTMLButtonElement;
         if (driver.bid_status !== 'ON_BID' && driver.balance <= LOW_BALANCE_BLOCK) {
-          toast('Saldo Anda Rp' + driver.balance.toLocaleString('id-ID') + ' — ON BID nonaktif sampai top-up diverifikasi.', 'error');
+          toast('Saldo Anda ' + rupiah(driver.balance) + ' — ON BID nonaktif sampai top-up diverifikasi.', 'error');
           return;
         }
         if (driver.bid_status === 'OFF_BID') {
@@ -163,8 +163,8 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const lowBalanceWarning = driver.balance > LOW_BALANCE_WARNING ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance <= LOW_BALANCE_BLOCK ? 'danger' : 'warning'), role: 'alert' },
       icon('alert', { size: 18 }),
       h('span', null, driver.balance <= LOW_BALANCE_BLOCK
-        ? 'Saldo Anda Rp' + driver.balance.toLocaleString('id-ID') + ' — ON BID dinonaktifkan sampai top-up diverifikasi. Segera top-up saldo.'
-        : 'Saldo Anda tinggal Rp' + driver.balance.toLocaleString('id-ID') + '. Segera top-up; saat saldo Rp7.000 atau kurang, ON BID otomatis berhenti (BREAK).'),
+        ? 'Saldo Anda ' + rupiah(driver.balance) + ' — ON BID dinonaktifkan sampai top-up diverifikasi. Segera top-up saldo.'
+        : 'Saldo Anda tinggal ' + rupiah(driver.balance) + '. Segera top-up; saat saldo Rp7.000 atau kurang, ON BID otomatis berhenti (BREAK).'),
       button('Top-up', { variant: 'primary', onClick: () => navigate('/saldo') }));
 
     const firstOrder = activeOrders[0];

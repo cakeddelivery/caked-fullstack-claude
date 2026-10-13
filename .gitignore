@@ -13,5 +13,6 @@ storage/
 backups/
 src.zip
 public/assets/
+public/sw.js
 .zcode/
 !.env.production.example
