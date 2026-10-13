@@ -208,8 +208,14 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
 
     /** Account status and BPJSTK enrolment. Suspending also ends the shift so a blocked driver cannot stay ON BID. */
     async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; reason: string }, requestId: string) {
+      // Elevated (fresh Google re-login) when actually suspending/deactivating — cuts the driver's income and
+      // force-ends their shift, comparable impact to the money-moving actions that already require it
+      // (settlements.adjust, reviewDeposit, claims.review, refunds.review). Reactivating (status: ACTIVE) and a
+      // bare BPJSTK toggle stay non-elevated — AGENTS.md §7.4 lists this as something AI must never do
+      // unilaterally; a human Ops Admin previously had no equivalent gate at all (security audit, 13 Okt 2026).
+      const elevated = input.status === 'SUSPENDED' || input.status === 'INACTIVE';
       return db.transaction(async (tx) => {
-        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.manage');
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.manage', elevated);
         const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
         if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
         if (input.status && input.status !== 'ACTIVE' && driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan atau batalkan order aktif driver sebelum menonaktifkan akun.', { active_orders: driver.currentActiveOrderCount });
