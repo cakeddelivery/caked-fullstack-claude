@@ -48,7 +48,7 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
     const principal = await authenticate(request);
     const applicationId = uuid(request.params, 'application_id');
     const input = approveSchema.parse(request.body);
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/admin/driver-applications/' + applicationId + '/approve', key: idempotencyKey(request), payload: input }, async () => ({
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/driver-applications/' + applicationId + '/approve', key: idempotencyKey(request), payload: input }, async () => ({
       status: 200, body: envelope(request, await service.approveApplication(principal, applicationId, input, request.id)),
     }));
     return send(reply, request, result);
@@ -57,7 +57,7 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
     const principal = await authenticate(request);
     const applicationId = uuid(request.params, 'application_id');
     const input = rejectSchema.parse(request.body);
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/admin/driver-applications/' + applicationId + '/reject', key: idempotencyKey(request), payload: input }, async () => ({
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/driver-applications/' + applicationId + '/reject', key: idempotencyKey(request), payload: input }, async () => ({
       status: 200, body: envelope(request, await service.rejectApplication(principal, applicationId, input, request.id)),
     }));
     return send(reply, request, result);
@@ -81,7 +81,7 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
   app.post('/api/v1/driver/attendance', { bodyLimit: 1_500_000 }, async (request, reply) => {
     const principal = await authenticate(request);
     const input = attendanceSchema.parse(request.body);
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/driver/attendance', key: idempotencyKey(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/driver/attendance', key: idempotencyKey(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
       status: 201, body: envelope(request, await operations.submitAttendance(principal, input, request.id)),
     }));
     return send(reply, request, result);

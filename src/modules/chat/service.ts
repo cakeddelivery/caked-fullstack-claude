@@ -76,6 +76,7 @@ export function createChatService(db: Database, config: Config) {
     async driverSend(principal: Principal, orderId: string, body: string) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const order = await ownOrder(db, orderId, driver.id);
+      if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'DRIVER', body }).returning();
       await notifyOther(order, 'CUSTOMER');
       return shape(row!);

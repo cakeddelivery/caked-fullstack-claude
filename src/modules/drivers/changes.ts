@@ -229,7 +229,7 @@ export function registerDriverChangeRoutes(app: FastifyInstance, db: Database, s
     const principal = await authenticate(request);
     const input = changeRequestSchema.parse(request.body);
     const key = typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined;
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/driver/profile-changes', key, payload: safeHash(JSON.stringify(input)) }, async () => ({ status: 201, body: envelope(request, await service.submit(principal, input, request.id)) }));
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/driver/profile-changes', key, payload: safeHash(JSON.stringify(input)) }, async () => ({ status: 201, body: envelope(request, await service.submit(principal, input, request.id)) }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
     return reply.code(result.status).send(result.body);
   });

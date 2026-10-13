@@ -18,7 +18,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   const id = (params: unknown, name = 'order_id'): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
   const key = (request: FastifyRequest): string | undefined => (typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined);
   const idempotent = async (request: FastifyRequest, reply: FastifyReply, principal: Principal, path: string, payload: unknown, status: number, required: boolean, work: () => Promise<unknown>) => {
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path, key: key(request), payload: safeHash(JSON.stringify(payload)), required }, async () => ({ status, body: envelope(request, await work()) }));
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path, key: key(request), payload: safeHash(JSON.stringify(payload)), required }, async () => ({ status, body: envelope(request, await work()) }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
     return reply.code(result.status).send(result.body);
   };
