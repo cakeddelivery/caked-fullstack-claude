@@ -105,7 +105,7 @@ describe.skipIf(!databaseUrl)('Google-only sign-in for Driver and Admin (Postgre
     const payload = {
       whatsapp_number: uniquePhone(), full_name: 'Calon Driver', email, nik: uniqueNik(), gender: 'L', birth_date: '1995-04-12',
       address_text: 'Jl. Merdeka No. 10, Lamongan', region_name: 'Lamongan Kota', vehicle_brand_model: 'Honda Vario 125', plate_number: 'S 1234 AB', vehicle_year: 2021,
-      sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), consent: true,
+      sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ktp_photo: tinyJpeg(4), consent: true,
     };
     const submitted = await inject({ method: 'POST', url: '/api/v1/public/driver-applications', headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(payload) });
     expect(submitted.statusCode).toBe(201);

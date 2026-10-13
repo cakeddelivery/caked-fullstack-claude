@@ -39,7 +39,7 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
   const driverBody = (overrides: Record<string, unknown> = {}) => ({
     whatsapp_number: uniquePhone(), full_name: 'Budi Santoso', email: 'budi-' + randomUUID() + '@example.com', nik: uniqueNik(), gender: 'L', birth_date: '1995-04-12',
     address_text: 'Jl. Merdeka No. 10, Lamongan', region_name: 'Lamongan Kota', vehicle_brand_model: 'Honda Vario 125', plate_number: 'S 1234 AB', vehicle_year: 2021,
-    sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), consent: true, ...overrides,
+    sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ktp_photo: tinyJpeg(4), consent: true, ...overrides,
   });
   const submitDriver = (body: unknown) => app.inject({ method: 'POST', url: '/api/v1/public/driver-applications', remoteAddress: '10.41.30.' + (++ip), headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(body) });
   const approve = (id: string, token: string, extra: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/v1/admin/merchant-applications/${id}/approve`, headers: { ...authHeader(token), ...idem() }, payload: { area_id: areaId, ...extra } });

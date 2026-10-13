@@ -49,27 +49,27 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
   const idempotencyKey = crypto.randomUUID();
 
   const text = {
-    full_name: field({ name: 'full_name', label: 'Nama lengkap', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
+    full_name: field({ name: 'full_name', label: 'Nama Lengkap', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
     whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor aktif yang dihubungi Admin Cak Ed. Satu nomor hanya untuk satu akun.' }),
-    email: field({ name: 'email', label: 'Email akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk ke Portal Driver dengan Google.' }),
-    nik: field({ name: 'nik', label: 'NIK (16 digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
-    gender: field({ name: 'gender', label: 'Jenis kelamin', required: true, options: GENDER, buttons: true }),
-    birth_date: field({ name: 'birth_date', label: 'Tanggal lahir', type: 'date', required: true }),
-    education: field({ name: 'education', label: 'Pendidikan terakhir', options: EDUCATION, hint: 'Opsional.' }),
-    address_text: field({ name: 'address_text', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.' }),
-    vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek dan tipe motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125', capitalize: true }),
-    plate_number: field({ name: 'plate_number', label: 'Nomor plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
-    vehicle_year: field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', required: true, inputmode: 'numeric', min: 1990 }),
-    sim_expires_on: field({ name: 'sim_expires_on', label: 'Masa berlaku SIM', type: 'date', required: true }),
-    stnk_expires_on: field({ name: 'stnk_expires_on', label: 'Masa berlaku STNK', type: 'date', required: true }),
+    email: field({ name: 'email', label: 'Email Akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk ke Portal Driver dengan Google.' }),
+    nik: field({ name: 'nik', label: 'NIK (16 Digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
+    gender: field({ name: 'gender', label: 'Jenis Kelamin', required: true, options: GENDER, buttons: true }),
+    birth_date: field({ name: 'birth_date', label: 'Tanggal Lahir', type: 'date', required: true }),
+    education: field({ name: 'education', label: 'Pendidikan Terakhir', options: EDUCATION, hint: 'Opsional.' }),
+    address_text: field({ name: 'address_text', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.', capitalize: true }),
+    vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek Dan Tipe Motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125', capitalize: true }),
+    plate_number: field({ name: 'plate_number', label: 'Nomor Plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
+    vehicle_year: field({ name: 'vehicle_year', label: 'Tahun Pembuatan', type: 'number', required: true, inputmode: 'numeric', min: 1990 }),
+    sim_expires_on: field({ name: 'sim_expires_on', label: 'Masa Berlaku SIM', type: 'date', required: true }),
+    stnk_expires_on: field({ name: 'stnk_expires_on', label: 'Masa Berlaku STNK', type: 'date', required: true }),
   };
   const photos = {
-    selfie_photo: photoField('selfie_photo', 'Foto selfie', { required: true, camera: true, hint: 'Wajah terlihat jelas, tanpa masker atau kacamata gelap.' }),
+    selfie_photo: photoField('selfie_photo', 'Foto Selfie', { required: true, camera: true, hint: 'Wajah terlihat jelas, tanpa masker atau kacamata gelap.' }),
     sim_photo: photoField('sim_photo', 'Foto SIM', { required: true, hint: 'Seluruh kartu terlihat dan terbaca.' }),
     stnk_photo: photoField('stnk_photo', 'Foto STNK', { required: true, hint: 'Seluruh dokumen terlihat dan terbaca.' }),
-    vehicle_photo: photoField('vehicle_photo', 'Foto motor', { required: true, hint: 'Tampak samping, plat nomor terlihat.' }),
-    ktp_photo: photoField('ktp_photo', 'Foto KTP', { hint: 'Opsional.' }),
+    vehicle_photo: photoField('vehicle_photo', 'Foto Motor', { required: true, hint: 'Tampak samping, plat nomor terlihat.' }),
+    ktp_photo: photoField('ktp_photo', 'Foto KTP', { required: true, hint: 'Seluruh kartu terlihat dan terbaca.' }),
   };
   const consent = consentField();
   let regionOptions: RegionOption[] = [];
@@ -81,10 +81,10 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
   const submit = button('Kirim Pendaftaran', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'check' });
   const form = h('form', { class: 'ce-form', novalidate: true },
     summary,
-    card('Data diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]),
+    card('Data Diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]),
     card('Alamat', [text.address_text.root, text.region_name.root]),
-    card('Kendaraan dan dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
-    card('Foto dokumen', Object.values(photos).map((item) => item.root)),
+    card('Kendaraan Dan Dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
+    card('Foto Dokumen', Object.values(photos).map((item) => item.root)),
     card('Persetujuan', [
       h('p', { class: 'ce-muted' },
         'Data pribadi dan dokumen yang Anda kirim hanya dipakai untuk verifikasi mitra driver. Setelah disetujui dan Anda mulai bertugas, lokasi GPS dibagikan ke admin operasional selama status ON BID atau BREAK, dan berhenti dibagikan begitu Anda OFF BID.'),
@@ -132,8 +132,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk ke Portal Driver Cak Ed dengan akun Google yang sama dengan email yang Anda daftarkan.')),
-          portalLinkButton('driver'), button(options.backLabel ?? 'Kembali ke halaman masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk ke Portal Driver Cak Ed dengan akun Google yang sama dengan email yang Anda daftarkan.')),
+          portalLinkButton('driver'), button(options.backLabel ?? 'Kembali Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
       if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }
       else toast(error.message, 'error');
@@ -143,6 +143,6 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
       brandHeader('DAFTAR MITRA DRIVER', 'Isi data dan unggah dokumen. Data Anda hanya dipakai untuk verifikasi mitra.'),
-      h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah punya akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
+      h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
     h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Dokumen disimpan privat dan hanya dilihat admin yang berwenang.')));
 }

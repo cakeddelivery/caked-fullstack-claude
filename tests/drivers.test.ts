@@ -24,7 +24,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     whatsapp_number: uniquePhone(), full_name: 'Budi Santoso', email: 'budi@example.com', nik: uniqueNik(), gender: 'L', birth_date: '1995-04-12', education: 'SMA',
     address_text: 'Jl. Merdeka No. 10, Lamongan', region_name: 'Lamongan Kota', vehicle_brand_model: 'Honda Vario 125', plate_number: 'S 1234 AB', vehicle_year: 2021,
     sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', bank_name: 'BCA', bank_account_number: '1234567890',
-    selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), consent: true, ...overrides,
+    selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ktp_photo: tinyJpeg(4), consent: true, ...overrides,
   });
   const submit = (body: unknown, headers: Record<string, string> = idem()) =>
     app.inject({ method: 'POST', url: '/api/v1/public/driver-applications', remoteAddress: '10.20.30.' + (++ipCounter), headers: { 'content-type': 'application/json', ...headers }, payload: JSON.stringify(body) });
@@ -49,9 +49,9 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(created.status).toBe('PENDING');
     expect(response.body).not.toMatch(/nik|bank|selfie/i);
     const assets = await resources.db.select().from(fileAssets).where(eq(fileAssets.ownerId, created.id));
-    expect(assets).toHaveLength(4);
+    expect(assets).toHaveLength(5);
     expect(assets.every((asset) => asset.visibility === 'PRIVATE' && existsSync(join(storageDir, asset.objectKey)))).toBe(true);
-    expect(assets.map((asset) => asset.mimeType).sort()).toEqual(['image/jpeg', 'image/jpeg', 'image/jpeg', 'image/png']);
+    expect(assets.map((asset) => asset.mimeType).sort()).toEqual(['image/jpeg', 'image/jpeg', 'image/jpeg', 'image/jpeg', 'image/png']);
   });
 
   it('replays the same idempotency key without creating a second application', async () => {
@@ -126,7 +126,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const detail = (await app.inject({ url: '/api/v1/admin/driver-applications/' + id, headers: authHeader(ops.token) })).json().data;
     expect(detail.nik).toBe(body.nik);
     expect(detail.bank_account_number).toBe('••••••7890');
-    expect(detail.documents.map((item: { type: string }) => item.type).sort()).toEqual(['SELFIE', 'SIM', 'STNK', 'VEHICLE_PHOTO']);
+    expect(detail.documents.map((item: { type: string }) => item.type).sort()).toEqual(['KTP', 'SELFIE', 'SIM', 'STNK', 'VEHICLE_PHOTO']);
     const file = await app.inject({ url: '/api/v1/files/' + detail.documents[0].file_id, headers: authHeader(ops.token) });
     expect(file.statusCode).toBe(200);
     expect(file.headers['content-type']).toContain('image/');
@@ -193,7 +193,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(data.bank_account_masked).toBe('••••••7890');
     expect(profile.body).not.toContain(mine.bank_account_number);
     expect(data.vehicles[0].plate_number).toBe('S 1234 AB');
-    expect(data.documents).toHaveLength(4);
+    expect(data.documents).toHaveLength(5);
 
     const ownFile = await app.inject({ url: '/api/v1/files/' + data.documents[0].file_id, headers: authHeader(token) });
     expect(ownFile.statusCode).toBe(200);

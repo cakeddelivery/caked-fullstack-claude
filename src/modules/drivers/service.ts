@@ -49,7 +49,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
       // Decoded and uploaded together, concurrently, before anything is written or any lock taken.
       const [uploadedSelfie, uploadedSim, uploadedStnk, uploadedVehicle, uploadedKtp] = await Promise.all([
         uploadImage(input.selfie_photo, 'selfie_photo'), uploadImage(input.sim_photo, 'sim_photo'), uploadImage(input.stnk_photo, 'stnk_photo'), uploadImage(input.vehicle_photo, 'vehicle_photo'),
-        input.ktp_photo ? uploadImage(input.ktp_photo, 'ktp_photo') : Promise.resolve(null),
+        uploadImage(input.ktp_photo, 'ktp_photo'),
       ]);
       const applicationId = randomUUID();
       return db.transaction(async (tx) => {
@@ -66,7 +66,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         const sim = await insertImage(tx, uploadedSim, applicationId, null);
         const stnk = await insertImage(tx, uploadedStnk, applicationId, null);
         const vehicle = await insertImage(tx, uploadedVehicle, applicationId, null);
-        const ktp = uploadedKtp ? await insertImage(tx, uploadedKtp, applicationId, null) : null;
+        const ktp = await insertImage(tx, uploadedKtp, applicationId, null);
 
         const [created] = await tx.insert(driverApplications).values({
           id: applicationId, whatsappNumber: input.whatsapp_number, fullName: input.full_name, email: input.email ?? null, nik: input.nik, gender: input.gender,
