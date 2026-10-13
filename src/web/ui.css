@@ -67,6 +67,10 @@
 .ce-required { color: var(--text-tertiary); font-weight: 500; }
 .ce-field input, .ce-field select, .ce-field textarea { width: 100%; min-height: var(--control-height); padding: var(--space-3); color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; }
 .ce-field textarea { resize: vertical; }
+/* input[type=date]'s native WebKit widget keeps its own intrinsic width for the day/month/year
+   segments and can render narrower than width:100% would suggest; appearance:none makes it use
+   the same box model as every other field above. */
+.ce-field input[type="date"] { -webkit-appearance: none; appearance: none; }
 .ce-field input:focus, .ce-field select:focus, .ce-field textarea:focus { border-color: var(--border-strong); box-shadow: 0 0 0 3px var(--brand-primary-soft); outline: 0; }
 .ce-field [aria-invalid='true'] { border-color: var(--status-danger); }
 .ce-hint { color: var(--text-tertiary); }

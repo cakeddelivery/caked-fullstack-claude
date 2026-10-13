@@ -53,18 +53,16 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor aktif yang dihubungi Admin Cak Ed. Satu nomor hanya untuk satu akun.' }),
     email: field({ name: 'email', label: 'Email akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk ke Portal Driver dengan Google.' }),
     nik: field({ name: 'nik', label: 'NIK (16 digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
-    gender: field({ name: 'gender', label: 'Jenis kelamin', required: true, options: GENDER }),
+    gender: field({ name: 'gender', label: 'Jenis kelamin', required: true, options: GENDER, buttons: true }),
     birth_date: field({ name: 'birth_date', label: 'Tanggal lahir', type: 'date', required: true }),
     education: field({ name: 'education', label: 'Pendidikan terakhir', options: EDUCATION, hint: 'Opsional.' }),
     address_text: field({ name: 'address_text', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
     region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.' }),
     vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek dan tipe motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125', capitalize: true }),
     plate_number: field({ name: 'plate_number', label: 'Nomor plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
-    vehicle_year: field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', inputmode: 'numeric', min: 1990, hint: 'Opsional.' }),
+    vehicle_year: field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', required: true, inputmode: 'numeric', min: 1990 }),
     sim_expires_on: field({ name: 'sim_expires_on', label: 'Masa berlaku SIM', type: 'date', required: true }),
     stnk_expires_on: field({ name: 'stnk_expires_on', label: 'Masa berlaku STNK', type: 'date', required: true }),
-    bank_name: field({ name: 'bank_name', label: 'Nama bank', maxlength: 80, hint: 'Opsional, diisi bersama nomor rekening.', capitalize: true }),
-    bank_account_number: field({ name: 'bank_account_number', label: 'Nomor rekening', inputmode: 'numeric', maxlength: 30 }),
   };
   const photos = {
     selfie_photo: photoField('selfie_photo', 'Foto selfie', { required: true, camera: true, hint: 'Wajah terlihat jelas, tanpa masker atau kacamata gelap.' }),
@@ -86,7 +84,6 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     card('Data diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]),
     card('Alamat', [text.address_text.root, text.region_name.root]),
     card('Kendaraan dan dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
-    card('Rekening (opsional)', [text.bank_name.root, text.bank_account_number.root]),
     card('Foto dokumen', Object.values(photos).map((item) => item.root)),
     card('Persetujuan', [
       h('p', { class: 'ce-muted' },

@@ -87,6 +87,9 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const bad = await submit(application({ nik: '123', sim_expires_on: '2020-01-01', bank_account_number: undefined }));
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error.details.map((item: { field: string }) => item.field)).toEqual(expect.arrayContaining(['nik', 'sim_expires_on', 'bank_account_number']));
+    const missingYear = await submit(application({ vehicle_year: undefined }));
+    expect(missingYear.statusCode).toBe(400);
+    expect(missingYear.json().error.details.map((item: { field: string }) => item.field)).toContain('vehicle_year');
     const notImage = await submit(application({ selfie_photo: 'data:image/jpeg;base64,' + Buffer.from('this is definitely not a jpeg image file at all, just text bytes').toString('base64') }));
     expect(notImage.statusCode).toBe(400);
     expect(notImage.json().error.details[0].field).toBe('selfie_photo');
