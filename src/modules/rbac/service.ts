@@ -142,11 +142,21 @@ export function createRbacService(db: Database) {
       const p = pagingSchema.parse(query);
       let data: Array<{ id: string } & Record<string, unknown>>;
       if (resource === 'users') {
+        // Batched instead of one role_assignments query per row (true N+1 — perf audit, 13 Okt 2026): same shape
+        // already used correctly below for the "roles" branch's own batching, and by insights/service.ts.
         const rows = await db.select(userProjection).from(users).where(and(isNull(users.deletedAt), p.cursor ? gt(users.id, p.cursor) : undefined)).orderBy(asc(users.id)).limit(p.limit + 1);
-        data = await Promise.all(rows.map(async row => ({ ...row, role_assignments: await db.select(assignmentProjection).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(eq(userRoles.userId, row.id), isNull(userRoles.deletedAt))).orderBy(userRoles.id) })));
+        const ids = rows.map(row => row.id);
+        const assignments = ids.length ? await db.select({ ...assignmentProjection, user_id: userRoles.userId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(inArray(userRoles.userId, ids), isNull(userRoles.deletedAt))).orderBy(userRoles.id) : [];
+        const byUser = new Map<string, typeof assignments>();
+        for (const { user_id, ...rest } of assignments) (byUser.get(user_id) ?? byUser.set(user_id, []).get(user_id)!).push(rest as (typeof assignments)[number]);
+        data = rows.map(row => ({ ...row, role_assignments: byUser.get(row.id) ?? [] }));
       } else if (resource === 'roles') {
         const rows = await db.select({ id: roles.id, code: roles.code, name: roles.name, status: roles.status }).from(roles).where(and(isNull(roles.deletedAt), inArray(roles.code, [...ROLE_CODES]), p.cursor ? gt(roles.id, p.cursor) : undefined)).orderBy(roles.id).limit(p.limit + 1);
-        data = await Promise.all(rows.map(async row => ({ ...row, permission_keys: (await db.select({ code: permissions.code }).from(rolePermissions).innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId)).where(and(eq(rolePermissions.roleId, row.id), inArray(permissions.code, [...PERMISSION_KEYS])))).map(p => p.code) })));
+        const roleIds = rows.map(row => row.id);
+        const grants = roleIds.length ? await db.select({ role_id: rolePermissions.roleId, code: permissions.code }).from(rolePermissions).innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId)).where(and(inArray(rolePermissions.roleId, roleIds), inArray(permissions.code, [...PERMISSION_KEYS]))) : [];
+        const byRole = new Map<string, string[]>();
+        for (const { role_id, code } of grants) (byRole.get(role_id) ?? byRole.set(role_id, []).get(role_id)!).push(code);
+        data = rows.map(row => ({ ...row, permission_keys: byRole.get(row.id) ?? [] }));
       } else data = await db.select({ id: permissions.id, code: permissions.code, resource: permissions.resource, action: permissions.action, scope: permissions.scope }).from(permissions).where(and(inArray(permissions.code, [...PERMISSION_KEYS]), p.cursor ? gt(permissions.id, p.cursor) : undefined)).orderBy(permissions.id).limit(p.limit + 1);
       return { data: data.slice(0, p.limit), pagination: { limit: p.limit, next_cursor: data.length > p.limit ? data[p.limit - 1]!.id : null, has_more: data.length > p.limit } };
     },

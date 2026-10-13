@@ -557,6 +557,11 @@ export const orders = pgTable('orders', {
   ...timestamps(),
 }, (t) => [
   index('orders_status_created_index').on(t.status, t.createdAt),
+  // Reports/dashboard/daily-close/weekly-settlement/driver-rating all filter 'status = COMPLETED AND completed_at
+  // BETWEEN ...' — without this, Postgres can only narrow by status via orders_status_created_index and then scan
+  // every COMPLETED row ever (the table's largest and ever-growing subset) to apply the completed_at range
+  // (perf audit, 13 Okt 2026).
+  index('orders_status_completed_index').on(t.status, t.completedAt),
   index('orders_area_status_created_index').on(t.areaId, t.status, t.createdAt),
   index('orders_driver_status_index').on(t.assignedDriverId, t.status),
   index('orders_customer_created_index').on(t.customerId, t.createdAt),
@@ -763,6 +768,10 @@ export const driverBalanceEntries = pgTable('driver_balance_entries', {
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   index('driver_balance_driver_time_index').on(t.driverId, t.createdAt),
+  // reports/service.ts's setoran() and daily-close.ts's bpjsPaidRows both filter 'entry_type IN (...) AND
+  // business_date BETWEEN ...' across ALL drivers (no driver_id predicate), which the driver-led index above
+  // can't narrow at all — this scans the whole ever-growing table otherwise (perf audit, 13 Okt 2026).
+  index('driver_balance_date_type_index').on(t.businessDate, t.entryType),
   uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType).where(sql`${t.orderId} is not null`),
   uniqueIndex('driver_balance_one_daily_entry').on(t.driverId, t.entryType, t.businessDate).where(sql`${t.entryType} in ('DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD')`),
   check('driver_balance_type_valid', sql`${t.entryType} in (${entryTypeList})`),

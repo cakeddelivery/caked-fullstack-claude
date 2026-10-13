@@ -12,13 +12,21 @@ const DEFAULT_TTL_MS = 30_000;
 
 export function createCache<V>(ttlMs = DEFAULT_TTL_MS) {
   const store = new Map<string, { value: V; expiresAt: number }>();
+  // Single-flight: without this, every request that lands in the instant the TTL expires re-runs `load()`
+  // concurrently instead of one request refreshing it and the rest waiting on that result — a stampede of
+  // redundant queries at every 30s boundary under real traffic (perf audit, 13 Okt 2026).
+  const inFlight = new Map<string, Promise<V>>();
   return {
     async getOrLoad(key: string, load: () => Promise<V>): Promise<V> {
       const hit = store.get(key);
       if (hit && hit.expiresAt > Date.now()) return hit.value;
-      const value = await load();
-      store.set(key, { value, expiresAt: Date.now() + ttlMs });
-      return value;
+      const pending = inFlight.get(key);
+      if (pending) return pending;
+      const promise = load()
+        .then((value) => { store.set(key, { value, expiresAt: Date.now() + ttlMs }); return value; })
+        .finally(() => inFlight.delete(key));
+      inFlight.set(key, promise);
+      return promise;
     },
     clear(): void { store.clear(); },
   };

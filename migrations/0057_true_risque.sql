@@ -1,0 +1,2 @@
+CREATE INDEX "driver_balance_date_type_index" ON "driver_balance_entries" USING btree ("business_date","entry_type");--> statement-breakpoint
+CREATE INDEX "orders_status_completed_index" ON "orders" USING btree ("status","completed_at");
