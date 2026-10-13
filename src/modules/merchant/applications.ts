@@ -73,11 +73,15 @@ const shape = (row: typeof merchantApplications.$inferSelect) => ({
   category_id: row.categoryId, logo_asset_id: row.logoAssetId, front_photo_asset_id: row.frontPhotoAssetId, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude),
 });
 
-/** Stores a public merchant photo (logo or front) as a PUBLIC asset, so the Marketplace can show it without a login. */
-async function storePublicPhoto(tx: Transaction, storage: FileStorage, image: string, label: string, ownerType: string, uploadedBy: string | null): Promise<string> {
+// Split in two (perf audit, 13 Okt 2026): the upload must not run inside a DB transaction.
+async function uploadPublicPhoto(storage: FileStorage, image: string, label: string) {
   const decoded = decodeImageDataUrl(image, label);
   const stored = await storage.put(decoded.bytes, decoded.extension, 'merchants');
-  const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType, ownerId: null, uploadedBy, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
+  return { objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum };
+}
+/** Stores a public merchant photo (logo or front) as a PUBLIC asset, so the Marketplace can show it without a login. */
+async function insertPublicPhoto(tx: Transaction, uploaded: Awaited<ReturnType<typeof uploadPublicPhoto>>, ownerType: string, uploadedBy: string | null): Promise<string> {
+  const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType, ownerId: null, uploadedBy, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
   return asset!.id;
 }
 
@@ -85,6 +89,7 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
   return {
     async submit(input: z.infer<typeof merchantApplicationSchema>, requestId: string) {
       const outletNormalized = normalizeName(input.outlet_name);
+      const [uploadedLogo, uploadedFront] = await Promise.all([uploadPublicPhoto(storage, input.logo, 'logo'), uploadPublicPhoto(storage, input.front_photo, 'front_photo')]);
       return db.transaction(async (tx) => {
         await lockKeys(tx, [input.whatsapp_number, input.email, outletNormalized]);
         const conflict = await findConflict(tx, { whatsapp: input.whatsapp_number, email: input.email, outletNormalized });
@@ -92,8 +97,8 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
         if (conflict === 'OUTLET') throw OUTLET_TAKEN();
         const [category] = await tx.select({ id: merchantCategories.id }).from(merchantCategories).where(and(eq(merchantCategories.id, input.category_id), eq(merchantCategories.merchantType, input.merchant_type), eq(merchantCategories.status, 'ACTIVE'), isNull(merchantCategories.deletedAt)));
         if (!category) throw new AppError(422, 'CATEGORY_INVALID', 'Kategori tidak tersedia untuk jenis usaha ini. Pilih kategori lain.');
-        const logoAssetId = await storePublicPhoto(tx, storage, input.logo, 'logo', 'MERCHANT_APPLICATION', null);
-        const frontPhotoAssetId = await storePublicPhoto(tx, storage, input.front_photo, 'front_photo', 'MERCHANT_APPLICATION', null);
+        const logoAssetId = await insertPublicPhoto(tx, uploadedLogo, 'MERCHANT_APPLICATION', null);
+        const frontPhotoAssetId = await insertPublicPhoto(tx, uploadedFront, 'MERCHANT_APPLICATION', null);
         const [created] = await tx.insert(merchantApplications).values({
           ownerName: input.owner_name, whatsappNumber: input.whatsapp_number, email: input.email, outletName: input.outlet_name, outletNameNormalized: outletNormalized,
           merchantType: input.merchant_type, addressText: input.address_text, regionName: input.region_name, contactReference: input.contact_reference ?? null, consentAcceptedAt: new Date(),

@@ -109,10 +109,10 @@ export function createFinanceService(db: Database, storage: FileStorage) {
     async submitDeposit(principal: Principal, input: { amount: number; proof: string; note?: string | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.submit.own');
       const image = decodeImageDataUrl(input.proof, 'proof');
+      const stored = await storage.put(image.bytes, image.extension, 'deposits'); // uploaded before the transaction opens (perf audit, 13 Okt 2026)
       return db.transaction(async (tx) => {
         const [pending] = await tx.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW')));
         if ((pending?.total ?? 0) >= 3) throw new AppError(422, 'DEPOSIT_TOO_MANY_PENDING', 'Masih ada 3 top-up yang menunggu verifikasi. Tunggu Admin Keuangan memprosesnya.');
-        const stored = await storage.put(image.bytes, image.extension, 'deposits');
         const number = await nextDepositNumber(tx);
         const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: input.amount, depositDate: businessDate(), note: input.note ?? null }).returning();
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_DEPOSIT', ownerId: created!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });

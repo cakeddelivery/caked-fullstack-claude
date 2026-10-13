@@ -29,12 +29,12 @@ export function createAnnouncementService(db: Database, storage: FileStorage) {
     async create(principal: Principal, input: { title: string; body: string; image?: string | undefined }, requestId: string) {
       await authorize(db, principal.userId, principal.sessionId, 'notifications.manage');
       const image = input.image ? decodeImageDataUrl(input.image, 'image') : null;
+      const stored = image ? await storage.put(image.bytes, image.extension, 'announcements') : null; // uploaded before the transaction opens (perf audit, 13 Okt 2026)
       return db.transaction(async (tx) => {
         const id = randomUUID();
         let imageAssetId: string | null = null;
-        if (image) {
-          const stored = await storage.put(image.bytes, image.extension, 'announcements');
-          const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'ANNOUNCEMENT', ownerId: id, uploadedBy: principal.userId! }).returning({ id: fileAssets.id });
+        if (stored) {
+          const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image!.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'ANNOUNCEMENT', ownerId: id, uploadedBy: principal.userId! }).returning({ id: fileAssets.id });
           imageAssetId = asset!.id;
         }
         const [row] = await tx.insert(driverAnnouncements).values({ id, title: input.title, body: input.body, imageAssetId, createdBy: principal.userId! }).returning();

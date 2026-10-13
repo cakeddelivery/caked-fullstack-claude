@@ -120,13 +120,13 @@ export function createPayrollService(db: Database, storage: FileStorage) {
      * the Saldo account — reusing the existing expense/cash-flow machinery instead of inventing a new one. */
     async pay(principal: Principal, slipId: string, input: z.infer<typeof paySchema>, requestId: string) {
       const image = decodeImageDataUrl(input.proof, 'bukti transfer');
+      const stored = await storage.put(image.bytes, image.extension, 'payroll'); // uploaded before the transaction opens (perf audit, 13 Okt 2026)
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'payroll.manage', true);
         const [row] = await tx.select({ slip: payrollSlips, displayName: users.displayName }).from(payrollSlips).innerJoin(users, eq(users.id, payrollSlips.userId)).where(eq(payrollSlips.id, slipId)).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Slip gaji tidak ditemukan.');
         if (row.slip.status !== 'DRAFT') throw new AppError(409, 'NOT_DRAFT', 'Slip ini sudah diproses.', { status: row.slip.status });
         const now = new Date();
-        const stored = await storage.put(image.bytes, image.extension, 'payroll');
         const [proofAsset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'PAYROLL_SLIP', ownerId: slipId, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
 
         const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: row.slip.totalAmount, expenseDate: businessDate(), description: 'Gaji ' + row.displayName + ' periode ' + row.slip.periodMonth + ' (' + row.slip.slipNumber + ')', createdBy: actor.user.id }).returning();

@@ -96,6 +96,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
      * untouched — they go ON BID again themselves whenever they like. */
     async review(principal: Principal, requestIdParam: string, input: { decision: 'APPROVE' | 'REJECT'; proof?: string | undefined; note?: string | undefined }, requestId: string) {
       const image = input.proof ? decodeImageDataUrl(input.proof, 'proof') : null;
+      const stored = image ? await storage.put(image.bytes, image.extension, 'refunds') : null; // uploaded before the transaction opens (perf audit, 13 Okt 2026)
       return db.transaction(async (tx) => {
         // Elevated (fresh Google re-login) since APPROVE pays out the driver's whole balance, same as
         // settlements.adjust (Owner decision, 12 Okt 2026 — previously inconsistent, found in a security audit).
@@ -118,9 +119,8 @@ export function createRefundService(db: Database, storage: FileStorage) {
         if (driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Driver punya order aktif baru sejak mengajukan. Selesaikan dulu sebelum menyetujui.', { active_orders: driver.currentActiveOrderCount });
         const payout = Math.max(0, driver.balanceAmount);
         let proofId: string | null = null;
-        if (image) {
-          const stored = await storage.put(image.bytes, image.extension, 'refunds');
-          const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_REFUND_REQUEST', ownerId: row.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
+        if (stored) {
+          const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image!.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_REFUND_REQUEST', ownerId: row.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
           proofId = asset!.id;
         }
         if (payout > 0) {

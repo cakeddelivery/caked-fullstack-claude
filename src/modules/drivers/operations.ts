@@ -157,6 +157,11 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
     async submitAttendance(principal: Principal, input: { type: 'CHECK_IN' | 'CHECK_OUT'; photo: string; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; location_note?: string | undefined; dresscode_purple_percent?: number | undefined }, requestId: string) {
       const { actor, driver } = await requireOwn(principal, 'drivers.attendance.submit.own');
       const image = decodeImageDataUrl(input.photo, 'photo');
+      // Uploaded before the transaction opens (perf audit, 13 Okt 2026): this is the worst of the 15 call sites
+      // found — the transaction below already takes for('update') on the driver row before reaching this point,
+      // so the old code held that row lock across an R2 network call too, on every driver check-in/check-out
+      // (often in bursts: everyone checking in the same morning window, or everyone forced OFF BID at close).
+      const stored = await storage.put(image.bytes, image.extension, 'attendance');
       const today = businessDate();
       return db.transaction(async (tx) => {
         await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, driver.id)).for('update');
@@ -174,7 +179,6 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
         }
 
         const attendanceId = randomUUID();
-        const stored = await storage.put(image.bytes, image.extension, 'attendance');
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_ATTENDANCE', ownerId: attendanceId, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
         const [row] = await tx.insert(driverAttendance).values({
           id: attendanceId, driverId: driver.id, attendanceType: input.type, businessDate: today, photoAssetId: asset!.id,
