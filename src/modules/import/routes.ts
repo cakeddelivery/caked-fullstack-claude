@@ -36,7 +36,7 @@ export function registerImportRoutes(app: FastifyInstance, db: Database, storage
     const { sheet } = paramsSchema.parse(request.params);
     const { csv } = bodySchema.parse(request.body);
     const key = typeof request.headers['idempotency-key'] === 'string' ? request.headers['idempotency-key'] : undefined;
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/admin/import/' + sheet, key, payload: { csv } }, async () => ({ status: 200, body: envelope(request, await service.apply(principal, sheet, csv, request.id)) }));
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/import/' + sheet, key, payload: { csv } }, async () => ({ status: 200, body: envelope(request, await service.apply(principal, sheet, csv, request.id)) }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
     return reply.code(result.status).send(result.body);
   });

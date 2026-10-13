@@ -28,7 +28,7 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
   app.post('/api/v1/driver/deposits', { bodyLimit: 1_800_000 }, async (request, reply: FastifyReply) => {
     const principal = await authenticate(request);
     const input = depositSchema.parse(request.body);
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/driver/deposits', key: key(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/driver/deposits', key: key(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
       status: 201, body: envelope(request, await service.submitDeposit(principal, input, request.id)),
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
@@ -50,7 +50,7 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
     const principal = await authenticate(request);
     const input = adjustmentSchema.parse(request.body);
     const driverId = id(request.params, 'driver_id');
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/admin/finance/drivers/' + driverId + '/adjustments', key: key(request), payload: input }, async () => ({
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/finance/drivers/' + driverId + '/adjustments', key: key(request), payload: input }, async () => ({
       status: 201, body: envelope(request, await service.adjust(principal, driverId, input, request.id)),
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
@@ -86,7 +86,7 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
     const principal = await authenticate(request);
     const input = merchantAdjustmentSchema.parse(request.body);
     const merchantId = id(request.params, 'merchant_id');
-    const result = await withIdempotency(db, { actorKey: principal.userId ?? '', path: '/admin/finance/merchants/' + merchantId + '/adjustments', key: key(request), payload: input }, async () => ({
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/finance/merchants/' + merchantId + '/adjustments', key: key(request), payload: input }, async () => ({
       status: 201, body: envelope(request, await service.adjustMerchantBalance(principal, merchantId, input, request.id)),
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
