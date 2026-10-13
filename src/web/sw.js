@@ -1,6 +1,10 @@
 /* Cak Ed service worker: keeps the app shell available on slow or lost connections.
- * It never touches the API, private files or customer invoice pages (/portal/<token>), which carry credentials. */
-const CACHE = 'ce-shell-v3';
+ * It never touches the API, private files or customer invoice pages (/portal/<token>), which carry credentials.
+ * This file is a TEMPLATE: scripts/build-assets.mjs substitutes __BUILD_HASH__ below with a hash of the built
+ * shell assets and writes the result to public/sw.js (gitignored, regenerated every build) — a hand-maintained
+ * version string used to need a developer to remember to bump it after every shell-breaking deploy, and at least
+ * once already didn't get bumped in time (audit finding, 13 Okt 2026). Edit this file, never public/sw.js. */
+const CACHE = 'ce-shell-__BUILD_HASH__';
 const SHELL = ['/', '/assets/tokens.css', '/assets/auth.css', '/assets/ui.css', '/assets/app.js', '/fonts/plus-jakarta-sans-latin.woff2', '/manifest.webmanifest', '/icons/icon-192.png'];
 const NETWORK_WAIT_MS = 3500;
 
