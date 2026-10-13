@@ -215,6 +215,10 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
           canvas.hidden = !controller; fallback.hidden = Boolean(controller);
           mapNote.hidden = Boolean(controller);
           mapNote.textContent = controller ? '' : 'Peta jalan tidak dapat dimuat. Detail: ' + result.reason;
+          // A tile fetch failing AFTER the map is already showing (flaky connection — tiles are never cached by
+          // the PWA service worker) used to leave a silent blank canvas with no clue it was a network hiccup, not
+          // the server (Owner report, 13 Okt 2026).
+          controller?.onTileError((message) => { mapNote.hidden = !message; mapNote.textContent = message ?? ''; });
           paint(live);
           const timer = window.setInterval(() => {
             if (!canvas.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; return; }

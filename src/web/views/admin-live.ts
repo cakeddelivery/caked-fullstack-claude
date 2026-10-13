@@ -103,7 +103,7 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
   const recenter = button('Pusatkan peta', { icon: 'pin', onClick: () => controller?.recenter() });
   const mapCard = card('Peta posisi driver', h('div', { class: 'ce-stack' }, canvas, fallback, legend, note), { action: recenter });
   let controller: LiveMap | null = null; let mapState: 'idle' | 'loading' | 'ready' | 'fallback' = 'idle';
-  let timer = 0; let busy = false; let areasReady = false; let lastArea = '';
+  let timer = 0; let busy = false; let areasReady = false; let lastArea = ''; let baseNote = '';
 
   async function ensureMap(data: Live): Promise<void> {
     if (mapState !== 'idle') return;
@@ -113,11 +113,18 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
     mapState = controller ? 'ready' : 'fallback';
     canvas.hidden = !controller; recenter.hidden = !controller;
     const stale = ' Pin pudar berarti posisi belum diperbarui lebih dari ' + Math.round(data.stale_after_seconds / 60) + ' menit.';
-    note.textContent = controller
-      ? 'Geser dan zoom dengan bebas; ketuk pin untuk melihat detail.' + stale
+    if (controller) {
+      baseNote = 'Geser dan zoom dengan bebas; ketuk pin untuk melihat detail.' + stale;
+      note.textContent = baseNote;
+      // A tile fetch failing AFTER the map is already showing (flaky connection — tiles are never cached by the
+      // PWA service worker) used to leave a silent blank canvas with no clue it was a network hiccup, not the
+      // server (Owner report, 13 Okt 2026). Swap the note in and back out instead of guessing a fallback.
+      controller.onTileError((message) => { note.textContent = message ?? baseNote; });
+    } else {
       // The specific reason is shown on-screen (not just console.error) so a failure on a device nobody can attach
       // devtools to (Owner's phone, 12 Okt 2026) can still be read and reported back.
-      : 'Peta jalan tidak dapat dimuat, jadi ditampilkan denah jarak dari titik pusat. Detail: ' + result.reason + stale;
+      note.textContent = 'Peta jalan tidak dapat dimuat, jadi ditampilkan denah jarak dari titik pusat. Detail: ' + result.reason + stale;
+    }
   }
 
   async function load(): Promise<void> {

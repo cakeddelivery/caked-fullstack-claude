@@ -7,7 +7,7 @@ import { h, mount } from './dom.js';
 export type MapConfig = { style_url: string; attribution: string };
 export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string; name?: string; photo_file_id?: string | null };
 export type MapCenter = { name: string; latitude: number; longitude: number; radius_m: number } | null;
-export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recenter(): void; destroy(): void };
+export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recenter(): void; destroy(): void; onTileError(handler: (message: string | null) => void): void };
 
 // The slice of MapLibre this file uses. The library ships its own types, but it is loaded at run time from /vendor.
 type LngLat = [number, number];
@@ -162,6 +162,23 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
   let framed = false; let latest: { pins: MapPin[]; center: MapCenter } = { pins: [], center: null };
   const markers = new Map<string, Marker>();
 
+  // The 'load'/'error' pair above only covers the FIRST fetch of the style. Once that succeeds, MapLibre keeps
+  // fetching tiles in the background (panning, re-centering, periodic refresh) with no further caller-visible
+  // signal — a later fetch failing (typically a flaky connection, since tiles are never cached by the PWA's
+  // service worker the way the app shell is) just leaves whatever last painted, and once that scrolls out of
+  // view the canvas shows nothing but its own background colour. Admins then see an unexplained blank purple
+  // box with no indication it is a connectivity hiccup, not the app or server (Owner report, 13 Okt 2026).
+  // 'idle' (nothing left to load, no pending errors) is treated as recovery.
+  let tileErrorHandler: ((message: string | null) => void) | null = null;
+  let tileErrorActive = false;
+  map.on('error', (event: unknown) => {
+    const detail = describe((event as { error?: unknown })?.error ?? event);
+    console.error('[live-map] gagal memuat ubin peta setelah peta tampil:', detail);
+    tileErrorActive = true;
+    tileErrorHandler?.('Koneksi ke server peta sempat terputus (' + detail + ') — biasanya jaringan perangkat ini, bukan server Cak Ed. Mencoba menyambung ulang otomatis.');
+  });
+  map.on('idle', () => { if (tileErrorActive) { tileErrorActive = false; tileErrorHandler?.(null); } });
+
   function frame(): void {
     const points: LngLat[] = latest.pins.map((pin) => [pin.longitude, pin.latitude]);
     if (latest.center) points.push([latest.center.longitude, latest.center.latitude]);
@@ -206,6 +223,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
       update(pins, center) { latest = { pins, center }; apply(); },
       recenter() { frame(); },
       destroy() { for (const marker of markers.values()) marker.remove(); markers.clear(); map.remove(); },
+      onTileError(handler) { tileErrorHandler = handler; },
     },
     reason: null,
   };
