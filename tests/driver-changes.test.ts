@@ -16,6 +16,7 @@ describe.skipIf(!databaseUrl)('Driver profile changes and account management', (
   let app: Awaited<ReturnType<typeof buildApp>>;
   let areaId = '';
   let ops: { userId: string; token: string };
+  let opsNotElevated: { userId: string; token: string };
   let finance: { userId: string; token: string };
 
   const call = (method: 'GET' | 'POST' | 'PATCH', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
@@ -26,7 +27,8 @@ describe.skipIf(!databaseUrl)('Driver profile changes and account management', (
     await prepareDatabase(resources.db);
     areaId = await createArea(resources.db, 'CHG');
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3009));
-    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Change');
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Change', { type: 'GLOBAL' }, { elevated: true });
+    opsNotElevated = await createActor(resources.db, 'OPS_ADMIN', 'Ops Change Not Elevated');
     finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Change');
   });
   afterAll(async () => {
@@ -102,6 +104,16 @@ describe.skipIf(!databaseUrl)('Driver profile changes and account management', (
     expect(noVehicle.statusCode).toBe(400);
     expect(noVehicle.json().error.details).toEqual([{ field: 'vehicle_brand_model', code: 'too_small' }]);
     expect((await call('POST', '/driver/profile-changes', driver.token, { plate_number: 'S 1 AB', vehicle_brand_model: 'Honda Vario' }, idem())).statusCode).toBe(201);
+  });
+
+  it('suspending/deactivating a driver requires an elevated session, same as the money-moving actions (security audit, 13 Okt 2026)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const blocked = await call('PATCH', '/admin/drivers/' + driver.driverId, opsNotElevated.token, { status: 'SUSPENDED', reason: 'Pelanggaran' });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().error.code).toBe('ELEVATION_REQUIRED');
+    // Reactivating to ACTIVE and a bare BPJSTK toggle stay non-elevated — only actually suspending/deactivating is gated.
+    const reactivate = await call('PATCH', '/admin/drivers/' + driver.driverId, opsNotElevated.token, { status: 'ACTIVE', reason: 'Tidak ada perubahan' });
+    expect(reactivate.statusCode).toBe(200);
   });
 
   it('suspends and reactivates accounts, ending the shift and blocking work while suspended', async () => {
