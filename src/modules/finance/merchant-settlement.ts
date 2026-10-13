@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { merchantBranches, merchants, merchantSettlements, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -28,30 +28,38 @@ export async function runWeeklyMerchantSettlement(db: Database, input: { weekSta
   if (start > weekStart(businessDate())) throw new AppError(422, 'SETTLEMENT_FUTURE', 'Minggu penyelesaian tidak boleh di masa depan.');
   const { start: periodStart, end: periodEnd } = weekRange(start);
 
-  return db.transaction(async (tx) => {
+  // Short-lived lock, same shape as daily-close.ts's own per-driver split (Owner audit 12 Okt 2026 fixed that
+  // sibling job; this mirrors it for its weekly counterpart — perf audit, 13 Okt 2026). Previously: one
+  // mega-transaction held this SAME advisory lock for every merchant in the run — growing with merchant count
+  // (an actively-growing Marketplace feature) and blocking any concurrent order from updating
+  // merchants.balanceAmount for ANY merchant in that run, not just the one being settled. The lock here only
+  // needs to cover reading a consistent stats snapshot; each merchant's settlement row + balance update now posts
+  // in its own short transaction below, re-reading that merchant's current balance with `for('update')` (not the
+  // stale up-front snapshot) and leaning on the existing unique (merchantId, periodStart) constraint for
+  // idempotency, exactly like each driver's postings already do in daily-close.ts.
+  const stats = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'merchant-settlement:' + start}))`);
-    const stats = await tx.select({
+    return tx.select({
       merchantId: merchantBranches.merchantId, orderCount: sql<number>`count(*)::int`,
       grossSales: sql<number>`coalesce(sum(${orders.subtotalAmount}), 0)::int`, adminFeeTotal: sql<number>`coalesce(sum(coalesce(${orders.merchantFeeAmount}, 0)), 0)::int`,
     }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
       .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, periodStart), lt(orders.completedAt, periodEnd)))
       .groupBy(merchantBranches.merchantId);
-    if (!stats.length) return { week_start: start, merchants_processed: 0, total_net_amount: 0 };
+  });
+  if (!stats.length) return { week_start: start, merchants_processed: 0, total_net_amount: 0 };
 
-    const merchantIds = stats.map((row) => row.merchantId);
-    const rows = await tx.select({ id: merchants.id, balanceAmount: merchants.balanceAmount }).from(merchants).where(inArray(merchants.id, merchantIds));
-    const balanceById = new Map(rows.map((row) => [row.id, row.balanceAmount]));
-
-    // Same -Rp50.000 floor as the manual correction path (finance/service.ts adjustMerchantBalance), but AUTO can
-    // never reject — a merchant with completed orders that week must always get a settlement row — so it clamps
-    // instead, with a note recording how much was written off (Owner decision, 12 Okt 2026: previously unenforced
-    // here at all, found in a security audit).
-    const MERCHANT_BALANCE_FLOOR = -50_000;
-    let processed = 0;
-    let totalNet = 0;
-    for (const stat of stats) {
-      const balanceBefore = balanceById.get(stat.merchantId) ?? 0;
-      const netAmount = stat.grossSales - stat.adminFeeTotal;
+  // Same -Rp50.000 floor as the manual correction path (finance/service.ts adjustMerchantBalance), but AUTO can
+  // never reject — a merchant with completed orders that week must always get a settlement row — so it clamps
+  // instead, with a note recording how much was written off (Owner decision, 12 Okt 2026: previously unenforced
+  // here at all, found in a security audit).
+  const MERCHANT_BALANCE_FLOOR = -50_000;
+  let processed = 0;
+  let totalNet = 0;
+  for (const stat of stats) {
+    const netAmount = stat.grossSales - stat.adminFeeTotal;
+    const posted = await db.transaction(async (tx) => {
+      const [merchant] = await tx.select({ balanceAmount: merchants.balanceAmount }).from(merchants).where(eq(merchants.id, stat.merchantId)).for('update');
+      const balanceBefore = merchant?.balanceAmount ?? 0;
       const rawBalanceAfter = balanceBefore + netAmount;
       const balanceAfter = Math.max(rawBalanceAfter, MERCHANT_BALANCE_FLOOR);
       const clamped = balanceAfter !== rawBalanceAfter;
@@ -61,18 +69,20 @@ export async function runWeeklyMerchantSettlement(db: Database, input: { weekSta
         ...(clamped ? { note: 'Lantai saldo -Rp50.000 diterapkan otomatis; Rp' + (balanceAfter - rawBalanceAfter) + ' tidak tercatat di saldo.' } : {}),
         createdBy: input.runBy,
       }).onConflictDoNothing({ target: [merchantSettlements.merchantId, merchantSettlements.periodStart], where: sql`${merchantSettlements.kind} = 'AUTO'` }).returning({ id: merchantSettlements.id });
-      if (!inserted) continue; // already settled for this merchant+week (idempotent re-run / catch-up)
+      if (!inserted) return null; // already settled for this merchant+week (idempotent re-run / catch-up)
       await tx.update(merchants).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(merchants.id, stat.merchantId));
       await writeAudit(tx, {
         correlationId: input.requestId, actorId: input.runBy, source: input.trigger === 'SCHEDULE' ? 'system' : 'human',
         action: 'finance.merchant_settlement', entityType: 'merchant_settlement', entityId: inserted.id,
         after: { merchant_id: stat.merchantId, period_start: start, net_amount: netAmount, balance_after: balanceAfter, ...(clamped ? { floor_clamped: true, raw_balance_after: rawBalanceAfter } : {}) },
       });
-      processed += 1;
-      totalNet += netAmount;
-    }
-    return { week_start: start, merchants_processed: processed, total_net_amount: totalNet };
-  });
+      return true;
+    });
+    if (!posted) continue;
+    processed += 1;
+    totalNet += netAmount;
+  }
+  return { week_start: start, merchants_processed: processed, total_net_amount: totalNet };
 }
 
 /** Polls hourly; catches up the just-finished week once a new week has started, same shape as daily-close's own
