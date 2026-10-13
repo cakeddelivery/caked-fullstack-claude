@@ -87,10 +87,17 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     return changes.bank ? { ...changes, bank: { bank_name: changes.bank.bank_name, bank_account_number: '••••' + changes.bank.bank_account_number.slice(-4) } } : changes;
   }
 
-  async function storePhoto(tx: Transaction, data: string, label: string, requestId: string, uploadedBy: string): Promise<string> {
+  // Split in two (perf audit, 13 Okt 2026): up to 4 photos (selfie/SIM/STNK/vehicle) could upload serially
+  // inside one transaction that already holds for('update') on the driver row — uploadChangePhoto() runs
+  // concurrently for all of them BEFORE the transaction opens; insertChangePhoto() only records the file_assets
+  // row once inside it.
+  async function uploadChangePhoto(data: string, label: string) {
     const image = decodeImageDataUrl(data, label);
     const stored = await storage.put(image.bytes, image.extension, 'driver-changes');
-    const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_CHANGE', ownerId: requestId, uploadedBy }).returning({ id: fileAssets.id });
+    return { objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum };
+  }
+  async function insertChangePhoto(tx: Transaction, uploaded: Awaited<ReturnType<typeof uploadChangePhoto>>, ownerId: string, uploadedBy: string): Promise<string> {
+    const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType: 'DRIVER_CHANGE', ownerId, uploadedBy }).returning({ id: fileAssets.id });
     return asset!.id;
   }
 
@@ -99,6 +106,8 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     async submit(principal: Principal, input: ChangeRequestInput, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'drivers.changes.submit.own');
       if (driver.status !== 'ACTIVE') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Perubahan data hanya untuk akun driver yang aktif.');
+      const docsInput: [DocType, string | undefined, string | undefined][] = [['SELFIE', input.selfie_photo, undefined], ['SIM', input.sim_photo, input.sim_expires_on], ['STNK', input.stnk_photo, input.stnk_expires_on], ['VEHICLE_PHOTO', input.vehicle_photo, undefined]];
+      const uploadedDocs = await Promise.all(docsInput.map(async ([type, data, expires]) => (data ? { type, expires, uploaded: await uploadChangePhoto(data, type.toLowerCase()) } : null)));
       return db.transaction(async (tx) => {
         await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, driver.id)).for('update');
         const [pending] = await tx.select({ id: driverChangeRequests.id }).from(driverChangeRequests).where(and(eq(driverChangeRequests.driverId, driver.id), eq(driverChangeRequests.status, 'PENDING')));
@@ -122,10 +131,9 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
           categories.push('VEHICLE');
         }
         const documents: NonNullable<StoredChanges['documents']> = [];
-        const docs: [DocType, string | undefined, string | undefined][] = [['SELFIE', input.selfie_photo, undefined], ['SIM', input.sim_photo, input.sim_expires_on], ['STNK', input.stnk_photo, input.stnk_expires_on], ['VEHICLE_PHOTO', input.vehicle_photo, undefined]];
-        for (const [type, data, expires] of docs) {
-          if (!data) continue;
-          documents.push({ type, file_id: await storePhoto(tx, data, type.toLowerCase(), id, actor.user.id), ...(expires ? { expires_on: expires } : {}) });
+        for (const doc of uploadedDocs) {
+          if (!doc) continue;
+          documents.push({ type: doc.type, file_id: await insertChangePhoto(tx, doc.uploaded, id, actor.user.id), ...(doc.expires ? { expires_on: doc.expires } : {}) });
         }
         if (documents.length) { changes.documents = documents; categories.push('DOCUMENT'); }
         const before = await snapshot(tx, driver.id);

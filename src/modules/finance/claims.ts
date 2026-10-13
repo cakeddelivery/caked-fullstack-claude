@@ -103,6 +103,9 @@ export function createClaimService(db: Database, storage: FileStorage) {
 
     async review(principal: Principal, claimId: string, input: { decision: 'PAY' | 'REJECT'; proof?: string | undefined; note?: string | undefined; account_id?: string | undefined }, requestId: string) {
       const image = input.proof ? decodeImageDataUrl(input.proof, 'proof') : null;
+      // Uploaded before the transaction opens (perf audit, 13 Okt 2026) — only when PAY actually needs it, same
+      // condition as the insert below.
+      const stored = input.decision === 'PAY' && image ? await storage.put(image.bytes, image.extension, 'claims') : null;
       return db.transaction(async (tx) => {
         // Elevated (fresh Google re-login) since PAY moves money to the driver, same as settlements.adjust (Owner
         // decision, 12 Okt 2026 — previously inconsistent, found in a security audit).
@@ -112,9 +115,8 @@ export function createClaimService(db: Database, storage: FileStorage) {
         if (claim.status !== 'SUBMITTED') throw new AppError(409, 'CLAIM_ALREADY_REVIEWED', 'Klaim ini sudah diproses.', { status: claim.status });
         const now = new Date();
         let proofId: string | null = null;
-        if (input.decision === 'PAY' && image) {
-          const stored = await storage.put(image.bytes, image.extension, 'claims');
-          const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'TRANSFER_CLAIM', ownerId: claim.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
+        if (input.decision === 'PAY' && stored) {
+          const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image!.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'TRANSFER_CLAIM', ownerId: claim.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
           proofId = asset!.id;
         }
         const [updated] = await tx.update(transferClaims).set({ status: input.decision === 'PAY' ? 'PAID_OUT' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, payProofAssetId: proofId, accountId: input.decision === 'PAY' ? input.account_id : null }).where(eq(transferClaims.id, claim.id)).returning();

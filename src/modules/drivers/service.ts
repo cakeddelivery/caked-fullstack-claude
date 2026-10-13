@@ -29,20 +29,28 @@ export function createDriverService(db: Database, storage: FileStorage) {
     return row;
   }
 
-  async function storeImage(tx: Transaction, image: string, label: string, ownerId: string, uploadedBy: string | null): Promise<string> {
+  // Split in two (perf audit, 13 Okt 2026): a public application submits up to 5 photos (selfie/SIM/STNK/
+  // vehicle/KTP), previously uploaded SERIALLY inside one transaction that ALSO held a pg_advisory_xact_lock for
+  // its whole duration. uploadImage() runs concurrently for all of them BEFORE the transaction opens;
+  // insertImage() only records the file_assets row once inside it.
+  async function uploadImage(image: string, label: string) {
     const decoded = decodeImageDataUrl(image, label);
     const stored = await storage.put(decoded.bytes, decoded.extension, 'driver-applications');
-    const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_APPLICATION', ownerId, uploadedBy }).returning({ id: fileAssets.id });
+    return { objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum };
+  }
+  async function insertImage(tx: Transaction, uploaded: Awaited<ReturnType<typeof uploadImage>>, ownerId: string, uploadedBy: string | null): Promise<string> {
+    const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType: 'DRIVER_APPLICATION', ownerId, uploadedBy }).returning({ id: fileAssets.id });
     return asset!.id;
   }
 
   return {
     // ---- Public onboarding ---------------------------------------------------------------
     async submitApplication(input: ApplicationInput, requestId: string) {
-      // Decode first: an invalid image must fail before anything is written.
-      for (const [label, value] of [['selfie_photo', input.selfie_photo], ['sim_photo', input.sim_photo], ['stnk_photo', input.stnk_photo], ['vehicle_photo', input.vehicle_photo], ['ktp_photo', input.ktp_photo]] as const) {
-        if (value) decodeImageDataUrl(value, label);
-      }
+      // Decoded and uploaded together, concurrently, before anything is written or any lock taken.
+      const [uploadedSelfie, uploadedSim, uploadedStnk, uploadedVehicle, uploadedKtp] = await Promise.all([
+        uploadImage(input.selfie_photo, 'selfie_photo'), uploadImage(input.sim_photo, 'sim_photo'), uploadImage(input.stnk_photo, 'stnk_photo'), uploadImage(input.vehicle_photo, 'vehicle_photo'),
+        input.ktp_photo ? uploadImage(input.ktp_photo, 'ktp_photo') : Promise.resolve(null),
+      ]);
       const applicationId = randomUUID();
       return db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${input.whatsapp_number}))`);
@@ -54,11 +62,11 @@ export function createDriverService(db: Database, storage: FileStorage) {
         // One generic answer for every conflict so the form cannot be used to probe who is registered.
         if (existingDriver || pending) throw NOT_ALLOWED();
 
-        const selfie = await storeImage(tx, input.selfie_photo, 'selfie_photo', applicationId, null);
-        const sim = await storeImage(tx, input.sim_photo, 'sim_photo', applicationId, null);
-        const stnk = await storeImage(tx, input.stnk_photo, 'stnk_photo', applicationId, null);
-        const vehicle = await storeImage(tx, input.vehicle_photo, 'vehicle_photo', applicationId, null);
-        const ktp = input.ktp_photo ? await storeImage(tx, input.ktp_photo, 'ktp_photo', applicationId, null) : null;
+        const selfie = await insertImage(tx, uploadedSelfie, applicationId, null);
+        const sim = await insertImage(tx, uploadedSim, applicationId, null);
+        const stnk = await insertImage(tx, uploadedStnk, applicationId, null);
+        const vehicle = await insertImage(tx, uploadedVehicle, applicationId, null);
+        const ktp = uploadedKtp ? await insertImage(tx, uploadedKtp, applicationId, null) : null;
 
         const [created] = await tx.insert(driverApplications).values({
           id: applicationId, whatsappNumber: input.whatsapp_number, fullName: input.full_name, email: input.email ?? null, nik: input.nik, gender: input.gender,

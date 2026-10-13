@@ -147,10 +147,19 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return { token, expiresAt };
   }
 
-  async function storeOrderImage(tx: Transaction, image: string, label: string, orderId: string, uploadedBy: string | null): Promise<string> {
+  // Split in two (perf audit, 13 Okt 2026): the R2 PUT inside storage.put() is a network call that used to run
+  // while every one of this function's 8 callers held a DB transaction open around it — a Postgres transaction
+  // normally holds its pool connection for single-digit milliseconds, an R2 PUT is tens to thousands of ms, worse
+  // on any R2 hiccup. uploadOrderImage() does the decode + upload and must be called BEFORE opening the
+  // transaction; insertOrderImage() only records the file_assets row and runs inside it once the order id (which
+  // for an order-creation flow doesn't exist until mid-transaction) is known.
+  async function uploadOrderImage(image: string, label: string) {
     const decoded = decodeImageDataUrl(image, label);
     const stored = await storage.put(decoded.bytes, decoded.extension, 'orders');
-    const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'ORDER', ownerId: orderId, uploadedBy }).returning({ id: fileAssets.id });
+    return { objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum };
+  }
+  async function insertOrderImage(tx: Transaction, uploaded: Awaited<ReturnType<typeof uploadOrderImage>>, orderId: string, uploadedBy: string | null): Promise<string> {
+    const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType: 'ORDER', ownerId: orderId, uploadedBy }).returning({ id: fileAssets.id });
     return asset!.id;
   }
 
@@ -302,7 +311,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   /** Re-prices an order from its stored inputs plus what changed. Waiting is measured from Tiba di Pickup to Pesanan
    * Diambil; night and out-of-hours come from the clock; the draft invoice lines are rebuilt so the bill, the payment
    * amount, and the commission always agree. The reward discount already granted is kept as it was. */
-  async function settleOrderCharges(tx: Transaction, order: typeof orders.$inferSelect, requestId: string, now: Date, change: PickupChange): Promise<void> {
+  async function settleOrderCharges(tx: Transaction, order: typeof orders.$inferSelect, requestId: string, now: Date, change: PickupChange, uploadedItemCheck: Awaited<ReturnType<typeof uploadOrderImage>> | null): Promise<void> {
     const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
     if (!invoice) return;
     // Read the pickup snapshot fresh: the progress step may have just counted this outlet as picked up.
@@ -334,7 +343,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const size = await itemSizeFor(tx, serviceCode, change.item_check);
       if (!size) throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send.');
       sizeInput = sizeCharge(size);
-      const photoAssetId = await storeOrderImage(tx, change.item_check.photo, 'item_check', order.id, change.actorId);
+      const photoAssetId = await insertOrderImage(tx, uploadedItemCheck!, order.id, change.actorId);
       await tx.delete(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
       await tx.insert(orderItemChecks).values({ orderId: order.id, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge });
     }
@@ -514,6 +523,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // ---- Creation -----------------------------------------------------------------------------------
     async create(principal: Principal, input: OrderRequest, requestId: string) {
       const { actor, driver: preflight } = await requireOwnDriver(db, principal, 'orders.create.own');
+      const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
+      const uploadedItemCheck = input.item_check ? await uploadOrderImage(input.item_check.photo, 'item_check') : null;
       return db.transaction(async (tx) => {
         const [driver] = await tx.select().from(drivers).where(eq(drivers.id, preflight.id)).for('update');
         if (!driver || driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Order hanya dapat dibuat oleh driver yang aktif dan terverifikasi.');
@@ -577,7 +588,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           pricingSnapshot: { ...quote.snapshot, order_unit: input.order_unit, extra_places: extraStops, ...(size ? { item_size: size } : {}) },
         }).returning();
 
-        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, actor.user.id) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
 
         const invoiceNumber = await nextCode(tx, 'INV');
@@ -585,7 +596,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (productLines.length) await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: line.product.id, nameSnapshot: line.product.name, productType: line.product.productType, quantity: line.quantity, unitPrice: line.product.price, subtotal: line.amount })));
         if (purchases.length) await tx.insert(orderItems).values(purchases.map((row) => ({ orderId: order!.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: 1, unitPrice: row.amount, subtotal: row.amount })));
         if (input.item_check && size) {
-          const photoAssetId = await storeOrderImage(tx, input.item_check.photo, 'item_check', order!.id, actor.user.id);
+          const photoAssetId = await insertOrderImage(tx, uploadedItemCheck!, order!.id, actor.user.id);
           await tx.insert(orderItemChecks).values({ orderId: order!.id, photoAssetId, sizeClass: input.item_check.size_class, lengthCm: String(input.item_check.length_cm), widthCm: String(input.item_check.width_cm), heightCm: String(input.item_check.height_cm), weightKg: String(input.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: size.dimension_charge, weightCharge: size.weight_charge, chargeAmount: size.charge });
         }
         const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...purchases.map((row) => ({ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Pembelian: ' + row.name, amount: row.amount })), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
@@ -619,6 +630,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      * manually afterwards (see adminAssignDriver). Works for a Guest session exactly like a verified one. */
     async createMarketplaceOrder(principal: Principal, input: MarketplaceOrderRequest, requestId: string) {
       const customerId = requireCustomerIdentity(principal);
+      const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       return db.transaction(async (tx) => {
         const { branch, merchant } = await loadMarketplaceBranch(tx, input.merchant_branch_id);
         // The manual OPEN/CLOSED toggle (checked inside loadMarketplaceBranch) is for holidays/unplanned closures;
@@ -659,7 +671,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         // A Guest checkout session has no userId (only customerId) — uploadedBy is nullable on file_assets for
         // exactly this case, same as the anonymous audit actor below.
-        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, principal.userId) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, principal.userId) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
@@ -692,6 +704,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      * only (Owner decision, 28 Sep 2026) — no new status; Admin decides when to assign the driver. */
     async createServiceOrder(principal: Principal, input: ServiceOrderRequest, requestId: string) {
       const customerId = requireCustomerIdentity(principal);
+      const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       return db.transaction(async (tx) => {
         const area = await loadServiceArea(tx);
         const quote = await serviceComputeQuote(tx, area.id, input.service_code, input.destination.region_name);
@@ -720,7 +733,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           pricingSnapshot: quote.snapshot,
         }).returning();
 
-        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, principal.userId) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, principal.userId) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
@@ -764,6 +777,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     /** Same shape as a Customer-portal order: destination-region fare, WAITING_ADMIN, no driver yet. The admin who typed
      * it is the audited actor; the reply carries the invoice link so it can be sent to the customer right away. */
     async createAdminOrder(principal: Principal, input: AdminOrderRequest, requestId: string) {
+      const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
         const area = await loadServiceArea(tx);
@@ -797,7 +811,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot,
         }).returning();
 
-        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order!.id, actor.user.id) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: proof ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
@@ -888,7 +902,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     /** Driver switches the customer's payment between cash and transfer, attaching the transfer proof when needed. Finance still verifies transfers. */
     async changePayment(principal: Principal, orderId: string, input: { payment_method: 'CASH_COD' | 'BANK_TRANSFER'; payment_proof?: string | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
-      if (input.payment_proof) decodeImageDataUrl(input.payment_proof, 'payment_proof');
+      const uploaded = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pembayaran tidak dapat diubah setelah order selesai atau dibatalkan.', { current_status: order.status });
@@ -896,7 +910,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const now = new Date();
         const isTransfer = input.payment_method === 'BANK_TRANSFER';
         const [existing] = await tx.select({ id: payments.id, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id));
-        const proof = input.payment_proof ? await storeOrderImage(tx, input.payment_proof, 'payment_proof', order.id, actor.user.id) : null;
+        const proof = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id) : null;
         const paymentStatus = isTransfer ? 'SUBMITTED' : 'PENDING';
         const values = { method: input.payment_method, status: paymentStatus, proofAssetId: proof ?? existing?.proofAssetId ?? null, claimStatus: isTransfer ? 'NOT_CLAIMED' : 'NOT_APPLICABLE', updatedAt: now };
         if (existing) await tx.update(payments).set(values).where(eq(payments.id, existing.id));
@@ -926,7 +940,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const additional = [...(pickup.additional ?? []), { outlet_id: null, outlet_name: place.outlet_name ?? null, address: place.address, region_name: place.region_name ?? null, tariff_type: tariffType, stop_amount: stopAmount, purchase_amount: 0 }];
         const nextPickup = { ...pickup, additional };
         await tx.update(orders).set({ pickupSnapshot: nextPickup, updatedAt: now }).where(eq(orders.id, order.id));
-        await settleOrderCharges(tx, { ...order, pickupSnapshot: nextPickup }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length });
+        await settleOrderCharges(tx, { ...order, pickupSnapshot: nextPickup }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length }, null);
         return { order_id: order.id, extra_stops: additional.length };
       });
     },
@@ -934,6 +948,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     /** The driver edits the pickup charges after Pesanan Diambil: rain, PP, parking, jumlah, and the purchase per outlet. */
     async updatePickupDetails(principal: Principal, orderId: string, details: PickupDetails, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const uploadedItemCheck = details.item_check ? await uploadOrderImage(details.item_check.photo, 'item_check') : null;
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rincian charge hanya bisa diubah setelah pesanan diambil.', { current_status: order.status });
@@ -941,14 +956,15 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
         const now = new Date();
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases });
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
         return { order_id: order.id };
       });
     },
 
     async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
-      if (input.evidence_photo) decodeImageDataUrl(input.evidence_photo, 'evidence_photo');
+      const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
+      const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (input.expected_version !== undefined && input.expected_version !== order.stateVersion) throw new AppError(409, 'ORDER_VERSION_CONFLICT', 'Order sudah berubah. Muat ulang lalu coba lagi.', { current_version: order.stateVersion });
@@ -957,7 +973,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           throw new AppError(422, 'ORDER_INVALID_STATE', expected ? 'Tahap berikutnya harus ' + expected + '.' : 'Order sudah berada pada status akhir.', { current_status: order.status, allowed_actions: expected ? [expected] : [] });
         }
         const now = new Date();
-        const evidence = input.evidence_photo ? await storeOrderImage(tx, input.evidence_photo, 'evidence_photo', order.id, actor.user.id) : null;
+        const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id) : null;
         const completed = input.progress_type === 'COMPLETED';
         // Several outlets: the step names the outlet it is for; `doneBeforeStop` counts the outlets picked up before this step.
         const doneBeforeStop = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
@@ -972,7 +988,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (input.progress_type === 'PICKED_UP') {
           const details = input.pickup_details;
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, item_check: details?.item_check, purchases: details?.purchases });
+          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
         if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
         // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.

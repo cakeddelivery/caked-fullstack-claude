@@ -105,11 +105,11 @@ export function createVariantService(db: Database, storage: FileStorage) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       await ownProduct(db, merchant.id, productId);
       const decoded = decodeImageDataUrl(image, 'foto produk', 700_000);
+      const stored = await storage.put(decoded.bytes, decoded.extension, 'products'); // uploaded before the transaction opens (perf audit, 13 Okt 2026)
       return db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'merchant-photos:' + productId}))`);
         const existing = await tx.select({ id: merchantProductPhotos.id, sortOrder: merchantProductPhotos.sortOrder }).from(merchantProductPhotos).where(eq(merchantProductPhotos.merchantProductId, productId)).orderBy(asc(merchantProductPhotos.sortOrder));
         if (existing.length >= VARIANT_LIMITS.photos) throw new AppError(422, 'PHOTO_LIMIT', 'Satu produk maksimal ' + VARIANT_LIMITS.photos + ' foto.');
-        const stored = await storage.put(decoded.bytes, decoded.extension, 'products');
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'MERCHANT_PRODUCT', ownerId: productId, uploadedBy: actor.user.id, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
         const nextOrder = existing.length ? Math.max(...existing.map((row) => row.sortOrder)) + 1 : 0;
         const [photo] = await tx.insert(merchantProductPhotos).values({ merchantProductId: productId, photoAssetId: asset!.id, sortOrder: nextOrder }).returning({ id: merchantProductPhotos.id });

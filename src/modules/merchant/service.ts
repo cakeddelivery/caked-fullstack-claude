@@ -60,19 +60,21 @@ const shapeSubmission = (row: typeof merchantBannerSubmissions.$inferSelect, ext
 });
 
 export function createMerchantService(db: Database, storage: FileStorage) {
-  async function storeBannerImage(store: Database | Transaction, image: string, label: string, ownerType: string, ownerId: string | null, uploadedBy: string, visibility: 'PUBLIC' | 'PRIVATE'): Promise<string> {
+  // Split in two (perf audit, 13 Okt 2026): the R2 upload must run BEFORE the transaction opens, never inside it.
+  async function uploadBannerImage(image: string, label: string, folder: 'banners' | 'merchants') {
     const decoded = decodeImageDataUrl(image, label);
-    const stored = await storage.put(decoded.bytes, decoded.extension, 'banners');
-    const [asset] = await store.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType, ownerId, uploadedBy, visibility }).returning({ id: fileAssets.id });
+    const stored = await storage.put(decoded.bytes, decoded.extension, folder);
+    return { objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum };
+  }
+  async function insertBannerImage(store: Database | Transaction, uploaded: Awaited<ReturnType<typeof uploadBannerImage>>, ownerType: string, ownerId: string | null, uploadedBy: string, visibility: 'PUBLIC' | 'PRIVATE'): Promise<string> {
+    const [asset] = await store.insert(fileAssets).values({ ...uploaded, ownerType, ownerId, uploadedBy, visibility }).returning({ id: fileAssets.id });
     return asset!.id;
   }
 
-  // Same store-then-insert pipeline as storeBannerImage/storePublicPhoto: a Merchant's logo/front photo is
+  // Same store-then-insert pipeline as insertBannerImage/insertPublicPhoto: a Merchant's logo/front photo is
   // always PUBLIC so the Marketplace can render it without a session (see public photo endpoint in applications.ts).
-  async function storeMerchantPhoto(store: Database | Transaction, image: string, label: string, merchantId: string, uploadedBy: string): Promise<string> {
-    const decoded = decodeImageDataUrl(image, label);
-    const stored = await storage.put(decoded.bytes, decoded.extension, 'merchants');
-    const [asset] = await store.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'MERCHANT', ownerId: merchantId, uploadedBy, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
+  async function insertMerchantPhoto(store: Database | Transaction, uploaded: Awaited<ReturnType<typeof uploadBannerImage>>, merchantId: string, uploadedBy: string): Promise<string> {
+    const [asset] = await store.insert(fileAssets).values({ ...uploaded, ownerType: 'MERCHANT', ownerId: merchantId, uploadedBy, visibility: 'PUBLIC' }).returning({ id: fileAssets.id });
     return asset!.id;
   }
   return {
@@ -107,15 +109,19 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     async setPhotos(principal: Principal, input: { logo?: string | undefined; front_photo?: string | undefined }, requestId: string) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const before = shapeMerchant(merchant);
+      const [uploadedLogo, uploadedFront] = await Promise.all([
+        input.logo !== undefined ? uploadBannerImage(input.logo, 'logo', 'merchants') : Promise.resolve(null),
+        input.front_photo !== undefined ? uploadBannerImage(input.front_photo, 'front_photo', 'merchants') : Promise.resolve(null),
+      ]);
       return db.transaction(async (tx) => {
         const set: { logoAssetId?: string | null; frontPhotoAssetId?: string | null } = {};
-        if (input.logo !== undefined) {
-          const assetId = await storeMerchantPhoto(tx, input.logo, 'logo', merchant.id, actor.user.id);
+        if (uploadedLogo) {
+          const assetId = await insertMerchantPhoto(tx, uploadedLogo, merchant.id, actor.user.id);
           set.logoAssetId = assetId;
           if (merchant.logoAssetId) await tx.update(fileAssets).set({ deletedAt: new Date() }).where(eq(fileAssets.id, merchant.logoAssetId));
         }
-        if (input.front_photo !== undefined) {
-          const assetId = await storeMerchantPhoto(tx, input.front_photo, 'front_photo', merchant.id, actor.user.id);
+        if (uploadedFront) {
+          const assetId = await insertMerchantPhoto(tx, uploadedFront, merchant.id, actor.user.id);
           set.frontPhotoAssetId = assetId;
           if (merchant.frontPhotoAssetId) await tx.update(fileAssets).set({ deletedAt: new Date() }).where(eq(fileAssets.id, merchant.frontPhotoAssetId));
         }
@@ -508,9 +514,10 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [placement] = await db.select().from(merchantBannerPlacements).where(and(eq(merchantBannerPlacements.id, input.placement_id), eq(merchantBannerPlacements.status, 'ACTIVE')));
       if (!placement) throw new AppError(404, 'NOT_FOUND', 'Opsi penempatan tidak ditemukan atau sudah tidak aktif.');
+      const [uploadedBanner, uploadedProof] = await Promise.all([uploadBannerImage(input.banner_image, 'banner_image', 'banners'), uploadBannerImage(input.payment_proof, 'payment_proof', 'banners')]);
       return db.transaction(async (tx) => {
-        const bannerImageId = await storeBannerImage(tx, input.banner_image, 'banner_image', 'MERCHANT_BANNER', merchant.id, actor.user.id, 'PUBLIC');
-        const proofId = await storeBannerImage(tx, input.payment_proof, 'payment_proof', 'MERCHANT_BANNER_PROOF', merchant.id, actor.user.id, 'PRIVATE');
+        const bannerImageId = await insertBannerImage(tx, uploadedBanner, 'MERCHANT_BANNER', merchant.id, actor.user.id, 'PUBLIC');
+        const proofId = await insertBannerImage(tx, uploadedProof, 'MERCHANT_BANNER_PROOF', merchant.id, actor.user.id, 'PRIVATE');
         const [row] = await tx.insert(merchantBannerSubmissions).values({
           merchantId: merchant.id, placementId: placement.id, bannerImageAssetId: bannerImageId, paymentProofAssetId: proofId,
           priceAmount: placement.price, durationDays: placement.durationDays,
@@ -534,8 +541,9 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const [existing] = await db.select().from(merchantBannerSubmissions).where(and(eq(merchantBannerSubmissions.id, submissionId), eq(merchantBannerSubmissions.merchantId, merchant.id), isNull(merchantBannerSubmissions.deletedAt)));
       if (!existing) throw new AppError(404, 'NOT_FOUND', 'Pengajuan banner tidak ditemukan.');
       if (existing.status !== 'REJECTED') throw new AppError(422, 'SUBMISSION_INVALID_STATE', 'Hanya pengajuan yang ditolak yang bisa diunggah ulang.', { current_status: existing.status });
+      const uploadedProof = await uploadBannerImage(input.payment_proof, 'payment_proof', 'banners');
       return db.transaction(async (tx) => {
-        const proofId = await storeBannerImage(tx, input.payment_proof, 'payment_proof', 'MERCHANT_BANNER_PROOF', merchant.id, actor.user.id, 'PRIVATE');
+        const proofId = await insertBannerImage(tx, uploadedProof, 'MERCHANT_BANNER_PROOF', merchant.id, actor.user.id, 'PRIVATE');
         const [updated] = await tx.update(merchantBannerSubmissions).set({ paymentProofAssetId: proofId, status: 'SUBMITTED', rejectionReason: null, reviewedBy: null, reviewedAt: null, updatedAt: new Date() }).where(eq(merchantBannerSubmissions.id, submissionId)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_submission.proof_resubmitted', entityType: 'merchant_banner_submission', entityId: submissionId, before: { status: existing.status }, after: { status: 'SUBMITTED' } });
         return shapeSubmission(updated!);

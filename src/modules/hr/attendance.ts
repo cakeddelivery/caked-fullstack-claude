@@ -73,6 +73,9 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
      * "submit report later" path, so an Admin Ops can never clock out without it. */
     async checkOut(principal: Principal, input: z.infer<typeof checkOutSchema>, requestId: string) {
       const decoded = input.complaints.map((item) => ({ item, image: decodeImageDataUrl(item.evidence, 'bukti komplain') }));
+      // Uploaded concurrently before the transaction opens (perf audit, 13 Okt 2026) — previously ran serially
+      // inside the transaction, one R2 PUT per complaint.
+      const uploaded = await Promise.all(decoded.map(async ({ item, image }) => ({ item, image, stored: await storage.put(image.bytes, image.extension, 'shift-complaints') })));
       return db.transaction(async (tx) => {
         const actor = await requireSelf(tx, principal);
         const today = businessDate();
@@ -84,8 +87,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
         const [report] = await tx.insert(staffShiftReports).values({ userId: actor.user.id, businessDate: today, rejectedOrderCount: input.rejected_order_count, pendingOrderCount: input.pending_order_count }).returning();
 
         const complaints = [];
-        for (const { item, image } of decoded) {
-          const stored = await storage.put(image.bytes, image.extension, 'shift-complaints');
+        for (const { item, image, stored } of uploaded) {
           const [evidenceAsset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'STAFF_SHIFT_COMPLAINT', ownerId: report!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
           const [complaint] = await tx.insert(staffShiftComplaints).values({ shiftReportId: report!.id, reason: item.reason, customerId: item.customer_id ?? null, driverId: item.driver_id ?? null, evidenceAssetId: evidenceAsset!.id }).returning();
           complaints.push(complaint!);
@@ -133,6 +135,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
      * only resolved after the shift ends, once the Admin follows up with the customer/driver directly. */
     async resolveComplaint(principal: Principal, complaintId: string, input: z.infer<typeof resolveSchema>, requestId: string) {
       const image = decodeImageDataUrl(input.resolution, 'bukti penyelesaian');
+      const stored = await storage.put(image.bytes, image.extension, 'shift-complaints'); // uploaded before the transaction opens (perf audit, 13 Okt 2026)
       return db.transaction(async (tx) => {
         const [row] = await tx.select({ complaint: staffShiftComplaints, reportUserId: staffShiftReports.userId }).from(staffShiftComplaints)
           .innerJoin(staffShiftReports, eq(staffShiftReports.id, staffShiftComplaints.shiftReportId)).where(eq(staffShiftComplaints.id, complaintId)).for('update');
@@ -140,7 +143,6 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
         const isOwn = principal.userId === row.reportUserId;
         const actor = isOwn ? await requireSelf(tx, principal) : await authorize(tx, principal.userId, principal.sessionId, 'staff.attendance.read.all');
         if (row.complaint.status === 'CLEAR') throw new AppError(409, 'ALREADY_CLEAR', 'Komplain ini sudah ditandai selesai.');
-        const stored = await storage.put(image.bytes, image.extension, 'shift-complaints');
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'STAFF_SHIFT_COMPLAINT', ownerId: complaintId, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
         const [updated] = await tx.update(staffShiftComplaints).set({ status: 'CLEAR', resolutionAssetId: asset!.id, resolvedBy: actor.user.id, resolvedAt: new Date(), updatedAt: new Date() }).where(eq(staffShiftComplaints.id, complaintId)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'staff.shift_complaint.resolved', entityType: 'staff_shift_complaint', entityId: complaintId, before: { status: row.complaint.status }, after: { status: 'CLEAR' } });
