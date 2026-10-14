@@ -13,6 +13,7 @@ type Area = { id: string; code: string; name: string; status: string };
 type Doc = { type: string; file_id: string; expires_on?: string | null };
 type ApplicationDetail = ApplicationRow & {
   email: string | null; nik: string; gender: string; birth_date: string; education: string | null; address_text: string; vehicle_year: number | null; sim_expires_on: string; stnk_expires_on: string;
+  previous_delivery_experience: 'YES' | 'NO'; previous_delivery_name: string | null;
   bank_name: string | null; bank_account_number: string | null; review_note: string | null; reviewed_at: string | null; driver_id: string | null; documents: Doc[];
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
@@ -48,6 +49,8 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
         card('Kendaraan dan rekening', keyValues([
           ['Motor', detail.vehicle_brand_model + (detail.vehicle_year ? ' (' + detail.vehicle_year + ')' : '')], ['Plat', detail.plate_number],
           ['SIM berlaku sampai', dateOnly(detail.sim_expires_on)], ['STNK berlaku sampai', dateOnly(detail.stnk_expires_on)],
+          ['Pernah gabung delivery lokal / ojek online?', detail.previous_delivery_experience === 'YES' ? 'Pernah' : 'Tidak'],
+          ...(detail.previous_delivery_experience === 'YES' ? [['Nama delivery lokal / ojek online', detail.previous_delivery_name ?? '—'] as const] : []),
           ['Bank', detail.bank_name ?? '—'], ['Rekening', detail.bank_account_number ?? '—'],
         ])),
         card('Dokumen', docGrid(detail.documents)),

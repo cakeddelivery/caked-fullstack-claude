@@ -32,6 +32,8 @@ export const applicationSchema = z
     stnk_photo: photo,
     vehicle_photo: photo,
     ktp_photo: photo,
+    previous_delivery_experience: z.enum(['YES', 'NO']),
+    previous_delivery_name: text(200).optional(),
     consent: z.literal(true, { errorMap: () => ({ message: 'Anda harus menyetujui persetujuan data dan lokasi sebelum mendaftar.' }) }),
   })
   .strict()
@@ -39,6 +41,7 @@ export const applicationSchema = z
     const today = todayKey();
     const age = (Date.parse(today + 'T00:00:00Z') - Date.parse(value.birth_date + 'T00:00:00Z')) / 31_557_600_000;
     if (age < 17 || age > 80) context.addIssue({ code: 'custom', path: ['birth_date'], message: 'Usia tidak memenuhi syarat.' });
+    if (value.previous_delivery_experience === 'YES' && !value.previous_delivery_name?.trim()) context.addIssue({ code: 'custom', path: ['previous_delivery_name'], message: 'Nama delivery lokal / ojek online wajib diisi jika memilih Pernah.' });
     if (value.sim_expires_on <= today) context.addIssue({ code: 'custom', path: ['sim_expires_on'], message: 'SIM sudah kedaluwarsa.' });
     if (value.stnk_expires_on <= today) context.addIssue({ code: 'custom', path: ['stnk_expires_on'], message: 'STNK sudah kedaluwarsa.' });
     if (Boolean(value.bank_name) !== Boolean(value.bank_account_number)) context.addIssue({ code: 'custom', path: ['bank_account_number'], message: 'Nama bank dan nomor rekening diisi bersamaan.' });

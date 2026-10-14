@@ -71,11 +71,24 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     vehicle_photo: photoField('vehicle_photo', 'Foto Motor', { required: true, hint: 'Tampak samping, plat nomor terlihat.' }),
     ktp_photo: photoField('ktp_photo', 'Foto KTP', { required: true, hint: 'Seluruh kartu terlihat dan terbaca.' }),
   };
+  const previousDeliveryExperience = field({ name: 'previous_delivery_experience', label: 'Apakah Pernah Gabung Delivery Lokal / Ojek Online?', required: true, buttons: true, options: [{ value: 'YES', label: 'Pernah' }, { value: 'NO', label: 'Tidak' }] });
+  const previousDeliveryName = field({ name: 'previous_delivery_name', label: 'Sebutkan Nama Delivery Lokal / Ojek Online-nya', required: true, maxlength: 200, capitalize: true });
+  previousDeliveryName.root.hidden = true;
+  previousDeliveryName.input.required = false;
+  previousDeliveryExperience.input.addEventListener('change', () => {
+    const isPreviousDelivery = previousDeliveryExperience.value() === 'YES';
+    previousDeliveryName.root.hidden = !isPreviousDelivery;
+    previousDeliveryName.input.required = isPreviousDelivery;
+    if (!isPreviousDelivery) {
+      previousDeliveryName.input.value = '';
+      previousDeliveryName.setError(null);
+    }
+  });
   const consent = consentField();
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(text.region_name, () => regionOptions);
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
-  const all: Field[] = [...Object.values(text), ...Object.values(photos), consent];
+  const all: Field[] = [...Object.values(text), ...Object.values(photos), previousDeliveryExperience, previousDeliveryName, consent];
 
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Kirim Pendaftaran', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'check' });
@@ -84,7 +97,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     card('Data Diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]),
     card('Alamat', [text.address_text.root, text.region_name.root]),
     card('Kendaraan Dan Dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
-    card('Foto Dokumen', Object.values(photos).map((item) => item.root)),
+    card('Foto Dokumen', [...Object.values(photos).map((item) => item.root), previousDeliveryExperience.root, previousDeliveryName.root]),
     card('Persetujuan', [
       h('p', { class: 'ce-muted' },
         'Data pribadi dan dokumen yang Anda kirim hanya dipakai untuk verifikasi mitra driver. Setelah disetujui dan Anda mulai bertugas, lokasi GPS dibagikan ke admin operasional selama status ON BID atau BREAK, dan berhenti dibagikan begitu Anda OFF BID.'),
@@ -99,6 +112,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
       const value = item.value();
       if (value !== '') body[key] = key === 'vehicle_year' ? Number(value) : value;
     }
+    body.previous_delivery_experience = previousDeliveryExperience.value();
+    if (previousDeliveryExperience.value() === 'YES') body.previous_delivery_name = previousDeliveryName.value();
     body.consent = consent.input.checked;
     return body;
   }

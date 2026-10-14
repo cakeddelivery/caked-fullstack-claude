@@ -229,6 +229,8 @@ export const driverApplications = pgTable('driver_applications', {
   stnkExpiresOn: text('stnk_expires_on').notNull(),
   bankName: text('bank_name'),
   bankAccountNumber: text('bank_account_number'),
+  previousDeliveryExperience: text('previous_delivery_experience'),
+  previousDeliveryName: text('previous_delivery_name'),
   selfieAssetId: uuid('selfie_asset_id').notNull().references(() => fileAssets.id),
   simAssetId: uuid('sim_asset_id').notNull().references(() => fileAssets.id),
   stnkAssetId: uuid('stnk_asset_id').notNull().references(() => fileAssets.id),

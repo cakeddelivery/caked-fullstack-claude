@@ -73,6 +73,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
           birthDate: input.birth_date, education: input.education ?? null, addressText: input.address_text, regionName: input.region_name,
           vehicleBrandModel: input.vehicle_brand_model, plateNumber: input.plate_number, vehicleYear: input.vehicle_year ?? null,
           simExpiresOn: input.sim_expires_on, stnkExpiresOn: input.stnk_expires_on, bankName: input.bank_name ?? null, bankAccountNumber: input.bank_account_number ?? null,
+          previousDeliveryExperience: input.previous_delivery_experience, previousDeliveryName: input.previous_delivery_experience === 'YES' ? input.previous_delivery_name!.trim() : null,
           selfieAssetId: selfie, simAssetId: sim, stnkAssetId: stnk, vehiclePhotoAssetId: vehicle, ktpAssetId: ktp,
           consentAcceptedAt: new Date(),
         }).returning({ id: driverApplications.id, status: driverApplications.status, submittedAt: driverApplications.submittedAt });
@@ -103,6 +104,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         full_name: row.fullName, whatsapp_number: row.whatsappNumber, email: row.email, nik: row.nik, gender: row.gender, birth_date: row.birthDate, education: row.education,
         address_text: row.addressText, region_name: row.regionName, vehicle_brand_model: row.vehicleBrandModel, plate_number: row.plateNumber, vehicle_year: row.vehicleYear,
         sim_expires_on: row.simExpiresOn, stnk_expires_on: row.stnkExpiresOn, bank_name: row.bankName, bank_account_number: maskAccount(row.bankAccountNumber),
+        previous_delivery_experience: row.previousDeliveryExperience ?? 'NO', previous_delivery_name: row.previousDeliveryName,
         documents: [
           { type: 'SELFIE', file_id: row.selfieAssetId }, { type: 'SIM', file_id: row.simAssetId }, { type: 'STNK', file_id: row.stnkAssetId },
           { type: 'VEHICLE_PHOTO', file_id: row.vehiclePhotoAssetId }, ...(row.ktpAssetId ? [{ type: 'KTP', file_id: row.ktpAssetId }] : []),

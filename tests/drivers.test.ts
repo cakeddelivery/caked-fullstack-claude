@@ -24,6 +24,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     whatsapp_number: uniquePhone(), full_name: 'Budi Santoso', email: 'budi@example.com', nik: uniqueNik(), gender: 'L', birth_date: '1995-04-12', education: 'SMA',
     address_text: 'Jl. Merdeka No. 10, Lamongan', region_name: 'Lamongan Kota', vehicle_brand_model: 'Honda Vario 125', plate_number: 'S 1234 AB', vehicle_year: 2021,
     sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', bank_name: 'BCA', bank_account_number: '1234567890',
+    previous_delivery_experience: 'NO',
     selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ktp_photo: tinyJpeg(4), consent: true, ...overrides,
   });
   const submit = (body: unknown, headers: Record<string, string> = idem()) =>
@@ -52,6 +53,27 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(assets).toHaveLength(5);
     expect(assets.every((asset) => asset.visibility === 'PRIVATE' && existsSync(join(storageDir, asset.objectKey)))).toBe(true);
     expect(assets.map((asset) => asset.mimeType).sort()).toEqual(['image/jpeg', 'image/jpeg', 'image/jpeg', 'image/jpeg', 'image/png']);
+  });
+
+  it('requires a previous delivery name only when the applicant selects Pernah', async () => {
+    const missingExperience = await submit(application({ previous_delivery_experience: undefined }));
+    expect(missingExperience.statusCode).toBe(400);
+
+    const missingName = await submit(application({ previous_delivery_experience: 'YES', previous_delivery_name: '   ' }));
+    expect(missingName.statusCode).toBe(400);
+
+    const withName = await submit(application({ previous_delivery_experience: 'YES', previous_delivery_name: 'Kurir Lokal' }));
+    expect(withName.statusCode).toBe(201);
+    const detail = await app.inject({ url: '/api/v1/admin/driver-applications/' + withName.json().data.id, headers: authHeader(ops.token) });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().data.previous_delivery_experience).toBe('YES');
+    expect(detail.json().data.previous_delivery_name).toBe('Kurir Lokal');
+
+    const withoutName = await submit(application({ previous_delivery_experience: 'NO', previous_delivery_name: undefined }));
+    expect(withoutName.statusCode).toBe(201);
+    const noNameDetail = await app.inject({ url: '/api/v1/admin/driver-applications/' + withoutName.json().data.id, headers: authHeader(ops.token) });
+    expect(noNameDetail.json().data.previous_delivery_experience).toBe('NO');
+    expect(noNameDetail.json().data.previous_delivery_name).toBeNull();
   });
 
   it('replays the same idempotency key without creating a second application', async () => {
