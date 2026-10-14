@@ -1,3 +1,4 @@
+import { draftWhatsapp, findDraftWhatsapp } from './whatsapp.js';
 /** Conservative synchronous draft: explicit template labels, never guessed places or amounts. */
 export function localOrderDraft(text: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -12,7 +13,7 @@ export function localOrderDraft(text: string): Record<string, string> {
   const ambiguous = new Set<string>();
   const put = (key: string, value: string): void => {
     if (!value) return;
-    if (key === 'customer_whatsapp' && !/^(?:\+?62|0)8\d{7,12}$/.test(value)) return;
+    if (key === 'customer_whatsapp') { const phone = draftWhatsapp(value); if (!phone) return; value = phone; }
     if (key === 'service_code') {
       value = value.toUpperCase().replace(/[ -]/g, '_');
       if (!['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'].includes(value)) return;
@@ -86,11 +87,12 @@ export function localOrderDraft(text: string): Record<string, string> {
     const customer = clause.match(/^atas\s+nama\s+(.+)$/i);
     if (customer && !uncertain(customer[1]!)) {
       const named = clean(customer[1]!);
-      const phone = named.match(/\s+((?:\+62|0)\d{8,13})$/);
+      const match = findDraftWhatsapp(named);
+      const phone = match && match.end === named.length ? match : null;
       const name = phone ? named.slice(0, phone.index).trim() : named;
       if (name && !/\d/.test(name)) {
         put('customer_name', name);
-        if (phone) put('customer_whatsapp', phone[1]!);
+        if (phone) put('customer_whatsapp', phone.phone);
       }
     }
   }

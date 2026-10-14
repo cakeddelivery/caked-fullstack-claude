@@ -1,9 +1,8 @@
 import { normalizeWhatsapp } from '../shared/security.js';
 import { rawParseSchema, type OrderParser, type ParserContext, type RawParse } from './order-parser.js';
 import { localOrderDraft } from '../web/ui/order-draft-parser.js';
+import { findDraftWhatsapp } from '../web/ui/whatsapp.js';
 
-/** Indonesian mobile numbers written as 08xx..., +628xx... or 628xx... (8-13 digits after the leading 8). */
-const PHONE_RE = /(?:\+?62|0)8\d{7,12}/;
 /** "ke <tempat>" / "menuju <tempat>" / "antar ke <tempat>", stopping at common sentence breaks. */
 const DESTINATION_RE = /\b(?:ke|menuju|antar\s+ke)\s+([^.,!?\n]{2,80})/i;
 /** "dari <tempat>" / "ambil di <tempat>" / "jemput di <tempat>" for the pickup side. */
@@ -90,10 +89,10 @@ export function createRuleParser(): OrderParser {
       const region = findRegion(text, context.regions);
       const destinationMatch = DESTINATION_RE.exec(text);
       const pickupMatch = PICKUP_RE.exec(text);
-      const phoneMatch = PHONE_RE.exec(text);
+      const phoneMatch = findDraftWhatsapp(text);
       const items = findItems(text, context.products);
       const payment_method = COD_WORDS.test(text) ? 'CASH_COD' as const : TRANSFER_WORDS.test(text) ? 'BANK_TRANSFER' as const : null;
-      const customer_whatsapp = phoneMatch ? normalizeWhatsapp(phoneMatch[0]) : null;
+      const customer_whatsapp = phoneMatch ? normalizeWhatsapp(phoneMatch.phone) : null;
       const customer_name = labeledValue(text, LABELS.customerName);
       const labeledDestination = labeledValue(text, LABELS.destinationAddress);
       const labeledPickup = labeledValue(text, LABELS.pickupAddress);

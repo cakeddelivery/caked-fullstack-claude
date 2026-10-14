@@ -13,6 +13,7 @@ import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { regionKey } from '../master/region.js';
 import { localOrderDraft } from '../../web/ui/order-draft-parser.js';
+import { draftWhatsapp } from '../../web/ui/whatsapp.js';
 
 /** Words of the chat (3+ letters) that catalogue names are matched against, so a big catalogue is trimmed to what the chat mentions instead of an arbitrary first slice. */
 function chatWords(text: string): string[] {
@@ -102,8 +103,8 @@ export function createParserService(db: Database, parser: OrderParser) {
       if ((raw.items ?? []).length !== items.length) warnings.push('Sebagian produk tidak ada di katalog dan diabaikan.');
       let whatsapp: string | null = null;
       if (raw.customer_whatsapp) {
-        const normalized = normalizeWhatsapp(raw.customer_whatsapp);
-        if (/^\+[1-9]\d{7,14}$/.test(normalized)) whatsapp = normalized; else warnings.push('Nomor WhatsApp pelanggan tidak valid.');
+        const normalized = draftWhatsapp(raw.customer_whatsapp);
+        if (normalized) whatsapp = normalizeWhatsapp(normalized); else warnings.push('Nomor WhatsApp pelanggan tidak valid.');
       }
       const [known] = whatsapp ? await db.select({ name: customers.name }).from(customers).where(and(eq(customers.whatsappNumber, whatsapp), isNull(customers.deletedAt))) : [];
       const confidence = raw.confidence === undefined ? null : Math.round(raw.confidence * 100) / 100;
@@ -143,7 +144,7 @@ export function registerParserRoutes(app: FastifyInstance, db: Database, parser:
       try { await createParserService(db, disabledParser).parse(principal, input, request.id); }
       catch (error) {
         if (!(error instanceof AppError) || error.code !== 'AI_PARSER_DISABLED') throw error;
-        throw new AppError(503, 'AI_SETUP_PENDING', (await settings?.status())?.setup_reason ?? 'AI belum dikonfigurasi. Isi manual.');
+        throw new AppError(503, 'AI_SETUP_PENDING', 'Agent Cak Ed belum siap. Isi form secara manual.');
       }
     }
     const result = await createParserService(db, provider!).parse(principal, input, request.id);

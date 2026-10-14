@@ -6,7 +6,7 @@ describe('explicit unlabeled Indonesian order clauses', () => {
     expect(localOrderDraft(example)).toEqual({ pickup_outlet_name: 'Ronder Uji 234', item_description: 'wedang ronde', order_count: '2', order_unit: 'Porsi', destination_address: 'jalan uji no 23', notes: 'rumah warna biru', customer_name: 'pelanggan uji', customer_whatsapp: '0800000000' });
   });
   it('handles case, whitespace, line breaks, polite prefix and punctuation variations', () => {
-    expect(localOrderDraft('Tolong BELIKAN nasi goreng 3 PORSI di Warung Uji.\nAntarkan ke alamat Jalan Uji no. 15, pagar hijau.\nAtas nama Pemesan Uji +628000000000')).toEqual({ pickup_outlet_name: 'Warung Uji', item_description: 'nasi goreng', order_count: '3', order_unit: 'Porsi', destination_address: 'Jalan Uji no. 15', notes: 'pagar hijau', customer_name: 'Pemesan Uji', customer_whatsapp: '+628000000000' });
+    expect(localOrderDraft('Tolong BELIKAN nasi goreng 3 PORSI di Warung Uji.\nAntarkan ke alamat Jalan Uji no. 15, pagar hijau.\nAtas nama Pemesan Uji +628000000000')).toEqual({ pickup_outlet_name: 'Warung Uji', item_description: 'nasi goreng', order_count: '3', order_unit: 'Porsi', destination_address: 'Jalan Uji no. 15', notes: 'pagar hijau', customer_name: 'Pemesan Uji', customer_whatsapp: '08000000000' });
   });
   it('recognizes another explicit item/unit and keeps address comma segments', () => {
     expect(localOrderDraft('Beli kue 4 box di Toko Uji; antar ke Jalan Uji 8, RT 02, rumah biru; atas nama Pemesan Uji')).toEqual({ pickup_outlet_name: 'Toko Uji', item_description: 'kue', order_count: '4', order_unit: 'Box', destination_address: 'Jalan Uji 8, RT 02', notes: 'rumah biru', customer_name: 'Pemesan Uji' });

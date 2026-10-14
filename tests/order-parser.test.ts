@@ -221,6 +221,25 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     expect(bad.warnings).toHaveLength(3);
   });
 
+  it('normalizes formatted AI phones and rejects malformed model numbers', async () => {
+    const phoneApp = await buildApp(testConfig(databaseUrl!, storageDir, 3020), { orderParser: fake });
+    try {
+    for (const phone of ['+6289-000-000-07', '6289 000 000 07', '(089) 000-000-07']) {
+      next = async () => ({ customer_whatsapp: phone });
+      const response = await call(phoneApp, 'POST', '/driver/orders/parse', driver.token, { text: 'synthetic formatted phone' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data.customer_whatsapp).toBe('+628900000007');
+    }
+    for (const phone of ['+6289abc00000007', '+628900000000000000', '(08900000007', '62 porsi 89 000 000 07']) {
+      next = async () => ({ customer_whatsapp: phone });
+      const response = await call(phoneApp, 'POST', '/driver/orders/parse', driver.token, { text: 'synthetic malformed phone' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data.customer_whatsapp).toBeNull();
+      expect(response.json().data.warnings).toContain('Nomor WhatsApp pelanggan tidak valid.');
+    }
+    } finally { await phoneApp.close(); }
+  });
+
   it('keeps explicit purchase-place names out of addresses even when AI misclassifies them', async () => {
     next = async () => ({ pickup_outlet_name: null, pickup_address: 'Warung Bu Siti', items: [], confidence: 0.9 });
     const response = await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'Nama tempat pembelian: Warung Bu Siti' });

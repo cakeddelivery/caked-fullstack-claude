@@ -1,5 +1,6 @@
 import type { AppContext } from '../session.js';
 import { localOrderDraft, missingDraftFields, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
+import { draftWhatsapp } from '../ui/whatsapp.js';
 import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
@@ -41,7 +42,7 @@ const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP
 const CHARGE_SWITCHES = [{ code: 'RAIN', flag: 'rain', label: 'Charge hujan' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
 const MAX_STOPS = 10;
-const PHONE_RE = /^(\+62|62|0)8\d{7,12}$/;
+
 
 /** Compares WhatsApp numbers regardless of how they are typed: 0812…, 62812…, +62812…. */
 const phoneDigits = (value: string): string => { const digits = value.replace(/\D/g, ''); return digits.startsWith('0') ? '62' + digits.slice(1) : digits; };
@@ -291,7 +292,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         },
         isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
         foundText: 'Toko ditemukan.', newText: 'Outlet baru — belum ada di master data.',
-        onMatch: (item, picked) => {
+        onMatch: (item) => {
           const stop = stopRef.current;
           if (!stop || !host.isConnected) return;
           if (item.data.address) fillFromOutlet(stop, item.data); else stop.resolvedOutletId = item.data.id;
@@ -399,7 +400,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const origin = stops[0]?.region.value();
         void post<Quote>('driver/orders/quote', {
           ...pricing(), order_unit: f.order_unit.value() || 'Pcs', destination_region: destination, items: [],...(purchaseTotal() > 0 ? { purchase_amount: purchaseTotal() } : {}), ...(numbers ? { item_check: numbers } : {}),
-          ...(PHONE_RE.test(customerPhone.value().replace(/[ ()-]/g, '')) ? { customer_whatsapp: customerPhone.value() } : {}), ...(origin ? { origin_region: origin } : {}),
+          ...(Boolean(draftWhatsapp(customerPhone.value())) ? { customer_whatsapp: customerPhone.value() } : {}), ...(origin ? { origin_region: origin } : {}),
         }).then(
           ({ data }) => { if (token === quoteToken) drawQuote(data); },
           (error: ApiError) => { if (token === quoteToken) drawQuote(error); },
@@ -459,7 +460,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
               if (node instanceof HTMLSelectElement && !Array.from(node.options).some(option => option.value === value)) continue;
               if ((key === 'destination_region' || key === 'origin_region') && !regionNames.has(value.toLowerCase())) continue;
               const capitalize = ['customer_name', 'pickup_outlet_name', 'pickup_address', 'destination_address', 'item_description', 'notes'].includes(key);
-              node.value = capitalize ? capitalizeWords(value) : value;
+              if (key === 'customer_whatsapp' && !draftWhatsapp(value)) continue;
+              node.value = key === 'customer_whatsapp' ? draftWhatsapp(value)! : capitalize ? capitalizeWords(value) : value;
               // Avoid customer lookup callbacks overwriting protected fields.
               if (node instanceof HTMLSelectElement) node.dispatchEvent(new Event('change', { bubbles: true }));
               if (key === 'pickup_outlet_name') {
@@ -477,14 +479,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const explicitDraft = localOrderDraft(text);
         applyDraft(explicitDraft);
         parseNote.hidden = false;
-        mount(parseNote, h('span', {}, extras.parser.ai_ready ? 'Saran lokal siap. KelontongAI sedang membaca; periksa semua saran. Hanya Driver yang mengeksekusi order.' : 'Saran lokal siap. AI belum siap; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));
+        mount(parseNote, h('span', {}, extras.parser.ai_ready ? 'Saran lokal siap. Agent Cak Ed sedang membaca; periksa semua saran. Hanya Driver yang mengeksekusi order.' : 'Saran lokal siap. AI belum siap; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));
         if (extras.parser.ai_ready) {
           parseAbort = new AbortController();
           void post<Parsed>('driver/orders/refine', { text }, { signal: parseAbort.signal, timeoutMs: 15_000 }).then(({ data }) => {
             applyDraft(missingDraftFields(explicitDraft, { service_code: data.service_code ?? '', customer_name: data.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? '', pickup_address: data.pickup.address ?? '', pickup_outlet_name: data.pickup.outlet_name ?? '', destination_address: data.destination.address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? '', notes: data.notes ?? '', payment_method: data.payment_method ?? '' }));
-            if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, 'Saran KelontongAI diterima. Periksa isian sebelum membuat order.'));
+            if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, 'Saran Agent Cak Ed diterima. Periksa isian sebelum membuat order.'));
           }, (error: unknown) => {
-            if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, error instanceof Error ? error.message : 'KelontongAI gagal. Saran lokal tetap tersedia; isi manual.'));
+            if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, error instanceof Error ? error.message : 'Agent Cak Ed gagal. Saran lokal tetap tersedia; isi manual.'));
           });
         }
         return;
@@ -492,7 +494,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       void withBusy(target, async () => {
         const { data } = await post<Parsed>('driver/orders/parse', { text }, { timeoutMs: 40_000 });
         const explicit = localOrderDraft(text);
-        applyDraft({ ...explicit, service_code: data.service_code ?? explicit.service_code ?? '', customer_name: data.customer_name ? capitalizeWords(data.customer_name) : explicit.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ? localPhone(data.customer_whatsapp) : explicit.customer_whatsapp ?? '', pickup_outlet_name: data.pickup.outlet_name ?? explicit.pickup_outlet_name ?? '', pickup_address: data.pickup.address ?? explicit.pickup_address ?? '', destination_address: data.destination.address ?? explicit.destination_address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? explicit.item_description ?? '', notes: data.notes ?? explicit.notes ?? '', payment_method: data.payment_method ?? '' });
+        applyDraft({ ...explicit, service_code: data.service_code ?? explicit.service_code ?? '', customer_name: data.customer_name ? capitalizeWords(data.customer_name) : explicit.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? explicit.customer_whatsapp ?? '', pickup_outlet_name: data.pickup.outlet_name ?? explicit.pickup_outlet_name ?? '', pickup_address: data.pickup.address ?? explicit.pickup_address ?? '', destination_address: data.destination.address ?? explicit.destination_address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? explicit.item_description ?? '', notes: data.notes ?? explicit.notes ?? '', payment_method: data.payment_method ?? '' });
         if (!draftGuard.accept(generation, '__status')) return;
         parseNote.hidden = false;
         parseNote.textContent = 'Form terisi dari chat' + (data.confidence === null ? '' : ' (keyakinan ' + Math.round(data.confidence * 100) + '%)') + '. Periksa semua isian sebelum membuat order.' + (data.warnings.length ? ' ' + data.warnings.join(' ') : '');
@@ -502,7 +504,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     };
     // Tempel sits to the right of the chat box: it pastes the clipboard into the box (Owner, 5 Okt 2026).
     const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel chat dari papan klip', onClick: () => {
-      navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = (area.value + text).slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); runParse(pasteChat); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom chat lalu pilih Tempel.', 'info'));
+      if (!navigator.clipboard?.readText) { toast('Tidak dapat membaca papan klip. Tekan lama pada kotak chat lalu pilih Tempel.', 'info'); return; }
+      void navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = text.slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); runParse(null); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom chat lalu pilih Tempel.', 'info'));
     } });
     // A paste into the box (long-press Tempel) parses straight away too.
     parseText.input.addEventListener('input', (event) => { if ((event as InputEvent).inputType === 'insertFromPaste') setTimeout(() => runParse(null), 0); });
