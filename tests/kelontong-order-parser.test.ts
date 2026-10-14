@@ -10,6 +10,14 @@ describe('Kelontong owner transport', () => {
     expect(url).toBe('https://api.kelontongai.id/v1/chat/completions');
     expect(options.redirect).toBe('error');
     expect(JSON.parse(options.body).model).toBe('combo:ai-parser-form');
+    expect(JSON.parse(options.body).response_format).toEqual({ type: 'json_object' });
+    const instruction = JSON.parse(options.body).messages[0].content;
+    expect(instruction).toContain('items must be [] for products without a supplied product_id');
+    expect(instruction).toContain('confidence must be a number, never null');
+    expect(instruction).toContain('physical destination landmarks in notes');
+    expect(instruction).toContain('Missing catalogue matches are NOT a reason to refuse');
+    expect(JSON.parse(options.body).messages[1].content).toContain('Ekstrak draft JSON saja');
+    expect(JSON.parse(options.body).messages[1].content).toContain('Jangan menilai kelengkapan atau meminta konfirmasi');
   });
   it('never falls back on provider failure or leaks its response', async () => {
     const parser = createKelontongOrderParser('synthetic-test-key', vi.fn().mockResolvedValue(new Response('private-provider-detail', { status: 401 })));

@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { localOrderDraft, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
+import { localOrderDraft, missingDraftFields, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
 import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
@@ -62,7 +62,7 @@ function stepperField(options: { name: string; label: string; value: number; ste
 }
 
 type Suggestion<T> = { label: string; detail?: string; data: T };
-type SuggestField<T> = Field & { results(): Suggestion<T>[]; setTone(tone: 'found' | 'new' | null): void };
+type SuggestField<T> = Field & { results(): Suggestion<T>[]; setTone(tone: 'found' | 'new' | null): void; refresh(): void };
 
 /**
  * Text field with live suggestions and a colour hint: green when what was typed is an existing record, orange when
@@ -102,19 +102,22 @@ export function suggestField<T>(options: {
   function pick(item: Suggestion<T>): void {
     window.clearTimeout(timer);
     token += 1;
-    base.input.value = options.display ? options.display(item) : item.label;
+    const display = options.display ? options.display(item) : item.label;
+    base.input.value = options.capitalize ? capitalizeWords(display) : display;
     items = [];
     close();
     setTone('found');
     options.onMatch(item, true);
     base.input.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  base.input.addEventListener('input', () => {
+  function refresh(): void {
     window.clearTimeout(timer);
+    items = []; close();
     const typed = base.value();
     if (!typed) { token += 1; items = []; close(); setTone(null); options.onCleared(); return; }
     if (measure(typed) < options.minChars) { token += 1; items = []; close(); setTone(null); return; }
     const mine = ++token;
+    status.className = 'ce-hint'; status.textContent = 'Memeriksa data...';
     timer = window.setTimeout(() => {
       void options.search(typed).then((found) => {
         if (mine !== token) return;
@@ -123,13 +126,14 @@ export function suggestField<T>(options: {
         if (exact) { setTone('found'); items = []; options.onMatch(exact, false); }
         else setTone(found.length === 0 ? 'new' : null);
         paint();
-      }, () => { if (mine === token) { items = []; close(); } });
+      }, () => { if (mine === token) { items = []; close(); status.className = 'ce-hint'; status.textContent = 'Gagal memeriksa data. Coba lagi.'; } });
     }, 250);
-  });
+  }
+  base.input.addEventListener('input', refresh);
   base.input.addEventListener('focus', () => { if (items.length) paint(); });
   // Delayed so a click on a dropdown option (which blurs the input first) still registers before the list disappears.
   base.input.addEventListener('blur', () => { window.setTimeout(() => { dropdown.hidden = true; }, 150); });
-  return { ...base, results: () => items, setTone };
+  return { ...base, results: () => items, setTone, refresh };
 }
 
 export function renderDriverOrderForm(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
@@ -269,11 +273,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const familyNow = (): Family => familyOf(f.service_code.value());
 
     function fillFromOutlet(stop: Stop, known: Outlet): void {
-      stop.address.input.value = capitalizeWords(known.address);
-      stop.region.input.value = known.region_name ?? '';
+      if (!draftGuard.protected(stop.address.name) && !stop.address.value()) stop.address.input.value = capitalizeWords(known.address);
+      if (!draftGuard.protected(stop.region.name) && !stop.region.value()) stop.region.input.value = known.region_name ?? '';
       stop.resolvedOutletId = known.id;
       stop.regionUpdate(known.region_name ? true : undefined);
-      for (const node of [stop.address.input, stop.region.input]) node.dispatchEvent(new Event('input', { bubbles: true }));
       scheduleQuote();
     }
 
@@ -287,8 +290,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           return data.map((row) => ({ label: row.name, data: extras.outlets.find((known) => known.id === row.id) ?? { id: row.id, name: row.name, address: '', region_name: null } }));
         },
         isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
-        foundText: 'Toko ditemukan.', newText: 'Toko baru nih.',
-        onMatch: (item) => { if (stopRef.current && item.data.address) fillFromOutlet(stopRef.current, item.data); else if (stopRef.current) stopRef.current.resolvedOutletId = item.data.id; },
+        foundText: 'Toko ditemukan.', newText: 'Outlet baru — belum ada di master data.',
+        onMatch: (item, picked) => {
+          const stop = stopRef.current;
+          if (!stop || !host.isConnected) return;
+          if (item.data.address) fillFromOutlet(stop, item.data); else stop.resolvedOutletId = item.data.id;
+        },
         onCleared: () => {
           const stop = stopRef.current;
           if (!stop) return;
@@ -451,10 +458,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
               if (!node) continue;
               if (node instanceof HTMLSelectElement && !Array.from(node.options).some(option => option.value === value)) continue;
               if ((key === 'destination_region' || key === 'origin_region') && !regionNames.has(value.toLowerCase())) continue;
-              node.value = value;
-              // Avoid customer/outlet lookup callbacks overwriting protected fields.
+              const capitalize = ['customer_name', 'pickup_outlet_name', 'pickup_address', 'destination_address', 'item_description', 'notes'].includes(key);
+              node.value = capitalize ? capitalizeWords(value) : value;
+              // Avoid customer lookup callbacks overwriting protected fields.
               if (node instanceof HTMLSelectElement) node.dispatchEvent(new Event('change', { bubbles: true }));
-              if (key === 'pickup_outlet_name') stops[0]!.resolvedOutletId = extras.outlets.find(outlet => outlet.name.toLowerCase() === value.toLowerCase())?.id ?? null;
+              if (key === 'pickup_outlet_name') {
+                stops[0]!.resolvedOutletId = extras.outlets.find(outlet => outlet.name.toLowerCase() === value.toLowerCase())?.id ?? null;
+                stops[0]!.outlet.refresh();
+              }
               if (key === 'item_description') f.item_description.root.hidden = false;
               if (key === 'destination_region') destinationRegionStatus(true);
               if (key === 'origin_region') stops[0]!.regionUpdate(true);
@@ -463,13 +474,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           } finally { parserWriting = false; }
         };
         if (extras.parser.two_stage) {
-        applyDraft(localOrderDraft(text));
+        const explicitDraft = localOrderDraft(text);
+        applyDraft(explicitDraft);
         parseNote.hidden = false;
         mount(parseNote, h('span', {}, extras.parser.ai_ready ? 'Saran lokal siap. KelontongAI sedang membaca; periksa semua saran. Hanya Driver yang mengeksekusi order.' : 'Saran lokal siap. AI belum siap; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));
         if (extras.parser.ai_ready) {
           parseAbort = new AbortController();
           void post<Parsed>('driver/orders/refine', { text }, { signal: parseAbort.signal, timeoutMs: 15_000 }).then(({ data }) => {
-            applyDraft({ service_code: data.service_code ?? '', customer_name: data.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? '', pickup_address: data.pickup.address ?? '', pickup_outlet_name: data.pickup.outlet_name ?? localOrderDraft(text).pickup_outlet_name ?? '', destination_address: data.destination.address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? '', notes: data.notes ?? '', payment_method: data.payment_method ?? '' });
+            applyDraft(missingDraftFields(explicitDraft, { service_code: data.service_code ?? '', customer_name: data.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? '', pickup_address: data.pickup.address ?? '', pickup_outlet_name: data.pickup.outlet_name ?? '', destination_address: data.destination.address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? '', notes: data.notes ?? '', payment_method: data.payment_method ?? '' }));
             if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, 'Saran KelontongAI diterima. Periksa isian sebelum membuat order.'));
           }, (error: unknown) => {
             if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, error instanceof Error ? error.message : 'KelontongAI gagal. Saran lokal tetap tersedia; isi manual.'));
@@ -499,7 +511,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     parseText.input.replaceWith(pasteBox);
     pasteBox.prepend(parseText.input);
     const chatRow = h('div', { class: 'ce-paste-field' }, parseText.root);
-    const parserCard = extras.parser.enabled || extras.parser.two_stage ? card('Isi dari chat pelanggan (AI)', [chatRow, parseNote, h('small', { class: 'ce-hint' }, 'Form terisi otomatis saat chat ditempel. AI hanya membantu mengisi form; chat tidak disimpan.')]) : null;
+    const parserCard = extras.parser.enabled || extras.parser.two_stage ? card('Isi dari chat pelanggan (AI)', [chatRow, parseNote]) : null;
 
     // ---- Ed Send: Validasi Barang -----------------------------------------------------------------------
     const checkSummary = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });

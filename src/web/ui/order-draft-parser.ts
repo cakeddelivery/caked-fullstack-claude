@@ -54,6 +54,46 @@ export function localOrderDraft(text: string): Record<string, string> {
     }
     put(key, value);
   }
+  // Clause boundaries are explicit verbs, not arbitrary periods (street numbers may contain no.).
+  const prose = text.slice(0, 4000).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  const clauses = prose.split(/(?=\b(?:belikan|beli|antar(?:kan)?\s+ke|atas\s+nama)\b)/i);
+  const clean = (value: string) => value.replace(/^[\s.,;]+|[\s.,;]+$/g, '').trim();
+  const uncertain = (value: string) => /\b(?:atau|mungkin|kira-kira)\b|[?]/i.test(value);
+  for (const raw of clauses) {
+    const clause = clean(raw);
+    const purchase = clause.match(/^(?:belikan|beli)\s+(.+?)\s+di\s+(.+)$/i);
+    if (purchase && !uncertain(clause) && !/\b(?:dan|serta)\b|[,;]/i.test(purchase[1]!)) {
+      const item = clean(purchase[1]!);
+      const outlet = clean(purchase[2]!);
+      if (outlet.length <= 160 && !/[;]|\b(?:lalu|kemudian)\b/i.test(outlet)) {
+        put('pickup_outlet_name', outlet);
+        const quantity = item.match(/^(.+?)\s+(\d{1,4})\s+(porsi|pcs|box|paket|karton|dokumen)\s*$/i);
+        if (quantity && Number(quantity[2]) >= 1 && Number(quantity[2]) <= 999) {
+          put('item_description', clean(quantity[1]!));
+          put('order_count', quantity[2]!);
+          put('order_unit', ({ porsi: 'Porsi', pcs: 'Pcs', box: 'Box', paket: 'Paket', karton: 'Karton', dokumen: 'Dokumen' } as Record<string, string>)[quantity[3]!.toLowerCase()]!);
+        } else put('item_description', item);
+      }
+    }
+    const destination = clause.match(/^antar(?:kan)?\s+ke\s+(?:alamat\s+)?(.+)$/i);
+    if (destination && !uncertain(destination[1]!) && /^(?:jalan|jl\.?|jln\.?|gang|gg\.?|perumahan|perum|dusun|desa|kampung)\s+\S+/i.test(destination[1]!)) {
+      const parts = clean(destination[1]!).split(/\s*,+\s*/).filter(Boolean);
+      // Preserve street/RT segments; only explicit physical landmarks become existing notes.
+      const landmark = parts.findIndex((part, index) => index > 0 && /^(?:rumah\b|pagar\b|patokan\b|sebelah\b|depan\b|belakang\b)/i.test(part));
+      put('destination_address', parts.slice(0, landmark < 0 ? parts.length : landmark).join(', '));
+      if (landmark >= 0) put('notes', parts.slice(landmark).join(', '));
+    }
+    const customer = clause.match(/^atas\s+nama\s+(.+)$/i);
+    if (customer && !uncertain(customer[1]!)) {
+      const named = clean(customer[1]!);
+      const phone = named.match(/\s+((?:\+62|0)\d{8,13})$/);
+      const name = phone ? named.slice(0, phone.index).trim() : named;
+      if (name && !/\d/.test(name)) {
+        put('customer_name', name);
+        if (phone) put('customer_whatsapp', phone[1]!);
+      }
+    }
+  }
   for (const key of ambiguous) delete result[key];
   if (result.item_description) {
     const quantities = result.item_description.split('\n').map(line => /(?:=|\bx)\s*(\d+)\s*$/i.exec(line)?.[1]);
@@ -63,6 +103,11 @@ export function localOrderDraft(text: string): Record<string, string> {
     }
   }
   return result;
+}
+
+/** AI may supplement explicit local fields, never rewrite them. DraftGuard still protects user edits/clears. */
+export function missingDraftFields(explicit: Record<string, string>, suggestions: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(suggestions).filter(([key]) => !explicit[key]));
 }
 
 /** Form control names and draft keys must share one vocabulary, including intentional clears. */
