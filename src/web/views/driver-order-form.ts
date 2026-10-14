@@ -1,5 +1,6 @@
 import type { AppContext } from '../session.js';
 import { localOrderDraft, missingDraftFields, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
+import { detectOrderService, filterServiceDraft } from '../ui/order-service-schema.js';
 import { draftWhatsapp } from '../ui/whatsapp.js';
 import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
@@ -449,11 +450,15 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const generation = draftGuard.begin();
       if (text.length < 10) { parseText.setError('Tempel chat minimal 10 karakter.'); return; }
       {
+        const classification = detectOrderService(text, form.services.map(service => service.code));
+        const manuallyEditedService = draftGuard.protected('service_code') ? f.service_code.value() : null;
+        const activeService = manuallyEditedService || classification.code;
         const applyDraft = (values: Record<string, string>): void => {
           if (!host.isConnected) return;
           parserWriting = true;
           try {
-            for (const [key, value] of Object.entries(values)) {
+            const scopedValues = activeService ? filterServiceDraft(values, activeService) : {};
+            for (const [key, value] of Object.entries(scopedValues)) {
               if (!value || !draftGuard.accept(generation, key)) continue;
               const node = key === 'customer_whatsapp' ? customerPhone.input : key === 'pickup_address' ? stops[0]?.address.input : key === 'pickup_outlet_name' ? stops[0]?.outlet.input : key === 'origin_region' ? stops[0]?.region.input : key === 'order_count' ? order_count.input : (f as Record<string, Field>)[key]?.input;
               if (!node) continue;
@@ -476,7 +481,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           } finally { parserWriting = false; }
         };
         if (extras.parser.two_stage) {
-        const explicitDraft = localOrderDraft(text);
+        const explicitDraft = activeService ? localOrderDraft(text, activeService) : {};
+        if (!activeService) {
+         parseNote.hidden = false;
+         mount(parseNote, h('span', {}, classification.conflict ? 'Jenis layanan bertentangan. Pilih layanan dulu; saran tidak diterapkan.' : 'Jenis layanan belum jelas. Pilih layanan dulu agar field sesuai form layanan.'));
+        }
         applyDraft(explicitDraft);
         parseNote.hidden = false;
         mount(parseNote, h('span', {}, extras.parser.ai_ready ? 'Saran lokal siap. Agent Cak Ed sedang membaca; periksa semua saran. Hanya Driver yang mengeksekusi order.' : 'Saran lokal siap. AI belum siap; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));

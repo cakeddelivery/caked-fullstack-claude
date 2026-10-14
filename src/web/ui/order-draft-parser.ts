@@ -1,6 +1,7 @@
 import { draftWhatsapp, findDraftWhatsapp } from './whatsapp.js';
+import { filterServiceDraft } from './order-service-schema.js';
 /** Conservative synchronous draft: explicit template labels, never guessed places or amounts. */
-export function localOrderDraft(text: string): Record<string, string> {
+export function localOrderDraft(text: string, activeService?: string): Record<string, string> {
   const result: Record<string, string> = {};
   const labels: Record<string, string> = {
     nama: 'customer_name', 'nama pelanggan': 'customer_name', wa: 'customer_whatsapp', 'no wa': 'customer_whatsapp', 'nomor wa': 'customer_whatsapp', 'nomor whatsapp': 'customer_whatsapp', 'no whatsapp': 'customer_whatsapp',
@@ -81,7 +82,7 @@ export function localOrderDraft(text: string): Record<string, string> {
       const parts = clean(destination[1]!).split(/\s*,+\s*/).filter(Boolean);
       // Preserve street/RT segments; only explicit physical landmarks become existing notes.
       const landmark = parts.findIndex((part, index) => index > 0 && /^(?:rumah\b|pagar\b|patokan\b|sebelah\b|depan\b|belakang\b)/i.test(part));
-      put('destination_address', parts.slice(0, landmark < 0 ? parts.length : landmark).join(', '));
+      put('destination_address', parts.slice(0, landmark < 0 ? parts.length : landmark).join(', ').replace(/,\s*\d+\s*(?:orang|penumpang)\b.*$/i, '').trim());
       if (landmark >= 0) put('notes', parts.slice(landmark).join(', '));
     }
     const customer = clause.match(/^atas\s+nama\s+(.+)$/i);
@@ -104,7 +105,43 @@ export function localOrderDraft(text: string): Record<string, string> {
       if (Number.isSafeInteger(count) && count <= 100) result.order_count = String(count);
     }
   }
-  return result;
+  // Classification is performed by the caller. Without an active form, preserve the
+  // legacy draft vocabulary; never silently choose Food as a parsing schema.
+  if (!activeService) return result;
+  const destination = /\b(?:antar(?:kan)?|kirim|drop\s*off|dropoff)\s+ke\s+(.+?)(?=\s*,\s*\d+\s*(?:orang|penumpang)\b|\s*$)/i.exec(prose);
+  const destinationFallback = /\b(?:ke|menuju)\s+(.+?)(?=\s*,\s*\d+\s*(?:orang|penumpang)\b|\s*$)/i.exec(prose);
+  const trailingPassenger = /^(.*?)(?:,\s*\d+\s*(?:orang|penumpang))$/i;
+  const explicitDestination = /alamat\s+tujuan\s*:\s*([^\n]+)/i.exec(prose);
+  const explicitPickup = /alamat\s+(?:jemput|ambil)\s*:\s*([^\n]+)/i.exec(prose);
+  if (!result.destination_address && (explicitDestination || destination || destinationFallback)) put('destination_address', clean((explicitDestination ?? destination ?? destinationFallback)![1]!).replace(/,\s*\d+\s*(?:orang|penumpang)\b.*$/i, '').trim());
+  const pickup = /\b(?:ambil|jemput|pickup|pick\s*up)\b(?:\s+[^,!?\n]+?)?\s+(?:di|dari)\s+([^,!?\n]+?)(?=\s*,\s*(?:antar|kirim|drop)|\s*$)/i.exec(prose);
+  const pickupFallback = /\b(?:dari|di)\s+([^,!?\n]+?)(?=\s*,\s*(?:antar|kirim|drop)|\s*$)/i.exec(prose);
+  if (!result.pickup_address && (explicitPickup || pickup || pickupFallback) && activeService !== 'ED_FOOD' && activeService !== 'ED_SHOP') put('pickup_address', clean((explicitPickup ?? pickup ?? pickupFallback)![1]!));
+  const passengers = /\b(\d{1,2})\s*(?:orang|penumpang)\b/i.exec(prose) ?? /(?:jumlah\s+)?penumpang\s*:\s*(\d{1,2})\b/i.exec(prose);
+  if (passengers && (activeService === 'ED_BIKE' || activeService === 'ED_CAR')) {
+    put('order_count', passengers[1]!); put('order_unit', 'Penumpang');
+  }
+  if (activeService === 'ED_SEND') {
+    const packageText = /\b(?:ambil|kirim|antar)\s+(.+?)\s+(?:di|dari)\s+/i.exec(prose);
+    if (packageText && !result.item_description) {
+      const packageValue = clean(packageText[1]!);
+      const quantity = /^(.*?)(?:\s+(\d{1,4}))$/i.exec(packageValue);
+      put('item_description', clean(quantity?.[1] ?? packageValue));
+      if (quantity) put('order_count', quantity[2]!);
+      if (quantity && !result.order_unit) put('order_unit', 'Pcs');
+    }
+  }
+  if (activeService === 'ED_FOOD' || activeService === 'ED_SHOP') {
+    const purchase = /\b(?:order|pesan|beli|belanja|belikan)\s+(.+?)\s+(?:di|dari)\s+([^,!?\n]+?)(?=\s*,\s*(?:antar|kirim)|\s*$)/i.exec(prose);
+    if (purchase) {
+      const quantity = /^(.*?)(?:\s+(\d{1,4})\s+(porsi|pcs|box|paket|karton))$/i.exec(clean(purchase[1]!));
+      put('pickup_outlet_name', clean(purchase[2]!));
+      put('item_description', clean(quantity?.[1] ?? purchase[1]!));
+      if (quantity) { put('order_count', quantity[2]!); put('order_unit', ({ porsi: 'Porsi', pcs: 'Pcs', box: 'Box', paket: 'Paket', karton: 'Karton' } as Record<string, string>)[quantity[3]!.toLowerCase()]!); }
+    }
+  }
+  result.service_code = activeService;
+  return filterServiceDraft(result, activeService);
 }
 
 /** AI may supplement explicit local fields, never rewrite them. DraftGuard still protects user edits/clears. */

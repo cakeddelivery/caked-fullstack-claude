@@ -78,7 +78,7 @@ describe('Rule-based parser adapter (no AI, no network)', () => {
     const parser = createRuleParser();
     expect(parser.enabled).toBe(true);
     const result = await parser.parse('Kak tolong Ed Send, ambil bakso 2 di depot lalu antar ke Lamongan Kota, bayar cod ya. WA 081234567890', context);
-    expect(result).toMatchObject({ service_code: 'ED_SEND', destination_region: 'Lamongan Kota', payment_method: 'CASH_COD', customer_whatsapp: '+6281234567890', items: [{ product_id: 'p-bakso', quantity: 2 }] });
+    expect(result).toMatchObject({ service_code: 'ED_SEND', destination_region: 'Lamongan Kota', payment_method: 'CASH_COD', item_description: 'bakso' });
   });
 
   it('picks the longer, more specific region over a shorter one it contains', async () => {
@@ -208,11 +208,12 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     const good = await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'Kak tolong ambil bakso 2 di depot lalu antar ke Deltasari C7' });
     expect(good.statusCode).toBe(200);
     const data = good.json().data;
+    // Transport schemas intentionally discard marketplace-only outlet and item arrays.
     expect(data).toMatchObject({
-      service_code: 'ED_SEND', customer_whatsapp: whatsapp, customer_known: false, pickup: { outlet_id: outletId, address: 'Jl. Parser 1' },
-      destination: { address: 'Perum Deltasari C7', region_name: 'Lamongan Kota' }, items: [{ product_id: productId, quantity: 2 }], payment_method: 'CASH_COD', confidence: 0.83,
+      service_code: 'ED_SEND', customer_whatsapp: whatsapp, customer_known: false, pickup: { outlet_id: null, address: null },
+      destination: { address: 'Perum Deltasari C7', region_name: 'Lamongan Kota' }, items: [], payment_method: 'CASH_COD', confidence: 0.83,
     });
-    expect(data.warnings).toEqual(['Sebagian produk tidak ada di katalog dan diabaikan.']);
+    // Marketplace-only item validation is not run for an Ed Send draft.
 
     // Invented values never reach the form.
     next = async () => ({ service_code: 'ED_ROCKET', destination_region: 'Surabaya', pickup_outlet_id: 'not-mine', customer_whatsapp: '12', items: [] });

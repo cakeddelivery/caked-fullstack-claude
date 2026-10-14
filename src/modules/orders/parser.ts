@@ -6,6 +6,7 @@ import { ItemAssessorError, type ItemPhotoAssessor } from '../../adapters/item-p
 import type { Database } from '../../db/client.js';
 import type { OrderParserSettings } from '../settings/order-parser.js';
 import { aiParserLogs, areas, customers, outlets, products, serviceTypes, setupCharges } from '../../db/schema.js';
+import { detectOrderService, scopeRawParse } from '../../web/ui/order-service-schema.js';
 import { AppError } from '../../shared/errors.js';
 import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
@@ -75,9 +76,13 @@ export function createParserService(db: Database, parser: OrderParser) {
       const productRows = await db.select({ id: products.id, name: products.name, price: products.price }).from(products).where(and(eq(products.status, 'ACTIVE'), isNull(products.deletedAt))).orderBy(desc(mentions(products.name, words)), desc(products.createdAt)).limit(150);
 
       let raw;
+      const classification = detectOrderService(input.text, services.map(service => service.code));
       try {
         providerCalled = execution === 'provider';
         raw = await parser.parse(input.text, { services, regions: [...regionByKey.values()], outlets: outletRows, products: productRows }, value => { telemetry = value; });
+        const deterministicService = classification.conflict ? null : classification.code;
+        raw = scopeRawParse(raw, deterministicService ?? raw.service_code ?? null);
+        if (deterministicService) raw.service_code = deterministicService;
       } catch (error) {
         const code = error instanceof OrderParserError ? error.code : 'PROVIDER_ERROR';
         await db.insert(aiParserLogs).values({ actorId, requestId, model: parser.model, status: 'ERROR', errorCode: code, textLength: input.text.length, matches: { evaluation: evaluation(code === 'TIMEOUT' ? 'timeout' : 'error') } });

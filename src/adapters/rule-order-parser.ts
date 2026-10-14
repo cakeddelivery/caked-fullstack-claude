@@ -2,6 +2,7 @@ import { normalizeWhatsapp } from '../shared/security.js';
 import { rawParseSchema, type OrderParser, type ParserContext, type RawParse } from './order-parser.js';
 import { localOrderDraft } from '../web/ui/order-draft-parser.js';
 import { findDraftWhatsapp } from '../web/ui/whatsapp.js';
+import { detectOrderService, filterServiceDraft } from '../web/ui/order-service-schema.js';
 
 /** "ke <tempat>" / "menuju <tempat>" / "antar ke <tempat>", stopping at common sentence breaks. */
 const DESTINATION_RE = /\b(?:ke|menuju|antar\s+ke)\s+([^.,!?\n]{2,80})/i;
@@ -85,7 +86,8 @@ export function createRuleParser(): OrderParser {
   return {
     enabled: true, model: 'rule-based',
     async parse(text, context): Promise<RawParse> {
-      const service_code = findService(text, context.services);
+      const classified = detectOrderService(text, context.services.map(service => service.code));
+      const service_code = classified.conflict ? null : classified.code ?? findService(text, context.services);
       const region = findRegion(text, context.regions);
       const destinationMatch = DESTINATION_RE.exec(text);
       const pickupMatch = PICKUP_RE.exec(text);
@@ -96,7 +98,7 @@ export function createRuleParser(): OrderParser {
       const customer_name = labeledValue(text, LABELS.customerName);
       const labeledDestination = labeledValue(text, LABELS.destinationAddress);
       const labeledPickup = labeledValue(text, LABELS.pickupAddress);
-      const explicit = localOrderDraft(text);
+      const explicit = service_code ? localOrderDraft(text, service_code) : localOrderDraft(text);
       const item_description = labeledValue(text, LABELS.itemDescription);
       const notes = labeledValue(text, LABELS.notes);
 
@@ -120,7 +122,7 @@ export function createRuleParser(): OrderParser {
         confidence: Math.round((filled / 4) * 100) / 100,
       };
       // Re-validated the same way the Claude parser's output is: rule-based extraction is not exempt from the contract.
-      return rawParseSchema.parse(raw);
+      return rawParseSchema.parse(service_code ? filterServiceDraft(raw, service_code) : raw);
     },
   };
 }
