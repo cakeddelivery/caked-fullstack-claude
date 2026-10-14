@@ -110,7 +110,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('online', wake);
 
 type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-type Options = { body?: unknown; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean };
+type Options = { body?: unknown; idempotent?: boolean; idempotencyKey?: string; timeoutMs?: number; anonymous?: boolean; signal?: AbortSignal };
 
 function issuesOf(details: unknown): FieldIssue[] {
   if (!Array.isArray(details)) return [];
@@ -128,7 +128,10 @@ export async function request<T>(method: Method, path: string, options: Options 
   const idempotencyKey = options.idempotencyKey ?? (options.idempotent ? crypto.randomUUID() : undefined);
   const send = async (): Promise<Response> => {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), options.timeoutMs ?? 20000);
+    const abort = () => controller.abort();
+    if (options.signal?.aborted) abort();
+    options.signal?.addEventListener('abort', abort, { once: true });
+    const timer = window.setTimeout(abort, options.timeoutMs ?? 20000);
     const headers: Record<string, string> = { Accept: 'application/json', 'X-Request-Id': crypto.randomUUID() };
     if (token && !options.anonymous) headers.Authorization = 'Bearer ' + token;
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -140,7 +143,7 @@ export async function request<T>(method: Method, path: string, options: Options 
         // Same-origin only: the refresh cookie is scoped to /api/v1/auth, so ordinary API calls never carry it.
         credentials: 'same-origin', redirect: 'error',
       });
-    } finally { window.clearTimeout(timer); }
+    } finally { window.clearTimeout(timer); options.signal?.removeEventListener('abort', abort); }
   };
   try {
     const hadSession = Boolean(token) && !options.anonymous;

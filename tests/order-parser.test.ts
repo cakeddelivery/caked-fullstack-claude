@@ -161,16 +161,39 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('protects parser settings, seals keys, preserves exact combo and rolls back', async () => {
+    const owner = await createActor(resources.db, 'OWNER', 'Parser Owner', { type: 'GLOBAL' }, { elevated: true });
+    expect((await call(app, 'GET', '/admin/settings/order-parser', driver.token)).statusCode).toBe(403);
+    expect((await call(app, 'GET', '/admin/settings/order-parser', ops.token)).statusCode).toBe(403);
+    const initial = (await call(app, 'GET', '/admin/settings/order-parser', owner.token)).json().data;
+    const payload = { two_stage: true, endpoint: initial.endpoint, combo: ' Exact Combo ', api_key: 'test-only-key-not-a-provider-credential' };
+    const saved = await app.inject({ method: 'PUT', url: '/api/v1/admin/settings/order-parser', headers: authHeader(owner.token), payload });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().data).toMatchObject({ two_stage: true, combo: ' Exact Combo ', key_saved: true, ai_ready: false });
+    expect(saved.body).not.toContain(payload.api_key);
+    const { appSettings } = await import('../src/db/schema.js');
+    const rows = await resources.db.select().from(appSettings);
+    const stored = rows.find(row => row.key === 'order_parser_experiment');
+    expect(JSON.stringify(stored)).not.toContain(payload.api_key);
+    const { openValue } = await import('../src/shared/security.js');
+    expect(openValue((stored!.value as { key_sealed: string }).key_sealed, testConfig(databaseUrl!, storageDir).tokenSecret, 'order-parser-kelontongai')).toBe(payload.api_key);
+    expect((await call(app, 'GET', '/driver/order-parser', driver.token)).json().data.two_stage).toBe(true);
+    expect((await call(app, 'POST', '/driver/orders/refine', driver.token, { text: 'Nama: Ani Pelanggan' })).statusCode).toBe(503);
+    const rollback = await app.inject({ method: 'PUT', url: '/api/v1/admin/settings/order-parser', headers: authHeader(owner.token), payload: { ...payload, api_key: undefined, two_stage: false, clear_key: true } });
+    expect(rollback.statusCode).toBe(200);
+    expect(rollback.json().data).toMatchObject({ two_stage: false, key_saved: false });
+  });
+
   it('refuses to parse when explicitly disabled', async () => {
-    expect((await call(disabledApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: false });
+    expect((await call(disabledApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: false, two_stage: false, ai_ready: false });
     const refused = await call(disabledApp, 'POST', '/driver/orders/parse', driver.token, { text: 'antar kue ke Deltasari ya kak' });
     expect(refused.statusCode).toBe(503);
     expect(refused.json().error.code).toBe('AI_PARSER_DISABLED');
-    expect((await call(app, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true });
+    expect((await call(app, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true, two_stage: false, ai_ready: false });
   });
 
   it('falls back to the rule-based parser (still enabled) when no Anthropic key is configured', async () => {
-    expect((await call(ruleApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true });
+    expect((await call(ruleApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true, two_stage: false, ai_ready: false });
     const response = await call(ruleApp, 'POST', '/driver/orders/parse', driver.token, { text: 'antar ke Lamongan Kota ya kak, bayar cod' });
     expect(response.statusCode).toBe(200);
     expect(response.json().data).toMatchObject({ destination: { region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD' });

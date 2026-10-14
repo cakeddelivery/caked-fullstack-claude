@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { localOrderDraft, DraftGuard } from '../ui/order-draft-parser.js';
 import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
@@ -19,7 +20,7 @@ type FormData = {
   night_window: { starts_at: string; ends_at: string } | null; charges: { code: string; name: string }[]; units: { service_family: Family; name: string }[]; can_create: boolean; item_size_tiers: SizeTier[];
 };
 type Outlet = { id: string; name: string; address: string; region_name: string | null };
-type Extras = { outlets: Outlet[]; parser: boolean };
+type Extras = { outlets: Outlet[]; parser: { enabled: boolean; two_stage: boolean; ai_ready: boolean } };
 type Parsed = {
   service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; customer_known: boolean; pickup: { outlet_id: string | null; outlet_name?: string | null; address: string | null };
   destination: { address: string | null; region_name: string | null }; items: { product_id: string; quantity: number }[]; item_description: string | null; payment_method: string | null; notes: string | null; confidence: number | null; warnings: string[];
@@ -140,11 +141,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
   void Promise.all([
     get<FormData>('driver/order-form'),
     get<Outlet[]>('driver/outlets').then((result) => result.data, () => [] as Outlet[]),
-    get<{ enabled: boolean }>('driver/order-parser').then((result) => result.data.enabled, () => false),
+    get<Extras['parser']>('driver/order-parser').then((result) => result.data, () => ({ enabled: false, two_stage: false, ai_ready: false })),
   ]).then(([{ data }, outlets, parser]) => draw(data, { outlets, parser }), (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form tidak dapat dimuat.', () => renderDriverOrderForm(host, app, navigate))));
 
   function draw(form: FormData, extras: Extras): void {
     const idempotencyKey = crypto.randomUUID();
+    const draftGuard = new DraftGuard();
+    let parseAbort: AbortController | null = null;
+    let parserWriting = false;
     let quoteTimer = 0;
     let quoteToken = 0;
     let itemCheck: ItemCheck | null = null;
@@ -433,7 +437,36 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const runParse = (target: HTMLButtonElement | null): void => {
       const text = parseText.value();
       parseText.setError(null);
+      parseAbort?.abort();
+      const generation = draftGuard.begin();
       if (text.length < 10) { parseText.setError('Tempel chat minimal 10 karakter.'); return; }
+      if (extras.parser.two_stage) {
+        const applyDraft = (values: Record<string, string>): void => {
+          if (!host.isConnected) return;
+          parserWriting = true;
+          try {
+            for (const [key, value] of Object.entries(values)) {
+              if (!value || !draftGuard.accept(generation, key)) continue;
+              const node = key === 'customer_whatsapp' ? customerPhone.input : key === 'pickup_address' ? stops[0]?.address.input : key === 'pickup_outlet_name' ? stops[0]?.outlet.input : (f as Record<string, Field>)[key]?.input;
+              if (!node) continue;
+              node.value = value;
+              // Avoid customer/outlet lookup callbacks overwriting protected fields.
+              if (key === 'service_code') syncFamily();
+            }
+            scheduleQuote();
+          } finally { parserWriting = false; }
+        };
+        applyDraft(localOrderDraft(text));
+        parseNote.hidden = false;
+        mount(parseNote, h('span', {}, 'Saran lokal siap. AI menunggu konfigurasi Owner; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));
+        if (extras.parser.ai_ready) {
+          parseAbort = new AbortController();
+          void post<Parsed>('driver/orders/refine', { text }, { signal: parseAbort.signal, timeoutMs: 15_000 }).then(({ data }) => {
+            applyDraft({ service_code: data.service_code ?? '', customer_name: data.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? '', pickup_address: data.pickup.address ?? '', pickup_outlet_name: data.pickup.outlet_name ?? '', destination_address: data.destination.address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? '', notes: data.notes ?? '' });
+          }, () => { /* retain every local/manual value on provider failure */ });
+        }
+        return;
+      }
       void withBusy(target, async () => {
         const { data } = await post<Parsed>('driver/orders/parse', { text }, { timeoutMs: 40_000 });
         if (data.service_code) { f.service_code.input.value = data.service_code; syncFamily(); }
@@ -464,7 +497,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     parseText.input.replaceWith(pasteBox);
     pasteBox.prepend(parseText.input);
     const chatRow = h('div', { class: 'ce-paste-field' }, parseText.root);
-    const parserCard = extras.parser ? card('Isi dari chat pelanggan (AI)', [chatRow, parseNote, h('small', { class: 'ce-hint' }, 'Form terisi otomatis saat chat ditempel. AI hanya membantu mengisi form; chat tidak disimpan.')]) : null;
+    const parserCard = extras.parser.enabled || extras.parser.two_stage ? card('Isi dari chat pelanggan (AI)', [chatRow, parseNote, h('small', { class: 'ce-hint' }, 'Form terisi otomatis saat chat ditempel. AI hanya membantu mengisi form; chat tidak disimpan.')]) : null;
 
     // ---- Ed Send: Validasi Barang -----------------------------------------------------------------------
     const checkSummary = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
@@ -542,6 +575,18 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         saveDraft(DRAFT_KEY, values);
       }, 300);
     }
+    const markEdited = (event: Event): void => {
+      if (parserWriting) return;
+      const node = event.target as HTMLInputElement;
+      if (node === parseText.input) return;
+      let key = node.name;
+      if (node === customerPhone.input) key = 'customer_whatsapp';
+      if (node === stops[0]?.address.input) key = 'pickup_address';
+      if (node === stops[0]?.outlet.input) key = 'pickup_outlet_name';
+      if (key) draftGuard.edit(key);
+    };
+    formNode.addEventListener('input', markEdited, true);
+    formNode.addEventListener('change', markEdited, true);
     formNode.addEventListener('input', saveNow);
     formNode.addEventListener('change', saveNow);
 
@@ -549,6 +594,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     formNode.addEventListener('submit', (event) => {
       event.preventDefault();
+      draftGuard.stop();
+      parseAbort?.abort();
       const all = allFields();
       for (const item of all) item.setError(null);
       summary.hidden = true;

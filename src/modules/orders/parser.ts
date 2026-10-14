@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { OrderParserError, type OrderParser } from '../../adapters/order-parser.js';
 import { ItemAssessorError, type ItemPhotoAssessor } from '../../adapters/item-photo-assessor.js';
 import type { Database } from '../../db/client.js';
+import type { OrderParserSettings } from '../settings/order-parser.js';
 import { aiParserLogs, areas, customers, outlets, products, serviceTypes, setupCharges } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { normalizeWhatsapp } from '../../shared/security.js';
@@ -106,12 +107,19 @@ export function createParserService(db: Database, parser: OrderParser) {
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
-export function registerParserRoutes(app: FastifyInstance, db: Database, parser: OrderParser, authenticate: Authenticate) {
+export function registerParserRoutes(app: FastifyInstance, db: Database, parser: OrderParser, authenticate: Authenticate, settings?: OrderParserSettings) {
   const service = createParserService(db, parser);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   app.get('/api/v1/driver/order-parser', async (request) => {
     await authenticate(request);
-    return envelope(request, service.status());
+    const experiment = await settings?.status();
+    return envelope(request, { ...service.status(), two_stage: experiment?.two_stage ?? false, ai_ready: experiment?.ai_ready ?? false });
+  });
+  app.post('/api/v1/driver/orders/refine', { bodyLimit: 16_384 }, async request => {
+    const principal = await authenticate(request);
+    await requireOwnDriver(db, principal, 'orders.create.own');
+    parseSchema.parse(request.body);
+    throw new AppError(503, 'AI_SETUP_PENDING', 'AI belum dikonfigurasi. Saran lokal tetap tersedia; isi manual.');
   });
   app.post('/api/v1/driver/orders/parse', { bodyLimit: 16_384, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (request) => {
     const principal = await authenticate(request);

@@ -24,6 +24,7 @@ import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-ad
 import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
 import { registerItemAssessRoutes, registerParserRoutes } from './modules/orders/parser.js';
+import { createOrderParserSettings, registerOrderParserSettings } from './modules/settings/order-parser.js';
 import { createGeminiItemAssessor, disabledItemAssessor } from './adapters/item-photo-assessor.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerReportRoutes } from './modules/reports/service.js';
@@ -302,7 +303,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     : createRuleParser());
   const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
-  registerParserRoutes(app, resources.db, orderParser, authenticate);
+  const orderParserSettings = createOrderParserSettings(resources.db, config.tokenSecret);
+  registerOrderParserSettings(app, orderParserSettings, authenticate);
+  registerParserRoutes(app, resources.db, orderParser, authenticate, orderParserSettings);
   // Ed Send photo check: advice from Gemini only (Owner, 5 Okt 2026); the driver's own measurement stays the record.
   const itemAssessor = config.geminiApiKey ? createGeminiItemAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledItemAssessor;
   registerItemAssessRoutes(app, resources.db, itemAssessor, authenticate);
