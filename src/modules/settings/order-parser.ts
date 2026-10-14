@@ -1,12 +1,13 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { appSettings } from '../../db/schema.js';
+import { aiParserLogs, appSettings } from '../../db/schema.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { sealValue, openValue } from '../../shared/security.js';
 import { createKelontongOrderParser } from '../../adapters/kelontong-order-parser.js';
+import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
 
 const KEY = 'order_parser_experiment';
@@ -55,8 +56,20 @@ export function createOrderParserSettings(db: Database, secret: string) {
   };
 }
 export type OrderParserSettings = ReturnType<typeof createOrderParserSettings>;
-export function registerOrderParserSettings(app: FastifyInstance, settings: OrderParserSettings, authenticate: (request: FastifyRequest) => Promise<Principal>) {
+export function registerOrderParserSettings(app: FastifyInstance, db: Database, settings: OrderParserSettings, authenticate: (request: FastifyRequest) => Promise<Principal>) {
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  app.get('/api/v1/admin/settings/order-parser/logs', async request => {
+    const principal = await authenticate(request);
+    const access = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage');
+    if (!access.roleCodes.includes('OWNER')) throw new AppError(403, 'FORBIDDEN', 'Log evaluasi parser hanya untuk Owner.');
+    const query = z.object({ status: z.enum(['success', 'error', 'timeout', 'local', 'disabled']).optional(), request_id: z.string().max(120).optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).parse(request.query);
+    const filters = [];
+    if (query.request_id) filters.push(eq(aiParserLogs.requestId, query.request_id));
+    if (query.status) filters.push(['local', 'disabled'].includes(query.status) ? sql`${aiParserLogs.matches}->'evaluation'->>'execution' = ${query.status}` : sql`${aiParserLogs.matches}->'evaluation'->>'status' = ${query.status}`);
+    const rows = await db.select().from(aiParserLogs).where(and(...filters)).orderBy(desc(aiParserLogs.createdAt), desc(aiParserLogs.id)).limit(query.limit);
+    // Deliberately omit actor, raw matches and text length. Legacy rows have no provider evidence.
+    return envelope(request, rows.map(row => ({ id: row.id, request_id: row.requestId, created_at: row.createdAt, model: row.model, status: row.status, error_code: row.errorCode, evaluation: (row.matches as { evaluation?: unknown }).evaluation ?? null })));
+  });
   app.get('/api/v1/admin/settings/order-parser', async request => envelope(request, await settings.view(await authenticate(request))));
   app.put('/api/v1/admin/settings/order-parser', { bodyLimit: 4096 }, async request => envelope(request, await settings.save(await authenticate(request), parserSettingsSchema.parse(request.body), request.id)));
 }

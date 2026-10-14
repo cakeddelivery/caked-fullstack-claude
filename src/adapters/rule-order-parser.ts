@@ -1,5 +1,6 @@
 import { normalizeWhatsapp } from '../shared/security.js';
 import { rawParseSchema, type OrderParser, type ParserContext, type RawParse } from './order-parser.js';
+import { localOrderDraft } from '../web/ui/order-draft-parser.js';
 
 /** Indonesian mobile numbers written as 08xx..., +628xx... or 628xx... (8-13 digits after the leading 8). */
 const PHONE_RE = /(?:\+?62|0)8\d{7,12}/;
@@ -96,6 +97,7 @@ export function createRuleParser(): OrderParser {
       const customer_name = labeledValue(text, LABELS.customerName);
       const labeledDestination = labeledValue(text, LABELS.destinationAddress);
       const labeledPickup = labeledValue(text, LABELS.pickupAddress);
+      const explicit = localOrderDraft(text);
       const item_description = labeledValue(text, LABELS.itemDescription);
       const notes = labeledValue(text, LABELS.notes);
 
@@ -105,14 +107,15 @@ export function createRuleParser(): OrderParser {
       const filled = [service_code, region, items.length ? 'ok' : null, customer_whatsapp].filter(Boolean).length;
 
       const raw = {
-        service_code,
-        customer_name,
+        service_code: explicit.service_code ?? service_code,
+        customer_name: explicit.customer_name ?? customer_name,
         customer_whatsapp,
         destination_region: region,
-        destination_address: labeledDestination ?? (!region && destinationMatch ? destinationMatch[1]!.trim() : null),
-        pickup_address: labeledPickup ?? (pickupMatch ? pickupMatch[1]!.trim() : null),
-        item_description,
-        notes,
+        destination_address: explicit.destination_address ?? labeledDestination ?? (!region && destinationMatch ? destinationMatch[1]!.trim() : null),
+        pickup_outlet_name: explicit.pickup_outlet_name ?? null,
+        pickup_address: explicit.pickup_address ?? (explicit.pickup_outlet_name ? null : labeledPickup) ?? (pickupMatch ? pickupMatch[1]!.trim() : null),
+        item_description: explicit.item_description ?? item_description,
+        notes: explicit.notes ?? notes,
         items: items.length ? items : undefined,
         payment_method,
         confidence: Math.round((filled / 4) * 100) / 100,

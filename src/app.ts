@@ -304,7 +304,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const financeAdvisor = options.financeAdvisor !== undefined ? options.financeAdvisor : (config.aiApiKey ? createFinanceAdvisor({ apiKey: config.aiApiKey, model: config.aiParserModel ?? 'claude-haiku-4-5-20251001' }) : null);
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   const orderParserSettings = createOrderParserSettings(resources.db, config.tokenSecret);
-  registerOrderParserSettings(app, orderParserSettings, authenticate);
+  registerOrderParserSettings(app, resources.db, orderParserSettings, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate, orderParserSettings);
   // Ed Send photo check: advice from Gemini only (Owner, 5 Okt 2026); the driver's own measurement stays the record.
   const itemAssessor = config.geminiApiKey ? createGeminiItemAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledItemAssessor;

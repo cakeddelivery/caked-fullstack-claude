@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { localOrderDraft, DraftGuard } from '../ui/order-draft-parser.js';
+import { localOrderDraft, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
 import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
@@ -440,29 +440,36 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       parseAbort?.abort();
       const generation = draftGuard.begin();
       if (text.length < 10) { parseText.setError('Tempel chat minimal 10 karakter.'); return; }
-      if (extras.parser.two_stage) {
+      {
         const applyDraft = (values: Record<string, string>): void => {
           if (!host.isConnected) return;
           parserWriting = true;
           try {
             for (const [key, value] of Object.entries(values)) {
               if (!value || !draftGuard.accept(generation, key)) continue;
-              const node = key === 'customer_whatsapp' ? customerPhone.input : key === 'pickup_address' ? stops[0]?.address.input : key === 'pickup_outlet_name' ? stops[0]?.outlet.input : (f as Record<string, Field>)[key]?.input;
+              const node = key === 'customer_whatsapp' ? customerPhone.input : key === 'pickup_address' ? stops[0]?.address.input : key === 'pickup_outlet_name' ? stops[0]?.outlet.input : key === 'origin_region' ? stops[0]?.region.input : key === 'order_count' ? order_count.input : (f as Record<string, Field>)[key]?.input;
               if (!node) continue;
+              if (node instanceof HTMLSelectElement && !Array.from(node.options).some(option => option.value === value)) continue;
+              if ((key === 'destination_region' || key === 'origin_region') && !regionNames.has(value.toLowerCase())) continue;
               node.value = value;
               // Avoid customer/outlet lookup callbacks overwriting protected fields.
-              if (key === 'service_code') syncFamily();
+              if (node instanceof HTMLSelectElement) node.dispatchEvent(new Event('change', { bubbles: true }));
+              if (key === 'pickup_outlet_name') stops[0]!.resolvedOutletId = extras.outlets.find(outlet => outlet.name.toLowerCase() === value.toLowerCase())?.id ?? null;
+              if (key === 'item_description') f.item_description.root.hidden = false;
+              if (key === 'destination_region') destinationRegionStatus(true);
+              if (key === 'origin_region') stops[0]!.regionUpdate(true);
             }
             scheduleQuote();
           } finally { parserWriting = false; }
         };
+        if (extras.parser.two_stage) {
         applyDraft(localOrderDraft(text));
         parseNote.hidden = false;
         mount(parseNote, h('span', {}, extras.parser.ai_ready ? 'Saran lokal siap. KelontongAI sedang membaca; periksa semua saran. Hanya Driver yang mengeksekusi order.' : 'Saran lokal siap. AI belum siap; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));
         if (extras.parser.ai_ready) {
           parseAbort = new AbortController();
           void post<Parsed>('driver/orders/refine', { text }, { signal: parseAbort.signal, timeoutMs: 15_000 }).then(({ data }) => {
-            applyDraft({ service_code: data.service_code ?? '', customer_name: data.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? '', pickup_address: data.pickup.address ?? '', pickup_outlet_name: data.pickup.outlet_name ?? '', destination_address: data.destination.address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? '', notes: data.notes ?? '' });
+            applyDraft({ service_code: data.service_code ?? '', customer_name: data.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? '', pickup_address: data.pickup.address ?? '', pickup_outlet_name: data.pickup.outlet_name ?? localOrderDraft(text).pickup_outlet_name ?? '', destination_address: data.destination.address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? '', notes: data.notes ?? '', payment_method: data.payment_method ?? '' });
             if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, 'Saran KelontongAI diterima. Periksa isian sebelum membuat order.'));
           }, (error: unknown) => {
             if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, error instanceof Error ? error.message : 'KelontongAI gagal. Saran lokal tetap tersedia; isi manual.'));
@@ -472,22 +479,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       }
       void withBusy(target, async () => {
         const { data } = await post<Parsed>('driver/orders/parse', { text }, { timeoutMs: 40_000 });
-        if (data.service_code) { f.service_code.input.value = data.service_code; syncFamily(); }
-        if (data.customer_name) f.customer_name.input.value = capitalizeWords(data.customer_name);
-        if (data.customer_whatsapp) { customerPhone.input.value = localPhone(data.customer_whatsapp); customerPhone.input.dispatchEvent(new Event('input', { bubbles: true })); }
-        // Nama tempat beli goes to Nama Toko/Resto, the street address to Alamat Outlet (Owner, 6 Okt 2026).
-        if (data.pickup.outlet_name) { stops[0]!.outlet.input.value = capitalizeWords(data.pickup.outlet_name); stops[0]!.resolvedOutletId = data.pickup.outlet_id; }
-        if (data.pickup.address) stops[0]!.address.input.value = capitalizeWords(data.pickup.address);
-        if (data.destination.address) f.destination_address.input.value = capitalizeWords(data.destination.address);
-        if (data.destination.region_name) f.destination_region.input.value = data.destination.region_name;
-        if (data.item_description) f.item_description.input.value = capitalizeWords(data.item_description);
-        if (data.notes) f.notes.input.value = capitalizeWords(data.notes);
-        if (data.payment_method) { f.payment_method.input.value = data.payment_method; proofField.hidden = data.payment_method !== 'BANK_TRANSFER'; }
-        scheduleQuote();
+        const explicit = localOrderDraft(text);
+        applyDraft({ ...explicit, service_code: data.service_code ?? explicit.service_code ?? '', customer_name: data.customer_name ? capitalizeWords(data.customer_name) : explicit.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ? localPhone(data.customer_whatsapp) : explicit.customer_whatsapp ?? '', pickup_outlet_name: data.pickup.outlet_name ?? explicit.pickup_outlet_name ?? '', pickup_address: data.pickup.address ?? explicit.pickup_address ?? '', destination_address: data.destination.address ?? explicit.destination_address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? explicit.item_description ?? '', notes: data.notes ?? explicit.notes ?? '', payment_method: data.payment_method ?? '' });
+        if (!draftGuard.accept(generation, '__status')) return;
         parseNote.hidden = false;
         parseNote.textContent = 'Form terisi dari chat' + (data.confidence === null ? '' : ' (keyakinan ' + Math.round(data.confidence * 100) + '%)') + '. Periksa semua isian sebelum membuat order.' + (data.warnings.length ? ' ' + data.warnings.join(' ') : '');
         toast('Form terisi otomatis. Periksa kembali sebelum membuat order.', 'success');
-      }, (error) => { parseNote.hidden = false; parseNote.textContent = error.message; });
+      }, (error) => { if (draftGuard.accept(generation, '__status')) { parseNote.hidden = false; parseNote.textContent = error.message; } });
+      }
     };
     // Tempel sits to the right of the chat box: it pastes the clipboard into the box (Owner, 5 Okt 2026).
     const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel chat dari papan klip', onClick: () => {
@@ -526,15 +525,17 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const code = f.service_code.value();
       const family = familyOf(code);
       if (countLabel) countLabel.firstChild!.textContent = COUNT_LABEL[code] ?? 'Jumlah Order';
-      f.item_description.root.hidden = family === 'MARKETPLACE' || family === 'RIDE';
+      f.item_description.root.hidden = (family === 'MARKETPLACE' || family === 'RIDE') && !f.item_description.value();
       checkBlock.hidden = code !== 'ED_SEND';
       if (code !== 'ED_SEND' && itemCheck) { itemCheck = null; itemHint = null; drawItemCheck(); }
       const unitOptions = unitsForFamily(family);
       // order_unit is a button-group field; rebuild it in place so options always match the selected service family.
       const current = f.order_unit.value();
-      const rebuilt = field({ name: 'order_unit', label: 'Satuan', buttons: true, options: unitOptions, value: unitOptions.some((item) => item.value === current) ? current : unitOptions[0]!.value });
-      f.order_unit.root.replaceWith(rebuilt.root);
-      f.order_unit = rebuilt;
+      if (!parserWriting || !draftGuard.protected('order_unit')) {
+        const rebuilt = field({ name: 'order_unit', label: 'Satuan', buttons: true, options: unitOptions, value: unitOptions.some((item) => item.value === current) ? current : unitOptions[0]!.value });
+        f.order_unit.root.replaceWith(rebuilt.root);
+        f.order_unit = rebuilt;
+      }
       paintStops();
       scheduleQuote();
     }
@@ -582,7 +583,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       if (parserWriting) return;
       const node = event.target as HTMLInputElement;
       if (node === parseText.input) return;
-      let key = node.name;
+      let key = canonicalDraftField(node.name);
       if (node === customerPhone.input) key = 'customer_whatsapp';
       if (node === stops[0]?.address.input) key = 'pickup_address';
       if (node === stops[0]?.outlet.input) key = 'pickup_outlet_name';

@@ -26,10 +26,15 @@ export const rawParseSchema = z.object({
 }).strip();
 export type RawParse = z.infer<typeof rawParseSchema>;
 
+export type ParserTelemetry = {
+  provider: string | null; endpoint: string | null; requested_model: string;
+  response_model: string | null; underlying_model: string | null; disclosure: 'disclosed' | 'not_disclosed';
+  usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null;
+};
 export interface OrderParser {
   readonly enabled: boolean;
   readonly model: string;
-  parse(text: string, context: ParserContext): Promise<RawParse>;
+  parse(text: string, context: ParserContext, observe?: (telemetry: ParserTelemetry) => void): Promise<RawParse>;
 }
 
 export class OrderParserError extends Error {

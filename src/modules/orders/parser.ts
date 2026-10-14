@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, isNull, sql, type AnyColumn } from 'drizzle-orm';
 import { z } from 'zod';
-import { OrderParserError, type OrderParser } from '../../adapters/order-parser.js';
+import { OrderParserError, disabledParser, type OrderParser, type ParserTelemetry } from '../../adapters/order-parser.js';
 import { ItemAssessorError, type ItemPhotoAssessor } from '../../adapters/item-photo-assessor.js';
 import type { Database } from '../../db/client.js';
 import type { OrderParserSettings } from '../settings/order-parser.js';
@@ -56,7 +56,15 @@ export function createParserService(db: Database, parser: OrderParser) {
 
   async function propose(actorId: string, areaId: string, input: { text: string }, requestId: string) {
     {
-      if (!parser.enabled) throw new AppError(503, 'AI_PARSER_DISABLED', 'AI Order Parser belum diaktifkan. Isi form secara manual.');
+      const started = Date.now();
+      const execution = !parser.enabled ? 'disabled' : parser.model === 'rule-based' ? 'local' : 'provider';
+      let telemetry: ParserTelemetry = { provider: parser.model === 'combo:ai-parser-form' ? 'kelontongai' : null, endpoint: parser.model === 'combo:ai-parser-form' ? 'https://api.kelontongai.id/v1/chat/completions' : null, requested_model: parser.model, response_model: null, underlying_model: null, disclosure: 'not_disclosed', usage: null };
+      let providerCalled = false;
+      const evaluation = (status: 'success' | 'error' | 'timeout') => ({ feature: 'order_parser', ...telemetry, execution, provider_called: providerCalled, status, latency_ms: Date.now() - started });
+      if (!parser.enabled) {
+        await db.insert(aiParserLogs).values({ actorId, requestId, model: parser.model, status: 'ERROR', errorCode: 'DISABLED', textLength: input.text.length, matches: { evaluation: evaluation('error') } });
+        throw new AppError(503, 'AI_PARSER_DISABLED', 'AI Order Parser belum diaktifkan. Isi form secara manual.');
+      }
 
       const words = chatWords(input.text);
       const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
@@ -67,10 +75,11 @@ export function createParserService(db: Database, parser: OrderParser) {
 
       let raw;
       try {
-        raw = await parser.parse(input.text, { services, regions: [...regionByKey.values()], outlets: outletRows, products: productRows });
+        providerCalled = execution === 'provider';
+        raw = await parser.parse(input.text, { services, regions: [...regionByKey.values()], outlets: outletRows, products: productRows }, value => { telemetry = value; });
       } catch (error) {
         const code = error instanceof OrderParserError ? error.code : 'PROVIDER_ERROR';
-        await db.insert(aiParserLogs).values({ actorId, requestId, model: parser.model, status: 'ERROR', errorCode: code, textLength: input.text.length });
+        await db.insert(aiParserLogs).values({ actorId, requestId, model: parser.model, status: 'ERROR', errorCode: code, textLength: input.text.length, matches: { evaluation: evaluation(code === 'TIMEOUT' ? 'timeout' : 'error') } });
         throw new AppError(code === 'TIMEOUT' ? 504 : 502, 'AI_PARSER_FAILED', 'AI tidak dapat membaca chat ini saat ini. Isi form secara manual atau coba lagi.');
       }
 
@@ -101,7 +110,7 @@ export function createParserService(db: Database, parser: OrderParser) {
 
       await db.insert(aiParserLogs).values({
         actorId, requestId, model: parser.model, status: 'OK', serviceDetected: service?.code ?? null, confidence: confidence === null ? null : confidence.toFixed(2), textLength: input.text.length,
-        matches: { region: Boolean(regionName), outlet: Boolean(outlet), items: items.length, customer: Boolean(known) },
+        matches: { region: Boolean(regionName), outlet: Boolean(outlet), items: items.length, customer: Boolean(known), evaluation: evaluation('success') },
       });
 
       return {
@@ -130,8 +139,14 @@ export function registerParserRoutes(app: FastifyInstance, db: Database, parser:
     await requireOwnDriver(db, principal, 'orders.create.own');
     const input = parseSchema.parse(request.body);
     const provider = await settings?.provider();
-    if (!provider) throw new AppError(503, 'AI_SETUP_PENDING', (await settings?.status())?.setup_reason ?? 'AI belum dikonfigurasi. Isi manual.');
-    const result = await createParserService(db, provider).parse(principal, input, request.id);
+    if (!provider) {
+      try { await createParserService(db, disabledParser).parse(principal, input, request.id); }
+      catch (error) {
+        if (!(error instanceof AppError) || error.code !== 'AI_PARSER_DISABLED') throw error;
+        throw new AppError(503, 'AI_SETUP_PENDING', (await settings?.status())?.setup_reason ?? 'AI belum dikonfigurasi. Isi manual.');
+      }
+    }
+    const result = await createParserService(db, provider!).parse(principal, input, request.id);
     return envelope(request, { ...result, stage: 'ai', ai_ready: true });
   });
   app.post('/api/v1/driver/orders/parse', { bodyLimit: 16_384, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (request) => {

@@ -221,6 +221,13 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     expect(bad.warnings).toHaveLength(3);
   });
 
+  it('keeps explicit purchase-place names out of addresses even when AI misclassifies them', async () => {
+    next = async () => ({ pickup_outlet_name: null, pickup_address: 'Warung Bu Siti', items: [], confidence: 0.9 });
+    const response = await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'Nama tempat pembelian: Warung Bu Siti' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.pickup).toMatchObject({ outlet_name: 'Warung Bu Siti', address: null });
+  });
+
   it('puts the shop name in the outlet name and never in the pickup address (Owner, 6 Okt 2026)', async () => {
     next = async () => ({ service_code: 'ED_FOOD', customer_name: 'Anggit', customer_whatsapp: uniquePhone().replace('+62', '0'), pickup_outlet_name: 'Restu Bundo', pickup_address: null, destination_address: 'SDN 4 Made', items: [], confidence: 0.9 });
     const data = (await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'Alamat dan Nama tempat pembelian : restu bundo - rendang daging(4)' })).json().data;

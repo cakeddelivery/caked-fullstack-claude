@@ -4,7 +4,9 @@ import { OrderParserError, rawParseSchema, type OrderParser } from './order-pars
 export function createKelontongOrderParser(apiKey: string, fetcher: typeof fetch = fetch): OrderParser {
   return {
     enabled: Boolean(apiKey), model: 'combo:ai-parser-form',
-    async parse(text, context) {
+    async parse(text, context, observe) {
+      const telemetry = { provider: 'kelontongai', endpoint: 'https://api.kelontongai.id/v1/chat/completions', requested_model: 'combo:ai-parser-form', response_model: null as string | null, underlying_model: null as string | null, disclosure: 'not_disclosed' as 'disclosed' | 'not_disclosed', usage: null as { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null };
+      observe?.(telemetry);
       let response: Response;
       try {
         response = await fetcher('https://api.kelontongai.id/v1/chat/completions', {
@@ -22,8 +24,20 @@ export function createKelontongOrderParser(apiKey: string, fetcher: typeof fetch
       }
       if (!response.ok) throw new OrderParserError('PROVIDER_ERROR', `KelontongAI menolak permintaan (HTTP ${response.status}).`);
       try {
-        const payload = await response.json() as { choices?: { message?: { content?: string } }[] };
-        const content = payload.choices?.[0]?.message?.content;
+        const body = await response.json() as { model?: unknown; underlying_model?: unknown; usage?: Record<string, unknown>; choices?: { message?: { content?: string } }[] };
+        // Only explicit provider fields are evidence. A response model is not evidence of the routed underlying model.
+        const identifier = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_.:/@+-]{1,120}$/.test(value) ? value : null;
+        telemetry.response_model = identifier(body.model);
+        telemetry.underlying_model = identifier(body.underlying_model);
+        telemetry.disclosure = telemetry.underlying_model ? 'disclosed' : 'not_disclosed';
+        const usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } = {};
+        for (const key of ['prompt_tokens', 'completion_tokens', 'total_tokens'] as const) {
+          const value = body.usage?.[key];
+          if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) usage[key] = value;
+        }
+        telemetry.usage = Object.keys(usage).length ? usage : null;
+        observe?.(telemetry);
+        const content = body.choices?.[0]?.message?.content;
         if (typeof content !== 'string' || content.length > 32_768) throw new Error('invalid');
         const parsed = rawParseSchema.safeParse(JSON.parse(content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '')));
         if (!parsed.success) throw new Error('invalid');
