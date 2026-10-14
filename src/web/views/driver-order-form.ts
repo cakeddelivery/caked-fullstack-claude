@@ -458,12 +458,15 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         };
         applyDraft(localOrderDraft(text));
         parseNote.hidden = false;
-        mount(parseNote, h('span', {}, 'Saran lokal siap. AI menunggu konfigurasi Owner; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));
+        mount(parseNote, h('span', {}, extras.parser.ai_ready ? 'Saran lokal siap. KelontongAI sedang membaca; periksa semua saran. Hanya Driver yang mengeksekusi order.' : 'Saran lokal siap. AI belum siap; periksa dan lengkapi manual. Hanya Driver yang mengeksekusi order.'));
         if (extras.parser.ai_ready) {
           parseAbort = new AbortController();
           void post<Parsed>('driver/orders/refine', { text }, { signal: parseAbort.signal, timeoutMs: 15_000 }).then(({ data }) => {
             applyDraft({ service_code: data.service_code ?? '', customer_name: data.customer_name ?? '', customer_whatsapp: data.customer_whatsapp ?? '', pickup_address: data.pickup.address ?? '', pickup_outlet_name: data.pickup.outlet_name ?? '', destination_address: data.destination.address ?? '', destination_region: data.destination.region_name ?? '', item_description: data.item_description ?? '', notes: data.notes ?? '' });
-          }, () => { /* retain every local/manual value on provider failure */ });
+            if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, 'Saran KelontongAI diterima. Periksa isian sebelum membuat order.'));
+          }, (error: unknown) => {
+            if (draftGuard.accept(generation, '__status')) mount(parseNote, h('span', {}, error instanceof Error ? error.message : 'KelontongAI gagal. Saran lokal tetap tersedia; isi manual.'));
+          });
         }
         return;
       }

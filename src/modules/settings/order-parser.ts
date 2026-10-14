@@ -5,11 +5,13 @@ import type { Database } from '../../db/client.js';
 import { appSettings } from '../../db/schema.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { sealValue } from '../../shared/security.js';
+import { sealValue, openValue } from '../../shared/security.js';
+import { createKelontongOrderParser } from '../../adapters/kelontong-order-parser.js';
 import { writeAudit } from '../../shared/audit.js';
 
 const KEY = 'order_parser_experiment';
-const ENDPOINT = 'https://api.kelontongai.my.id/v1/chat/completions';
+// Configuration only: no provider transport until documentation, combo and key are verified.
+const ENDPOINT = 'https://api.kelontongai.id/v1';
 export const parserSettingsSchema = z.object({
   two_stage: z.boolean(), endpoint: z.literal(ENDPOINT), combo: z.string().max(160),
   api_key: z.string().min(1).max(500).optional(), clear_key: z.boolean().optional(),
@@ -23,11 +25,19 @@ export function createOrderParserSettings(db: Database, secret: string) {
   }
   async function status() {
     const value = await stored();
-    return { two_stage: value.two_stage === true, endpoint: ENDPOINT, combo: value.combo ?? '', key_saved: Boolean(value.key_sealed), ai_ready: false,
-      setup_reason: 'Menunggu dokumentasi combo KelontongAI dan endpoint/combo/API key milik Owner. AI dinonaktifkan; saran lokal dan input manual tetap tersedia.' };
+    const key = openValue(value.key_sealed ?? '', secret, 'order-parser-kelontongai');
+    const ready = value.two_stage === true && value.endpoint === ENDPOINT && value.combo === 'combo:ai-parser-form' && Boolean(key);
+    return { two_stage: value.two_stage === true, endpoint: ENDPOINT, combo: value.combo ?? '', key_saved: Boolean(value.key_sealed), ai_ready: ready,
+      setup_reason: ready ? 'KelontongAI siap; kegagalan provider ditampilkan tanpa fallback diam-diam. Driver wajib memeriksa saran.' : !value.two_stage ? 'Mode legacy aktif. Aktifkan eksperimen untuk AI.' : value.combo !== 'combo:ai-parser-form' ? 'Combo harus persis combo:ai-parser-form.' : !key ? 'API key belum tersimpan atau tidak dapat dibuka.' : 'Endpoint tidak valid.' };
   }
   return {
     status,
+    async provider() {
+      const value = await stored();
+      const key = openValue(value.key_sealed ?? '', secret, 'order-parser-kelontongai');
+      if (value.two_stage !== true || value.endpoint !== ENDPOINT || value.combo !== 'combo:ai-parser-form' || !key) return null;
+      return createKelontongOrderParser(key);
+    },
     async view(principal: Principal) { await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage'); return status(); },
     async save(principal: Principal, input: z.infer<typeof parserSettingsSchema>, requestId: string) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage', true);

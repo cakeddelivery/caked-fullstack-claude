@@ -12,6 +12,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { regionKey } from '../master/region.js';
+import { localOrderDraft } from '../../web/ui/order-draft-parser.js';
 
 /** Words of the chat (3+ letters) that catalogue names are matched against, so a big catalogue is trimmed to what the chat mentions instead of an arbitrary first slice. */
 function chatWords(text: string): string[] {
@@ -73,6 +74,15 @@ export function createParserService(db: Database, parser: OrderParser) {
         throw new AppError(code === 'TIMEOUT' ? 504 : 502, 'AI_PARSER_FAILED', 'AI tidak dapat membaca chat ini saat ini. Isi form secara manual atau coba lagi.');
       }
 
+      // Explicit name-only labels outrank provider guesses, including a name wrongly returned as an address.
+      const explicit = localOrderDraft(input.text);
+      if (explicit.pickup_outlet_name) {
+        raw.pickup_outlet_name = explicit.pickup_outlet_name;
+        const identified = outletRows.find(row => row.id === raw.pickup_outlet_id);
+        if (identified && identified.name.toLowerCase() !== explicit.pickup_outlet_name.toLowerCase()) raw.pickup_outlet_id = null;
+        if (raw.pickup_address?.trim().toLowerCase() === explicit.pickup_outlet_name.toLowerCase()) raw.pickup_address = null;
+      }
+      if (explicit.pickup_address) raw.pickup_address = explicit.pickup_address;
       const warnings: string[] = [];
       const service = services.find((item) => item.code === raw.service_code) ?? null;
       if (raw.service_code && !service) warnings.push('Layanan tidak dikenali, pilih manual.');
@@ -115,11 +125,14 @@ export function registerParserRoutes(app: FastifyInstance, db: Database, parser:
     const experiment = await settings?.status();
     return envelope(request, { ...service.status(), two_stage: experiment?.two_stage ?? false, ai_ready: experiment?.ai_ready ?? false });
   });
-  app.post('/api/v1/driver/orders/refine', { bodyLimit: 16_384 }, async request => {
+  app.post('/api/v1/driver/orders/refine', { bodyLimit: 16_384, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async request => {
     const principal = await authenticate(request);
     await requireOwnDriver(db, principal, 'orders.create.own');
-    parseSchema.parse(request.body);
-    throw new AppError(503, 'AI_SETUP_PENDING', 'AI belum dikonfigurasi. Saran lokal tetap tersedia; isi manual.');
+    const input = parseSchema.parse(request.body);
+    const provider = await settings?.provider();
+    if (!provider) throw new AppError(503, 'AI_SETUP_PENDING', (await settings?.status())?.setup_reason ?? 'AI belum dikonfigurasi. Isi manual.');
+    const result = await createParserService(db, provider).parse(principal, input, request.id);
+    return envelope(request, { ...result, stage: 'ai', ai_ready: true });
   });
   app.post('/api/v1/driver/orders/parse', { bodyLimit: 16_384, config: { rateLimit: { max: 12, timeWindow: '1 minute' } } }, async (request) => {
     const principal = await authenticate(request);
