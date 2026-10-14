@@ -6,6 +6,7 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { postEntry } from './ledger.js';
+import { attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -16,7 +17,7 @@ export const dayRange = (date: string) => {
 export type CloseSummary = { business_date: string; drivers_processed: number; drivers_off_bid: number; dues: number; penalties: number; bpjstk: number; rewards: number; forced_off_active_orders: number };
 
 /**
- * Nightly close (23:59 WIB). Only drivers who were ON that day are charged. Every posting is idempotent per
+ * Nightly close (23:59 WIB). ON days retain existing fees; second and later whole-day OFF receive configured OFF fees. Every posting is idempotent per
  * driver and day, so re-running a failed close never double-charges.
  */
 export async function runDailyClose(db: Database, input: { date?: string | undefined; trigger: 'SCHEDULE' | 'MANUAL'; runBy: string | null; requestId: string }): Promise<CloseSummary & { already_done: boolean }> {
@@ -54,6 +55,22 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     const stillOn = isToday ? await db.select({ id: drivers.id }).from(drivers).where(ne(drivers.bidStatus, 'OFF_BID')) : [];
     const driverIds = [...new Set([...started.map((row) => row.id), ...stillOn.map((row) => row.id)])];
     const summary: CloseSummary = { business_date: date, drivers_processed: 0, drivers_off_bid: 0, dues: 0, penalties: 0, bpjstk: 0, rewards: 0, forced_off_active_orders: 0 };
+
+    const week = attendanceWeekStart(date);
+    const attendance = await attendanceForWeek(db, week);
+    const offCandidates = await db.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, new Date(week + 'T00:00:00+07:00'))));
+    // An early manual close must not declare the remaining hours a whole-day absence.
+    const [closeHour, closeMinute] = jakartaHourMinute();
+    for (const driver of !isToday || closeHour * 60 + closeMinute >= 1439 ? offCandidates : []) {
+      if (driverIds.includes(driver.id)) continue;
+      const charges = offChargeDays(driver.id, week, attendance, date);
+      if (!charges.additional.includes(date) && !charges.soleSundayFine) continue;
+      const totals = await db.transaction((tx) => postOffFees(tx, driver, date, week, input.runBy, !charges.soleSundayFine));
+      summary.drivers_processed += 1;
+      summary.dues += totals.dues;
+      summary.penalties += totals.penalties;
+      summary.bpjstk += totals.bpjstk;
+    }
 
     if (driverIds.length > 0) {
       const stats = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
