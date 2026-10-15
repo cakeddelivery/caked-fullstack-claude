@@ -11,6 +11,7 @@ import { localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { enqueue } from '../ui/offline-queue.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
+import { matchRegionSuggestion } from '../ui/region-suggestion.js';
 import { switchOnBid } from './driver-bid.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { itemSizeHint, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
@@ -24,7 +25,7 @@ type FormData = {
 type Outlet = { id: string; name: string; address: string; region_name: string | null };
 type Extras = { outlets: Outlet[]; parser: { enabled: boolean; two_stage: boolean; ai_ready: boolean } };
 type Parsed = {
-  service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; customer_known: boolean; pickup: { outlet_id: string | null; outlet_name?: string | null; address: string | null };
+  service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; recipient_name?: string | null; recipient_whatsapp?: string | null; customer_known: boolean; pickup: { outlet_id: string | null; outlet_name?: string | null; address: string | null };
   destination: { address: string | null; region_name: string | null }; items: { product_id: string; quantity: number }[]; item_description: string | null; payment_method: string | null; notes: string | null; confidence: number | null; warnings: string[];
 };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal?: number; total_amount: number; lines: { code: string; label: string; amount: number }[]; commission_percent: number; commission_amount: number };
@@ -178,6 +179,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const asButtons = (count: number) => count > 0 && count <= 6;
     const f = {
       customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120, capitalize: true }),
+      recipient_name: field({ name: 'recipient_name', label: 'Nama penerima', maxlength: 120, capitalize: true }),
+      recipient_whatsapp: field({ name: 'recipient_whatsapp', label: 'WhatsApp penerima (opsional)', type: 'tel', maxlength: 30, inputmode: 'tel' }),
       destination_address: addressSuggestions(field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true })),
       destination_region: field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, capitalize: true }),
       service_code: field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: asButtons(form.services.length), options: form.services.map((item) => ({ value: item.code, label: item.name })), value: form.services[0]?.code ?? '' }),
@@ -199,9 +202,30 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       if (picked && customTab.isConnected) { customTab.replaceWith(parkingInput); parkingInput.focus(); }
       else if (!picked && parkingInput.isConnected) parkingInput.replaceWith(customTab);
     });
+    const recipientName = f.recipient_name;
+    const recipientPhone = f.recipient_whatsapp;
     const parkingAmount = (): number => (parkingChoice.value() === 'custom' ? Number(parkingInput.value) || 0 : Number(parkingChoice.value()) || 0);
 
     attachRegionCombobox(f.destination_region, () => form.regions);
+
+    // Address-derived candidates never mutate a region: only the driver's button click does.
+    function regionSuggestion(address: Field, region: Field): void {
+      const box = h('div', { class: 'ce-hint', 'data-region-status': 'no-match', 'aria-live': 'polite' });
+      address.root.append(box);
+      const update = () => {
+        const result = matchRegionSuggestion(address.value(), form.regions.map(item => item.name));
+        box.setAttribute('data-region-status', result.status);
+        const message = result.status === 'error' ? 'Data wilayah belum tersedia. Pilih wilayah secara manual.' : result.candidates.length > 1 ? 'Beberapa wilayah cocok. Driver harus memilih:' : result.candidates.length ? 'Saran wilayah — konfirmasi pilihan:' : 'Wilayah belum cocok. Pilih dari master wilayah.';
+        mount(box, h('span', {}, message), ...result.candidates.map(name => button(name, { variant: 'secondary', size: 'sm', onClick: () => {
+          region.input.value = name;
+          region.input.dispatchEvent(new Event('input', { bubbles: true }));
+          region.input.dispatchEvent(new Event('change', { bubbles: true }));
+        } })));
+      };
+      address.input.addEventListener('input', update);
+      update();
+    }
+    regionSuggestion(f.destination_address, f.destination_region);
 
     // Region master-data indicator: green when the typed name matches an active tariff region (or was set from a
     // known outlet/customer), blue when it looks like new data that will be added. `forceKnown` lets an autofill
@@ -310,6 +334,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const address = addressSuggestions(field({ name: 'stop' + id + '.address', label: pickupTitleFor(f.service_code.value(), familyNow()), required: true, multiline: true, maxlength: 500, capitalize: true }));
       const region = field({ name: 'stop' + id + '.region', label: 'Region asal', maxlength: 120, capitalize: true });
       attachRegionCombobox(region, () => form.regions);
+      regionSuggestion(address, region);
       const regionUpdate = regionStatus(region, 'Ketik atau pilih region asal pengambilan barang.');
       const purchase = stepperField({ name: 'stop' + id + '.purchase', label: 'Total pembelian', value: 0, step: 1000, money: true, max: 100_000_000 });
       const purchaseName = h('strong', null, '');
@@ -547,6 +572,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const countLabel = order_count.root.querySelector('label');
     function syncFamily(): void {
       const code = f.service_code.value();
+      recipientName.root.hidden = recipientPhone.root.hidden = code !== 'ED_SEND';
       const family = familyOf(code);
       if (countLabel) countLabel.firstChild!.textContent = COUNT_LABEL[code] ?? 'Jumlah Order';
       f.item_description.root.hidden = (family === 'MARKETPLACE' || family === 'RIDE') && !f.item_description.value();
@@ -578,12 +604,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       button('Mulai dari awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
     const formNode = h('form', { class: 'ce-form ce-order-form', novalidate: true },
       draftNotice, summary, parserCard,
-      card('Pelanggan', [customerPhone.root, f.customer_name.root, f.destination_address.root, f.destination_region.root]),
+      card('Pelanggan', [customerPhone.root, f.customer_name.root, f.recipient_name.root, f.recipient_whatsapp.root, f.destination_address.root, f.destination_region.root]),
       card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]),
       pickupCard,
-      // Pembelian, parkir, detail barang, pembayaran, and catatan are entered when the order reaches Pesanan Diambil (Owner, 5 Okt 2026).
-      // They stay in the DOM, hidden, so the draft and the pricing still read their defaults; nothing here is shown on a new order.
-      h('div', { hidden: true }, purchaseCard, chargeCard, extrasFold, card('Pembayaran', [f.payment_method.root, proofField]), card('Catatan', [f.notes.root])),
+      // Detail pembelian, pembayaran, dan catatan harus terlihat agar hasil parser dapat ditinjau dan dikirim.
+      purchaseCard, chargeCard, extrasFold, card('Pembayaran', [f.payment_method.root, proofField]), card('Catatan', [f.notes.root]),
     );
     submit.type = 'button';
     submit.addEventListener('click', () => formNode.requestSubmit());
@@ -653,9 +678,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const [first, ...rest] = stops;
         const payload = {
           ...pricing(), customer_name: f.customer_name.value(), customer_whatsapp: customerPhone.value(),
+          // Phase 1: driver order contract stores optional recipient details in existing notes.
+          // Never send an unsupported recipient object or discard a single supplied field.
           pickup: stopPayload(first!), extra_pickups: rest.map(stopPayload), items: [],
           destination: { address: f.destination_address.value(), region_name: f.destination_region.value() },
-          order_unit: f.order_unit.value() || 'Pcs', ...(f.item_description.value() && !f.item_description.root.hidden ? { item_description: f.item_description.value() } : {}), ...(f.notes.value() ? { notes: f.notes.value() } : {}),
+          order_unit: f.order_unit.value() || 'Pcs', ...(f.item_description.value() && !f.item_description.root.hidden ? { item_description: f.item_description.value() } : {}), ...((f.notes.value() || f.recipient_name.value() || f.recipient_whatsapp.value()) ? { notes: [f.recipient_name.value() ? `Penerima: ${f.recipient_name.value()}` : '', f.recipient_whatsapp.value() ? `WA penerima: ${f.recipient_whatsapp.value()}` : '', f.notes.value()].filter(Boolean).join(' — ') } : {}),
           payment_method: f.payment_method.value(), ...(f.payment_method.value() === 'BANK_TRANSFER' ? { payment_proof: proofCamera.value() } : {}),
           ...(itemCheck && f.service_code.value() === 'ED_SEND' ? { item_check: itemCheck } : {}),
         };

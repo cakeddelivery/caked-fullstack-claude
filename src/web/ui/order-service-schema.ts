@@ -1,17 +1,17 @@
 /** Shared service-first contract, using the real driver form's existing control names. */
 export const ORDER_SERVICES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'] as const;
 export type OrderService = typeof ORDER_SERVICES[number];
-const COMMON = ['service_code', 'customer_name', 'customer_whatsapp', 'pickup_address', 'destination_address', 'destination_region', 'origin_region', 'notes', 'payment_method'];
+const COMMON = ['service_code', 'customer_name', 'customer_whatsapp', 'recipient_name', 'recipient_whatsapp', 'pickup_address', 'destination_address', 'destination_region', 'origin_region', 'notes', 'payment_method'];
 export function serviceDraftFields(code: string | null): string[] {
   if (code === 'ED_FOOD') return [...COMMON, 'pickup_outlet_name', 'item_description', 'order_count', 'order_unit', 'items'];
   if (code === 'ED_SHOP') return [...COMMON, 'pickup_outlet_name', 'item_description', 'order_count', 'order_unit', 'items'];
-  if (code === 'ED_SEND') return [...COMMON, 'item_description', 'order_count', 'order_unit'];
+  if (code === 'ED_SEND') return [...COMMON, 'recipient_name', 'recipient_whatsapp', 'item_description', 'order_count', 'order_unit'];
   if (code === 'ED_BIKE' || code === 'ED_CAR') return [...COMMON, 'order_count', 'order_unit'];
   return COMMON;
 } 
 
 /** Scope provider output before it reaches the active form. Null/undefined fields remain absent. */
-const RAW_COMMON = ['service_code', 'customer_name', 'customer_whatsapp', 'pickup_address', 'destination_address', 'destination_region', 'payment_method', 'notes', 'confidence'];
+const RAW_COMMON = ['service_code', 'customer_name', 'customer_whatsapp', 'recipient_name', 'recipient_whatsapp', 'pickup_address', 'destination_address', 'destination_region', 'payment_method', 'notes', 'confidence'];
 function rawServiceFields(code: string | null): string[] {
   if (code === 'ED_FOOD' || code === 'ED_SHOP') return [...RAW_COMMON, 'pickup_outlet_id', 'pickup_outlet_name', 'items', 'item_description'];
   if (code === 'ED_SEND') return [...RAW_COMMON, 'item_description'];
@@ -20,7 +20,7 @@ function rawServiceFields(code: string | null): string[] {
 export function scopeRawParse<T extends object>(raw: T, code: string | null): T {
   const allowed = new Set(rawServiceFields(code));
   const result = { ...raw } as Record<string, unknown>;
-  for (const field of ['service_code', 'pickup_outlet_id', 'pickup_outlet_name', 'pickup_address', 'destination_address', 'destination_region', 'items', 'item_description', 'payment_method', 'notes']) {
+  for (const field of ['service_code', 'recipient_name', 'recipient_whatsapp', 'pickup_outlet_id', 'pickup_outlet_name', 'pickup_address', 'destination_address', 'destination_region', 'items', 'item_description', 'payment_method', 'notes']) {
     if (!allowed.has(field) && field in result) delete result[field];
   }
   if (code) result.service_code = code;

@@ -4,7 +4,9 @@ import { filterServiceDraft } from './order-service-schema.js';
 export function localOrderDraft(text: string, activeService?: string): Record<string, string> {
   const result: Record<string, string> = {};
   const labels: Record<string, string> = {
-    nama: 'customer_name', 'nama pelanggan': 'customer_name', wa: 'customer_whatsapp', 'no wa': 'customer_whatsapp', 'nomor wa': 'customer_whatsapp', 'nomor whatsapp': 'customer_whatsapp', 'no whatsapp': 'customer_whatsapp',
+    nama: 'customer_name', 'nama pelanggan': 'customer_name', wa: 'customer_whatsapp',
+    'nama pengirim': 'customer_name', pengirim: 'customer_name', 'wa pengirim': 'customer_whatsapp', 'wa pelanggan': 'customer_whatsapp',
+    'nama penerima': 'recipient_name', 'penerima': 'recipient_name', 'wa penerima': 'recipient_whatsapp', 'nomor wa penerima': 'recipient_whatsapp', 'detail barang': 'item_description', 'barang': 'item_description', 'pesanan': 'item_description', 'belanja': 'item_description', 'detail paket': 'item_description', 'no wa': 'customer_whatsapp', 'nomor wa': 'customer_whatsapp', 'nomor whatsapp': 'customer_whatsapp', 'no whatsapp': 'customer_whatsapp',
     'alamat tujuan': 'destination_address', 'alamat pengantaran': 'destination_address', 'alamat antar': 'destination_address',
     'alamat jemput': 'pickup_address', 'alamat ambil': 'pickup_address', 'alamat pembelian': 'pickup_address', 'alamat tempat pembelian': 'pickup_address', 'alamat toko': 'pickup_address', 'alamat outlet': 'pickup_address',
     'nama resto': 'pickup_outlet_name', 'nama toko': 'pickup_outlet_name', 'nama outlet': 'pickup_outlet_name', 'nama tempat pembelian': 'pickup_outlet_name',
@@ -14,7 +16,8 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
   const ambiguous = new Set<string>();
   const put = (key: string, value: string): void => {
     if (!value) return;
-    if (key === 'customer_whatsapp') { const phone = draftWhatsapp(value); if (!phone) return; value = phone; }
+    if (key === 'customer_whatsapp' || key === 'recipient_whatsapp') { const phone = draftWhatsapp(value); if (!phone) return; value = phone; }
+    if ((key === 'notes' || key === 'item_description') && result[key]) { result[key] += '\n' + value; return; }
     if (key === 'service_code') {
       value = value.toUpperCase().replace(/[ -]/g, '_');
       if (!['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'].includes(value)) return;
@@ -96,6 +99,17 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
         if (phone) put('customer_whatsapp', phone.phone);
       }
     }
+  }
+  // Explicit free-form contact roles must not fall back to the first phone in the draft.
+  for (const role of ['pengirim', 'penerima'] as const) {
+    const contact = new RegExp('\\b' + role + '\\s+([^,;\\n]+)', 'i').exec(text);
+    if (!contact || contact[1]!.includes(':')) continue;
+    const phone = findDraftWhatsapp(contact[1]!);
+    if (!phone) continue;
+    const prefix = role === 'penerima' ? 'recipient' : 'customer';
+    const name = contact[1]!.slice(0, phone.index).replace(/\s+(?:wa|whatsapp)\s*$/i, '').trim();
+    if (name && !/\d/.test(name)) put(prefix + '_name', name);
+    put(prefix + '_whatsapp', draftWhatsapp(phone.phone) ?? phone.phone);
   }
   for (const key of ambiguous) delete result[key];
   if (result.item_description) {

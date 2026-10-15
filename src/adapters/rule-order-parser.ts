@@ -110,7 +110,9 @@ export function createRuleParser(): OrderParser {
       const raw = {
         service_code: explicit.service_code ?? service_code,
         customer_name: explicit.customer_name ?? customer_name,
-        customer_whatsapp,
+        customer_whatsapp: explicit.customer_whatsapp ? normalizeWhatsapp(explicit.customer_whatsapp) : /\bpenerima\b/i.test(text) ? null : customer_whatsapp,
+        recipient_name: explicit.recipient_name ?? null,
+        recipient_whatsapp: explicit.recipient_whatsapp ? normalizeWhatsapp(explicit.recipient_whatsapp) : null,
         destination_region: region,
         destination_address: explicit.destination_address ?? labeledDestination ?? (!region && destinationMatch ? destinationMatch[1]!.trim() : null),
         pickup_outlet_name: explicit.pickup_outlet_name ?? null,
