@@ -1,11 +1,11 @@
 /** Shared service-first contract, using the real driver form's existing control names. */
 export const ORDER_SERVICES = ['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'] as const;
 export type OrderService = typeof ORDER_SERVICES[number];
-const COMMON = ['service_code', 'customer_name', 'customer_whatsapp', 'recipient_name', 'recipient_whatsapp', 'pickup_address', 'destination_address', 'destination_region', 'origin_region', 'notes', 'payment_method'];
+const COMMON = ['service_code', 'customer_name', 'customer_whatsapp', 'pickup_address', 'destination_address', 'destination_region', 'origin_region', 'notes', 'payment_method', 'tariff_type', 'route', 'parking_amount'];
 export function serviceDraftFields(code: string | null): string[] {
-  if (code === 'ED_FOOD') return [...COMMON, 'pickup_outlet_name', 'item_description', 'order_count', 'order_unit', 'items'];
-  if (code === 'ED_SHOP') return [...COMMON, 'pickup_outlet_name', 'item_description', 'order_count', 'order_unit', 'items'];
-  if (code === 'ED_SEND') return [...COMMON, 'recipient_name', 'recipient_whatsapp', 'item_description', 'order_count', 'order_unit'];
+  if (code === 'ED_FOOD') return [...COMMON, 'pickup_outlet_name', 'item_description', 'order_count', 'order_unit', 'purchase_amount', 'items'];
+  if (code === 'ED_SHOP') return [...COMMON, 'pickup_outlet_name', 'item_description', 'order_count', 'order_unit', 'purchase_amount', 'items'];
+  if (code === 'ED_SEND') return [...COMMON, 'recipient_name', 'recipient_whatsapp', 'delivery_fee_payer', 'item_description', 'order_count', 'order_unit'];
   if (code === 'ED_BIKE' || code === 'ED_CAR') return [...COMMON, 'order_count', 'order_unit'];
   return COMMON;
 } 

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { OrderPartiesSnapshot } from '../modules/orders/parties.js';
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const timestamps = () => ({ createdAt: time('created_at').notNull().defaultNow(), updatedAt: time('updated_at').notNull().defaultNow(), deletedAt: time('deleted_at') });
@@ -527,6 +528,7 @@ export const orders = pgTable('orders', {
    * from the Merchant's own take, never added to totalAmount (the Customer's bill never changes). Null for
    * non-Marketplace orders. Report-only for now (AC-MER-007): no payout/settlement engine reads this yet. */
   merchantFeeAmount: integer('merchant_fee_amount'),
+  partiesSnapshot: jsonb('parties_snapshot').$type<OrderPartiesSnapshot>(),
   customerNameSnapshot: text('customer_name_snapshot').notNull(),
   customerWhatsappSnapshot: text('customer_whatsapp_snapshot').notNull(),
   pickupSnapshot: jsonb('pickup_snapshot').notNull(),

@@ -5,13 +5,18 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
   const result: Record<string, string> = {};
   const labels: Record<string, string> = {
     nama: 'customer_name', 'nama pelanggan': 'customer_name', wa: 'customer_whatsapp',
-    'nama pengirim': 'customer_name', pengirim: 'customer_name', 'wa pengirim': 'customer_whatsapp', 'wa pelanggan': 'customer_whatsapp',
-    'nama penerima': 'recipient_name', 'penerima': 'recipient_name', 'wa penerima': 'recipient_whatsapp', 'nomor wa penerima': 'recipient_whatsapp', 'detail barang': 'item_description', 'barang': 'item_description', 'pesanan': 'item_description', 'belanja': 'item_description', 'detail paket': 'item_description', 'no wa': 'customer_whatsapp', 'nomor wa': 'customer_whatsapp', 'nomor whatsapp': 'customer_whatsapp', 'no whatsapp': 'customer_whatsapp',
+    'nama pengirim': 'customer_name', pengirim: 'customer_name', 'wa pengirim': 'customer_whatsapp', 'whatsapp pengirim': 'customer_whatsapp', 'nomor whatsapp pengirim': 'customer_whatsapp', 'nomor wa pengirim': 'customer_whatsapp', 'no whatsapp pengirim': 'customer_whatsapp', 'no wa pengirim': 'customer_whatsapp', 'wa pelanggan': 'customer_whatsapp',
+    'nama penerima': 'recipient_name', 'penerima': 'recipient_name', 'wa penerima': 'recipient_whatsapp', 'whatsapp penerima': 'recipient_whatsapp', 'nomor whatsapp penerima': 'recipient_whatsapp', 'nomor wa penerima': 'recipient_whatsapp', 'no whatsapp penerima': 'recipient_whatsapp', 'no wa penerima': 'recipient_whatsapp', 'detail barang': 'item_description', 'barang': 'item_description', 'barang yg dikirim': 'item_description', 'barang yang dikirim': 'item_description', 'pesanan': 'item_description', 'belanja': 'item_description', 'detail paket': 'item_description', 'no wa': 'customer_whatsapp', 'nomor wa': 'customer_whatsapp', 'nomor whatsapp': 'customer_whatsapp', 'no whatsapp': 'customer_whatsapp',
     'alamat tujuan': 'destination_address', 'alamat pengantaran': 'destination_address', 'alamat antar': 'destination_address',
     'alamat jemput': 'pickup_address', 'alamat ambil': 'pickup_address', 'alamat pembelian': 'pickup_address', 'alamat tempat pembelian': 'pickup_address', 'alamat toko': 'pickup_address', 'alamat outlet': 'pickup_address',
     'nama resto': 'pickup_outlet_name', 'nama toko': 'pickup_outlet_name', 'nama outlet': 'pickup_outlet_name', 'nama tempat pembelian': 'pickup_outlet_name',
-    layanan: 'service_code', 'jenis layanan': 'service_code', catatan: 'notes', 'ket khusus': 'notes', 'keterangan khusus': 'notes',
-    'deskripsi barang': 'item_description', 'detail pesanan': 'item_description', 'region tujuan': 'destination_region',
+    layanan: 'service_code', 'jenis layanan': 'service_code', catatan: 'notes', 'catatan u/ driver': 'notes', 'catatan untuk driver': 'notes', 'ket khusus': 'notes', 'keterangan khusus': 'notes',
+    'deskripsi barang': 'item_description', 'detail pesanan': 'item_description', 'region tujuan': 'destination_region', 'wilayah tujuan': 'destination_region',
+    'region asal': 'origin_region', 'wilayah asal': 'origin_region', 'region jemput': 'origin_region',
+    'metode pembayaran': 'payment_method', pembayaran: 'payment_method', 'cara bayar': 'payment_method',
+    'tipe tarif': 'tariff_type', 'jenis tarif': 'tariff_type', rute: 'route',
+    'jumlah barang': 'order_count', 'jumlah pesanan': 'order_count', 'jumlah item': 'order_count', 'jumlah penumpang': 'order_count', satuan: 'order_unit',
+    parkir: 'parking_amount', 'biaya parkir': 'parking_amount', 'total pembelian': 'purchase_amount', 'harga pembelian': 'purchase_amount',
   };
   const ambiguous = new Set<string>();
   const put = (key: string, value: string): void => {
@@ -22,6 +27,34 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
       value = value.toUpperCase().replace(/[ -]/g, '_');
       if (!['ED_FOOD', 'ED_BIKE', 'ED_SEND', 'ED_SHOP', 'ED_CAR'].includes(value)) return;
     }
+    if (key === 'payment_method') {
+      const payment = value.toLowerCase().replace(/\s+/g, ' ').trim();
+      value = /^(?:transfer|transfer bank|bank transfer|tf|bank_transfer)$/.test(payment) ? 'BANK_TRANSFER' : /^(?:tunai|cash|cod|tunai \(cod\)|cash_cod)$/.test(payment) ? 'CASH_COD' : '';
+      if (!value) return;
+    }
+    if (key === 'delivery_fee_payer') {
+      value = value.trim().toUpperCase();
+      if (value !== 'SENDER' && value !== 'RECIPIENT') {
+        value = value === 'PENGIRIM' ? 'SENDER' : value === 'PENERIMA' ? 'RECIPIENT' : '';
+      }
+      if (!value) return;
+    }
+    if (key === 'tariff_type') {
+      value = value.toUpperCase().replace(/[\s-]+/g, '_');
+      if (value !== 'LAMKOT' && value !== 'NO_LAMKOT') return;
+    }
+    if (key === 'route') {
+      value = value.toUpperCase().replace(/[\s-]+/g, '_');
+      if (!['BEDA_ARAH', 'SEARAH', 'SEJALAN'].includes(value)) return;
+    }
+    if (key === 'order_count' && (!/^\d{1,4}$/.test(value) || Number(value) < 1)) return;
+    if (key === 'order_unit' && value.length > 60) return;
+    if (key === 'parking_amount' || key === 'purchase_amount') {
+      const amount = value.replace(/^rp\s*/i, '').trim();
+      if (!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(amount)) return;
+      value = amount.replace(/\./g, '');
+      if (Number(value) > (key === 'parking_amount' ? 50_000 : 100_000_000)) return;
+    }
     if (key === 'customer_name' && value.length > 120) return;
     if (key.endsWith('address') && value.length > 500) return;
     if (result[key] && result[key] !== value) ambiguous.add(key);
@@ -29,6 +62,7 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
   };
   const lines = text.slice(0, 4000).split(/\r?\n/).map(line => line.replace(/\*/g, '').replace(/^\s*[•\-]\s*/, '').trim());
   const labeled = (line: string) => line.match(/^([^:]{1,100}):\s*(.*)$/);
+  let sendContact: 'sender' | 'recipient' = 'sender';
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
     // Only this supported exact service heading, not an inference about tariff, charges or payment.
@@ -38,6 +72,22 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
     if (!match) continue;
     const label = match[1]!.toLowerCase().replace(/\([^)]*\)/g, '').replace(/\./g, '').replace(/\s+/g, ' ').trim();
     let value = match[2]!.trim();
+    if (activeService === 'ED_SEND') {
+      if (label === 'nama pengirim') sendContact = 'sender';
+      if (label === 'nama penerima') sendContact = 'recipient';
+      if (/^(?:no|nomor|wa|whatsapp)(?: wa| whatsapp)?$/.test(label)) {
+        put(sendContact === 'recipient' ? 'recipient_whatsapp' : 'customer_whatsapp', value);
+        continue;
+      }
+      if (label === 'pembayaran ongkir') {
+        put('delivery_fee_payer', value);
+        continue;
+      }
+    }
+    if (label === 'jam jemput' && (activeService === 'ED_BIKE' || activeService === 'ED_CAR')) {
+      if (value) put('notes', `Jam jemput: ${value}`);
+      continue;
+    }
     if (label === 'alamat dan nama tempat pembelian') {
       // A named outlet plus an explicit parenthesized location clue; do not invent a street.
       const combined = /^([^()]+?)(?:\s*\(([^()]+)\))?$/.exec(value);
@@ -47,7 +97,7 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
       }
       continue;
     }
-    const key = labels[label];
+    const key = label === 'nama penumpang' && (activeService === 'ED_BIKE' || activeService === 'ED_CAR') ? 'customer_name' : labels[label];
     if (!key) continue;
     if (key === 'notes' || key === 'item_description') {
       const block = value ? [value] : [];
@@ -61,6 +111,9 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
   }
   // Clause boundaries are explicit verbs, not arbitrary periods (street numbers may contain no.).
   const prose = text.slice(0, 4000).replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+  if (activeService === 'ED_SEND') {
+    for (const match of prose.matchAll(/\bongkir\s+(?:dibayar|ditanggung)\s+(?:oleh\s+)?(pengirim|penerima)\b/gi)) put('delivery_fee_payer', match[1]!);
+  }
   const clauses = prose.split(/(?=\b(?:belikan|beli|antar(?:kan)?\s+ke|atas\s+nama)\b)/i);
   const clean = (value: string) => value.replace(/^[\s.,;]+|[\s.,;]+$/g, '').trim();
   const uncertain = (value: string) => /\b(?:atau|mungkin|kira-kira)\b|[?]/i.test(value);
@@ -124,7 +177,6 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
   if (!activeService) return result;
   const destination = /\b(?:antar(?:kan)?|kirim|drop\s*off|dropoff)\s+ke\s+(.+?)(?=\s*,\s*\d+\s*(?:orang|penumpang)\b|\s*$)/i.exec(prose);
   const destinationFallback = /\b(?:ke|menuju)\s+(.+?)(?=\s*,\s*\d+\s*(?:orang|penumpang)\b|\s*$)/i.exec(prose);
-  const trailingPassenger = /^(.*?)(?:,\s*\d+\s*(?:orang|penumpang))$/i;
   const explicitDestination = /alamat\s+tujuan\s*:\s*([^\n]+)/i.exec(prose);
   const explicitPickup = /alamat\s+(?:jemput|ambil)\s*:\s*([^\n]+)/i.exec(prose);
   if (!result.destination_address && (explicitDestination || destination || destinationFallback)) put('destination_address', clean((explicitDestination ?? destination ?? destinationFallback)![1]!).replace(/,\s*\d+\s*(?:orang|penumpang)\b.*$/i, '').trim());
@@ -165,7 +217,7 @@ export function missingDraftFields(explicit: Record<string, string>, suggestions
 
 /** Form control names and draft keys must share one vocabulary, including intentional clears. */
 export function canonicalDraftField(name: string): string {
-  return ({ 'destination.address': 'destination_address', 'destination.region': 'destination_region', 'destination.region_name': 'destination_region', 'stop1.outlet': 'pickup_outlet_name', 'stop1.address': 'pickup_address', 'stop1.region': 'origin_region' } as Record<string, string>)[name] ?? name;
+  return ({ 'destination.address': 'destination_address', 'destination.region': 'destination_region', 'destination.region_name': 'destination_region', 'stop1.outlet': 'pickup_outlet_name', 'stop1.address': 'pickup_address', 'stop1.region': 'origin_region', 'stop1.purchase': 'purchase_amount', parking: 'parking_amount' } as Record<string, string>)[name] ?? name;
 }
 
 /** Edits are sticky for the lifetime of the form, including intentional clears. */

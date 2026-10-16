@@ -8,7 +8,7 @@ import { createDatabase } from '../src/db/client.js';
 import { driverLocations, driverStatusEvents, drivers, geofenceConfigs, orders, setupCharges } from '../src/db/schema.js';
 import { REGISTRY } from '../src/modules/rbac/registry.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -46,10 +46,10 @@ describe.skipIf(!databaseUrl)('Operations: driver location, live tracking, opera
     counts: Record<string, number>; stages: Record<string, number>; center: { radius_m: number } | null;
     drivers: { id: string; driver_code: string; operational_state: string; queue_position: number | null; stay_minutes: number | null; break_minutes: number | null; order: { order_code: string; status: string; minutes_in_status: number } | null; location: { stale: boolean; latitude: number } | null }[];
   };
-  const placeOrder = async (driver: { token: string }) => (await call('POST', '/driver/orders', driver.token, {
+  const placeOrder = async (driver: { token: string }) => (await call('POST', '/driver/orders', driver.token, withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
-  }, idem())).json().data as { id: string };
+  }), idem())).json().data as { id: string };
 
   beforeAll(async () => {
     await prepareDatabase(db);

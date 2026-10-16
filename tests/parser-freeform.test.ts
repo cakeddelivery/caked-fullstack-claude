@@ -15,14 +15,14 @@ describe('explicit unlabeled Indonesian order clauses', () => {
     expect(localOrderDraft('Belikan kopi di Kedai Uji. Antar ke Jalan Uji 5. Atas nama Pemesan Uji')).toEqual({ pickup_outlet_name: 'Kedai Uji', item_description: 'kopi', destination_address: 'Jalan Uji 5', customer_name: 'Pemesan Uji' });
     expect(localOrderDraft('Belikan kopi beberapa gelas di Kedai Uji')).toEqual({ pickup_outlet_name: 'Kedai Uji', item_description: 'kopi beberapa gelas' });
   });
-  it('leaves multiple-item or ambiguous clauses to AI/manual review', () => {
+  it('leaves multiple-item or ambiguous clauses to manual review', () => {
     expect(localOrderDraft('Belikan nasi 2 porsi dan teh 3 pcs di Warung Uji')).toEqual({});
     expect(localOrderDraft('Belikan nasi 2 porsi di Warung Uji atau Warung Lain')).toEqual({});
     expect(localOrderDraft('Belikan nasi 0 porsi di Warung Uji').order_count).toBeUndefined();
     expect(localOrderDraft('Atas nama Pemesan Uji 0800000000 atau 0811111111').customer_whatsapp).toBeUndefined();
     expect(localOrderDraft('Antar ke Jalan Uji 1 atau Jalan Lain 2').destination_address).toBeUndefined();
   });
-  it('AI only fills fields the explicit local draft left missing', () => {
+  it('supplemental suggestions only fill fields the explicit local draft left missing', () => {
     const local = localOrderDraft(example);
     expect(missingDraftFields(local, { item_description: 'AI rewrite', notes: 'AI rewrite', customer_name: 'AI rewrite', pickup_address: 'Jalan Outlet Uji', destination_region: 'Wilayah Uji' })).toEqual({ pickup_address: 'Jalan Outlet Uji', destination_region: 'Wilayah Uji' });
     expect(missingDraftFields({}, { notes: 'AI-only complex landmark' })).toEqual({ notes: 'AI-only complex landmark' });

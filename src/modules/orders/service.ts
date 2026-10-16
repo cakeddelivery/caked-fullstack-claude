@@ -6,7 +6,7 @@ import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
   areas, cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, serviceUnits, setupCharges, users,
+  orderItems, outlets, products, serviceUnits, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -28,6 +28,8 @@ import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, re
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, rateInfo, type QuoteInput } from '../pricing/quote.js';
 import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
+import type { DeliveryFeePayer } from './parties.js';
+import { resolveDriverOrderParties } from './parties.js';
 
 type Store = Database | Transaction;
 export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
@@ -443,27 +445,24 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
       const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name, service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
       const units = await db.select({ service_family: serviceUnits.serviceFamily, name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(serviceUnits.serviceFamily, serviceUnits.sortOrder, serviceUnits.name);
-      const rates = await db.select({ name: setupCharges.regionName, key: setupCharges.regionKey, type: setupCharges.tariffType }).from(setupCharges)
-        .where(and(eq(setupCharges.areaId, driver.areaId), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt))).orderBy(setupCharges.regionName);
-      const regions = new Map<string, { name: string; tariff_types: string[] }>();
-      for (const rate of rates) {
-        const entry = regions.get(rate.key) ?? { name: rate.name, tariff_types: [] };
-        entry.tariff_types.push(rate.type);
-        regions.set(rate.key, entry);
-      }
+      const regions = await listRegionOptions(db, driver.areaId);
       const reasons = await db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder);
       const [hours] = await db.select().from(operatingHours).where(eq(operatingHours.areaId, driver.areaId));
       const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
       const sizeTiers = (await loadItemSizeTiers(db)).map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
       return {
         item_size_tiers: sizeTiers,
-        services, regions: [...regions.values()], cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
+        services, regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
         night_window: hours ? { starts_at: hours.nightStartsAt, ends_at: hours.nightEndsAt } : null,
         charges: Object.values(context.rules.charges).filter((rule) => rule?.active).map((rule) => ({ code: rule!.code, name: rule!.name })),
         can_create: driver.bidStatus === 'ON_BID',
       };
     },
 
+    async regionOptions(principal: Principal) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
+      return listRegionOptions(db, driver.areaId);
+    },
     /** Master-data autofill for the order form: a customer's own name plus their most recently used address/region, keyed by WhatsApp number. */
     async lookupCustomer(principal: Principal, whatsapp: string) {
       await requireOwnDriver(db, principal, 'orders.create.own');
@@ -529,6 +528,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [driver] = await tx.select().from(drivers).where(eq(drivers.id, preflight.id)).for('update');
         if (!driver || driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Order hanya dapat dibuat oleh driver yang aktif dan terverifikasi.');
         if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Aktifkan status ON BID sebelum menambah order.', { bid_status: driver.bidStatus });
+        const { customer: selectedCustomer, snapshot: partiesSnapshot } = resolveDriverOrderParties({ service_code: input.service_code, ...input.parties });
 
         let outlet: typeof outlets.$inferSelect | undefined;
         if (input.pickup.outlet_id) {
@@ -558,15 +558,15 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const quote = computeQuote({ ...toQuoteInput({ ...input, extra_stops: extraStops, destination_region: input.destination.region_name }, pickupRegion), ...sizeCharge(size), ...serviceWindow(context.hours, new Date()) }, context.rates, context.rules);
         // Prepaid saldo: the order's commission must be covered before it exists, so completing it can never push the driver below zero.
         if (driver.balanceAmount < quote.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo tidak cukup untuk komisi order ini. Top-up saldo terlebih dahulu.', { balance: driver.balanceAmount, required: quote.commissionAmount });
-        let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, input.customer_whatsapp), isNull(customers.deletedAt)));
+        let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, selectedCustomer.whatsapp), isNull(customers.deletedAt)));
         if (!customer) {
-          [customer] = await tx.insert(customers).values({ whatsappNumber: input.customer_whatsapp, name: input.customer_name }).returning();
+          [customer] = await tx.insert(customers).values({ whatsappNumber: selectedCustomer.whatsapp, name: selectedCustomer.name }).returning();
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.created', entityType: 'customer', entityId: customer!.id, after: { source: 'DRIVER_SELF_INPUT' } });
-        } else if (customer.name !== input.customer_name) {
+        } else if (customer.name !== selectedCustomer.name) {
           // The name typed on the latest order becomes the master name for the next order (Owner, 6 Okt 2026).
           const before = { name: customer.name };
-          [customer] = await tx.update(customers).set({ name: input.customer_name }).where(eq(customers.id, customer.id)).returning();
-          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.updated', entityType: 'customer', entityId: customer!.id, before, after: { name: input.customer_name, source: 'DRIVER_SELF_INPUT' } });
+          [customer] = await tx.update(customers).set({ name: selectedCustomer.name }).where(eq(customers.id, customer.id)).returning();
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'customer.updated', entityType: 'customer', entityId: customer!.id, before, after: { name: selectedCustomer.name, source: 'DRIVER_SELF_INPUT' } });
         }
 
         // A claimed free-shipping reward is spent by the customer's next order, never beyond ongkir plus charges.
@@ -579,7 +579,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, input.service_code));
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: driver.areaId, source: 'DRIVER_SELF_INPUT', status: 'ASSIGNED', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
-          assignedDriverId: driver.id, customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
+          assignedDriverId: driver.id, customerNameSnapshot: selectedCustomer.name, customerWhatsappSnapshot: selectedCustomer.whatsapp, partiesSnapshot,
           pickupSnapshot: { address: pickupAddress, region_name: pickupRegion ?? null, notes: input.pickup.notes ?? null, ...(input.pickup.outlet_name || outlet ? { outlet_name: input.pickup.outlet_name ?? outlet?.name } : {}), ...(input.pickup.purchase_amount ? { purchase_amount: input.pickup.purchase_amount } : {}),
             ...(input.extra_pickups.length ? { additional: input.extra_pickups.map((stop) => ({ outlet_id: stop.outlet_id ?? null, outlet_name: stop.outlet_name ?? null, address: stop.address, region_name: stop.region_name ?? null, purchase_amount: stop.purchase_amount ?? 0 })) } : {}), ...(outlet ? { outlet_id: outlet.id, outlet_name: outlet.name, latitude: outlet.latitude === null ? null : Number(outlet.latitude), longitude: outlet.longitude === null ? null : Number(outlet.longitude) } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
@@ -841,7 +841,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const order = await ownOrder(db, orderId, driver.id);
       const [unread] = await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
-      return { ...(await orderDetail(db, order, true)), unread_messages: unread?.total ?? 0 };
+      return { ...(await orderDetail(db, order, true)), parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0 };
     },
 
     async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {
@@ -918,6 +918,24 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.update(orders).set({ paymentMethod: input.payment_method, paymentStatus, updatedAt: now }).where(eq(orders.id, order.id));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.payment_changed', entityType: 'order', entityId: order.id, before: { payment_method: order.paymentMethod, payment_status: order.paymentStatus }, after: { payment_method: input.payment_method, payment_status: paymentStatus, proof_attached: Boolean(proof) } });
         return { order_id: order.id, payment_method: input.payment_method, payment_status: paymentStatus };
+      });
+    },
+
+    async changeDeliveryFeePayer(principal: Principal, orderId: string, input: { delivery_fee_payer: DeliveryFeePayer }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pembayar ongkir tidak dapat diubah setelah order berstatus akhir.', { current_status: order.status });
+        if (order.paymentStatus === 'VERIFIED') throw new AppError(422, 'PAYMENT_ALREADY_VERIFIED', 'Pembayaran sudah diverifikasi dan tidak dapat diubah.');
+        const [service] = await tx.select({ code: serviceTypes.code }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
+        if (service?.code !== 'ED_SEND' || !order.partiesSnapshot?.delivery_fee_payer) throw new AppError(422, 'FEE_PAYER_UNAVAILABLE', 'Pembayar ongkir tidak tercatat untuk order Ed Send ini.');
+        const [payment] = await tx.select({ status: payments.status }).from(payments).where(eq(payments.orderId, order.id)).for('update');
+        if (!payment) throw new AppError(422, 'PAYMENT_NOT_FOUND', 'Data pembayaran order tidak ditemukan.');
+        if (payment.status === 'VERIFIED') throw new AppError(422, 'PAYMENT_ALREADY_VERIFIED', 'Pembayaran sudah diverifikasi dan tidak dapat diubah.');
+        const previous = order.partiesSnapshot.delivery_fee_payer;
+        const [updated] = await tx.update(orders).set({ partiesSnapshot: { ...order.partiesSnapshot, delivery_fee_payer: input.delivery_fee_payer }, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.delivery_fee_payer_changed', entityType: 'order', entityId: order.id, before: { delivery_fee_payer: previous }, after: { delivery_fee_payer: input.delivery_fee_payer } });
+        return { delivery_fee_payer: input.delivery_fee_payer, order: summary(updated!, null) };
       });
     },
 

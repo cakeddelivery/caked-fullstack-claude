@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { detectOrderService, serviceDraftFields } from '../src/web/ui/order-service-schema.js';
-import { DraftGuard, localOrderDraft } from '../src/web/ui/order-draft-parser.js';
+import { DraftGuard, canonicalDraftField, localOrderDraft } from '../src/web/ui/order-draft-parser.js';
 import { createRuleParser } from '../src/adapters/rule-order-parser.js';
 
 const services = ['ED_FOOD', 'ED_SEND', 'ED_BIKE', 'ED_CAR', 'ED_SHOP'];
@@ -53,6 +53,19 @@ describe('classify before parsing active service fields', () => {
     expect(draft.item_description).toBeUndefined();
     expect(draft.pickup_outlet_name).toBeUndefined();
   });
+  it('keeps recipient contact exclusive to Send when the chat mentions another service', () => {
+    const text = 'Layanan: Ed Bike\nNama penerima: Budi\nWA penerima: 081298765432';
+    expect(localOrderDraft(text, 'ED_BIKE')).not.toHaveProperty('recipient_whatsapp');
+    expect(localOrderDraft(text, 'ED_SEND').recipient_whatsapp).toBe('081298765432');
+  });
+  it.each(['ED_BIKE', 'ED_CAR'])('maps Nama Penumpang to the customer for %s', async (service) => {
+    const text = `${service.replace('_', ' ')}\n\nNama Penumpang : Andini\nAlamat jemput : Jalan Contoh 1\nNo. WA : 081234567890\nJam jemput : skrng\n\nAlamat antar : Terminal Contoh`;
+    expect(localOrderDraft(text, service)).toMatchObject({ customer_name: 'Andini', customer_whatsapp: '081234567890', pickup_address: 'Jalan Contoh 1', destination_address: 'Terminal Contoh' });
+    expect(await createRuleParser().parse(text, context)).toMatchObject({ customer_name: 'Andini' });
+  });
+  it('does not treat Nama Penumpang as an Ed Send customer', () => {
+    expect(localOrderDraft('ED SEND\nNama Penumpang: Andini', 'ED_SEND')).not.toHaveProperty('customer_name');
+  });
   it.each(examples)('rule parser also selects %s before catalog matching', async (code, text) => {
     const raw = await createRuleParser().parse(text, { ...context, products: [{ id: 'synthetic-food', name: 'nasi', price: 1 }] });
     expect(raw.service_code).toBe(code);
@@ -63,7 +76,7 @@ describe('classify before parsing active service fields', () => {
     }
     if (code === 'ED_BIKE' || code === 'ED_CAR') expect(raw.item_description ?? null).toBeNull();
   });
-  it('invalidates the entire AI generation after a manual service edit', () => {
+  it('invalidates the previous parser generation after a manual service edit', () => {
     const guard = new DraftGuard();
     const generation = guard.begin();
     guard.edit('service_code');
@@ -71,5 +84,13 @@ describe('classify before parsing active service fields', () => {
     expect(guard.accept(generation, 'destination_address')).toBe(false);
     expect(guard.accept(next, 'destination_address')).toBe(true);
     expect(guard.accept(next, 'service_code')).toBe(false);
+  });
+  it('protects manual price fields from later parser suggestions', () => {
+    const guard = new DraftGuard();
+    const generation = guard.begin();
+    guard.edit(canonicalDraftField('parking'));
+    guard.edit(canonicalDraftField('stop1.purchase'));
+    expect(guard.accept(generation, 'parking_amount')).toBe(false);
+    expect(guard.accept(generation, 'purchase_amount')).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ export type InvoiceBranding = { business_name: string; tagline: string | null; c
 export type InvoiceLine = { kind: string; label: string; amount: number };
 export type InvoiceImageData = {
   invoice_number: string; order_code: string; status_label: string; customer_name: string; issued_at: string;
-  lines: InvoiceLine[]; total_amount: number; payment_label: string; payment_status_label: string;
+  lines: InvoiceLine[]; total_amount: number; payment_label: string; payment_status_label: string; delivery_fee_payer?: 'SENDER' | 'RECIPIENT' | null;
 };
 
 function loadImage(url: string): Promise<HTMLImageElement | null> {
@@ -92,6 +92,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.font = '12px sans-serif';
   ctx.fillStyle = '#70697f';
   ctx.fillText(data.payment_label + ' · ' + data.payment_status_label, 24, y + 42);
+  if (data.delivery_fee_payer) ctx.fillText('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'), 24, y + 62);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {

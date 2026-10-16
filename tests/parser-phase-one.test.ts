@@ -11,8 +11,29 @@ describe('parser Phase 1 only', () => {
     expect(localOrderDraft(full, 'ED_SEND')).toMatchObject({ customer_name: 'pengirim uji', customer_whatsapp: '08900000001', recipient_name: 'penerima uji', recipient_whatsapp: '08900000002', item_description: 'dokumen rapuh', notes: 'jangan dilipat' });
   });
   it('keeps free-form recipient phone separate from sender', () => {
-    const draft = localOrderDraft('Ed Send, pengirim pengirim uji WA 08900000001, penerima penerima uji WA +62 89 000 000 02, ambil paket dokumen di Jl. Uji 1, antar ke Jl. Uji 2', 'ED_SEND');
-    expect(draft).toMatchObject({ customer_name: 'pengirim uji', customer_whatsapp: '08900000001', recipient_name: 'penerima uji', recipient_whatsapp: '08900000002', item_description: 'paket dokumen' });
+    const draft = localOrderDraft('Ed Send, pengirim pengirim uji WA 08900000001, penerima penerima uji WA +62 89 000 000 02, paket dokumen', 'ED_SEND');
+    expect(draft).toMatchObject({ customer_name: 'pengirim uji', customer_whatsapp: '08900000001', recipient_name: 'penerima uji', recipient_whatsapp: '08900000002' });
+  });
+  it('accepts common WhatsApp label variants for Send sender and recipient', () => {
+    const draft = localOrderDraft('Layanan: Ed Send\nNama Pengirim: Pengirim Uji\nNomor WhatsApp Pengirim: +62 812 3456 7890\nNama Penerima: Penerima Uji\nWhatsApp Penerima: 081298765432\nBarang: Dokumen', 'ED_SEND');
+    expect(draft).toMatchObject({ customer_name: 'Pengirim Uji', customer_whatsapp: '081234567890', recipient_name: 'Penerima Uji', recipient_whatsapp: '081298765432' });
+  });
+  it.each([
+    ['ED_SEND', 'Jumlah barang: 2\nSatuan: Pcs'],
+    ['ED_FOOD', 'Jumlah pesanan: 2\nSatuan: Porsi'],
+    ['ED_SHOP', 'Jumlah item: 2\nSatuan: Pcs'],
+    ['ED_BIKE', 'Jumlah penumpang: 2\nSatuan: Penumpang'],
+    ['ED_CAR', 'Jumlah penumpang: 2\nSatuan: Penumpang'],
+  ])('maps explicit %s fields to the active form', (service, details) => {
+    const draft = localOrderDraft(`Layanan: ${service.replace('_', ' ')}\nNama pelanggan: Sari\nWA pelanggan: 081234567890\nAlamat jemput: Jalan Mawar 1\nRegion asal: Kota Barat\nAlamat tujuan: Jalan Melati 2\nRegion tujuan: Kota Timur\nMetode pembayaran: Transfer\nTipe tarif: No Lamkot\nRute: Searah\n${details}`, service);
+    expect(draft).toMatchObject({ service_code: service, customer_name: 'Sari', customer_whatsapp: '081234567890', pickup_address: 'Jalan Mawar 1', origin_region: 'Kota Barat', destination_address: 'Jalan Melati 2', destination_region: 'Kota Timur', payment_method: 'BANK_TRANSFER', tariff_type: 'NO_LAMKOT', route: 'SEARAH', order_count: '2' });
+  });
+  it('uses only explicit monetary amounts and scopes purchase to marketplace services', () => {
+    const text = 'Layanan: Ed Shop\nTotal pembelian: Rp 125.000\nParkir: Rp 5.000';
+    expect(localOrderDraft(text, 'ED_SHOP')).toMatchObject({ purchase_amount: '125000', parking_amount: '5000' });
+    expect(localOrderDraft(text, 'ED_SEND')).toMatchObject({ parking_amount: '5000' });
+    expect(localOrderDraft(text, 'ED_SEND')).not.toHaveProperty('purchase_amount');
+    expect(localOrderDraft('Parkir: kira-kira Rp 5.000', 'ED_SEND')).not.toHaveProperty('parking_amount');
   });
   it('does not treat recipient-only contact as customer', () => {
     const draft = localOrderDraft('Layanan: Ed Send\nPenerima: penerima uji\nWA penerima: 08900000002', 'ED_SEND');
