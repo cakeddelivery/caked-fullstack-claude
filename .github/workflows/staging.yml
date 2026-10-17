@@ -56,8 +56,8 @@ jobs:
 
       - name: Login staging host to GHCR
         env:
-          GHCR_USERNAME: ${{ secrets.STAGING_GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.STAGING_GHCR_PULL_TOKEN }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
           HOST: ${{ secrets.STAGING_HOST }}
           USER: ${{ secrets.STAGING_USER }}
         run: |
