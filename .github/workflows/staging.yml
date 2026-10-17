@@ -63,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/staging_key" "$USER@$HOST" \
-            "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
+            "sudo docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
 
       - name: Deploy staging through the documented server adapter
         env:
