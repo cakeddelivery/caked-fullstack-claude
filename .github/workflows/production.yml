@@ -1,0 +1,93 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Commit SHA already merged into main and verified in staging
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}:${{ inputs.commit_sha }}
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+    timeout-minutes: 45
+    steps:
+      - name: Verify commit is on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${DEPLOY_SHA}/branches-where-head" --jq '.[] | select(.name == "main") | .name' | head -n 1)" = main
+
+      - name: Verify staging deployment succeeded for this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          staging_runs=$(gh run list --workflow staging.yml --commit "$DEPLOY_SHA" --status success --json databaseId --jq 'length')
+          test "$staging_runs" -ge 1
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.PRODUCTION_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/production_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/production_key" "$HOME/.ssh/known_hosts"
+
+      - name: Login production host to GHCR
+        env:
+          GHCR_USERNAME: ${{ secrets.PRODUCTION_GHCR_USERNAME }}
+          GHCR_TOKEN: ${{ secrets.PRODUCTION_GHCR_PULL_TOKEN }}
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/production_key" "$USER@$HOST" \
+            "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
+
+      - name: Deploy production through the documented server adapter
+        env:
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+          DEPLOY_SHA: ${{ inputs.commit_sha }}
+          IMAGE: ${{ env.IMAGE }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/production_key" "$USER@$HOST" \
+            "sudo /usr/local/bin/cak-ed-production-deploy '$DEPLOY_SHA' '$IMAGE'"
+
+      - name: Verify production readiness
+        env:
+          HEALTH_URL: ${{ secrets.PRODUCTION_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$HEALTH_URL"
+          for attempt in $(seq 1 18); do
+            if curl --fail --silent --show-error --retry 0 "$HEALTH_URL" > /tmp/production-health.json; then
+              cat /tmp/production-health.json
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
