@@ -560,7 +560,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         }
         applyDraft(explicitDraft);
         parseNote.hidden = false;
-        mount(parseNote, h('span', {}, 'Saran aturan lokal diterapkan. Periksa semua isian dan lengkapi yang belum pasti sebelum membuat order.'));
+        mount(parseNote, h('span', {}, 'Saran Agent Cak Ed diterima. Periksa semua isian dan lengkapi yang belum pasti sebelum membuat order.'));
         return;
       }
     };

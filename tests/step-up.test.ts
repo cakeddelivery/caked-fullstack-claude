@@ -12,6 +12,10 @@ import type { Config } from '../src/config/env.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
+  // Vitest still evaluates the suite callback when it is skipped. Keep the
+  // integration-only setup behind the same environment guard so CI without a
+  // dedicated TEST_DATABASE_URL can skip this file cleanly.
+  if (!databaseUrl) return;
   const admin = createDatabase(databaseUrl!);
   const isolatedName = `step_up_test_${randomBytes(8).toString('hex')}`;
   const isolatedUrl = new URL(databaseUrl!); isolatedUrl.pathname = `/${isolatedName}`;
