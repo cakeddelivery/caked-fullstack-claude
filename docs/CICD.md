@@ -8,6 +8,19 @@ Workflow ini mengikuti urutan yang disetujui Owner:
 4. Setelah staging direview, buat Pull Request ke `main`.
 5. Setelah approval akun `cakeddelivery` dan merge ke `main`, production hanya bisa dijalankan manual melalui GitHub Environment approval.
 
+## Status verifikasi (18 Okt 2026)
+
+Trigger otomatis `push → CI → workflow_run → Deploy staging` **terbukti menyala end-to-end**, dibuktikan dengan push verifikasi ke `migration/vps-source-20261016-195308` (CI sukses → job `deploy` di `staging.yml` benar-benar jalan dengan `DEPLOY_SHA` yang benar, bukan `skipped`). `production.yml` masih belum pernah di-`workflow_dispatch` — pola login GHCR-nya belum teruji, lihat catatan di PR #24.
+
+Staging (`https://staging.caked.id`) berhasil dibuat hidup pertama kalinya hari ini lewat deploy manual di VPS, setelah menemukan dan memperbaiki 4 masalah berurutan yang sebelumnya selalu bikin deploy gagal diam-diam (container tidak pernah hidup, health-check `wget` ke `172.18.0.1` selalu `connection refused`):
+
+1. **`.env.production` tidak pernah ada** di `~/cak-ed-staging/app` di VPS — cuma `.env.production.example` (template). Ini penyebab utama kenapa 3+ percobaan deploy GitHub Actions sebelumnya selalu gagal di langkah health-check.
+2. **`docker compose` butuh `--env-file .env.production` eksplisit** di setiap command — tanpa flag itu, Compose diam-diam cuma baca file bernama `.env` (yang tidak ada), bukan `.env.production`, jadi semua variabel dianggap kosong walau file-nya ada dan terisi benar.
+3. **Nilai kosong (`VAR=`) bukan sama dengan variabel tidak ada** untuk field `.optional()` di `src/config/env.ts` — `FONNTE_TOKEN`, `R2_*`, `ANTHROPIC_API_KEY` di `.env.production.example` dulu dibiarkan tanpa `#` dengan nilai kosong, jadi divalidasi sebagai string kosong (gagal `.min()`/`.url()`) alih-alih dianggap benar-benar unset. Sudah diperbaiki di `.env.production.example` (dikomentari `#` semua, dengan catatan jelas) — kalau `.env.production` di server dibuat dari template lama, sinkronkan manual.
+4. **`POSTGRES_PASSWORD` cuma diterapkan sekali saat volume data Postgres pertama kali di-inisialisasi** — mengubah `.env.production` setelah itu tidak otomatis mengubah password di database yang sudah berjalan. Perlu `ALTER USER` manual atau reset volume (aman sebelum go-live sungguhan, destruktif untuk data).
+
+Setelah keempatnya diperbaiki: `migrate`, `app`, `db`, `caddy`, `backup` semua `Healthy`/`Started`, Caddy berhasil dapat sertifikat Let's Encrypt otomatis untuk `staging.caked.id` begitu DNS A record dibuat, dan endpoint publik `https://staging.caked.id/health/live` terverifikasi merespons normal dari browser.
+
 ## Required GitHub configuration
 
 Repository variable/secret yang diperlukan:
