@@ -33,6 +33,7 @@ export function photoField(name: string, label: string, options: { required?: bo
 
 const GENDER = [{ value: 'L', label: 'Laki-laki' }, { value: 'P', label: 'Perempuan' }] as const;
 const EDUCATION = ['SD', 'SMP', 'SMA/SMK', 'D3', 'S1', 'Lainnya'].map((value) => ({ value, label: value }));
+const PLATFORM_EXPERIENCE = [{ value: 'YES', label: 'Pernah' }, { value: 'NO', label: 'Tidak' }] as const;
 
 /** One-off consent checkbox — not a generic Field variant, since this is the only checkbox in the app. */
 function consentField(): Field & { input: HTMLInputElement } {
@@ -63,6 +64,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     vehicle_year: field({ name: 'vehicle_year', label: 'Tahun Pembuatan', type: 'number', required: true, inputmode: 'numeric', min: 1990 }),
     sim_expires_on: field({ name: 'sim_expires_on', label: 'Masa Berlaku SIM', type: 'date', required: true }),
     stnk_expires_on: field({ name: 'stnk_expires_on', label: 'Masa Berlaku STNK', type: 'date', required: true }),
+    platform_experience: field({ name: 'platform_experience', label: 'Apakah Pernah Gabung Delivery Lokal / Ojek Online?', required: true, options: PLATFORM_EXPERIENCE, buttons: true }),
+    platform_name: field({ name: 'platform_name', label: 'Sebutkan Nama Delivery Lokal / Ojek Online Nya', maxlength: 120, capitalize: true }),
   };
   const photos = {
     selfie_photo: photoField('selfie_photo', 'Foto Selfie', { required: true, camera: true, hint: 'Wajah terlihat jelas, tanpa masker atau kacamata gelap.' }),
@@ -75,6 +78,17 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(text.region_name, () => regionOptions);
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
+
+  // "Sebutkan nama..." only applies (and is only required) once the applicant says they've worked a platform before.
+  const togglePlatformName = (): void => {
+    const show = text.platform_experience.value() === 'YES';
+    text.platform_name.root.hidden = !show;
+    text.platform_name.input.required = show;
+    if (!show) { text.platform_name.input.value = ''; text.platform_name.setError(null); }
+  };
+  text.platform_experience.input.addEventListener('change', togglePlatformName);
+  togglePlatformName();
+
   const all: Field[] = [...Object.values(text), ...Object.values(photos), consent];
 
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
@@ -84,7 +98,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     card('Data Diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]),
     card('Alamat', [text.address_text.root, text.region_name.root]),
     card('Kendaraan Dan Dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
-    card('Foto Dokumen', Object.values(photos).map((item) => item.root)),
+    card('Foto Dokumen', [...Object.values(photos).map((item) => item.root), text.platform_experience.root, text.platform_name.root]),
     card('Persetujuan', [
       h('p', { class: 'ce-muted' },
         'Data pribadi dan dokumen yang Anda kirim hanya dipakai untuk verifikasi mitra driver. Setelah disetujui dan Anda mulai bertugas, lokasi GPS dibagikan ke admin operasional selama status ON BID atau BREAK, dan berhenti dibagikan begitu Anda OFF BID.'),

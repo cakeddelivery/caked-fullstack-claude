@@ -24,7 +24,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     whatsapp_number: uniquePhone(), full_name: 'Budi Santoso', email: 'budi@example.com', nik: uniqueNik(), gender: 'L', birth_date: '1995-04-12', education: 'SMA',
     address_text: 'Jl. Merdeka No. 10, Lamongan', region_name: 'Lamongan Kota', vehicle_brand_model: 'Honda Vario 125', plate_number: 'S 1234 AB', vehicle_year: 2021,
     sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', bank_name: 'BCA', bank_account_number: '1234567890',
-    selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ktp_photo: tinyJpeg(4), consent: true, ...overrides,
+    selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ktp_photo: tinyJpeg(4), platform_experience: 'NO', consent: true, ...overrides,
   });
   const submit = (body: unknown, headers: Record<string, string> = idem()) =>
     app.inject({ method: 'POST', url: '/api/v1/public/driver-applications', remoteAddress: '10.20.30.' + (++ipCounter), headers: { 'content-type': 'application/json', ...headers }, payload: JSON.stringify(body) });
@@ -90,6 +90,12 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const missingYear = await submit(application({ vehicle_year: undefined }));
     expect(missingYear.statusCode).toBe(400);
     expect(missingYear.json().error.details.map((item: { field: string }) => item.field)).toContain('vehicle_year');
+    const missingExperience = await submit(application({ platform_experience: undefined }));
+    expect(missingExperience.statusCode).toBe(400);
+    expect(missingExperience.json().error.details.map((item: { field: string }) => item.field)).toContain('platform_experience');
+    const missingPlatformName = await submit(application({ platform_experience: 'YES' }));
+    expect(missingPlatformName.statusCode).toBe(400);
+    expect(missingPlatformName.json().error.details.map((item: { field: string }) => item.field)).toContain('platform_name');
     const notImage = await submit(application({ selfie_photo: 'data:image/jpeg;base64,' + Buffer.from('this is definitely not a jpeg image file at all, just text bytes').toString('base64') }));
     expect(notImage.statusCode).toBe(400);
     expect(notImage.json().error.details[0].field).toBe('selfie_photo');
@@ -121,11 +127,13 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
   });
 
   it('shows the reviewer the full application with masked bank data and readable documents', async () => {
-    const body = application();
+    const body = application({ platform_experience: 'YES', platform_name: 'GoFood' });
     const id = (await submit(body)).json().data.id as string;
     const detail = (await app.inject({ url: '/api/v1/admin/driver-applications/' + id, headers: authHeader(ops.token) })).json().data;
     expect(detail.nik).toBe(body.nik);
     expect(detail.bank_account_number).toBe('••••••7890');
+    expect(detail.platform_experience).toBe('YES');
+    expect(detail.platform_name).toBe('GoFood');
     expect(detail.documents.map((item: { type: string }) => item.type).sort()).toEqual(['KTP', 'SELFIE', 'SIM', 'STNK', 'VEHICLE_PHOTO']);
     const file = await app.inject({ url: '/api/v1/files/' + detail.documents[0].file_id, headers: authHeader(ops.token) });
     expect(file.statusCode).toBe(200);
