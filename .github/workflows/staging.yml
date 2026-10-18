@@ -1,0 +1,92 @@
+name: Deploy staging
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      commit_sha:
+        description: Commit SHA to deploy (must be on the staging branch)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+env:
+  STAGING_BRANCH: migration/vps-source-20261016-195308
+  IMAGE: ghcr.io/${{ github.repository }}:${{ github.event.workflow_run.head_sha || inputs.commit_sha }}
+
+jobs:
+  deploy:
+    if: >-
+      (github.event_name == 'workflow_dispatch') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_branch == 'migration/vps-source-20261016-195308')
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 30
+    steps:
+      - name: Validate deploy ref
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_SHA: ${{ inputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          branch=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${DEPLOY_SHA}/branches-where-head" --jq '.[] | select(.name == "migration/vps-source-20261016-195308") | .name' | head -n 1)
+          test "$branch" = "$STAGING_BRANCH"
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/staging_key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/staging_key" "$HOME/.ssh/known_hosts"
+
+      - name: Login staging host to GHCR
+        env:
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/staging_key" "$USER@$HOST" \
+            "sudo docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
+
+      - name: Deploy staging through the documented server adapter
+        env:
+          HOST: ${{ secrets.STAGING_HOST }}
+          USER: ${{ secrets.STAGING_USER }}
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || inputs.commit_sha }}
+          IMAGE: ${{ env.IMAGE }}
+        run: |
+          set -euo pipefail
+          ssh -i "$HOME/.ssh/staging_key" "$USER@$HOST" \
+            "sudo /usr/local/bin/cak-ed-staging-deploy '$DEPLOY_SHA' '$IMAGE'"
+
+      - name: Verify staging readiness
+        env:
+          HEALTH_URL: ${{ secrets.STAGING_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$HEALTH_URL"
+          for attempt in $(seq 1 18); do
+            if curl --fail --silent --show-error --retry 0 "$HEALTH_URL" > /tmp/staging-health.json; then
+              cat /tmp/staging-health.json
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
