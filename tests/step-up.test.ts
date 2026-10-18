@@ -12,6 +12,9 @@ import type { Config } from '../src/config/env.js';
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 describe.skipIf(!databaseUrl)('Owner step-up PostgreSQL integration', () => {
+  // skipIf only skips test execution, not this describe body's own collection-time statements — without this
+  // guard, new URL(databaseUrl!) below still runs (and throws) even when TEST_DATABASE_URL is unset.
+  if (!databaseUrl) return;
   const admin = createDatabase(databaseUrl!);
   const isolatedName = `step_up_test_${randomBytes(8).toString('hex')}`;
   const isolatedUrl = new URL(databaseUrl!); isolatedUrl.pathname = `/${isolatedName}`;
