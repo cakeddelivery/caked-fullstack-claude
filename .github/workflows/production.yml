@@ -38,6 +38,7 @@ jobs:
       - name: Verify staging deployment succeeded for this commit
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           DEPLOY_SHA: ${{ inputs.commit_sha }}
         run: |
           set -euo pipefail
