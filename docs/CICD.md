@@ -52,3 +52,7 @@ The adapters are intentionally not created or executed by these workflow changes
 ## Branch protection
 
 Configure `main` so direct pushes are disabled, CI is required, and the production environment requires approval from `cakeddelivery`. The staging branch is `migration/vps-source-20261016-195308`.
+
+## Verification log
+
+- 2026-10-18: `ci.yml`/`production.yml` merged to `main` (PR #24). This line is a deliberate no-op push to confirm the push → CI → `workflow_run` → staging-deploy trigger chain fires end-to-end on this branch now that the "CI" workflow is registered on the default branch.
