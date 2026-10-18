@@ -27,6 +27,8 @@ export const applicationSchema = z
     stnk_expires_on: isoDate,
     bank_name: text(80, 2).optional(),
     bank_account_number: z.string().trim().regex(/^\d{5,30}$/).optional(),
+    platform_experience: z.enum(['YES', 'NO']),
+    platform_name: text(120, 2).optional(),
     selfie_photo: photo,
     sim_photo: photo,
     stnk_photo: photo,
@@ -42,6 +44,7 @@ export const applicationSchema = z
     if (value.sim_expires_on <= today) context.addIssue({ code: 'custom', path: ['sim_expires_on'], message: 'SIM sudah kedaluwarsa.' });
     if (value.stnk_expires_on <= today) context.addIssue({ code: 'custom', path: ['stnk_expires_on'], message: 'STNK sudah kedaluwarsa.' });
     if (Boolean(value.bank_name) !== Boolean(value.bank_account_number)) context.addIssue({ code: 'custom', path: ['bank_account_number'], message: 'Nama bank dan nomor rekening diisi bersamaan.' });
+    if (value.platform_experience === 'YES' && !value.platform_name) context.addIssue({ code: 'custom', path: ['platform_name'], message: 'Sebutkan nama delivery lokal/ojek online yang pernah diikuti.' });
   });
 export type ApplicationInput = z.infer<typeof applicationSchema>;
 

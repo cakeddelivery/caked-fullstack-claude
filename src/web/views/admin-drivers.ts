@@ -13,7 +13,8 @@ type Area = { id: string; code: string; name: string; status: string };
 type Doc = { type: string; file_id: string; expires_on?: string | null };
 type ApplicationDetail = ApplicationRow & {
   email: string | null; nik: string; gender: string; birth_date: string; education: string | null; address_text: string; vehicle_year: number | null; sim_expires_on: string; stnk_expires_on: string;
-  bank_name: string | null; bank_account_number: string | null; review_note: string | null; reviewed_at: string | null; driver_id: string | null; documents: Doc[];
+  bank_name: string | null; bank_account_number: string | null; platform_experience: string | null; platform_name: string | null;
+  review_note: string | null; reviewed_at: string | null; driver_id: string | null; documents: Doc[];
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
 type DriverDetail = DriverRow & {
@@ -44,6 +45,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
           ['Nama', detail.full_name], ['WhatsApp', detail.whatsapp_number], ['Email', detail.email ?? '—'], ['NIK', detail.nik],
           ['Jenis kelamin', detail.gender === 'L' ? 'Laki-laki' : 'Perempuan'], ['Tanggal lahir', dateOnly(detail.birth_date)], ['Pendidikan', detail.education ?? '—'],
           ['Alamat', detail.address_text], ['Desa/Kelurahan', detail.region_name],
+          ['Pernah gabung delivery lokal/ojek online', detail.platform_experience === 'YES' ? 'Pernah (' + (detail.platform_name ?? '—') + ')' : 'Tidak pernah'],
         ])),
         card('Kendaraan dan rekening', keyValues([
           ['Motor', detail.vehicle_brand_model + (detail.vehicle_year ? ' (' + detail.vehicle_year + ')' : '')], ['Plat', detail.plate_number],
