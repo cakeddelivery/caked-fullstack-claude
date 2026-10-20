@@ -411,8 +411,29 @@
     {
       "idx": 58,
       "version": "7",
+      "when": 1791858393637,
+      "tag": "0058_previous_delivery_experience",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
       "when": 1791901542192,
       "tag": "0058_lying_wild_pack",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1792119201936,
+      "tag": "0059_secret_starfox",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1792463791328,
+      "tag": "0061_converge_driver_platform_experience",
       "breakpoints": true
     }
   ]

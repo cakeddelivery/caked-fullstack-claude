@@ -1,5 +1,5 @@
 {
-  "id": "0eab7b06-07a8-4640-b038-e9863e5d0a2c",
+  "id": "89eae35e-8ecf-455e-9129-3ec171d3acf7",
   "prevId": "b5ce4c2e-0663-4d6c-993a-9a0dc9e6faba",
   "version": "7",
   "dialect": "postgresql",
@@ -2276,18 +2276,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "platform_experience": {
-          "name": "platform_experience",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "platform_name": {
-          "name": "platform_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "selfie_asset_id": {
           "name": "selfie_asset_id",
           "type": "uuid",
@@ -2353,6 +2341,18 @@
         "driver_id": {
           "name": "driver_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_delivery_experience": {
+          "name": "previous_delivery_experience",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "previous_delivery_name": {
+          "name": "previous_delivery_name",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         }

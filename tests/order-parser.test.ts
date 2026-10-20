@@ -78,7 +78,7 @@ describe('Rule-based parser adapter (no AI, no network)', () => {
     const parser = createRuleParser();
     expect(parser.enabled).toBe(true);
     const result = await parser.parse('Kak tolong Ed Send, ambil bakso 2 di depot lalu antar ke Lamongan Kota, bayar cod ya. WA 081234567890', context);
-    expect(result).toMatchObject({ service_code: 'ED_SEND', destination_region: 'Lamongan Kota', payment_method: 'CASH_COD', customer_whatsapp: '+6281234567890', items: [{ product_id: 'p-bakso', quantity: 2 }] });
+    expect(result).toMatchObject({ service_code: 'ED_SEND', destination_region: 'Lamongan Kota', payment_method: 'CASH_COD', item_description: 'bakso' });
   });
 
   it('picks the longer, more specific region over a shorter one it contains', async () => {
@@ -161,16 +161,39 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('protects parser settings, seals keys, preserves exact combo and rolls back', async () => {
+    const owner = await createActor(resources.db, 'OWNER', 'Parser Owner', { type: 'GLOBAL' }, { elevated: true });
+    expect((await call(app, 'GET', '/admin/settings/order-parser', driver.token)).statusCode).toBe(403);
+    expect((await call(app, 'GET', '/admin/settings/order-parser', ops.token)).statusCode).toBe(403);
+    const initial = (await call(app, 'GET', '/admin/settings/order-parser', owner.token)).json().data;
+    const payload = { two_stage: true, endpoint: initial.endpoint, combo: ' Exact Combo ', api_key: 'test-only-key-not-a-provider-credential' };
+    const saved = await app.inject({ method: 'PUT', url: '/api/v1/admin/settings/order-parser', headers: authHeader(owner.token), payload });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().data).toMatchObject({ two_stage: true, combo: ' Exact Combo ', key_saved: true, ai_ready: false });
+    expect(saved.body).not.toContain(payload.api_key);
+    const { appSettings } = await import('../src/db/schema.js');
+    const rows = await resources.db.select().from(appSettings);
+    const stored = rows.find(row => row.key === 'order_parser_experiment');
+    expect(JSON.stringify(stored)).not.toContain(payload.api_key);
+    const { openValue } = await import('../src/shared/security.js');
+    expect(openValue((stored!.value as { key_sealed: string }).key_sealed, testConfig(databaseUrl!, storageDir).tokenSecret, 'order-parser-kelontongai')).toBe(payload.api_key);
+    expect((await call(app, 'GET', '/driver/order-parser', driver.token)).json().data.two_stage).toBe(true);
+    expect((await call(app, 'POST', '/driver/orders/refine', driver.token, { text: 'Nama: Ani Pelanggan' })).statusCode).toBe(503);
+    const rollback = await app.inject({ method: 'PUT', url: '/api/v1/admin/settings/order-parser', headers: authHeader(owner.token), payload: { ...payload, api_key: undefined, two_stage: false, clear_key: true } });
+    expect(rollback.statusCode).toBe(200);
+    expect(rollback.json().data).toMatchObject({ two_stage: false, key_saved: false });
+  });
+
   it('refuses to parse when explicitly disabled', async () => {
-    expect((await call(disabledApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: false });
+    expect((await call(disabledApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: false, two_stage: false, ai_ready: false });
     const refused = await call(disabledApp, 'POST', '/driver/orders/parse', driver.token, { text: 'antar kue ke Deltasari ya kak' });
     expect(refused.statusCode).toBe(503);
     expect(refused.json().error.code).toBe('AI_PARSER_DISABLED');
-    expect((await call(app, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true });
+    expect((await call(app, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true, two_stage: false, ai_ready: false });
   });
 
   it('falls back to the rule-based parser (still enabled) when no Anthropic key is configured', async () => {
-    expect((await call(ruleApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true });
+    expect((await call(ruleApp, 'GET', '/driver/order-parser', driver.token)).json().data).toEqual({ enabled: true, two_stage: false, ai_ready: false });
     const response = await call(ruleApp, 'POST', '/driver/orders/parse', driver.token, { text: 'antar ke Lamongan Kota ya kak, bayar cod' });
     expect(response.statusCode).toBe(200);
     expect(response.json().data).toMatchObject({ destination: { region_name: 'Lamongan Kota' }, payment_method: 'CASH_COD' });
@@ -185,17 +208,44 @@ describe.skipIf(!databaseUrl)('AI order parser endpoint', () => {
     const good = await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'Kak tolong ambil bakso 2 di depot lalu antar ke Deltasari C7' });
     expect(good.statusCode).toBe(200);
     const data = good.json().data;
+    // Transport schemas intentionally discard marketplace-only outlet and item arrays.
     expect(data).toMatchObject({
-      service_code: 'ED_SEND', customer_whatsapp: whatsapp, customer_known: false, pickup: { outlet_id: outletId, address: 'Jl. Parser 1' },
-      destination: { address: 'Perum Deltasari C7', region_name: 'Lamongan Kota' }, items: [{ product_id: productId, quantity: 2 }], payment_method: 'CASH_COD', confidence: 0.83,
+      service_code: 'ED_SEND', customer_whatsapp: whatsapp, customer_known: false, pickup: { outlet_id: null, address: null },
+      destination: { address: 'Perum Deltasari C7', region_name: 'Lamongan Kota' }, items: [], payment_method: 'CASH_COD', confidence: 0.83,
     });
-    expect(data.warnings).toEqual(['Sebagian produk tidak ada di katalog dan diabaikan.']);
+    // Marketplace-only item validation is not run for an Ed Send draft.
 
     // Invented values never reach the form.
     next = async () => ({ service_code: 'ED_ROCKET', destination_region: 'Surabaya', pickup_outlet_id: 'not-mine', customer_whatsapp: '12', items: [] });
     const bad = (await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'antar paket ke surabaya naik roket ya' })).json().data;
     expect(bad).toMatchObject({ service_code: null, customer_whatsapp: null, pickup: { outlet_id: null }, destination: { region_name: null } });
     expect(bad.warnings).toHaveLength(3);
+  });
+
+  it('normalizes formatted AI phones and rejects malformed model numbers', async () => {
+    const phoneApp = await buildApp(testConfig(databaseUrl!, storageDir, 3020), { orderParser: fake });
+    try {
+    for (const phone of ['+6289-000-000-07', '6289 000 000 07', '(089) 000-000-07']) {
+      next = async () => ({ customer_whatsapp: phone });
+      const response = await call(phoneApp, 'POST', '/driver/orders/parse', driver.token, { text: 'synthetic formatted phone' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data.customer_whatsapp).toBe('+628900000007');
+    }
+    for (const phone of ['+6289abc00000007', '+628900000000000000', '(08900000007', '62 porsi 89 000 000 07']) {
+      next = async () => ({ customer_whatsapp: phone });
+      const response = await call(phoneApp, 'POST', '/driver/orders/parse', driver.token, { text: 'synthetic malformed phone' });
+      expect(response.statusCode).toBe(200);
+      expect(response.json().data.customer_whatsapp).toBeNull();
+      expect(response.json().data.warnings).toContain('Nomor WhatsApp pelanggan tidak valid.');
+    }
+    } finally { await phoneApp.close(); }
+  });
+
+  it('keeps explicit purchase-place names out of addresses even when AI misclassifies them', async () => {
+    next = async () => ({ pickup_outlet_name: null, pickup_address: 'Warung Bu Siti', items: [], confidence: 0.9 });
+    const response = await call(app, 'POST', '/driver/orders/parse', driver.token, { text: 'Nama tempat pembelian: Warung Bu Siti' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data.pickup).toMatchObject({ outlet_name: 'Warung Bu Siti', address: null });
   });
 
   it('puts the shop name in the outlet name and never in the pickup address (Owner, 6 Okt 2026)', async () => {

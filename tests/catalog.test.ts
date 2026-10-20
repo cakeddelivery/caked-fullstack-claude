@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { orderItems, orders, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -80,10 +80,10 @@ describe.skipIf(!databaseUrl)('Catalog: outlets, products and priced order items
     expect(quote.total_amount).toBe(quote.delivery_fee + quote.additional_charge + 42000);
 
     const outlet = (await call('POST', '/admin/outlets', ops.token, { area_id: areaId, name: 'Depot Sate ' + suffix, address: 'Jl. Sunan Drajat 3', region_name: 'Lamongan Kota' })).json().data;
-    const request = {
+    const request = withDriverParties({
       service_code: 'ED_FOOD', customer_name: 'Pak Hadi', customer_whatsapp: uniquePhone(), pickup: { outlet_id: outlet.id }, destination: { address: 'Perum Griya Asri B4', region_name: 'Lamongan Kota' },
       tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', items: [{ product_id: nasi.id, quantity: 2 }, { product_id: teh.id, quantity: 3 }],
-    };
+    });
     const unavailable = await call('POST', '/driver/orders', driver.token, { ...request, items: [{ product_id: off.id, quantity: 1 }] }, idem());
     expect(unavailable.statusCode).toBe(422);
     expect(unavailable.json().error.code).toBe('PRODUCT_NOT_FOUND');
@@ -109,10 +109,10 @@ describe.skipIf(!databaseUrl)('Catalog: outlets, products and priced order items
   });
 
   it('requires either an outlet or an address for the pickup point', async () => {
-    const response = await call('POST', '/driver/orders', driver.token, {
+    const response = await call('POST', '/driver/orders', driver.token, withDriverParties({
       service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: {}, destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' },
       tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
-    }, idem());
+    }), idem());
     expect(response.statusCode).toBe(400);
   });
 
