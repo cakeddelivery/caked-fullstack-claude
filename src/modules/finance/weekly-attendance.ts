@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, eq, lt, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { driverWeeklyCloseRuns, drivers } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -6,7 +6,6 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaDayOfWeek, jakartaHourMinute } from '../../shared/time.js';
 
 import { attendanceAddDays as addDays, attendanceWeekStart as weekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
-import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
 export type WeeklyAttendanceSummary = { week_start: string; drivers_processed: number; drivers_fined: number; penalty_total: number };
 
@@ -37,7 +36,7 @@ export async function runWeeklyAttendanceClose(db: Database, input: { weekStartD
     const summary = await db.transaction(async (tx) => {
       const summary: WeeklyAttendanceSummary = { week_start: start, drivers_processed: 0, drivers_fined: 0, penalty_total: 0 };
       const attendance = await attendanceForWeek(tx, start);
-      const candidates = await tx.select().from(drivers).where(and(inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, rangeStart)));
+      const candidates = await tx.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, rangeStart)));
       for (const driver of candidates) {
         summary.drivers_processed += 1;
         const charges = offChargeDays(driver.id, start, attendance, sunday);
