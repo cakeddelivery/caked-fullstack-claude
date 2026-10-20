@@ -435,6 +435,13 @@
       "when": 1792463791328,
       "tag": "0061_converge_driver_platform_experience",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1792472805373,
+      "tag": "0062_drop_previous_delivery_columns",
+      "breakpoints": true
     }
   ]
 }

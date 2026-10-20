@@ -232,10 +232,6 @@ export const driverApplications = pgTable('driver_applications', {
   bankAccountNumber: text('bank_account_number'),
   platformExperience: text('platform_experience'),
   platformName: text('platform_name'),
-  // Same question as platform_*, from a parallel build of the feature on the VPS branch (migration 0058_previous_delivery_experience).
-  // Kept only so databases that ran it keep its data; migration 0060 copies it into platform_*. Nothing reads or writes it.
-  previousDeliveryExperience: text('previous_delivery_experience'),
-  previousDeliveryName: text('previous_delivery_name'),
   selfieAssetId: uuid('selfie_asset_id').notNull().references(() => fileAssets.id),
   simAssetId: uuid('sim_asset_id').notNull().references(() => fileAssets.id),
   stnkAssetId: uuid('stnk_asset_id').notNull().references(() => fileAssets.id),
