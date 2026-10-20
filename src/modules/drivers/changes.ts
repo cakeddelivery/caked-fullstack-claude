@@ -54,7 +54,7 @@ export type ChangeRequestInput = z.infer<typeof changeRequestSchema>;
 
 const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') });
 const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(500).optional() }).strict().refine((value) => value.decision === 'APPROVE' || (value.note?.length ?? 0) >= 3, { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
-const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
+const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
 
 type DocType = 'SELFIE' | 'SIM' | 'STNK' | 'VEHICLE_PHOTO';
 type StoredChanges = {
@@ -207,7 +207,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     },
 
     /** Account status and BPJSTK enrolment. Suspending also ends the shift so a blocked driver cannot stay ON BID. */
-    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; reason: string }, requestId: string) {
+    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; reason: string }, requestId: string) {
       // Elevated (fresh Google re-login) when actually suspending/deactivating — cuts the driver's income and
       // force-ends their shift, comparable impact to the money-moving actions that already require it
       // (settlements.adjust, reviewDeposit, claims.review, refunds.review). Reactivating (status: ACTIVE) and a

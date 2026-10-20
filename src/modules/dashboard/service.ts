@@ -85,7 +85,7 @@ export function createDashboardService(db: Database) {
         queues.documents_expired = documentsExpiring.filter((item) => item.expired).length;
       }
 
-      if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(eq(driverApplications.status, 'PENDING')));
+      if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
       if (has('drivers.changes.review')) queues.driver_changes = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverChangeRequests).where(eq(driverChangeRequests.status, 'PENDING')));
       if (canFinance) {
         queues.deposits = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')));

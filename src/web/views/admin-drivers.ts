@@ -8,13 +8,13 @@ import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
-type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string };
+type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string; interview_at?: string | null };
 type Area = { id: string; code: string; name: string; status: string };
 type Doc = { type: string; file_id: string; expires_on?: string | null };
 type ApplicationDetail = ApplicationRow & {
   email: string | null; nik: string; gender: string; birth_date: string; education: string | null; address_text: string; vehicle_year: number | null; sim_expires_on: string; stnk_expires_on: string;
   bank_name: string | null; bank_account_number: string | null; platform_experience: string | null; platform_name: string | null;
-  review_note: string | null; reviewed_at: string | null; driver_id: string | null; documents: Doc[];
+  review_note: string | null; reviewed_at: string | null; driver_id: string | null; interview_location?: string | null; documents: Doc[];
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
 type DriverDetail = DriverRow & {
@@ -24,7 +24,9 @@ type DriverDetail = DriverRow & {
 };
 
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto motor', KTP: 'Foto KTP' };
-const APP_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
+const APP_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label: 'Perlu diverifikasi', tone: 'warning' }, INTERVIEW: { label: 'Interview', tone: 'info' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
+const DRIVER_STATUS: Record<string, { label: string; tone: Tone }> = { ACTIVE: { label: 'Akun aktif', tone: 'success' }, TRAINING: { label: 'Training', tone: 'info' }, INACTIVE: { label: 'Nonaktif', tone: 'warning' }, SUSPENDED: { label: 'Ditangguhkan', tone: 'danger' } };
+const DEFAULT_INTERVIEW_PLACE = 'Kantor Cak Ed Lamongan';
 const BID_LABEL: Record<string, { label: string; tone: Tone }> = { ON_BID: { label: 'ON BID', tone: 'success' }, BREAK: { label: 'BREAK', tone: 'warning' }, OFF_BID: { label: 'OFF BID', tone: 'neutral' } };
 
 const docGrid = (documents: Doc[]): HTMLElement => h('div', { class: 'ce-doc-grid' }, documents.map((doc) => authImage(doc.file_id, DOC_LABEL[doc.type] ?? doc.type)));
@@ -54,7 +56,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
         ])),
         card('Dokumen', docGrid(detail.documents)),
       ];
-      if (detail.status !== 'PENDING') {
+      if (detail.status !== 'PENDING' && detail.status !== 'INTERVIEW') {
         parts.push(card('Hasil verifikasi', keyValues([['Diputuskan', dateTime(detail.reviewed_at)], ['Catatan', detail.review_note ?? '—']])));
         mount(body, parts);
         return;
@@ -63,13 +65,16 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
       const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
       if (areas.length === 1) area.input.value = areas[0]!.id;
       const note = field({ name: 'note', label: 'Catatan verifikasi', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak. Opsional saat menyetujui.', capitalize: true });
+      const startAs = field({ name: 'initial_status', label: 'Mulai sebagai', required: true, options: [{ value: 'TRAINING', label: 'Training (bisa masuk, belum bisa ON BID)' }, { value: 'ACTIVE', label: 'Aktif langsung' }] });
+      startAs.input.value = 'TRAINING';
+      const invite = interviewInvite(detail, row.id, () => { dialog.close(); onDecided(); });
       const approve = button('Setujui dan buat akun driver', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         area.setError(null);
         if (!area.value()) { area.setError('Pilih area operasional.'); area.input.focus(); return; }
         void (async () => {
-          if (!(await confirmDialog('Setujui pendaftaran', 'Akun driver dibuat untuk ' + detail.full_name + ' dan dapat masuk dengan OTP.', 'Setujui'))) return;
+          if (!(await confirmDialog('Setujui pendaftaran', 'Akun driver dibuat untuk ' + detail.full_name + (startAs.value() === 'TRAINING' ? ' dengan status Training. Ubah ke Aktif dari Data Driver setelah training selesai.' : ' dan langsung aktif.'), 'Setujui'))) return;
           await withBusy(target, async () => {
-            const { data } = await post<{ driver_code: string }>('admin/driver-applications/' + row.id + '/approve', { area_id: area.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
+            const { data } = await post<{ driver_code: string }>('admin/driver-applications/' + row.id + '/approve', { area_id: area.value(), initial_status: startAs.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
             toast('Driver ' + data.driver_code + ' berhasil dibuat.', 'success');
             dialog.close();
             onDecided();
@@ -89,7 +94,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
           });
         })();
       } });
-      parts.push(card('Keputusan', h('div', { class: 'ce-form' }, area.root, note.root, approve, reject)));
+      parts.push(invite, card('Keputusan', h('div', { class: 'ce-form' }, area.root, startAs.root, note.root, approve, reject)));
       mount(body, parts);
     } catch (error) {
       mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.'));
@@ -97,8 +102,29 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
   })();
 }
 
+/** One-click interview invitation: records the schedule and queues the WhatsApp message from the Owner-editable template. */
+function interviewInvite(detail: ApplicationDetail, applicationId: string, onSent: () => void): HTMLElement {
+  const tomorrow = new Date(Date.now() + 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10);
+  const date = field({ name: 'interview_date', label: 'Tanggal interview', type: 'date', required: true, value: detail.interview_at ? new Date(new Date(detail.interview_at).getTime() + 7 * 3_600_000).toISOString().slice(0, 10) : tomorrow });
+  const time = field({ name: 'interview_time', label: 'Jam (WIB)', type: 'time', required: true, value: detail.interview_at ? new Date(new Date(detail.interview_at).getTime() + 7 * 3_600_000).toISOString().slice(11, 16) : '09:00' });
+  const place = field({ name: 'interview_location', label: 'Lokasi', required: true, maxlength: 200, minlength: 3, value: detail.interview_location ?? DEFAULT_INTERVIEW_PLACE, capitalize: true });
+  const send = button(detail.status === 'INTERVIEW' ? 'Kirim ulang undangan' : 'Kirim undangan interview', { variant: 'primary', icon: 'whatsapp', onClick: (_event, target) => {
+    for (const item of [date, time, place]) item.setError(null);
+    const missing = [date, time, place].find((item) => item.value().trim().length < 1);
+    if (missing) { missing.setError('Wajib diisi.'); missing.input.focus(); return; }
+    void withBusy(target, async () => {
+      await post('admin/driver-applications/' + applicationId + '/interview', { scheduled_at: date.value() + 'T' + time.value() + ':00+07:00', location: place.value().trim() }, { idempotent: true });
+      toast('Undangan interview dikirim lewat WhatsApp ke ' + detail.full_name + '.', 'success');
+      onSent();
+    });
+  } });
+  return card('Undangan interview', h('div', { class: 'ce-form' },
+    detail.status === 'INTERVIEW' && detail.interview_at ? h('p', { class: 'ce-hint' }, 'Terjadwal: ' + dateTime(detail.interview_at) + ' di ' + (detail.interview_location ?? '—')) : null,
+    date.root, time.root, place.root, send));
+}
+
 export function renderDriverApplications(host: HTMLElement, _app: AppContext): void {
-  let status: 'PENDING' | 'APPROVED' | 'REJECTED' = 'PENDING';
+  let status: 'PENDING' | 'INTERVIEW' | 'APPROVED' | 'REJECTED' = 'PENDING';
   let rows: ApplicationRow[] = [];
   let cursor: string | null = null;
   const list = h('div', { class: 'ce-stack' });
@@ -107,7 +133,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter status pendaftaran' });
 
   function drawTabs(): void {
-    mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) =>
+    mount(tabs, (['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED'] as const).map((value) =>
       h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, APP_STATUS[value]!.label)));
   }
 
@@ -119,14 +145,15 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
       if (!rows.length) {
         mount(list, emptyState('users', 'Tidak ada pendaftaran', status === 'PENDING' ? 'Belum ada pendaftar yang menunggu verifikasi.' : 'Belum ada data pada status ini.'));
       } else {
-        mount(list, dataTable([{ label: 'Nama', title: true }, { label: 'WhatsApp' }, { label: 'Wilayah' }, { label: 'Kendaraan' }, { label: 'Masuk' }, { label: 'Aksi', action: true }],
+        mount(list, dataTable([{ label: 'Nama', title: true }, { label: 'WhatsApp' }, { label: 'Wilayah' }, { label: 'Kendaraan' }, { label: 'Masuk' }, ...(status === 'INTERVIEW' ? [{ label: 'Jadwal interview' }] : []), { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.full_name),
             row.whatsapp_number,
             row.region_name,
             row.vehicle_brand_model + ' · ' + row.plate_number,
             dateTime(row.submitted_at),
-            button(status === 'PENDING' ? 'Tinjau' : 'Lihat', { variant: status === 'PENDING' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) }),
+            ...(status === 'INTERVIEW' ? [dateTime(row.interview_at ?? null)] : []),
+            button(status === 'PENDING' || status === 'INTERVIEW' ? 'Tinjau' : 'Lihat', { variant: status === 'PENDING' || status === 'INTERVIEW' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) }),
           ])));
       }
       const info: PageInfo | null = page;
@@ -145,7 +172,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
 /** Account status and BPJSTK enrolment. Suspending ends the driver's shift, so a reason is always recorded. */
 function openManage(row: DriverDetail, onDone: () => void): void {
   const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, hint: 'Tercatat di audit log.', capitalize: true });
-  const status = field({ name: 'status', label: 'Status akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (suspend)' }] });
+  const status = field({ name: 'status', label: 'Status akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'TRAINING', label: 'Training (belum bisa ON BID)' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (suspend)' }] });
   status.input.value = row.status;
   const bpjs = field({ name: 'bpjstk_active', label: 'BPJS Ketenagakerjaan', required: true, options: [{ value: 'true', label: 'Terdaftar (iuran harian dipotong)' }, { value: 'false', label: 'Tidak terdaftar' }] });
   bpjs.input.value = String(Boolean(row.bpjstk_active));
@@ -170,14 +197,24 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
       const { data } = await get<DriverDetail>('admin/drivers/' + row.id);
       const bid = BID_LABEL[data.bid_status] ?? { label: data.bid_status, tone: 'neutral' as Tone };
       mount(body,
-        h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status, data.status === 'ACTIVE' ? 'success' : 'warning'), badge(bid.label, bid.tone)),
+        h('div', { class: 'ce-badges' }, badge((DRIVER_STATUS[data.status] ?? { label: data.status }).label, (DRIVER_STATUS[data.status] ?? { tone: 'warning' as Tone }).tone), badge(bid.label, bid.tone)),
         card('Profil', keyValues([
           ['Kode', data.driver_code], ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Area', data.area_name], ['Wilayah', data.region_name ?? '—'],
           ['Alamat', data.address_text ?? '—'], ['Bergabung', dateOnly(data.joined_at)], ['Bank', data.bank_name ? data.bank_name + ' ' + (data.bank_account_masked ?? '') : '—'],
         ])),
         card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const))),
         card('Dokumen', docGrid(data.documents)),
-        canManage ? card('Kelola akun', h('div', { class: 'ce-stack' }, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Terdaftar' : 'Tidak terdaftar']]), button('Ubah status atau BPJSTK', { icon: 'sliders', onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null);
+        canManage ? card('Kelola akun', h('div', { class: 'ce-stack' }, data.status === 'TRAINING' ? button('Aktifkan driver (training selesai)', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
+          void (async () => {
+            if (!(await confirmDialog('Aktifkan driver', data.full_name + ' sudah selesai training dan dapat ON BID.', 'Aktifkan'))) return;
+            await withBusy(target, async () => {
+              await patch('admin/drivers/' + row.id, { status: 'ACTIVE', reason: 'Training selesai' });
+              toast('Driver diaktifkan.', 'success');
+              dialog.close();
+              onChanged();
+            });
+          })();
+        } }) : null, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Terdaftar' : 'Tidak terdaftar']]), button('Ubah status atau BPJSTK', { icon: 'sliders', onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null);
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
   })();
 }
@@ -211,7 +248,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
               row.driver_code,
               row.whatsapp_number,
               row.area_name,
-              badge(row.status === 'ACTIVE' ? 'Akun aktif' : row.status, row.status === 'ACTIVE' ? 'success' : 'warning'),
+              badge((DRIVER_STATUS[row.status] ?? { label: row.status }).label, (DRIVER_STATUS[row.status] ?? { tone: 'warning' as Tone }).tone),
               badge(bid.label, bid.tone),
               button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, () => { void load(false); }) }),
             ];

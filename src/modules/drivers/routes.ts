@@ -5,7 +5,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { applicationListQuery, applicationSchema, approveSchema, attendanceListQuery, attendanceSchema, driverListQuery, rejectSchema, statusSchema } from './contracts.js';
+import { applicationListQuery, applicationSchema, approveSchema, attendanceListQuery, attendanceSchema, driverListQuery, interviewSchema, rejectSchema, statusSchema } from './contracts.js';
 import { createDriverOperations } from './operations.js';
 import { createDriverService, type DriverService } from './service.js';
 
@@ -50,6 +50,15 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
     const input = approveSchema.parse(request.body);
     const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/driver-applications/' + applicationId + '/approve', key: idempotencyKey(request), payload: input }, async () => ({
       status: 200, body: envelope(request, await service.approveApplication(principal, applicationId, input, request.id)),
+    }));
+    return send(reply, request, result);
+  });
+  app.post('/api/v1/admin/driver-applications/:application_id/interview', async (request, reply) => {
+    const principal = await authenticate(request);
+    const applicationId = uuid(request.params, 'application_id');
+    const input = interviewSchema.parse(request.body);
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/driver-applications/' + applicationId + '/interview', key: idempotencyKey(request), payload: input }, async () => ({
+      status: 200, body: envelope(request, await service.inviteToInterview(principal, applicationId, input, request.id)),
     }));
     return send(reply, request, result);
   });

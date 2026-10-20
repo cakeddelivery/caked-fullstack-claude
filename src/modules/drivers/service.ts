@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, ilike, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints } from '../../db/schema.js';
@@ -9,10 +9,15 @@ import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
+import { enqueueMessage } from '../notifications/outbox.js';
+import { renderMessage } from '../notifications/templates.js';
+import { businessName } from '../notifications/triggers.js';
 import { nextDriverCode } from './codes.js';
 import type { ApplicationInput } from './contracts.js';
 
 const NOT_ALLOWED = () => new AppError(409, 'APPLICATION_NOT_ALLOWED', 'Nomor WhatsApp atau NIK ini tidak dapat didaftarkan. Hubungi admin Cak Ed.');
+const OPEN_APPLICATION = ['PENDING', 'INTERVIEW'];
+const jakarta = (date: Date, options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', ...options }).format(date);
 const maskAccount = (value: string | null): string | null => (value ? '•'.repeat(Math.max(0, value.length - 4)) + value.slice(-4) : null);
 
 export type DriverService = ReturnType<typeof createDriverService>;
@@ -58,7 +63,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
           .innerJoin(users, eq(users.id, drivers.userId))
           .where(and(isNull(drivers.deletedAt), or(eq(users.whatsappNumber, input.whatsapp_number), eq(drivers.nik, input.nik))));
         const [pending] = await tx.select({ id: driverApplications.id }).from(driverApplications)
-          .where(and(eq(driverApplications.status, 'PENDING'), or(eq(driverApplications.whatsappNumber, input.whatsapp_number), eq(driverApplications.nik, input.nik))));
+          .where(and(inArray(driverApplications.status, OPEN_APPLICATION), or(eq(driverApplications.whatsappNumber, input.whatsapp_number), eq(driverApplications.nik, input.nik))));
         // One generic answer for every conflict so the form cannot be used to probe who is registered.
         if (existingDriver || pending) throw NOT_ALLOWED();
 
@@ -83,12 +88,13 @@ export function createDriverService(db: Database, storage: FileStorage) {
     },
 
     // ---- Admin review ----------------------------------------------------------------------
-    async listApplications(principal: Principal, query: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; limit: number; cursor?: string | undefined }) {
+    async listApplications(principal: Principal, query: { status: 'PENDING' | 'INTERVIEW' | 'APPROVED' | 'REJECTED'; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'drivers.applications.review');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({
         id: driverApplications.id, status: driverApplications.status, full_name: driverApplications.fullName, whatsapp_number: driverApplications.whatsappNumber,
         region_name: driverApplications.regionName, vehicle_brand_model: driverApplications.vehicleBrandModel, plate_number: driverApplications.plateNumber, submitted_at: driverApplications.submittedAt,
+        interview_at: driverApplications.interviewAt,
       }).from(driverApplications)
         .where(and(eq(driverApplications.status, query.status), cursor ? or(lt(driverApplications.submittedAt, new Date(cursor.t)), and(eq(driverApplications.submittedAt, new Date(cursor.t)), lt(driverApplications.id, cursor.id))) : undefined))
         .orderBy(desc(driverApplications.submittedAt), desc(driverApplications.id)).limit(query.limit + 1);
@@ -100,7 +106,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
       const [row] = await db.select().from(driverApplications).where(eq(driverApplications.id, applicationId));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
       return {
-        id: row.id, status: row.status, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, driver_id: row.driverId,
+        id: row.id, status: row.status, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, driver_id: row.driverId, interview_at: row.interviewAt, interview_location: row.interviewLocation,
         full_name: row.fullName, whatsapp_number: row.whatsappNumber, email: row.email, nik: row.nik, gender: row.gender, birth_date: row.birthDate, education: row.education,
         address_text: row.addressText, region_name: row.regionName, vehicle_brand_model: row.vehicleBrandModel, plate_number: row.plateNumber, vehicle_year: row.vehicleYear,
         sim_expires_on: row.simExpiresOn, stnk_expires_on: row.stnkExpiresOn, bank_name: row.bankName, bank_account_number: maskAccount(row.bankAccountNumber),
@@ -112,12 +118,12 @@ export function createDriverService(db: Database, storage: FileStorage) {
       };
     },
 
-    async approveApplication(principal: Principal, applicationId: string, input: { area_id: string; note?: string | undefined }, requestId: string) {
+    async approveApplication(principal: Principal, applicationId: string, input: { area_id: string; note?: string | undefined; initial_status?: 'ACTIVE' | 'TRAINING' | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.applications.review');
         const [application] = await tx.select().from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
-        if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        if (!OPEN_APPLICATION.includes(application.status)) throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
         // Email is the mandatory Admin/Driver login channel; a draft submitted before this requirement cannot be approved until the applicant resubmits with an email.
         if (!application.email) throw new AppError(422, 'EMAIL_REQUIRED', 'Pendaftaran ini belum memiliki email. Minta driver mengisi ulang formulir dengan email.');
         const [area] = await tx.select({ id: areas.id }).from(areas).where(and(eq(areas.id, input.area_id), eq(areas.status, 'ACTIVE'), isNull(areas.deletedAt)));
@@ -137,7 +143,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         const driverCode = await nextDriverCode(tx, now);
 
         const [driver] = await tx.insert(drivers).values({
-          userId: user!.id, driverCode, areaId: area.id, nik: application.nik, email: application.email, gender: application.gender, birthDate: application.birthDate,
+          userId: user!.id, driverCode, areaId: area.id, status: input.initial_status ?? 'ACTIVE', nik: application.nik, email: application.email, gender: application.gender, birthDate: application.birthDate,
           education: application.education, addressText: application.addressText, regionName: application.regionName, bankName: application.bankName, bankAccountNumber: application.bankAccountNumber,
         }).returning();
         await tx.insert(driverVehicles).values({ driverId: driver!.id, brandModel: application.vehicleBrandModel, plateNumber: application.plateNumber, manufactureYear: application.vehicleYear });
@@ -155,7 +161,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
 
         await tx.update(driverApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, driverId: driver!.id }).where(eq(driverApplications.id, application.id));
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.approved', entityType: 'driver_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', driver_id: driver!.id, driver_code: driverCode } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.approved', entityType: 'driver_application', entityId: application.id, before: { status: application.status }, after: { status: 'APPROVED', driver_id: driver!.id, driver_code: driverCode, driver_status: input.initial_status ?? 'ACTIVE' } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: 'DRIVER', scope: 'SELF', scope_id: driver!.id } });
         return { application_id: application.id, status: 'APPROVED', driver_id: driver!.id, driver_code: driverCode };
       });
@@ -166,15 +172,36 @@ export function createDriverService(db: Database, storage: FileStorage) {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.applications.review');
         const [application] = await tx.select({ id: driverApplications.id, status: driverApplications.status }).from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
         if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
-        if (application.status !== 'PENDING') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        if (!OPEN_APPLICATION.includes(application.status)) throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
         await tx.update(driverApplications).set({ status: 'REJECTED', reviewedBy: actor.user.id, reviewedAt: new Date(), reviewNote: input.note }).where(eq(driverApplications.id, applicationId));
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.rejected', entityType: 'driver_application', entityId: applicationId, before: { status: 'PENDING' }, after: { status: 'REJECTED' } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.rejected', entityType: 'driver_application', entityId: applicationId, before: { status: application.status }, after: { status: 'REJECTED' } });
         return { application_id: applicationId, status: 'REJECTED' };
       });
     },
 
+    /** Ops invites a PENDING (or re-invites an INTERVIEW) applicant: one click records the schedule and queues the WhatsApp invitation from the Owner-editable template. */
+    async inviteToInterview(principal: Principal, applicationId: string, input: { scheduled_at: string; location: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.applications.review');
+        const [application] = await tx.select().from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
+        if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+        if (!OPEN_APPLICATION.includes(application.status)) throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftaran ini sudah diproses.', { current_status: application.status });
+        const scheduledAt = new Date(input.scheduled_at);
+        if (scheduledAt.getTime() < Date.now() - 60_000) throw new AppError(422, 'INTERVIEW_IN_PAST', 'Jadwal interview harus di masa depan.');
+        const now = new Date();
+        await tx.update(driverApplications).set({ status: 'INTERVIEW', interviewAt: scheduledAt, interviewLocation: input.location, interviewInvitedAt: now, reviewedBy: actor.user.id }).where(eq(driverApplications.id, applicationId));
+        const body = await renderMessage(tx, 'DRIVER_INTERVIEW_INVITE', {
+          nama: application.fullName, usaha: await businessName(tx), lokasi: input.location,
+          hari: jakarta(scheduledAt, { weekday: 'long' }), tanggal: jakarta(scheduledAt, { day: 'numeric', month: 'long', year: 'numeric' }), jam: jakarta(scheduledAt, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(':', '.'),
+        });
+        await enqueueMessage(tx, { kind: 'DRIVER_INTERVIEW_INVITE', recipient: application.whatsappNumber, body, dedupeKey: 'driver-interview:' + applicationId + ':' + now.getTime(), entityType: 'driver_application', entityId: applicationId, ttlHours: 24 });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.interview_invited', entityType: 'driver_application', entityId: applicationId, before: { status: application.status }, after: { status: 'INTERVIEW', scheduled_at: scheduledAt.toISOString(), location: input.location } });
+        return { application_id: applicationId, status: 'INTERVIEW', interview_at: scheduledAt };
+      });
+    },
+
     // ---- Driver directory --------------------------------------------------------------------
-    async listDrivers(principal: Principal, query: { status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
+    async listDrivers(principal: Principal, query: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
