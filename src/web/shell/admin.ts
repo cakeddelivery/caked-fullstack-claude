@@ -20,9 +20,7 @@ import { renderAdminFinance } from '../views/admin-finance.js';
 import { renderHub } from '../views/admin-hub.js';
 import { renderAdminStaff } from '../views/admin-staff.js';
 import { renderStaffAttendance } from '../views/staff-attendance.js';
-import { renderAdminLive } from '../views/admin-live.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
-import { renderAdminOperations } from '../views/admin-operations.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
 import { renderAdminReports } from '../views/admin-reports.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
@@ -30,6 +28,8 @@ import { createAdminTools } from '../views/admin-topbar.js';
 
 type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[] };
 type NavGroup = { label: string; items: NavItem[] };
+/** A group holding a single item of the same name (Dashboard) is a plain link, not an accordion with one row inside. */
+const isDirectLink = (group: NavGroup): boolean => group.items.length === 1 && group.items[0]!.label === group.label;
 
 /** Desktop collapsible sidebar; DESIGN_SYSTEM.md §8.4 collapses to bottom nav + More under 768px via CSS. */
 export function mountAdminShell(root: HTMLElement, app: AppContext): () => void {
@@ -37,11 +37,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // Five groups by what the admin is doing: watch the business, run the day's orders, handle drivers,
   // handle money, and configure the system. Owner decision (4 Okt 2026 redesign review): fewer, clearer groups.
   const groups: NavGroup[] = [
-    { label: 'Pantau', items: [
-      { path: '/dashboard', label: 'Dashboard', icon: 'grid' },
-      { path: '/operasional', label: 'Dashboard Operasional', icon: 'gauge', permission: 'operations.read' },
-      { path: '/live', label: 'Live Tracking', icon: 'radar', permission: 'operations.read' },
-    ] },
+    // Owner, 20 Okt 2026: one Dashboard entry; Dashboard Operasional and Live Tracking are sections of its Ringkasan group.
+    { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
     { label: 'Operasi', items: [
       { path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' },
       { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' },
@@ -106,6 +103,13 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   for (const group of groups) {
     const visible = group.items.filter((item) => can(item.permission));
     if (!visible.length) continue;
+    if (isDirectLink(group)) {
+      const direct = visible[0]!;
+      const directButton = h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
+      navNodes.push({ item: direct, node: directButton, size: 18 });
+      asideList.append(directButton);
+      continue;
+    }
     const items = h('div', { class: 'ce-sidebar-group-items', hidden: true });
     const toggle = h('button', { type: 'button', class: 'ce-sidebar-label ce-sidebar-group-toggle', 'aria-expanded': 'false', onClick: () => setOpenGroup(toggle.classList.contains('is-open') ? null : group.label) },
       h('span', null, group.label), icon('chevron', { size: 14 }));
@@ -118,6 +122,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     }
   }
 
+  // Live Tracking has no sidebar entry of its own any more (it is a Dashboard section) but stays a bottom-nav candidate.
+  const extraItems: NavItem[] = [{ path: '/live', label: 'Live Tracking', icon: 'radar', permission: 'operations.read' }];
   const allItems = groups.flatMap((group) => group.items).filter((item) => can(item.permission));
   // Owner decision, 4 Okt 2026 (revisi 11 Okt 2026): 4 bottom-nav priorities plus "Lainnya" — each role sees only
   // what it actually runs day to day. The gate here is stricter than the page's own access permission on purpose:
@@ -135,7 +141,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const primaryItems = PRIMARY_SLOTS
     .map((candidates) => candidates.find((candidate) => !candidate.gate || can(candidate.gate)))
     .filter((candidate): candidate is { path: string; gate?: string } => Boolean(candidate))
-    .map((candidate) => allItems.find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
+    .map((candidate) => [...allItems, ...extraItems.filter((item) => can(item.permission))].find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
   // A real full page, not a dialog over whatever screen was showing — the old sheet let the page behind it show
   // through oddly on mobile ("double menu"). Group headings show first, like the sidebar, then each group's own
   // items as tappable cards.
@@ -172,7 +178,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     setOpenGroup(group?.label ?? null);
     const current = group?.items.find((item) => item.path === path);
     if (!group || !current) return;
-    crumb.append(h('span', null, 'Cak Ed'), h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/'), h('span', null, group.label), h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/'), h('strong', { 'aria-current': 'page' }, current.label));
+    const sep = () => h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/');
+    crumb.append(h('span', null, 'Cak Ed'), sep(), ...(isDirectLink(group) ? [] : [h('span', null, group.label), sep()]), h('strong', { 'aria-current': 'page' }, current.label));
   }
 
   /** A route the account may not open shows an explanation instead of a failed request. */
@@ -189,12 +196,19 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const ownerAccess = createOwnerAccess(ownerAccessHost, () => credentials.token, () => { void app.logout(); });
   const setOwnerAccessIdentity = () => ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
 
+  const openDashboardSection = (host: HTMLElement, tab: string): void => {
+    window.history.replaceState(null, '', '#/dashboard?tab=' + tab);
+    setActive('/dashboard');
+    renderAdminDashboard(host, app, (path) => router.navigate(path));
+  };
+
   const router = createRouter(
     body,
     {
       '/dashboard': guarded('/dashboard', undefined, (host) => renderAdminDashboard(host, app, (path) => router.navigate(path))),
-      '/operasional': guarded('/operasional', 'operations.read', (host) => renderAdminOperations(host, app, (path) => router.navigate(path))),
-      '/live': guarded('/live', 'operations.read', (host) => renderAdminLive(host, app)),
+      // Old links (bookmarks, the bell, the bottom bar) open the Dashboard on the matching Ringkasan section.
+      '/operasional': (_route, host) => openDashboardSection(host, 'ops'),
+      '/live': (_route, host) => openDashboardSection(host, 'tracking'),
       '/order': guarded('/order', 'orders.read.all', (host) => renderAdminOrders(host, app)),
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),

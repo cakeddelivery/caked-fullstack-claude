@@ -1202,3 +1202,14 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-tab[data-option]:disabled, .ce-tab.is-soldout { text-decoration: line-through; opacity: 0.45; cursor: not-allowed; }
 .ce-cart-float { position: fixed; left: 16px; right: 16px; bottom: calc(var(--bottom-nav-height, 64px) + env(safe-area-inset-bottom, 0px) + 8px); z-index: 20; border-radius: var(--radius-card); box-shadow: var(--shadow-overlay); background: var(--surface-card); }
 @media (max-width: 380px) { .ce-product-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Owner, 20 Okt 2026: on desktop and tablet an admin page's action buttons keep their natural width (Absen masuk,
+   Terapkan rentang, Simpan ...) instead of stretching across the whole card; phones keep the full-width tap target.
+   Dialogs and drawers are not inside .ce-admin-body, so their footers are unchanged. */
+@media (min-width: 768px) {
+  .ce-admin-body .ce-btn-full { width: auto; justify-self: start; align-self: flex-start; }
+  .ce-admin-body .ce-row > .ce-btn { flex: 0 0 auto; }
+  .ce-admin-body .ce-form > .ce-btn { justify-self: start; }
+  /* The page's search box sits at the far right of its toolbar (after the status tabs when there are any). */
+  .ce-toolbar-search { order: 99; margin-left: auto; }
+}
