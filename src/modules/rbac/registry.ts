@@ -72,7 +72,7 @@ const revokeSession = z.object({ kind: z.literal('REVOKE_SESSION'), session_id: 
 export const commandSchema = z.discriminatedUnion('kind', [createUser, updateUser, createRole, updateRole, assignment, revokeSession]);
 export type Command = z.infer<typeof commandSchema>;
 export const decisionSchema = z.object({ reason, evidence_refs: z.array(uuid).min(1).max(10) }).strict();
-export const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: uuid.optional() }).strict();
+export const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: uuid.optional(), q: z.string().trim().min(1).max(80).optional() }).strict();
 export const permissionFor = (command: Command): PermissionKey => command.kind === 'ASSIGN_ROLE' ? 'owner.permissions.manage' : command.kind === 'CREATE_ROLE' || command.kind === 'UPDATE_ROLE' ? 'owner.roles.manage' : 'owner.users.manage';
 
 /** Resource context must be loaded by the service, never copied from a request body. */

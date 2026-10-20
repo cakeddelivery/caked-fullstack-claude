@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { roles, sessions, userRoles, users } from '../../db/schema.js';
@@ -25,10 +26,57 @@ export const staffAccountSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(200),
   role_code: z.enum(STAFF_ROLE_CODES),
 }).strict();
+export const staffRoleSchema = z.object({ role_code: z.enum(STAFF_ROLE_CODES), reason: z.string().trim().min(3).max(300) }).strict();
 export const staffStatusSchema = z.object({ status: z.enum(['ACTIVE', 'INACTIVE']), reason: z.string().trim().min(3).max(300) }).strict();
 
 export function createStaffAccountService(db: Database) {
+  /** Active grants of `userId` with their scope: a Driver holds DRIVER at SELF scope, the staff roles at GLOBAL scope. */
+  const activeRoles = (tx: Pick<Database, 'select'>, userId: string) => tx.select({ roleCode: roles.code, grantId: userRoles.id, scope: userRoles.scopeType }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .where(and(eq(userRoles.userId, userId), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), isNull(userRoles.deletedAt)));
   return {
+    /**
+     * Owner alone, elevated (Owner decision, 20 Okt 2026): an active Driver is designated Ops Admin and/or Finance Admin on
+     * the SAME login, so they open the Admin portal with the account they already use as a Driver. Driver stays a role of
+     * the account; only OPS_ADMIN and FINANCE_ADMIN can be added here, never OWNER.
+     */
+    async grantRole(principal: Principal, targetId: string, input: z.infer<typeof staffRoleSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const [target] = await tx.select({ id: users.id, displayName: users.displayName, status: users.status }).from(users).where(and(eq(users.id, targetId), isNull(users.deletedAt))).for('update');
+        if (!target) throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan.');
+        if (target.status !== 'ACTIVE') throw new AppError(409, 'USER_NOT_ACTIVE', 'Akun harus berstatus aktif.');
+        const held = await activeRoles(tx, targetId);
+        if (!held.some((row) => row.roleCode === 'DRIVER')) throw new AppError(403, 'FORBIDDEN', 'Hanya akun Driver yang bisa ditunjuk menjadi admin lewat sini.');
+        if (held.some((row) => row.roleCode === input.role_code && row.scope === 'GLOBAL')) throw new AppError(409, 'NO_CHANGE', 'Akun ini sudah memiliki peran tersebut.');
+        const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, input.role_code), isNull(roles.deletedAt), eq(roles.status, 'ACTIVE')));
+        if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Role belum tersedia. Jalankan seed RBAC.');
+        const now = new Date();
+        const data = { userId: targetId, roleId: role.id, scopeType: 'GLOBAL', scopeId: null, status: 'ACTIVE', revokedAt: null, assignedBy: actor.user.id, reason: input.reason, effectiveFrom: now, effectiveUntil: null, updatedAt: now };
+        const [previous] = await tx.select({ id: userRoles.id }).from(userRoles).where(and(eq(userRoles.userId, targetId), eq(userRoles.roleId, role.id), eq(userRoles.scopeType, 'GLOBAL'), isNull(userRoles.scopeId), isNull(userRoles.deletedAt)));
+        if (previous) await tx.update(userRoles).set(data).where(eq(userRoles.id, previous.id)); else await tx.insert(userRoles).values(data);
+        await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, targetId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: targetId, before: { roles: held.map((row) => row.roleCode) }, after: { role: input.role_code, scope: 'GLOBAL' }, metadata: { reason: input.reason, via: 'driver_designation' } });
+        return { user_id: targetId, display_name: target.displayName, role: input.role_code, roles: [...held.map((row) => row.roleCode), input.role_code] };
+      });
+    },
+
+    /** Takes an admin role back from a Driver (or any staff account); the Driver role and the Driver's sessions are untouched (permissions are read from the grants on every request). */
+    async revokeRole(principal: Principal, targetId: string, roleCode: (typeof STAFF_ROLE_CODES)[number], reason: string, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
+        const [target] = await tx.select({ id: users.id, displayName: users.displayName }).from(users).where(and(eq(users.id, targetId), isNull(users.deletedAt))).for('update');
+        if (!target) throw new AppError(404, 'NOT_FOUND', 'Pengguna tidak ditemukan.');
+        const held = await activeRoles(tx, targetId);
+        const grant = held.find((row) => row.roleCode === roleCode && row.scope === 'GLOBAL');
+        if (!grant) throw new AppError(404, 'NOT_FOUND', 'Akun ini tidak memiliki peran tersebut.');
+        const now = new Date();
+        await tx.update(userRoles).set({ status: 'REVOKED', revokedAt: now, reason, updatedAt: now }).where(eq(userRoles.id, grant.grantId));
+        await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, targetId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.revoked', entityType: 'user', entityId: targetId, before: { role: roleCode, scope: 'GLOBAL' }, after: { roles: held.filter((row) => row.roleCode !== roleCode).map((row) => row.roleCode) }, metadata: { reason } });
+        return { user_id: targetId, display_name: target.displayName, role: roleCode };
+      });
+    },
+
     async create(principal: Principal, input: z.infer<typeof staffAccountSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
@@ -85,6 +133,18 @@ export function registerStaffAccountRoutes(app: FastifyInstance, db: Database, a
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
     return reply.code(result.status).send(result.body ?? envelope(request, null));
+  });
+  app.post('/api/v1/owner/staff-accounts/:user_id/roles', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (request, reply) => {
+    const principal = await authenticate(request);
+    const { user_id } = z.object({ user_id: z.string().uuid() }).parse(request.params);
+    const input = staffRoleSchema.parse(request.body);
+    return reply.code(201).send(envelope(request, await service.grantRole(principal, user_id, input, request.id)));
+  });
+  app.delete('/api/v1/owner/staff-accounts/:user_id/roles/:role_code', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async request => {
+    const principal = await authenticate(request);
+    const params = z.object({ user_id: z.string().uuid(), role_code: z.enum(STAFF_ROLE_CODES) }).parse(request.params);
+    const { reason } = z.object({ reason: z.string().trim().min(3).max(300) }).strict().parse(request.body);
+    return envelope(request, await service.revokeRole(principal, params.user_id, params.role_code, reason, request.id));
   });
   app.patch('/api/v1/owner/staff-accounts/:user_id/status', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async request => {
     const principal = await authenticate(request);
