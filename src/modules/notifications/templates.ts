@@ -22,6 +22,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'driver', 'link', 'usaha'] as const,
     body: 'Halo {nama}, pesanan {kode_order} sudah selesai diantar{driver}.\nLihat invoice dan klaim gratis ongkir Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
   },
+  INVOICE_SHARE: {
+    label: 'Kirim invoice (dari driver atau admin lewat tombol WhatsApp, ke pelanggan)',
+    placeholders: ['nama', 'kode_order', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, berikut invoice pesanan Anda di Cak Ed ({kode_order}): {link}',
+  },
   CHAT_MESSAGE: {
     label: 'Pesan baru dari driver (ke pelanggan)',
     placeholders: ['nama', 'kode_order', 'link'] as const,

@@ -59,22 +59,32 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     // Dresscode is half of Profesionalitas and is neutral (2.5) with no measured photo:
     // 0.5 * 2.5 (dresscode) + 0.25 * 5 (complete attendance) + 0.25 * 2.5 (no orders) = 3.125
     expect(own.professional).toBe(3.1);
-    expect(own.counts.dresscode_measured_days).toBe(0);
+    expect(own.counts).toMatchObject({ dresscode_measured_days: 0, dresscode_jacket_days: 0 });
     expect((await call('GET', '/driver/rating', ops.token)).statusCode).toBe(403);
   });
 
-  it('scores the dresscode from the purple share of the check-in photo: full marks at 40%, proportional below', async () => {
-    const full = await createDriver(resources.db, areaId);
-    const partial = await createDriver(resources.db, areaId);
-    for (const [driver, percent] of [[full, 40], [partial, 20]] as const) {
-      await resources.db.insert(driverAttendance).values({ driverId: driver.driverId, attendanceType: 'CHECK_IN', businessDate: today(), geofenceStatus: 'DISABLED', dresscodeStatus: 'MEASURED', dresscodePurplePercent: percent });
-    }
-    // attendance_days 1 / complete 0 -> attendanceScore 0; no orders -> completion 2.5
-    const fullRating = (await call('GET', '/driver/rating', full.token)).json().data;
-    const partialRating = (await call('GET', '/driver/rating', partial.token)).json().data;
-    expect(fullRating.counts.dresscode_measured_days).toBe(1);
-    expect(fullRating.professional).toBe(round1(0.5 * 5 + 0.25 * 0 + 0.25 * 2.5));
-    expect(partialRating.professional).toBe(round1(0.5 * 2.5 + 0.25 * 0 + 0.25 * 2.5));
+  it('scores the dresscode as jacket yes/no over the last 14 days, neutral until 7 days are measured', async () => {
+    const dayAgo = (days: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date(Date.now() - days * 86_400_000));
+    const checkIns = async (driverId: string, percents: number[]) => {
+      await resources.db.insert(driverAttendance).values(percents.map((percent, index) => ({ driverId, attendanceType: 'CHECK_IN', businessDate: dayAgo(index), geofenceStatus: 'DISABLED', dresscodeStatus: 'MEASURED', dresscodePurplePercent: percent })));
+    };
+    const few = await createDriver(resources.db, areaId);
+    const always = await createDriver(resources.db, areaId);
+    const sometimes = await createDriver(resources.db, areaId);
+    await checkIns(few.driverId, [60, 60, 60, 60, 60, 60]); // six days: not enough yet
+    await checkIns(always.driverId, [40, 55, 60, 40, 90, 41, 70]); // seven jacket days
+    await checkIns(sometimes.driverId, [40, 10, 55, 39, 60, 0, 70]); // 4 of 7 reach the 40% threshold
+    // attendance_days 7 / complete 0 -> attendanceScore 0; no orders -> completion 2.5
+    const rating = async (driver: { token: string }) => (await call('GET', '/driver/rating', driver.token)).json().data;
+    const fewRating = await rating(few);
+    const alwaysRating = await rating(always);
+    const sometimesRating = await rating(sometimes);
+    expect(fewRating.counts).toMatchObject({ dresscode_measured_days: 6, dresscode_jacket_days: 6 });
+    expect(fewRating.professional).toBe(round1(0.5 * 2.5 + 0.25 * 0 + 0.25 * 2.5));
+    expect(alwaysRating.counts).toMatchObject({ dresscode_measured_days: 7, dresscode_jacket_days: 7 });
+    expect(alwaysRating.professional).toBe(round1(0.5 * 5 + 0.25 * 0 + 0.25 * 2.5));
+    expect(sometimesRating.counts).toMatchObject({ dresscode_measured_days: 7, dresscode_jacket_days: 4 });
+    expect(sometimesRating.professional).toBe(round1(0.5 * (4 / 7) * 5 + 0.25 * 0 + 0.25 * 2.5));
   });
 
   it('lists driver scores and customer reviews for admins only, with no score for a brand-new driver', async () => {

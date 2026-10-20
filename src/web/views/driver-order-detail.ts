@@ -15,6 +15,7 @@ import { extraPlaceRows, itemCheckCard, pickupWord, stopLabel, type ExtraPlace, 
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
+import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
@@ -192,6 +193,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const address = addressSuggestions(field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, capitalize: true }));
     const region = field({ name: 'region_name', label: 'Region', maxlength: 120, hint: 'Pilih dari master. LAMKOT memakai Tambah Tempat; NO LAMKOT memakai ongkir region.' });
     attachRegionCombobox(region, () => regions);
+    attachRegionSuggestion(address, region, () => regions.map((option) => option.name), { quietWhenNone: true });
     const save = button('Tambah ' + word.toLowerCase(), { variant: 'primary', icon: 'plus', full: true });
     const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [name.root, address.root, region.root], footer: save });
     save.addEventListener('click', () => {
@@ -475,9 +477,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // each fetch a fresh link and act on it immediately (copy, or open WhatsApp), instead of a separate "buat
     // ulang" step whose result then had to be copied/sent as a second action.
     async function freshLink(): Promise<{ link: string; message: string }> {
-      const { data } = await post<{ portal_url: string; portal_link: string; portal_expires_at: string }>('driver/orders/' + order.id + '/portal-link', {});
+      const { data } = await post<{ portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string }>('driver/orders/' + order.id + '/portal-link', {});
       const link = data.portal_link;
-      return { link, message: 'Halo ' + order.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + order.order_code + '): ' + link };
+      return { link, message: data.portal_message };
     }
     const copyBtn = button('Salin Link', { icon: 'file', onClick: (_event, target) => {
       void withBusy(target, async () => { const { link } = await freshLink(); await copyLink(link); });

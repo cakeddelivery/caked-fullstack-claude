@@ -5,6 +5,7 @@ import { icon } from './ui/icons.js';
 import { compressImage } from './ui/files.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
+import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 
@@ -446,6 +447,7 @@ async function showCheckout(): Promise<void> {
   const region = field({ name: 'region', label: 'Wilayah', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true });
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
+  attachRegionSuggestion(address, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
   const notes = field({ name: 'notes', label: 'Catatan (opsional)', maxlength: 1000, capitalize: true });
   const payment = field({ name: 'payment', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Bayar di tempat' }, { value: 'BANK_TRANSFER', label: 'Transfer bank' }] });
   let paymentProof = '';
@@ -532,6 +534,7 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
   const region = field({ name: 'region', label: 'Wilayah tujuan', required: true, maxlength: 120, placeholder: 'Ketik nama wilayah…', capitalize: true, hint: 'Ongkir dihitung dari wilayah tujuan.' });
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
+  attachRegionSuggestion(destAddress, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
   const recipientName = field({ name: 'recipient_name', label: 'Nama penerima', required: true, maxlength: 120, capitalize: true });
   const recipientPhone = field({ name: 'recipient_whatsapp', label: 'WhatsApp penerima', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
   const itemDescription = field({ name: 'item_description', label: 'Detail barang', required: true, multiline: true, maxlength: 1000, capitalize: true, hint: 'Jenis, ukuran, dan berat perkiraan barang.' });

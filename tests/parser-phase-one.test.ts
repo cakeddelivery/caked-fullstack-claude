@@ -69,8 +69,10 @@ describe('parser Phase 1 only', () => {
   });
   it('renders notes and connects conservative region confirmation without payer toggle', () => {
     const source = readFileSync('src/web/views/driver-order-form.ts', 'utf8');
-    expect(source).toContain('matchRegionSuggestion');
-    expect(source).toContain('data-region-status');
+    const suggestion = readFileSync('src/web/ui/region-suggest-ui.ts', 'utf8');
+    expect(source).toContain('attachRegionSuggestion');
+    expect(suggestion).toContain('matchRegionSuggestion');
+    expect(suggestion).toContain('data-region-status');
     expect(source).not.toMatch(/Pemesan\s*=|invoice_owner|payer_role|payer_type/);
     expect(source).not.toContain('f.notes.root.hidden = true');
   });

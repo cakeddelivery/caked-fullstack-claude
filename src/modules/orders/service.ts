@@ -23,7 +23,8 @@ import { loadPricingContext } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { postEntry } from '../finance/ledger.js';
-import { PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
+import { businessName, PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
+import { renderMessage } from '../notifications/templates.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, rateInfo, type QuoteInput } from '../pricing/quote.js';
@@ -130,6 +131,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   /** Customer invoices always live on the customer host (app.), whichever portal the creator is signed in on — a link
    * built from window.location.origin came out as driver.caked.id/portal/… (Owner, 20 Okt 2026). */
   const portalLink = (token: string): string => config.allowedOrigin.replace(/\/+$/, '') + '/portal/' + token;
+  /** The text behind the "Kirim via WhatsApp" button, from the Owner-editable INVOICE_SHARE template. */
+  const portalMessage = async (store: Database | Transaction, order: { customerNameSnapshot: string; orderCode: string }, token: string): Promise<string> =>
+    renderMessage(store, 'INVOICE_SHARE', { nama: order.customerNameSnapshot, kode_order: order.orderCode, link: portalLink(token), usaha: await businessName(store) });
   const money = (value: number) => value;
 
   /** Sequential per business day (CED-YYMMDD-0001). The advisory lock stops two orders taking one number. */
@@ -611,7 +615,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const link = await issuePortalLink(tx, order!.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'ASSIGNED', total_amount: totalAmount, delivery_fee: quote.deliveryFee } });
         await syncDriverState(tx, driver.id);
-        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
     },
 
@@ -825,7 +829,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
         const link = await issuePortalLink(tx, order!.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code } });
-        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
     },
 
@@ -853,7 +857,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const order = await ownOrder(tx, orderId, driver.id, true);
         const link = await issuePortalLink(tx, order.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.portal_link_rotated', entityType: 'order', entityId: order.id });
-        return { portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
+        return { portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order, link.token), portal_expires_at: link.expiresAt };
       });
     },
 
