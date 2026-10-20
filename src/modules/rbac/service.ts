@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, ilike, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { aiActionApprovals, aiActionRequests, auditLogs, customers, permissions, rbacIdempotency, rolePermissions, roles, sessions, userRoles, users } from '../../db/schema.js';
 import type { Principal } from '../auth/service.js';
@@ -144,7 +144,7 @@ export function createRbacService(db: Database) {
       if (resource === 'users') {
         // Batched instead of one role_assignments query per row (true N+1 — perf audit, 13 Okt 2026): same shape
         // already used correctly below for the "roles" branch's own batching, and by insights/service.ts.
-        const rows = await db.select(userProjection).from(users).where(and(isNull(users.deletedAt), p.cursor ? gt(users.id, p.cursor) : undefined)).orderBy(asc(users.id)).limit(p.limit + 1);
+        const rows = await db.select(userProjection).from(users).where(and(isNull(users.deletedAt), p.cursor ? gt(users.id, p.cursor) : undefined, p.q ? or(ilike(users.displayName, `%${p.q.replace(/[\\%_]/g, '\\$&')}%`), ilike(users.email, `%${p.q.replace(/[\\%_]/g, '\\$&')}%`)) : undefined)).orderBy(asc(users.id)).limit(p.limit + 1);
         const ids = rows.map(row => row.id);
         const assignments = ids.length ? await db.select({ ...assignmentProjection, user_id: userRoles.userId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(inArray(userRoles.userId, ids), isNull(userRoles.deletedAt))).orderBy(userRoles.id) : [];
         const byUser = new Map<string, typeof assignments>();

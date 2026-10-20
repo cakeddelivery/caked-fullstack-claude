@@ -1,4 +1,5 @@
 import { get } from './ui/api.js';
+import { portalKind } from './ui/portal.js';
 
 export type RoleGrant = { role: string; scope: string; scope_id?: string | null };
 export type Identity = {
@@ -27,8 +28,16 @@ export async function loadIdentity(): Promise<Identity> {
 export const hasRole = (identity: Identity, role: string): boolean => identity.roles.some((grant) => grant.role === role);
 export const can = (identity: Identity, permission: string): boolean => identity.permissions.includes(permission);
 
+const isAdmin = (identity: Identity): boolean => identity.roles.some((grant) => (ADMIN_ROLES as readonly string[]).includes(grant.role));
+
+/** One login may hold roles for two portals (a Driver designated Ops/Finance Admin, Owner decision 20 Okt 2026), so on a
+ * portal host the shell follows the host; elsewhere (unknown host) the old precedence applies. */
 export function shellFor(identity: Identity): ShellKind {
   if (identity.guest) return 'none';
+  const host = portalKind();
+  if (host === 'driver' && hasRole(identity, 'DRIVER')) return 'driver';
+  if (host === 'admin' && isAdmin(identity)) return 'admin';
+  if (host === 'merchant' && hasRole(identity, 'MERCHANT')) return 'merchant';
   if (identity.roles.some((grant) => (ADMIN_ROLES as readonly string[]).includes(grant.role))) return 'admin';
   if (hasRole(identity, 'DRIVER')) return 'driver';
   if (hasRole(identity, 'MERCHANT')) return 'merchant';

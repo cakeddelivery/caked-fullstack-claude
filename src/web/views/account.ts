@@ -1,9 +1,10 @@
-import type { AppContext } from '../session.js';
+import { ADMIN_ROLES, hasRole, type AppContext } from '../session.js';
 import { get, post, put, request, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
+import { siblingPortalUrl, portalKind } from '../ui/portal.js';
 import { enablePush, pushPermission } from '../ui/push.js';
 
 type Entry = { id: string; name?: string; platform?: string; current: boolean; issued_at: string; expires_at?: string; revoked_at: string | null; last_seen_at: string | null };
@@ -429,6 +430,19 @@ export function logoutButton(app: AppContext): HTMLElement {
   } });
 }
 
+/** A link to the other portal this same login can open (Driver who is also an admin, and the other way round); null when there is none. */
+export function portalSwitchTile(app: AppContext): HTMLElement | null {
+  const { identity } = app;
+  const admin = identity.roles.some((grant) => (ADMIN_ROLES as readonly string[]).includes(grant.role));
+  const here = portalKind();
+  const target = here === 'driver' && admin ? 'admin' : here === 'admin' && hasRole(identity, 'DRIVER') ? 'driver' : null;
+  const href = target ? siblingPortalUrl(target) : null;
+  if (!target || !href) return null;
+  return h('a', { class: 'ce-list-item ce-tappable-row', href, rel: 'noopener' },
+    h('div', null, h('strong', null, target === 'admin' ? 'Buka Portal Admin' : 'Buka Portal Driver'), h('small', null, 'Akun yang sama; masuk dengan Google yang sama di halaman itu')),
+    icon('chevron', { size: 18 }));
+}
+
 export function renderAccount(host: HTMLElement, app: AppContext, options: { profile?: boolean; settingsTile?: boolean; logout?: boolean } = {}): void {
   const { identity } = app;
   const showProfile = options.profile !== false;
@@ -449,6 +463,7 @@ export function renderAccount(host: HTMLElement, app: AppContext, options: { pro
         showSettings ? h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain()) },
           h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, login, sesi, dan perangkat')),
           icon('chevron', { size: 18 })) : null,
+        portalSwitchTile(app),
         showLogout ? logoutButton(app) : null,
       ),
     );

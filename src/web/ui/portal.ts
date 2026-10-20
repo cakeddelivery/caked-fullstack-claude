@@ -43,3 +43,13 @@ export function companyUrl(): string | null {
   const host = window.location.hostname.toLowerCase();
   return host.startsWith('app.') ? window.location.protocol + '//' + host.slice(4) + (window.location.port ? ':' + window.location.port : '') : null;
 }
+
+/** The address of a sibling portal (admin./driver./merchant.) that sits next to this one, keeping the staging- prefix and port;
+ * null when this host is not itself one of the three portal hosts. Used when one login holds roles for two portals. */
+export function siblingPortalUrl(target: 'admin' | 'driver' | 'merchant'): string | null {
+  const here = portalKind();
+  if (here !== 'admin' && here !== 'driver' && here !== 'merchant') return null;
+  const labels = window.location.hostname.toLowerCase().split('.');
+  labels[0] = labels[0]!.startsWith('staging-') ? 'staging-' + target : target;
+  return window.location.protocol + '//' + labels.join('.') + (window.location.port ? ':' + window.location.port : '') + '/';
+}

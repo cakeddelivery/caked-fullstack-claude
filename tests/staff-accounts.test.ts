@@ -91,3 +91,62 @@ describe.skipIf(!databaseUrl)('Owner adds an Ops Admin / Finance Admin directly 
     expect(matches).toHaveLength(1);
   });
 });
+
+describe.skipIf(!databaseUrl)('Owner designates a Driver as Ops/Finance Admin on the same login (PostgreSQL integration)', () => {
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId: string;
+  beforeAll(async () => {
+    ({ areaId } = await prepareDatabase(resources.db));
+    app = await buildApp(testConfig(databaseUrl!, '/tmp/staff-driver-admin-test', 3089));
+  });
+  afterAll(async () => { await app?.close(); await resources.client.end(); });
+
+  let counter = 0;
+  const call = (method: 'POST' | 'DELETE', token: string | null, userId: string, payload: unknown, roleCode?: string) =>
+    app.inject({ method, url: `/api/v1/owner/staff-accounts/${userId}/roles${roleCode ? '/' + roleCode : ''}`, remoteAddress: `10.62.${Math.floor(++counter / 250)}.${counter % 250}`, headers: { ...(token ? authHeader(token) : {}), 'content-type': 'application/json' }, payload: JSON.stringify(payload) });
+
+  it('gives a Driver the admin role: same account, both portals open, and revoking leaves the Driver role', async () => {
+    const owner = await createActor(resources.db, 'OWNER', 'Owner penunjuk', { type: 'GLOBAL' }, { elevated: true });
+    const driver = await createDriver(resources.db, areaId);
+
+    const before = await app.inject({ url: '/api/v1/admin/orders', headers: authHeader(driver.token) });
+    expect(before.statusCode).toBe(403);
+
+    const granted = await call('POST', owner.token, driver.userId, { role_code: 'OPS_ADMIN', reason: 'Dipercaya mengelola operasional' });
+    expect(granted.statusCode).toBe(201);
+    expect(granted.json().data.roles).toEqual(expect.arrayContaining(['DRIVER', 'OPS_ADMIN']));
+    expect((await call('POST', owner.token, driver.userId, { role_code: 'OPS_ADMIN', reason: 'Ulang' })).statusCode).toBe(409);
+
+    const me = (await app.inject({ url: '/api/v1/auth/me', headers: authHeader(driver.token) })).json().data;
+    expect(me.roles.map((grant: { role: string }) => grant.role)).toEqual(expect.arrayContaining(['DRIVER', 'OPS_ADMIN']));
+    expect((await app.inject({ url: '/api/v1/admin/orders', headers: authHeader(driver.token) })).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/driver/home', headers: authHeader(driver.token) })).statusCode).toBe(200);
+    const uniqueName = 'Driver Cari ' + randomUUID();
+    await resources.db.update(users).set({ displayName: uniqueName }).where(eq(users.id, driver.userId));
+    const found = await app.inject({ url: '/api/v1/owner/users?q=' + encodeURIComponent(uniqueName), headers: authHeader(owner.token) });
+    expect(found.statusCode).toBe(200);
+    expect(found.json().data.some((row: { id: string }) => row.id === driver.userId)).toBe(true);
+    expect((await app.inject({ url: '/api/v1/owner/users?q=zzz-tidak-ada-' + randomUUID(), headers: authHeader(owner.token) })).json().data).toEqual([]);
+    const audit = await resources.db.select().from(auditLogs).where(and(eq(auditLogs.action, 'role.assigned'), eq(auditLogs.entityId, driver.userId)));
+    expect(audit.length).toBe(1);
+
+    const revoked = await call('DELETE', owner.token, driver.userId, { reason: 'Tugas selesai' }, 'OPS_ADMIN');
+    expect(revoked.statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/admin/orders', headers: authHeader(driver.token) })).statusCode).toBe(403);
+    expect((await app.inject({ url: '/api/v1/driver/home', headers: authHeader(driver.token) })).statusCode).toBe(200);
+    expect((await call('DELETE', owner.token, driver.userId, { reason: 'Sudah dicabut' }, 'OPS_ADMIN')).statusCode).toBe(404);
+  });
+
+  it('refuses non-Drivers, non-Owners and a session that is not elevated', async () => {
+    const owner = await createActor(resources.db, 'OWNER', 'Owner penunjuk', { type: 'GLOBAL' }, { elevated: true });
+    const plain = await createActor(resources.db, 'OPS_ADMIN', 'Bukan driver', { type: 'GLOBAL' });
+    expect((await call('POST', owner.token, plain.userId, { role_code: 'FINANCE_ADMIN', reason: 'Coba' })).statusCode).toBe(403);
+
+    const driver = await createDriver(resources.db, areaId);
+    const notElevated = await createActor(resources.db, 'OWNER', 'Owner belum elevated');
+    expect((await call('POST', notElevated.token, driver.userId, { role_code: 'OPS_ADMIN', reason: 'Coba' })).json().error.code).toBe('ELEVATION_REQUIRED');
+    expect((await call('POST', driver.token, driver.userId, { role_code: 'OPS_ADMIN', reason: 'Angkat diri' })).statusCode).toBe(403);
+    expect((await call('POST', owner.token, driver.userId, { role_code: 'OWNER', reason: 'Coba' })).statusCode).toBe(400);
+  });
+});

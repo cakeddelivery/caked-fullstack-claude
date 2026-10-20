@@ -160,6 +160,8 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
   /** One collapsed summary line per record; the full detail only renders once the Owner expands it, so a catalog of
    * many roles/users stays scannable instead of dumping every field (and every permission key) down the page. */
   const STAFF_ROLE_CODES = ['OPS_ADMIN', 'FINANCE_ADMIN'];
+  /** The name/email the Owner typed to narrow the Pengguna list (blank = everyone). */
+  let userQuery = '';
   /** Whether this user currently holds an active, GLOBAL Ops Admin or Finance Admin assignment — the only accounts
    * whose status this panel may flip directly (Owner alone, elevated). Never Owner; Driver/Merchant/Customer keep
    * their own dedicated status flows elsewhere, with their own business rules. */
@@ -194,6 +196,37 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     });
     return form;
   }
+  /** Whether this account is a Driver: only those can be designated admin on the same login (Owner decision, 20 Okt 2026). */
+  function isDriver(item: Row): boolean {
+    return rows(item.role_assignments).some(a => a.role_code === 'DRIVER' && a.status === 'ACTIVE' && !a.revoked_at);
+  }
+  /** Designate (or take back) an Ops/Finance Admin role on a Driver's own login — one account, both portals. */
+  function driverAdminEditor(item: Row): HTMLElement {
+    const select = node('select');
+    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; select.append(option); }
+    const reasonInput = node('textarea'); reasonInput.required = true; reasonInput.minLength = 3; reasonInput.maxLength = 300; reasonInput.rows = 2;
+    const fieldset = node('fieldset'); fieldset.disabled = !isElevated();
+    const result = node('div'); result.hidden = true; result.setAttribute('aria-live', 'polite');
+    const held = rows(item.role_assignments).filter(a => STAFF_ROLE_CODES.includes(scalar(a.role_code)) && a.scope_type === 'GLOBAL' && a.status === 'ACTIVE' && !a.revoked_at).map(a => scalar(a.role_code));
+    fieldset.append(node('legend', `Admin di login yang sama${held.length ? ` — saat ini: ${held.join(', ')}` : ''}`));
+    field(fieldset, 'Peran admin', select, `driver-admin-role-${scalar(item.id)}`);
+    field(fieldset, 'Alasan (tercatat di audit)', reasonInput, `driver-admin-reason-${scalar(item.id)}`);
+    const grant = node('button', 'Tambahkan peran', 'button primary'); grant.type = 'button';
+    const revoke = node('button', 'Cabut peran', 'button secondary'); revoke.type = 'button';
+    fieldset.append(grant, revoke, result);
+    const form = node('form', '', 'rbac-form'); form.append(fieldset);
+    let busy = false;
+    const run = (method: 'POST' | 'DELETE'): void => {
+      if (busy || !isElevated() || !form.reportValidity()) return;
+      busy = true; fieldset.disabled = true; result.hidden = false; result.className = 'notice loading'; result.textContent = 'Menyimpan…';
+      const id = encodeURIComponent(scalar(item.id));
+      const call = method === 'POST' ? request(`owner/staff-accounts/${id}/roles`, 'POST', { role_code: select.value, reason: reasonInput.value.trim() }) : request(`owner/staff-accounts/${id}/roles/${encodeURIComponent(select.value)}`, 'DELETE', { reason: reasonInput.value.trim() });
+      void call.then(() => { result.className = 'notice success'; result.textContent = method === 'POST' ? 'Peran ditambahkan. Driver ini kini bisa masuk Portal Admin dengan akun yang sama.' : 'Peran dicabut. Peran Driver tidak berubah.'; void load('users'); },
+        error => { result.className = 'notice error'; result.textContent = errorText(error); }).finally(() => { busy = false; fieldset.disabled = !isElevated(); });
+    };
+    grant.addEventListener('click', () => run('POST')); revoke.addEventListener('click', () => run('DELETE'));
+    return form;
+  }
   function renderRow(kind: Catalog, item: Row): HTMLElement {
     if (kind === 'permissions') return renderPermissionRow(item);
     const details = node('details', '', 'rbac-record');
@@ -221,6 +254,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     }
     details.append(list);
     if (kind === 'users' && isEditableStaff(item)) details.append(staffStatusEditor(item));
+    if (kind === 'users' && isDriver(item)) details.append(driverAdminEditor(item));
     return details;
   }
   async function load(kind: Catalog, more = false): Promise<void> {
@@ -233,7 +267,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     if (!more) { catalogs[kind] = []; cursors[kind] = null; panel.more.hidden = true; panel.list.replaceChildren(); updateSelections(); }
     try {
       const cursor = more ? cursors[kind] : null;
-      const result = await request(`owner/${kind}?limit=25${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+      const result = await request(`owner/${kind}?limit=25${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${kind === 'users' && userQuery ? `&q=${encodeURIComponent(userQuery)}` : ''}`);
       if (current !== generation || revision !== revisions[kind]) return;
       if (!Array.isArray(result.data)) throw new AccessError(502, 'INVALID_RESPONSE');
       const incoming = rows(result.data); catalogs[kind].push(...incoming);
@@ -377,7 +411,14 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
       const section = node('section', '', 'rbac-catalog'); const list = node('div', '', 'records'); const status = node('div'); status.setAttribute('aria-live', 'polite');
       const loadButton = button('Muat ulang', () => { void load(kind); }); loadButton.setAttribute('aria-label', `Muat ulang ${label}`);
       const more = button('Muat berikutnya', () => { void load(kind, true); }); more.hidden = true;
-      section.append(node('h3', label), loadButton, status, list, more); panels.set(kind, { list, status, more, load: loadButton }); catalogGrid.append(section);
+      if (kind === 'users') {
+        const searchBox = node('input'); searchBox.type = 'search'; searchBox.maxLength = 80; searchBox.placeholder = 'Cari nama atau email pengguna';
+        searchBox.setAttribute('aria-label', 'Cari pengguna');
+        searchBox.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); userQuery = searchBox.value.trim(); void load('users'); } });
+        searchBox.addEventListener('search', () => { userQuery = searchBox.value.trim(); void load('users'); });
+        section.append(node('h3', label), searchBox, loadButton, status, list, more);
+      } else section.append(node('h3', label), loadButton, status, list, more);
+      panels.set(kind, { list, status, more, load: loadButton }); catalogGrid.append(section);
     }
     host.append(catalogGrid);
     notice = node('div'); notice.hidden = true; notice.setAttribute('aria-live', 'polite'); host.append(notice);
