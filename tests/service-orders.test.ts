@@ -117,10 +117,10 @@ describe.skipIf(!databaseUrl)('Customer service orders: Ed Bike, Ed Send, Ed Car
     expect(spent?.status).toBe('REDEEMED');
   });
 
-  it('requires recipient and item detail for Ed Send, and stores them on the order', async () => {
+  it('accepts Ed Send without recipient or item detail, and stores them on the order when given', async () => {
+    // Owner decision, 20 Okt 2026: recipient (and package detail) are optional for Ed Send.
     const base = bike({ service_code: 'ED_SEND' });
-    expect((await call('POST', '/customer/service-orders', guest, base, idem())).statusCode).toBe(400);
-    expect((await call('POST', '/customer/service-orders', guest, { ...base, item_description: 'Paket dokumen A4' }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/customer/service-orders', guest, base, idem())).statusCode).toBe(201);
 
     const created = await call('POST', '/customer/service-orders', guest, { ...base, item_description: 'Paket dokumen A4, ringan', recipient: { name: 'Bu Sari', whatsapp: '081234567890' } }, idem());
     expect(created.statusCode).toBe(201);
