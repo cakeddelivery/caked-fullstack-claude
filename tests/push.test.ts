@@ -108,7 +108,7 @@ describe.skipIf(!databaseUrl)('Push notification: subscribe and push-first, What
     await enqueueMessage(resources.db, { kind: 'TEST', channel: 'PUSH', recipient: 'user:' + ownerId, body: JSON.stringify({ title: 'T', body: 'B' }), dedupeKey: key });
     const sent: string[] = [];
     const fakePush: PushSender = { enabled: true, async send(target) { if (target.endpoint === goneEndpoint) throw new PushGone('gone'); sent.push(target.endpoint); } };
-    const result = await runOutboxOnce(resources.db, disabledSender, fakePush, { limit: 500 });
+    const result = await runOutboxOnce(resources.db, disabledSender, fakePush, { now: new Date(Date.now() + 1000), limit: 500 });
     expect(result.sent).toBeGreaterThanOrEqual(1);
     // Other PENDING push rows from earlier tests in this file may share this same pass — assert this row's own outcome, not exclusivity of the whole table.
     expect(sent).toContain(liveEndpoint);
@@ -126,7 +126,7 @@ describe.skipIf(!databaseUrl)('Push notification: subscribe and push-first, What
     await enqueueMessage(resources.db, { kind: 'TEST', channel: 'PUSH', recipient: 'user:' + ownerId, body: JSON.stringify({ title: 'T', body: 'B' }), dedupeKey: key });
     const failing: PushSender = { enabled: true, async send() { throw new MessageError('PROVIDER_ERROR', 'no subscription reachable'); } };
     // No subscription row exists at all for this owner, so sendPush throws PushGone (permanent) even before calling failing.send.
-    const result = await runOutboxOnce(resources.db, disabledSender, failing, { limit: 500 });
+    const result = await runOutboxOnce(resources.db, disabledSender, failing, { now: new Date(Date.now() + 1000), limit: 500 });
     expect(result.failed).toBeGreaterThanOrEqual(1);
     expect((await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, key)))[0]).toMatchObject({ status: 'FAILED' });
   });

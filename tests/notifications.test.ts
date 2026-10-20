@@ -113,14 +113,14 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     // The link in the message is the very same one the driver holds, and it opens the invoice.
     expect((await call('GET', '/public/orders/' + sharedToken)).statusCode).toBe(200);
 
-    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { limit: 500 });
+    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now: new Date(Date.now() + 1000), limit: 500 });
     const delivered = sent.find((item) => item.message.includes(order.order_code))!;
     expect(delivered.to).toBe(order.customer_whatsapp);
     const after = await rowFor('invoice:' + order.id);
     expect(after).toMatchObject({ status: 'SENT', body: '' });
     expect(after.sentAt).toBeInstanceOf(Date);
     // A second pass never re-sends what is already SENT.
-    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { limit: 500 });
+    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now: new Date(Date.now() + 1000), limit: 500 });
     expect(sent.filter((item) => item.message.includes(order.order_code))).toHaveLength(1);
   });
 
@@ -137,7 +137,8 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     const key = 'test:retry:' + Date.now();
     const phone = uniquePhone();
     await enqueueMessage(resources.db, { kind: 'TEST', recipient: phone, body: 'Halo', dedupeKey: key });
-    let now = new Date();
+    // Postgres stamps next_attempt_at with microseconds and Date has milliseconds, so a Date taken right after enqueue can still be earlier than the row; start a second ahead.
+    let now = new Date(Date.now() + 1000);
     const unavailable = () => new MessageError('PROVIDER_ERROR', 'offline');
     const first = await runOutboxOnce(resources.db, fakeSender(unavailable), disabledPushSender, { now, limit: 500 });
     expect(first.retrying).toBeGreaterThanOrEqual(1);
@@ -158,7 +159,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
 
     const badKey = 'test:invalid:' + Date.now();
     await enqueueMessage(resources.db, { kind: 'TEST', recipient: '+6281200000778', body: 'Halo', dedupeKey: badKey });
-    const bad = await runOutboxOnce(resources.db, fakeSender(() => new MessageError('INVALID_TARGET', 'bad')), disabledPushSender, { limit: 500 });
+    const bad = await runOutboxOnce(resources.db, fakeSender(() => new MessageError('INVALID_TARGET', 'bad')), disabledPushSender, { now: new Date(Date.now() + 1000), limit: 500 });
     expect(bad.failed).toBeGreaterThanOrEqual(1);
     expect(await rowFor(badKey)).toMatchObject({ status: 'FAILED', attempts: 1 });
   });
