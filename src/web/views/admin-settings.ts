@@ -3,6 +3,7 @@ import { get, post, put } from '../ui/api.js';
 import { button, card, field, friendlyError, keyValues, openDialog, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
+import { orderParserTab } from './admin-order-parser-settings.js';
 import { photoField } from './register.js';
 import type { HubSection } from './admin-hub.js';
 
@@ -152,6 +153,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     // Connection settings hold credentials, so they belong to the Owner only.
     ...(canWrite ? [
       { id: 'whatsapp', label: 'WhatsApp (Fonnte)', group: 'Sistem & Tampilan', icon: 'whatsapp' as const, render: run(whatsappTab) },
+      { id: 'order-parser', label: 'Parser Order', group: 'Sistem & Tampilan', icon: 'key' as const, render: run(orderParserTab) },
       { id: 'system', label: 'Sistem', group: 'Sistem & Tampilan', icon: 'key' as const, render: run(systemTab) },
     ] : []),
   ];

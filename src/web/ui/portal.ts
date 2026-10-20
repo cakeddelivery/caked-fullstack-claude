@@ -8,9 +8,12 @@ const NAMES: Record<PortalKind, string> = {
   generic: 'Portal Mitra Cak Ed',
 };
 
-/** Which host this page is on: admin./driver./merchant. are the portals, app. is the customer side (marketplace and registration), anything else (localhost) is a development host. */
+/** Production and explicitly supported staging portals; unknown hosts (including localhost) stay generic. */
 export function portalKind(): PortalKind {
   const first = window.location.hostname.toLowerCase().split('.')[0];
+  if (first === 'staging-admin') return 'admin';
+  if (first === 'staging-driver') return 'driver';
+  if (first === 'staging-merchant') return 'merchant';
   return first === 'admin' || first === 'driver' || first === 'merchant' || first === 'app' ? first : 'generic';
 }
 

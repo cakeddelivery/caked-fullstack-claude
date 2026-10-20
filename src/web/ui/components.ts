@@ -192,6 +192,8 @@ export function field(options: FieldOptions): Field {
     const paintButtons = () => { for (const node of Array.from(buttonGroup!.children)) node.setAttribute('aria-pressed', String((node as HTMLElement).dataset.value === select.value)); };
     buttonGroup = h('div', { class: 'ce-tabs', role: 'group', id }, options.options.map((item) =>
       h('button', { type: 'button', class: 'ce-tab', 'data-value': item.value, 'aria-pressed': 'false', onClick: () => choose(item.value) }, item.label)));
+    select.addEventListener('change', paintButtons);
+    select.addEventListener('input', paintButtons);
   } else if (options.options) {
     input = h('select', { id, name: options.name, required: options.required });
     input.append(h('option', { value: '' }, options.placeholder ?? 'Pilih…'));

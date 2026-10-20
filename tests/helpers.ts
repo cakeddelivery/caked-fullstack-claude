@@ -53,6 +53,16 @@ const randomDigits = (count: number): string => Array.from({ length: count }, ()
 export const uniquePhone = (): string => '+6285' + String(Date.now()).slice(-7) + randomDigits(3);
 export const uniqueNik = (): string => '35' + String(Date.now()).slice(-8) + randomDigits(6);
 
+export function withDriverParties<T extends { service_code: string; customer_name: string; customer_whatsapp: string }>(payload: T) {
+  const contact = { name: payload.customer_name, whatsapp: payload.customer_whatsapp };
+  return {
+    ...payload,
+    parties: payload.service_code === 'ED_SEND'
+      ? { customer_role: 'SENDER', sender: contact, delivery_fee_payer: 'SENDER' }
+      : { customer_role: 'CUSTOMER', service_recipient: contact },
+  };
+}
+
 /** A verified account session for tests that need an actor without walking the OTP flow. */
 export async function issueSession(db: Database, userId: string, options: { elevated?: boolean } = {}): Promise<string> {
   const deviceId = randomUUID();

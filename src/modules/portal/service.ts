@@ -77,6 +77,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       return {
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, region_name: destination?.region_name ?? null, item_description: order.itemDescription,
         driver_name: driver?.name ?? null, merchant_name: merchant?.name ?? null,
+        delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,
         payment: payment ? { method: payment.method, status: payment.status } : { method: order.paymentMethod, status: order.paymentStatus },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null, events,
@@ -119,6 +120,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const destination = order.destinationSnapshot as { address: string; region_name: string | null };
       return {
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
+        delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,
         nota_url: notaFileId ? '/api/v1/public/orders/' + token + '/nota' : null,
         item_check: check ? { photo_url: '/api/v1/public/orders/' + token + '/item-photo', size_class: check.sizeClass, length_cm: Number(check.lengthCm), width_cm: Number(check.widthCm), height_cm: Number(check.heightCm), weight_kg: Number(check.weightKg), volumetric_kg: Number(check.volumetricKg), charge_amount: check.chargeAmount } : null,
         pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name }, item_description: order.itemDescription, scheduled_pickup_at: order.scheduledPickupAt,

@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, orderPortalLinks, rewardRedemptions, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
+import { drivers, notificationOutbox, orderPortalLinks, orders, rewardRedemptions, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
@@ -21,10 +21,13 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
 
   const call = (method: 'GET' | 'POST', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
-  const body = (whatsapp: string, over: Record<string, unknown> = {}) => ({
-    service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
-    destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', ...over,
-  });
+  const body = (whatsapp: string, over: Record<string, unknown> = {}) => {
+    const payload = {
+      service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+      destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', ...over,
+    };
+    return over.parties ? payload : withDriverParties(payload);
+  };
   const create = async (whatsapp: string, over: Record<string, unknown> = {}) => (await call('POST', '/driver/orders', driver.token, body(whatsapp, over), idem())).json().data as { id: string; total_amount: number; reward_discount: number; portal_url: string; lines: { kind: string }[] };
   const complete = async (orderId: string) => { for (const step of CHAIN) await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step }); };
   const tokenOf = (portalUrl: string) => portalUrl.replace('/portal/', '');
@@ -60,6 +63,50 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     expect(data.driver.whatsapp_number).toBeTruthy();
     expect(response.body).not.toContain(customerPhone);
     expect(response.body).not.toMatch(/catatan internal|commission|token_hash|customer_id|driver_id|stateVersion/i);
+  });
+
+  it('shows the current Ed Send payer without inventing a payer for legacy orders', async () => {
+    const order = await create(uniquePhone());
+    expect((await view(order.portal_url)).json().data.delivery_fee_payer).toBe('SENDER');
+    const changed = await call('POST', '/driver/orders/' + order.id + '/fee-payer', driver.token, { delivery_fee_payer: 'RECIPIENT' });
+    expect(changed.statusCode).toBe(200);
+    expect((await view(order.portal_url)).json().data.delivery_fee_payer).toBe('RECIPIENT');
+    await resources.db.update(orders).set({ partiesSnapshot: null }).where(eq(orders.id, order.id));
+    expect((await view(order.portal_url)).json().data.delivery_fee_payer).toBeNull();
+  });
+
+  it('uses the selected Lainnya customer for invoice and history, not the operational contacts', async () => {
+    const sender = { name: 'Pengirim Operasional', whatsapp: uniquePhone() };
+    const recipient = { name: 'Penerima Operasional', whatsapp: uniquePhone() };
+    const customer = { name: 'Pemesan Lainnya', whatsapp: uniquePhone() };
+    const first = await create(customer.whatsapp, { customer_name: customer.name, parties: { customer_role: 'OTHER', sender, service_recipient: recipient, other_customer: customer, delivery_fee_payer: 'RECIPIENT' } });
+    const second = await create(customer.whatsapp, { customer_name: customer.name, parties: { customer_role: 'OTHER', sender, service_recipient: recipient, other_customer: customer, delivery_fee_payer: 'SENDER' } });
+    expect((await view(first.portal_url)).json().data).toMatchObject({ customer_name: customer.name, delivery_fee_payer: 'RECIPIENT' });
+    const history = await call('GET', '/public/orders/' + tokenOf(first.portal_url) + '/history', null);
+    expect(history.statusCode).toBe(200);
+    expect(history.json().data.orders.map((entry: { id: string }) => entry.id)).toEqual(expect.arrayContaining([first.id, second.id]));
+    const [saved] = await resources.db.select().from(orders).where(eq(orders.id, first.id));
+    expect(saved!.customerWhatsappSnapshot).toBe(customer.whatsapp);
+    expect(saved!.partiesSnapshot).toMatchObject({ sender, service_recipient: recipient });
+  });
+
+  it('awards Lainnya the completed-order reward and queues invoices only to that customer', async () => {
+    const sender = { name: 'Pengirim Hadiah', whatsapp: uniquePhone() };
+    const recipient = { name: 'Penerima Hadiah', whatsapp: uniquePhone() };
+    const customer = { name: 'Pemesan Hadiah', whatsapp: uniquePhone() };
+    const created = [];
+    for (let index = 0; index < 3; index++) {
+      const order = await create(customer.whatsapp, { customer_name: customer.name, parties: { customer_role: 'OTHER', sender, service_recipient: recipient, other_customer: customer, delivery_fee_payer: 'SENDER' } });
+      created.push(order);
+      await complete(order.id);
+      const [message] = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'invoice:' + order.id));
+      expect(message).toMatchObject({ kind: 'INVOICE_READY', channel: 'WHATSAPP', recipient: customer.whatsapp });
+      expect(message!.recipient).not.toBe(sender.whatsapp);
+      expect(message!.recipient).not.toBe(recipient.whatsapp);
+    }
+    const portal = (await view(created[2]!.portal_url)).json().data;
+    expect(portal.customer_name).toBe(customer.name);
+    expect(portal.reward.available.amount).toBe(3000);
   });
 
   it("serves the customer's own transfer proof, and never another order's", async () => {

@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { accountTransactions, companyAccounts, payments, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -22,11 +22,11 @@ describe.skipIf(!databaseUrl)('Transfer claims (Klaim TF)', () => {
 
   const call = (method: 'GET' | 'POST', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
-  const order = async (token: string, method: 'CASH_COD' | 'BANK_TRANSFER') => (await call('POST', '/driver/orders', token, {
+  const order = async (token: string, method: 'CASH_COD' | 'BANK_TRANSFER') => (await call('POST', '/driver/orders', token, withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: method,
     ...(method === 'BANK_TRANSFER' ? { payment_proof: tinyJpeg(9) } : {}),
-  }, idem())).json().data as { id: string };
+  }), idem())).json().data as { id: string };
   const finish = async (token: string, orderId: string) => {
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + orderId + '/progress', token, { progress_type: step })).statusCode).toBe(200);
   };

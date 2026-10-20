@@ -11,7 +11,7 @@ import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, 
 
 type Line = { kind: string; label: string; amount: number };
 type View = {
-  order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string;
+  order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null;
   pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null; scheduled_pickup_at: string | null;
   driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
@@ -71,6 +71,7 @@ function downloadInvoice(view: View): void {
     invoice_number: view.invoice.number, order_code: view.order_code, status_label: STATUS_LABEL[view.status] ?? view.status, customer_name: view.customer_name,
     issued_at: view.invoice.issued_at, lines: view.invoice.lines, total_amount: view.invoice.total_amount,
     payment_label: PAYMENT_LABEL[view.payment.method] ?? view.payment.method, payment_status_label: PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status,
+    delivery_fee_payer: view.delivery_fee_payer,
   }, branding).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gambar tidak dapat dibuat.', 'error'));
 }
 
@@ -380,6 +381,7 @@ function render(view: View): void {
     invoice ? card('Rincian tagihan', [
       invoiceTable(invoice.lines, invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
+      view.delivery_fee_payer ? h('small', { class: 'ce-hint' }, 'Pembayar Ongkir: ' + (view.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima')) : null,
       // The image URL needs the full /api/v1 path: api() alone is relative to the page and loaded as a broken image.
       view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('button', { type: 'button', class: 'ce-doc-open', onClick: () => openPhoto('Bukti transfer', '/api/v1/' + api('/payment-proof'), 'Bukti transfer') }, h('img', { src: '/api/v1/' + api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
       view.item_check ? itemCheckCard(view.item_check) : null,

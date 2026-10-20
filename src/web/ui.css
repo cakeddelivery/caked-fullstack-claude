@@ -334,6 +334,7 @@ img.ce-camera { transform: none; }
    ~4px margin against the real measured sticky-bar height (133.6px) — any small growth (a wrapped stats label,
    an extra stop) would overlap "Tambah tempat" (audit, 12 Okt 2026); 190px keeps a real safety margin. */
 .ce-order-form { padding-bottom: 190px; }
+.ce-order-template { margin: 0; padding: var(--space-3); overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-section); font: inherit; font-size: var(--text-small); }
 /* A page that hides the bottom nav (order detail) needs its sticky bar to sit at the true bottom instead of
  * leaving the space the (now invisible) nav would have occupied. */
 .ce-shell-driver.is-nav-hidden .ce-sticky-action { bottom: env(safe-area-inset-bottom); }

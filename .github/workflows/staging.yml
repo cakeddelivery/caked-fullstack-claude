@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       commit_sha:
-        description: Commit SHA to deploy (must be on the staging branch)
+        description: Commit SHA to deploy (must be the current head of main)
         required: true
         type: string
 
@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  STAGING_BRANCH: migration/vps-source-20261016-195308
+  STAGING_BRANCH: main
   IMAGE: ghcr.io/${{ github.repository }}:${{ github.event.workflow_run.head_sha || inputs.commit_sha }}
 
 jobs:
@@ -32,7 +32,7 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch') ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'migration/vps-source-20261016-195308')
+       github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-24.04
     environment: staging
     timeout-minutes: 30
@@ -44,7 +44,7 @@ jobs:
           DEPLOY_SHA: ${{ inputs.commit_sha }}
         run: |
           set -euo pipefail
-          branch=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${DEPLOY_SHA}/branches-where-head" --jq '.[] | select(.name == "migration/vps-source-20261016-195308") | .name' | head -n 1)
+          branch=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${DEPLOY_SHA}/branches-where-head" --jq '.[] | select(.name == "main") | .name' | head -n 1)
           test "$branch" = "$STAGING_BRANCH"
 
       - name: Configure SSH

@@ -9,7 +9,7 @@ import { postEntry } from '../src/modules/finance/ledger.js';
 import { cashBalanceAsOf } from '../src/modules/reports/accounting.js';
 import { businessDate } from '../src/shared/time.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -29,7 +29,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const report = (type: string, token: string, days = 7) => call('GET', '/admin/reports?type=' + type + '&days=' + days, token);
 
-  const orderBody = (over: Record<string, unknown> = {}) => ({
+  const orderBody = (over: Record<string, unknown> = {}) => withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah' },
     destination: { address: 'Perumahan Deltasari', region_name: 'Lamongan Kota Laporan' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', item_description: 'Paket', ...over,
   });

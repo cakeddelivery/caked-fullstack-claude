@@ -3,10 +3,11 @@
 Workflow ini mengikuti urutan yang disetujui Owner:
 
 1. Perbaikan dikerjakan dan diverifikasi di local.
-2. Perubahan dipush ke `migration/vps-source-20261016-195308`.
-3. GitHub Actions menjalankan CI lalu deploy staging otomatis.
-4. Setelah staging direview, buat Pull Request ke `main`.
-5. Setelah approval akun `cakeddelivery` dan merge ke `main`, production hanya bisa dijalankan manual melalui GitHub Environment approval.
+2. Perubahan diajukan lewat Pull Request ke `main` (CI berjalan di PR).
+3. Setelah approval akun `cakeddelivery` dan merge ke `main`, GitHub Actions menjalankan CI lalu deploy staging otomatis untuk commit itu.
+4. Setelah staging direview, production hanya bisa dijalankan manual (`workflow_dispatch` dengan SHA ujung `main` yang sudah sukses di staging) melalui GitHub Environment approval.
+
+Sejak 20 Okt 2026 (keputusan Owner) staging dan production sama-sama mengikuti `main`. Branch `migration/vps-source-20261016-195308` sudah digabung ke `main` dan tidak lagi di-deploy.
 
 ## Status verifikasi (18 Okt 2026)
 
@@ -66,4 +67,4 @@ The adapters are intentionally not created or executed by these workflow changes
 
 ## Branch protection
 
-Configure `main` so direct pushes are disabled, CI is required, and the production environment requires approval from `cakeddelivery`. The staging branch is `migration/vps-source-20261016-195308`.
+Configure `main` so direct pushes are disabled, CI is required, and the production environment requires approval from `cakeddelivery`. Staging deploys every successful CI run on `main`.

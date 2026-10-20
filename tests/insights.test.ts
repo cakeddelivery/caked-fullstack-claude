@@ -6,7 +6,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { driverAttendance, driverStatusEvents, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -111,10 +111,10 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
   it('lists customers with their loyalty progress', async () => {
     const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const whatsapp = uniquePhone();
-    const created = await call('POST', '/driver/orders', driver.token, {
+    const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
       service_code: 'ED_SEND', customer_name: 'Pak Loyal ' + whatsapp.slice(-4), customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
       destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
-    }, idem());
+    }), idem());
     expect(created.statusCode).toBe(201);
     const before = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp), ops.token)).json().data[0];
     expect(before).toMatchObject({ completed_orders: 0, last_order_at: expect.any(String) });
@@ -128,10 +128,10 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
   it('finds a customer by WhatsApp number typed in local form (0812...), not just the stored +62 form', async () => {
     const whatsapp = uniquePhone();
     const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
-    const created = await call('POST', '/driver/orders', driver.token, {
+    const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
       service_code: 'ED_SEND', customer_name: 'Bu Lokal', customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
       destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
-    }, idem());
+    }), idem());
     expect(created.statusCode).toBe(201);
     const local = '0' + whatsapp.slice(3); // +62812... -> 0812...
     const byLocal = (await call('GET', '/admin/customers?q=' + encodeURIComponent(local), ops.token)).json().data;

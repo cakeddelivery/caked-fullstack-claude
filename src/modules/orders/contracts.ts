@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { normalizeWhatsapp } from '../../shared/security.js';
+import { partySchema, resolveDriverOrderParties } from './parties.js';
 
 const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
@@ -32,6 +33,13 @@ export const itemCheckSchema = z.object({ photo, size_class: z.enum(['KECIL', 'S
 const itemCheckQuote = z.object(itemCheckNumbers).strict();
 const purchaseAmount = z.number().int().min(0).max(100_000_000);
 const pickupStop = z.object({ outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional() }).strict();
+const driverPartiesSchema = z.object({
+  customer_role: z.enum(['SENDER', 'RECIPIENT', 'OTHER', 'CUSTOMER']),
+  sender: partySchema.optional(),
+  service_recipient: partySchema.optional(),
+  other_customer: partySchema.optional(),
+  delivery_fee_payer: z.enum(['SENDER', 'RECIPIENT']).optional(),
+}).strict();
 
 export const quoteSchema = z.object({ ...pricingFields, order_unit: text(40).optional(), destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField, purchase_amount: purchaseAmount.optional(), item_check: itemCheckQuote.optional() }).strict();
 export type QuoteRequest = z.infer<typeof quoteSchema>;
@@ -41,6 +49,7 @@ export const orderSchema = z
     ...pricingFields,
     customer_name: text(120),
     customer_whatsapp: phone,
+    parties: driverPartiesSchema,
     pickup: z.object({ outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional() }).strict(),
     extra_pickups: z.array(pickupStop).max(9).default([]),
     item_check: itemCheckSchema.optional(),
@@ -58,10 +67,18 @@ export const orderSchema = z
     if (value.item_check && value.service_code !== 'ED_SEND') context.addIssue({ code: 'custom', path: ['item_check'], message: 'Validasi barang hanya untuk Ed Send.' });
     if (!value.pickup.address && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput atau outlet wajib diisi.' });
     if (value.tariff_type === 'NO_LAMKOT' && !value.pickup.region_name && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'region_name'], message: 'Region asal wajib untuk tarif NO LAMKOT.' });
+    try {
+      const { customer } = resolveDriverOrderParties({ service_code: value.service_code, ...value.parties });
+      if (customer.name !== value.customer_name) context.addIssue({ code: 'custom', path: ['customer_name'], message: 'Nama pelanggan harus sesuai dengan pilihan Pelanggan.' });
+      if (customer.whatsapp !== value.customer_whatsapp) context.addIssue({ code: 'custom', path: ['customer_whatsapp'], message: 'WhatsApp pelanggan harus sesuai dengan pilihan Pelanggan.' });
+    } catch (error) {
+      context.addIssue({ code: 'custom', path: ['parties'], message: error instanceof Error ? error.message : 'Data pihak pesanan tidak valid.' });
+    }
   });
 export type OrderRequest = z.infer<typeof orderSchema>;
 
 export const PROGRESS_TYPES = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'] as const;
+export const feePayerChangeSchema = z.object({ delivery_fee_payer: z.enum(['SENDER', 'RECIPIENT']) }).strict();
 /** Driver changes how the customer pays after the order exists: cash at the door, or transfer with its proof (Owner, 4 Okt 2026). */
 export const paymentChangeSchema = z
   .object({ payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional() })
@@ -125,6 +142,7 @@ export type ServiceQuoteRequest = z.infer<typeof serviceQuoteSchema>;
 const SCHEDULE_MAX_AHEAD_MS = 30 * 24 * 3_600_000;
 export const serviceOrderSchema = z.object({
   service_code: z.enum(CUSTOMER_SERVICE_CODES),
+  customer_name: text(120).optional(), customer_whatsapp: phone.optional(),
   pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
   destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
   recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
@@ -135,8 +153,7 @@ export const serviceOrderSchema = z.object({
 }).strict().superRefine((value, context) => {
   if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
   if (value.service_code === 'ED_SEND') {
-    if (!value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Data penerima wajib untuk Ed Send.' });
-    if (!value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang wajib untuk Ed Send.' });
+    // Recipient and package detail are optional: WhatsApp drafts may only contain sender/customer and route.
   } else {
     if (value.recipient) context.addIssue({ code: 'custom', path: ['recipient'], message: 'Data penerima hanya untuk Ed Send.' });
     if (value.item_description) context.addIssue({ code: 'custom', path: ['item_description'], message: 'Detail barang hanya untuk Ed Send.' });

@@ -1,5 +1,17 @@
 # Operasional: Live Tracking dan Dashboard Operasional
 
+## Potongan kehadiran driver (konfirmasi Owner)
+
+- Minggu kerja adalah Senin–Minggu, zona `Asia/Jakarta`; kuota OFF pertama kembali pada Senin.
+- OFF pertama Senin–Sabtu bebas Denda Bolos maupun iuran, denda target, dan BPJSTK untuk hari OFF itu.
+- Jika satu-satunya OFF adalah Minggu, bebas Denda Bolos hanya bila setiap Senin–Sabtu mempunyai ON BID dan minimal satu order selesai. Jika syarat gagal, hanya Denda Bolos lama yang berlaku; tidak menambahkan tiga biaya harian tanpa konfirmasi Owner.
+- Setiap OFF kedua dan berikutnya dikenai Denda Bolos (default Rp6.000), denda target sesuai konfigurasi, iuran operasional, serta BPJSTK bagi peserta aktif dengan batas bulanan yang sama seperti hari ON. Rule nonaktif tidak dipotong.
+- Contoh Selasa/Sabtu/Minggu OFF: Selasa bebas; Sabtu dan Minggu masing-masing empat komponen (BPJSTK tetap tergantung status peserta dan sisa batas bulanan).
+- BREAK bukan OFF. Hari dengan bukti shift ON/BREAK tetap bukan absen sehari penuh, termasuk OFF otomatis saat penutupan; tidak ada persyaratan durasi ON.
+- Penutupan harian mengisi biaya OFF hanya setelah hari berakhir (jadwal 23:59 WIB); penutupan mingguan merekonsiliasi minggu selesai dengan kunci ledger driver/tanggal/jenis yang sama. Retry, termasuk run FAILED, tidak menggandakan debit. Ringkasan potongan adalah jumlah posting baru pada run itu.
+- Perilaku lama pengecualian driver yang bergabung di tengah minggu tetap dipertahankan. Tidak ada migrasi saldo atau backfill otomatis. Run COMPLETED historis tidak dihitung ulang. Jangan menjalankan penutupan historis di produksi tanpa persetujuan terpisah.
+- Tidak ada deployment dalam perubahan ini. Pengujian menggunakan database terisolasi `_auth_test`, bukan database produksi.
+
 Menu **Operasional** (Owner dan Ops, izin `operations.read`) berisi dua halaman.
 
 ## Dashboard Operasional (`/operasional`)

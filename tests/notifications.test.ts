@@ -13,7 +13,7 @@ import { notificationOutbox, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { enqueueMessage, runOutboxOnce } from '../src/modules/notifications/outbox.js';
 import { openValue, sealValue } from '../src/shared/security.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const respond = (body: unknown, status = 200) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
@@ -81,10 +81,10 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
   const fakeSender = (behaviour: () => Error | null = () => null): MessageSender => ({ enabled: true, async sendText(to, message) { const failure = behaviour(); if (failure) throw failure; sent.push({ to, message }); } });
   const rowFor = async (key: string) => (await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, key)))[0]!;
   const finish = async (orderId: string) => { for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + orderId + '/progress', driver.token, { progress_type: step })).statusCode).toBe(200); };
-  const newOrder = async (over: Record<string, unknown> = {}) => (await call('POST', '/driver/orders', driver.token, {
+  const newOrder = async (over: Record<string, unknown> = {}) => (await call('POST', '/driver/orders', driver.token, withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', ...over,
-  }, idem())).json().data as { id: string; order_code: string; portal_url: string; customer_whatsapp: string };
+  }), idem())).json().data as { id: string; order_code: string; portal_url: string; customer_whatsapp: string };
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
