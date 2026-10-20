@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { get, post, put, type PageInfo } from '../ui/api.js';
+import { get, post, put, type ApiError, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
@@ -42,6 +42,12 @@ const loadMore = (load: (append: boolean) => Promise<void>): HTMLButtonElement =
 const statusTabButtons = <T extends string>(values: readonly T[], labels: Record<T, string>, current: () => T, choose: (value: T) => void, redraw: () => void): HTMLElement[] =>
   values.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current() === value), onClick: () => { choose(value); redraw(); } }, labels[value]));
 
+/** A finance approval needs a fresh verification: a toast alone vanishes unseen, so explain it and offer the way to Profil Saya. */
+function reviewFailed(error: ApiError): void {
+  if (error.code !== 'ELEVATION_REQUIRED') { toast(friendlyError(error), 'error'); return; }
+  void confirmDialog('Verifikasi tambahan diperlukan', 'Aksi ini mengubah saldo dan butuh verifikasi ulang. Buka Profil Saya, aktifkan Verifikasi tambahan, lalu ulangi aksinya.', 'Buka Profil Saya').then((open) => { if (open) window.location.hash = '/profil'; });
+}
+
 // ---- Top-up verification --------------------------------------------------------------------
 
 function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void): void {
@@ -59,7 +65,7 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
         toast(decision === 'APPROVE' ? 'Top-up terverifikasi. Saldo driver bertambah.' : 'Top-up ditolak.', 'success');
         dialog.close();
         onDecided();
-      }, (error) => toast(friendlyError(error), 'error'));
+      }, reviewFailed);
     })();
   };
   const dialog = openDialog({
@@ -143,7 +149,7 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
         toast(decision === 'PAY' ? 'Klaim ditandai sudah dibayar.' : 'Klaim ditolak.', 'success');
         dialog.close();
         onDecided();
-      }, (error) => toast(friendlyError(error), 'error'));
+      }, reviewFailed);
     })();
   };
   const dialog = openDialog({
@@ -220,7 +226,7 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
         toast(decision === 'APPROVE' ? 'Refund disetujui, akun driver dinonaktifkan.' : 'Pengajuan ditolak.', 'success');
         dialog.close();
         onDecided();
-      }, (error) => toast(friendlyError(error), 'error'));
+      }, reviewFailed);
     })();
   };
   const dialog = openDialog({
