@@ -1,4 +1,8 @@
 name: Deploy staging
+# The deployed SHA goes in the run title: a workflow_dispatch run's head_sha is the
+# ref it was dispatched from, not the commit it deployed, and production.yml
+# needs the deployed one.
+run-name: Deploy staging ${{ github.event.workflow_run.head_sha || inputs.commit_sha }}
 
 on:
   workflow_run:

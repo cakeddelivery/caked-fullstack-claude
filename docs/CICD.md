@@ -29,16 +29,18 @@ Repository variable/secret yang diperlukan:
 - `STAGING_KNOWN_HOSTS`
 - `STAGING_HOST`
 - `STAGING_USER`
-- `STAGING_GHCR_USERNAME`
-- `STAGING_GHCR_PULL_TOKEN`
 - `STAGING_HEALTH_URL`
 - `PRODUCTION_SSH_PRIVATE_KEY`
 - `PRODUCTION_KNOWN_HOSTS`
 - `PRODUCTION_HOST`
 - `PRODUCTION_USER`
-- `PRODUCTION_GHCR_USERNAME`
-- `PRODUCTION_GHCR_PULL_TOKEN`
 - `PRODUCTION_HEALTH_URL`
+
+Login GHCR di server tidak memakai secret sendiri: kedua workflow mengirim token workflow (`github.token`, izin `packages: read`) ke `sudo docker login`, karena adapter berjalan sebagai root lewat `sudo` dan karena itu membaca kredensial dari `/root/.docker/config.json`, bukan milik user SSH.
+
+Gerbang "staging sukses untuk commit ini" di `production.yml` mencocokkan judul run staging (`Deploy staging <sha>`), bukan `head_sha` run. Run `workflow_dispatch` mencatat `head_sha` = ujung ref tempat ia dijalankan (biasanya `main`), bukan commit yang di-deploy, sehingga pencocokan lewat `--commit` bisa lolos padahal staging menjalankan commit lain (terjadi 20 Okt 2026: run staging #14 tercatat `1fcd71c` tapi men-deploy `1698eb1`).
+
+`docker-compose.prod.yml` membaca `APP_IMAGE` (bawaan `cak-ed-app:latest`, jadi deploy manual `up -d --build` tidak berubah) agar adapter produksi bisa menjalankan image GHCR yang tidak berubah-ubah.
 
 Runtime secrets such as `POSTGRES_PASSWORD`, `TOKEN_SECRET`, R2 credentials, backup passphrase, email credentials, and provider tokens remain on their respective servers. They are not copied into GitHub Actions.
 
