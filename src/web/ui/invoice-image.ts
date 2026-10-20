@@ -26,7 +26,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   const canvas = document.createElement('canvas');
   const scale = 2;
   const width = 440;
-  const height = 342 + lines.length * 28 + (data.delivery_fee_payer ? 40 : 20);
+  const height = 252 + lines.length * 32 + 44 + (data.delivery_fee_payer ? 100 : 80);
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
@@ -66,40 +66,42 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.lineTo(width - 24, 214);
   ctx.stroke();
 
-  // Total first, the breakdown below it (Owner, 20 Okt 2026): the amount to pay is what the reader looks for.
-  ctx.fillStyle = '#f4effb';
-  ctx.fillRect(24, 230, width - 48, 56);
-  ctx.textAlign = 'left';
-  ctx.font = '13px sans-serif';
-  ctx.fillStyle = '#625c72';
-  ctx.fillText('Total Tagihan', 40, 253);
-  ctx.font = '700 22px sans-serif';
-  ctx.fillStyle = '#6834a6';
-  ctx.fillText(rupiah(data.total_amount), 40, 276);
-  ctx.font = '12px sans-serif';
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#70697f';
-  ctx.fillText(data.payment_label, width - 40, 253);
-  ctx.fillText(data.payment_status_label, width - 40, 273);
-
+  // Breakdown as a table with the total as its last row (Owner, 20 Okt 2026).
   ctx.textAlign = 'left';
   ctx.font = '700 13px sans-serif';
   ctx.fillStyle = '#262237';
-  ctx.fillText('Rincian Biaya', 24, 316);
-  let y = 342;
+  ctx.fillText('Rincian Biaya', 24, 238);
+  const tableTop = 252;
+  const rowHeight = 32;
   ctx.font = '14px sans-serif';
-  for (const line of lines) {
+  lines.forEach((line, index) => {
+    const top = tableTop + index * rowHeight;
+    if (index % 2 === 1) { ctx.fillStyle = '#faf8fc'; ctx.fillRect(24, top, width - 48, rowHeight); }
     ctx.fillStyle = '#262237';
     ctx.textAlign = 'left';
-    ctx.fillText(line.label, 24, y);
+    ctx.fillText(line.label, 34, top + 21);
     ctx.textAlign = 'right';
-    ctx.fillText((line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount), width - 24, y);
-    y += 28;
-  }
+    ctx.fillText((line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount), width - 34, top + 21);
+  });
+  const totalTop = tableTop + lines.length * rowHeight;
+  ctx.strokeStyle = '#e7e3ed';
+  ctx.strokeRect(24, tableTop, width - 48, lines.length * rowHeight + 44);
+  ctx.fillStyle = '#f4effb';
+  ctx.fillRect(25, totalTop, width - 50, 43);
+  ctx.font = '700 16px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#262237';
+  ctx.fillText('Total Tagihan', 34, totalTop + 27);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#6834a6';
+  ctx.fillText(rupiah(data.total_amount), width - 34, totalTop + 27);
+
   ctx.textAlign = 'left';
   ctx.font = '12px sans-serif';
   ctx.fillStyle = '#70697f';
-  if (data.delivery_fee_payer) ctx.fillText('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'), 24, y + 6);
+  const noteY = totalTop + 70;
+  ctx.fillText(data.payment_label + ' · ' + data.payment_status_label, 24, noteY);
+  if (data.delivery_fee_payer) ctx.fillText('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'), 24, noteY + 20);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
