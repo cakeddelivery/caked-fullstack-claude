@@ -170,7 +170,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(again.json().error.code).toBe('APPLICATION_INVALID_STATE');
   });
 
-  it('invites to interview with one click, then approves into TRAINING and activates by Ops', async () => {
+  it('invites to interview with one click, then approves into TRAINING, works like Active, and is activated by Ops', async () => {
     const body = application();
     const id = (await submit(body)).json().data.id as string;
     const post = (path: string, payload: unknown, token = ops.token) => app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + path, headers: { ...authHeader(token), ...idem() }, payload: payload as object });
@@ -195,12 +195,11 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const [driver] = await resources.db.select().from(drivers).where(eq(drivers.id, driverId));
     expect(driver!.status).toBe('TRAINING');
 
-    // a training driver can log in and read the profile, but cannot go ON BID
+    // a training driver can log in and works like an Active one: ON BID is not refused for their status
     const token = await issueSession(resources.db, driver!.userId);
     expect((await app.inject({ url: '/api/v1/driver/profile', headers: authHeader(token) })).statusCode).toBe(200);
     const bid = await app.inject({ method: 'POST', url: '/api/v1/driver/status', headers: { ...authHeader(token), ...idem() }, payload: { bid_status: 'ON_BID' } });
-    expect(bid.statusCode).toBe(403);
-    expect(bid.json().error.code).toBe('DRIVER_NOT_ACTIVE');
+    expect(bid.json().error?.code).not.toBe('DRIVER_NOT_ACTIVE');
 
     const activate = await app.inject({ method: 'PATCH', url: '/api/v1/admin/drivers/' + driverId, headers: { ...authHeader(ops.token), ...idem() }, payload: { status: 'ACTIVE', reason: 'Training selesai' } });
     expect(activate.statusCode).toBe(200);

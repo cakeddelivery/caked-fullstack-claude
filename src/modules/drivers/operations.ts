@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gte, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, driverAttendance, driverDocuments, driverLocations, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
@@ -13,6 +13,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { assertBalanceAllowsWork } from '../finance/ledger.js';
 import { requireOwnDriver } from './access.js';
+import { isOperationalDriver, OPERATIONAL_DRIVER_STATUSES } from './status.js';
 
 export type BidStatus = 'OFF_BID' | 'ON_BID' | 'BREAK';
 type Source = 'DRIVER' | 'ADMIN' | 'SYSTEM';
@@ -26,7 +27,7 @@ export const operationalState = (bid: BidStatus, activeOrders: number): 'STAY' |
 
 /** Extension point: settlement and balance rules (M6) add their own blocks here. */
 export async function assertCanGoOnBid(tx: Transaction | Database, driver: DriverRow, today: string, source: Source): Promise<void> {
-  if (driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'ON BID hanya tersedia untuk akun driver yang aktif dan terverifikasi.');
+  if (!isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'ON BID hanya tersedia untuk akun driver yang aktif dan terverifikasi.');
   const [checkIn] = await tx.select({ id: driverAttendance.id }).from(driverAttendance)
     .where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today), eq(driverAttendance.attendanceType, 'CHECK_IN')));
   if (!checkIn) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk hari ini diperlukan sebelum ON BID.');
@@ -112,7 +113,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
     async stayQueue(principal: Principal) {
       const { driver } = await requireOwn(principal, 'drivers.profile.read.own');
       const waiting = await db.select({ id: drivers.id, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
-        .where(and(eq(drivers.areaId, driver.areaId), eq(drivers.status, 'ACTIVE'), isNull(drivers.deletedAt), eq(drivers.currentOperationalState, 'STAY'), eq(drivers.bidStatus, 'ON_BID')))
+        .where(and(eq(drivers.areaId, driver.areaId), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), isNull(drivers.deletedAt), eq(drivers.currentOperationalState, 'STAY'), eq(drivers.bidStatus, 'ON_BID')))
         .orderBy(drivers.staySince, drivers.id);
       const total = waiting.length;
       const mine = waiting.findIndex((row) => row.id === driver.id);
@@ -168,7 +169,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
         const existing = await tx.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today)));
         if (existing.some((row) => row.attendanceType === input.type)) throw new AppError(409, input.type === 'CHECK_IN' ? 'ALREADY_CHECKED_IN' : 'ALREADY_CHECKED_OUT', input.type === 'CHECK_IN' ? 'Absen masuk hari ini sudah tercatat.' : 'Absen pulang hari ini sudah tercatat.');
         if (input.type === 'CHECK_OUT' && !existing.some((row) => row.attendanceType === 'CHECK_IN')) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk diperlukan sebelum absen pulang.');
-        if (driver.status !== 'ACTIVE') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Absensi hanya untuk akun driver yang aktif.');
+        if (!isOperationalDriver(driver.status)) throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Absensi hanya untuk akun driver yang aktif.');
 
         const config = await geofenceFor(tx, driver.areaId);
         const geo = evaluate(config, input.latitude, input.longitude);

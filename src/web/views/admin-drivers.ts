@@ -65,14 +65,14 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
       const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
       if (areas.length === 1) area.input.value = areas[0]!.id;
       const note = field({ name: 'note', label: 'Catatan verifikasi', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak. Opsional saat menyetujui.', capitalize: true });
-      const startAs = field({ name: 'initial_status', label: 'Mulai sebagai', required: true, options: [{ value: 'TRAINING', label: 'Training (bisa masuk, belum bisa ON BID)' }, { value: 'ACTIVE', label: 'Aktif langsung' }] });
+      const startAs = field({ name: 'initial_status', label: 'Mulai sebagai', required: true, options: [{ value: 'TRAINING', label: 'Training (tahap awal, tetap bisa bekerja)' }, { value: 'ACTIVE', label: 'Aktif langsung' }] });
       startAs.input.value = 'TRAINING';
       const invite = interviewInvite(detail, row.id, () => { dialog.close(); onDecided(); });
       const approve = button('Setujui dan buat akun driver', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         area.setError(null);
         if (!area.value()) { area.setError('Pilih area operasional.'); area.input.focus(); return; }
         void (async () => {
-          if (!(await confirmDialog('Setujui pendaftaran', 'Akun driver dibuat untuk ' + detail.full_name + (startAs.value() === 'TRAINING' ? ' dengan status Training. Ubah ke Aktif dari Data Driver setelah training selesai.' : ' dan langsung aktif.'), 'Setujui'))) return;
+          if (!(await confirmDialog('Setujui pendaftaran', 'Akun driver dibuat untuk ' + detail.full_name + (startAs.value() === 'TRAINING' ? ' dengan status Training. Driver Training tetap bisa top-up, ON BID, absen, dan menerima order; ubah ke Aktif dari Data Driver setelah training selesai.' : ' dan langsung aktif.'), 'Setujui'))) return;
           await withBusy(target, async () => {
             const { data } = await post<{ driver_code: string }>('admin/driver-applications/' + row.id + '/approve', { area_id: area.value(), initial_status: startAs.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
             toast('Driver ' + data.driver_code + ' berhasil dibuat.', 'success');
@@ -172,7 +172,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
 /** Account status and BPJSTK enrolment. Suspending ends the driver's shift, so a reason is always recorded. */
 function openManage(row: DriverDetail, onDone: () => void): void {
   const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, hint: 'Tercatat di audit log.', capitalize: true });
-  const status = field({ name: 'status', label: 'Status akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'TRAINING', label: 'Training (belum bisa ON BID)' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (suspend)' }] });
+  const status = field({ name: 'status', label: 'Status akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'TRAINING', label: 'Training (tahap awal, tetap bisa bekerja)' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (suspend)' }] });
   status.input.value = row.status;
   const bpjs = field({ name: 'bpjstk_active', label: 'BPJS Ketenagakerjaan', required: true, options: [{ value: 'true', label: 'Terdaftar (iuran harian dipotong)' }, { value: 'false', label: 'Tidak terdaftar' }] });
   bpjs.input.value = String(Boolean(row.bpjstk_active));
@@ -206,7 +206,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
         card('Dokumen', docGrid(data.documents)),
         canManage ? card('Kelola akun', h('div', { class: 'ce-stack' }, data.status === 'TRAINING' ? button('Aktifkan driver (training selesai)', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
           void (async () => {
-            if (!(await confirmDialog('Aktifkan driver', data.full_name + ' sudah selesai training dan dapat ON BID.', 'Aktifkan'))) return;
+            if (!(await confirmDialog('Aktifkan driver', data.full_name + ' sudah selesai training.', 'Aktifkan'))) return;
             await withBusy(target, async () => {
               await patch('admin/drivers/' + row.id, { status: 'ACTIVE', reason: 'Training selesai' });
               toast('Driver diaktifkan.', 'success');

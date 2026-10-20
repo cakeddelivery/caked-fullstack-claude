@@ -17,6 +17,7 @@ import { queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 import { requireOwnDriver } from './access.js';
 import { applyBidStatus } from './operations.js';
+import { isOperationalDriver } from './status.js';
 
 const photo = z.string().min(64).max(900_000);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(value + 'T00:00:00Z')), 'invalid date');
@@ -105,7 +106,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     // ---- Driver ---------------------------------------------------------------------------------
     async submit(principal: Principal, input: ChangeRequestInput, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'drivers.changes.submit.own');
-      if (driver.status !== 'ACTIVE') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Perubahan data hanya untuk akun driver yang aktif.');
+      if (!isOperationalDriver(driver.status)) throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Perubahan data hanya untuk akun driver yang aktif.');
       const docsInput: [DocType, string | undefined, string | undefined][] = [['SELFIE', input.selfie_photo, undefined], ['SIM', input.sim_photo, input.sim_expires_on], ['STNK', input.stnk_photo, input.stnk_expires_on], ['VEHICLE_PHOTO', input.vehicle_photo, undefined]];
       const uploadedDocs = await Promise.all(docsInput.map(async ([type, data, expires]) => (data ? { type, expires, uploaded: await uploadChangePhoto(data, type.toLowerCase()) } : null)));
       return db.transaction(async (tx) => {

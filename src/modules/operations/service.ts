@@ -10,6 +10,7 @@ import { requireOwnDriver } from '../drivers/access.js';
 import { dayRange } from '../finance/daily-close.js';
 import { LOW_BALANCE_BLOCK } from '../finance/ledger.js';
 import { authorize } from '../rbac/policy.js';
+import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
 const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
 /** A position older than this is shown as "belum diperbarui": the phone lost signal, the app was closed, or the driver went out of range. */
@@ -58,7 +59,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
         id: drivers.id, code: drivers.driverCode, name: users.displayName, username: drivers.username, whatsapp: users.whatsappNumber, areaId: drivers.areaId, areaName: areas.name, bid: drivers.bidStatus, state: drivers.currentOperationalState,
         balance: drivers.balanceAmount, staySince: drivers.staySince, lastOnlineAt: drivers.lastOnlineAt, latitude: driverLocations.latitude, longitude: driverLocations.longitude, accuracy: driverLocations.accuracyM, recordedAt: driverLocations.recordedAt,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId)).leftJoin(driverLocations, eq(driverLocations.driverId, drivers.id))
-        .where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.bidStatus, ['ON_BID', 'BREAK']),
+        .where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.bidStatus, ['ON_BID', 'BREAK']),
           query.area_id ? eq(drivers.areaId, query.area_id) : undefined, query.q ? or(ilike(users.displayName, like(query.q)), ilike(drivers.driverCode, like(query.q))) : undefined));
 
       const ids = rows.map((row) => row.id);
@@ -132,9 +133,9 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
         .where(and(notInArray(orders.status, [...TERMINAL]), lt(orders.updatedAt, slowSince))).orderBy(asc(orders.updatedAt)).limit(10);
 
       const driverRows = await db.select({ bid: drivers.bidStatus, state: drivers.currentOperationalState, total: sql<number>`count(*)::int` }).from(drivers)
-        .where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'))).groupBy(drivers.bidStatus, drivers.currentOperationalState);
+        .where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'))).groupBy(drivers.bidStatus, drivers.currentOperationalState);
       const sum = (test: (row: (typeof driverRows)[number]) => boolean) => driverRows.filter(test).reduce((acc, row) => acc + row.total, 0);
-      const blocked = total(await db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), sql`${drivers.balanceAmount} <= ${LOW_BALANCE_BLOCK}`)));
+      const blocked = total(await db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), sql`${drivers.balanceAmount} <= ${LOW_BALANCE_BLOCK}`)));
 
       const outletId = sql<string | null>`${orders.pickupSnapshot}->>'outlet_id'`;
       const outletName = sql<string | null>`${orders.pickupSnapshot}->>'outlet_name'`;

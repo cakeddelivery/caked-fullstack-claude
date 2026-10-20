@@ -31,6 +31,7 @@ import { computeQuote, rateInfo, type QuoteInput } from '../pricing/quote.js';
 import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
+import { isOperationalDriver } from '../drivers/status.js';
 
 type Store = Database | Transaction;
 export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
@@ -533,7 +534,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const uploadedItemCheck = input.item_check ? await uploadOrderImage(input.item_check.photo, 'item_check') : null;
       return db.transaction(async (tx) => {
         const [driver] = await tx.select().from(drivers).where(eq(drivers.id, preflight.id)).for('update');
-        if (!driver || driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Order hanya dapat dibuat oleh driver yang aktif dan terverifikasi.');
+        if (!driver || !isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Order hanya dapat dibuat oleh driver yang aktif dan terverifikasi.');
         if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Aktifkan status ON BID sebelum menambah order.', { bid_status: driver.bidStatus });
         const { customer: selectedCustomer, snapshot: partiesSnapshot } = resolveDriverOrderParties({ service_code: input.service_code, ...input.parties });
 
@@ -1091,7 +1092,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
         if (order.status !== 'WAITING_ADMIN' || order.assignedDriverId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini sudah punya driver atau bukan status menunggu admin.', { current_status: order.status });
         const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
-        if (!driver || driver.status !== 'ACTIVE' || driver.verificationStatus !== 'VERIFIED') throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Driver harus aktif dan terverifikasi untuk ditugaskan.');
+        if (!driver || !isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Driver harus aktif dan terverifikasi untuk ditugaskan.');
         if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Driver harus berstatus ON BID untuk ditugaskan order.', { bid_status: driver.bidStatus });
         if (driver.balanceAmount < order.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver tidak cukup untuk komisi order ini.', { balance: driver.balanceAmount, required: order.commissionAmount });
         const now = new Date();

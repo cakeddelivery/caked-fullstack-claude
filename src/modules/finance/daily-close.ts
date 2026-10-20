@@ -7,6 +7,7 @@ import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../sha
 import { applyBidStatus } from '../drivers/operations.js';
 import { postEntry } from './ledger.js';
 import { attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
+import { isOperationalDriver, OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -58,7 +59,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
 
     const week = attendanceWeekStart(date);
     const attendance = await attendanceForWeek(db, week);
-    const offCandidates = await db.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, new Date(week + 'T00:00:00+07:00'))));
+    const offCandidates = await db.select().from(drivers).where(and(inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, new Date(week + 'T00:00:00+07:00'))));
     // An early manual close must not declare the remaining hours a whole-day absence.
     const [closeHour, closeMinute] = jakartaHourMinute();
     for (const driver of !isToday || closeHour * 60 + closeMinute >= 1439 ? offCandidates : []) {
@@ -89,7 +90,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       const bpjsPaidMap = new Map(bpjsPaidRows.map((row) => [row.driverId, row.paid]));
 
       for (const driver of rows) {
-        if (driver.status !== 'ACTIVE') continue;
+        if (!isOperationalDriver(driver.status)) continue;
         const day = dayStats.get(driver.id) ?? { total: 0, omset: 0 };
         const common = { driverId: driver.id, businessDate: date, createdBy: input.runBy, metadata: { day_orders: day.total, day_omset: day.omset, trigger: input.trigger } };
 
