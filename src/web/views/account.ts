@@ -81,7 +81,7 @@ function googleStepUpButton(): HTMLElement {
   });
 }
 
-type PasswordStatus = { has_password: boolean; username: string | null };
+type PasswordStatus = { has_password: boolean; username: string | null; nama_stay?: string | null; whatsapp_number?: string | null };
 
 /** Re-entering the account password also elevates the session, so sensitive actions stay reachable while Google is down. */
 function passwordStepUpForm(app: AppContext, onVerified?: () => void): HTMLElement {
@@ -305,7 +305,7 @@ function passwordPanel(app: AppContext): HTMLElement {
     }
     if (!enabled) { mount(body, h('p', { class: 'ce-muted' }, 'Masuk dengan kata sandi tidak diaktifkan di server ini.')); return; }
     const parts: (HTMLElement | null)[] = [
-      h('p', { class: 'ce-muted' }, 'Cadangan bila Google bermasalah. Nama pengguna: ' + (status.username ?? 'belum ada email terdaftar') + '.'),
+      h('p', { class: 'ce-muted' }, 'Cadangan bila Google bermasalah. Masuk dengan email terdaftar (' + (status.username ?? 'belum ada') + ')' + (status.nama_stay ? ', Nama Stay (' + status.nama_stay + ')' : '') + (status.whatsapp_number ? ', atau nomor WhatsApp (' + status.whatsapp_number + ')' : '') + '.'),
       h('p', null, status.has_password ? badge('Kata sandi sudah diatur', 'success') : badge('Belum diatur', 'warning')),
     ];
     if (!status.username) { mount(body, ...parts); return; }

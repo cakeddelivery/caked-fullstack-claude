@@ -206,10 +206,10 @@ export function createDriverService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const rows = await db.select({
-        id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, whatsapp_number: users.whatsappNumber, area_name: areas.name, status: drivers.status,
+        id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, username: drivers.username, whatsapp_number: users.whatsappNumber, area_name: areas.name, status: drivers.status,
         verification_status: drivers.verificationStatus, bid_status: drivers.bidStatus, operational_state: drivers.currentOperationalState, joined_at: drivers.joinedAt,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId))
-        .where(and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term)) : undefined,
+        .where(and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined,
           cursor ? or(lt(drivers.joinedAt, new Date(cursor.t)), and(eq(drivers.joinedAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
         .orderBy(desc(drivers.joinedAt), desc(drivers.id)).limit(query.limit + 1);
       return pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id }));
@@ -288,7 +288,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
 
 async function profileOf(store: Database | Transaction, driverId: string) {
   const [row] = await store.select({
-    id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, whatsapp_number: users.whatsappNumber, email: drivers.email, area_id: areas.id, area_name: areas.name,
+    id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, username: drivers.username, whatsapp_number: users.whatsappNumber, email: drivers.email, area_id: areas.id, area_name: areas.name,
     status: drivers.status, verification_status: drivers.verificationStatus, bid_status: drivers.bidStatus, operational_state: drivers.currentOperationalState,
     active_order_count: drivers.currentActiveOrderCount, gender: drivers.gender, birth_date: drivers.birthDate, education: drivers.education, address_text: drivers.addressText,
     region_name: drivers.regionName, bpjstk_active: drivers.bpjstkActive, bank_name: drivers.bankName, bank_account: drivers.bankAccountNumber, joined_at: drivers.joinedAt,

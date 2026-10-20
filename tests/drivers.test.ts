@@ -206,6 +206,26 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(activate.json().data.status).toBe('ACTIVE');
   });
 
+  it('lets Ops set a unique Nama Stay that shows in the list, search and stay queue', async () => {
+    const { createDriver } = await import('./helpers.js');
+    const first = await createDriver(resources.db, areaId);
+    const second = await createDriver(resources.db, areaId);
+    const nama = 'Stay' + Math.random().toString(36).slice(2, 10);
+    const patch = (driverId: string, payload: object) => app.inject({ method: 'PATCH', url: '/api/v1/admin/drivers/' + driverId, headers: { ...authHeader(ops.token), ...idem() }, payload });
+    expect((await patch(first.driverId, { username: 'a b', reason: 'Nama Stay' })).statusCode).toBe(400);
+    const ok = await patch(first.driverId, { username: nama, reason: 'Nama Stay' });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json().data.username).toBe(nama);
+    const clash = await patch(second.driverId, { username: nama.toUpperCase(), reason: 'Nama Stay' });
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error.code).toBe('USERNAME_TAKEN');
+
+    const list = await app.inject({ url: '/api/v1/admin/drivers?q=' + nama, headers: authHeader(ops.token) });
+    expect(list.json().data.map((row: { username: string }) => row.username)).toEqual([nama]);
+    const cleared = await patch(first.driverId, { username: null, reason: 'Hapus Nama Stay' });
+    expect(cleared.json().data.username).toBeNull();
+  });
+
   it('rejects with a mandatory note and blocks a second decision', async () => {
     const id = (await submit(application())).json().data.id as string;
     const noNote = await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + '/reject', headers: { ...authHeader(ops.token), ...idem() }, payload: {} });

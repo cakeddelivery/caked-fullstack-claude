@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { userPasswords } from '../../db/schema.js';
+import { drivers, userPasswords } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, verifySecret } from '../../shared/security.js';
@@ -18,7 +18,7 @@ const MIN_LENGTH = 10;
 const PORTAL_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT'];
 
 type AuthService = ReturnType<typeof createAuthService>;
-const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Email atau kata sandi salah.');
+const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Email, username, atau kata sandi salah.');
 const locked = () => new AppError(429, 'RATE_LIMITED', 'Terlalu banyak percobaan. Coba lagi dalam 15 menit atau masuk dengan Google.');
 // A fixed, valid-format hash so an unknown email costs the same as a wrong password.
 const DECOY = 'aa'.repeat(16) + ':' + 'bb'.repeat(64);
@@ -64,12 +64,13 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
     async status(p: Principal) {
       const context = await requireElevatedPortalAccount(p);
       const [row] = await db.select({ userId: userPasswords.userId }).from(userPasswords).where(eq(userPasswords.userId, context.user.id));
-      return { has_password: Boolean(row), username: context.user.email };
+      const [driver] = await db.select({ username: drivers.username }).from(drivers).where(and(eq(drivers.userId, context.user.id), isNull(drivers.deletedAt)));
+      return { has_password: Boolean(row), username: context.user.email, nama_stay: driver?.username ?? null, whatsapp_number: context.user.whatsappNumber };
     },
 
-    async login(email: string, password: string, device: { name: string; platform: string }, requestId: string, allowedRoles?: readonly string[] | null) {
+    async login(identifier: string, password: string, device: { name: string; platform: string }, requestId: string, allowedRoles?: readonly string[] | null) {
       requireEnabled();
-      const userId = await authService.findRegisteredUserByEmail(email);
+      const userId = await authService.findRegisteredUserByIdentifier(identifier);
       if (!userId) { await verifySecret(password, DECOY); throw invalidCredentials(); }
       await check(userId, password, requestId);
       const result = await authService.loginAsUser(userId, device, requestId, allowedRoles);
@@ -125,9 +126,11 @@ export function registerPasswordRoutes(app: FastifyInstance, service: ReturnType
   const device = z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(50) }).strict();
 
   app.post('/api/v1/auth/password/login', limit, async (request, reply) => {
-    const input = z.object({ email: z.string().trim().toLowerCase().email().max(200), password, device }).strict().parse(request.body);
+    // `email` is the pre-20-Okt field name, still accepted so an already-open page keeps working.
+    const parsed = z.object({ identifier: z.string().trim().min(3).max(200).optional(), email: z.string().trim().min(3).max(200).optional(), password, device }).strict().refine((value) => value.identifier || value.email, { message: 'Isi email, username, atau nomor WhatsApp.', path: ['identifier'] }).parse(request.body);
+    const input = { identifier: (parsed.identifier ?? parsed.email)!, password: parsed.password, device: parsed.device };
     try {
-      const { refresh, ...data } = await service.login(input.email, input.password, input.device, request.id, signInRoles(config, portalKindOf(config, request.headers.host)));
+      const { refresh, ...data } = await service.login(input.identifier, input.password, input.device, request.id, signInRoles(config, portalKindOf(config, request.headers.host)));
       if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
       return envelope(request, data);
     } catch (error) {

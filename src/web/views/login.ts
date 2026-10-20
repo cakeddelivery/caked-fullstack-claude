@@ -106,7 +106,7 @@ type Capabilities = { google_login: boolean; email_login: boolean; staff_otp_log
 
 /** Email + password form, shown only under "Google bermasalah?" so it stays a fallback and never the main path. */
 function passwordFlow(notice: HTMLElement, onLoggedIn: () => Promise<void>) {
-  const email = field({ name: 'email', label: 'Email (nama pengguna)', type: 'email', required: true, autocomplete: 'username', maxlength: 200, placeholder: 'nama@contoh.com' });
+  const email = field({ name: 'identifier', label: 'Email, username, atau nomor WhatsApp', required: true, autocomplete: 'username', maxlength: 200, placeholder: 'nama@contoh.com' });
   const password = field({ name: 'password', label: 'Kata sandi', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 });
   const submit = button('Masuk dengan kata sandi', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'key' });
   const form = h('form', { novalidate: true, class: 'ce-form' }, email.root, password.root, submit);
@@ -114,10 +114,10 @@ function passwordFlow(notice: HTMLElement, onLoggedIn: () => Promise<void>) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     for (const item of fields) item.setError(null);
-    if (!email.value().includes('@')) { email.setError('Isi alamat email yang valid.'); email.input.focus(); return; }
+    if (email.value().trim().length < 3) { email.setError('Isi email, username, atau nomor WhatsApp.'); email.input.focus(); return; }
     if (!password.value()) { password.setError('Isi kata sandi.'); password.input.focus(); return; }
     void withBusy(submit, async () => {
-      const { data } = await post<AuthResult>('auth/password/login', { email: email.value(), password: password.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
+      const { data } = await post<AuthResult>('auth/password/login', { identifier: email.value().trim(), password: password.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
       credentials.set(data.session.access_token, data.session.expires_at);
       password.input.value = '';
       await onLoggedIn();

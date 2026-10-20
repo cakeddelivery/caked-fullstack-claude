@@ -2,13 +2,13 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { staffOtpAllowed, type Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { accountGoogleIdentities, auditLogs, customers, devices, emailOtpChallenges, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
+import { accountGoogleIdentities, auditLogs, customers, devices, drivers, emailOtpChallenges, otpChallenges, roles, sessions, userRoles, users } from '../../db/schema.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { PERMISSION_KEYS, type PermissionKey } from '../rbac/registry.js';
 import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig } from '../../adapters/otp-provider.js';
 import { createResendSender, disabledEmailSender, otpEmailText } from '../../adapters/email.js';
 import { AppError } from '../../shared/errors.js';
-import { hashSecret, hashToken, otpCode, verifySecret } from '../../shared/security.js';
+import { hashSecret, hashToken, normalizeWhatsapp, otpCode, verifySecret } from '../../shared/security.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Staff sessions are shorter-lived than drivers': an unattended office PC should not stay signed in for a month. */
@@ -208,6 +208,22 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (matches.length !== 1) return null;
       const eligible = (await grants(matches[0]!.id)).some((grant) => PORTAL_ROLES.includes(grant.role));
       return eligible ? matches[0]!.id : null;
+    },
+    /** Password sign-in identifier (Owner, 20 Okt 2026): the registered email, a driver's Nama Stay (username), or the registered WhatsApp number.
+     * Null when nothing matches or the match is ambiguous, so every miss answers like a wrong password. */
+    async findRegisteredUserByIdentifier(identifier: string): Promise<string | null> {
+      const value = identifier.trim();
+      if (value.includes('@')) return this.findRegisteredUserByEmail(value);
+      const eligible = async (id: string) => (await grants(id)).some((grant) => PORTAL_ROLES.includes(grant.role));
+      if (/^[+0-9][0-9\s()-]{6,}$/.test(value)) {
+        const phone = normalizeWhatsapp(value);
+        const [hit] = await db.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+        if (hit && await eligible(hit.id)) return hit.id;
+      }
+      const named = await db.select({ userId: drivers.userId }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(sql`lower(${drivers.username}) = lower(${value})`, isNull(drivers.deletedAt), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+      if (named.length !== 1) return null;
+      return (await eligible(named[0]!.userId)) ? named[0]!.userId : null;
     },
     /** Customer Google sign-in (Owner decision, 4 Okt 2026): the one active account with this email that already has
      * a linked Customer profile; null when there is none, the match is ambiguous, or the account exists but has
