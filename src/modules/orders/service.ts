@@ -444,7 +444,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
     scheduled_pickup_at: row.scheduledPickupAt, cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
-    invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, cancelled_at: row.cancelledAt,
+    invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, auto_completed: row.autoCompletedAt !== null, cancelled_at: row.cancelledAt,
   });
 
   return {

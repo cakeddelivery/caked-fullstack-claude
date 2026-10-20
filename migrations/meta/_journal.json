@@ -449,6 +449,13 @@
       "when": 1792507436815,
       "tag": "0063_driver_interview_training",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1792514975560,
+      "tag": "0064_order_auto_completed",
+      "breakpoints": true
     }
   ]
 }

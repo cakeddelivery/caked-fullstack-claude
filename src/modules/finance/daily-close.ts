@@ -8,6 +8,7 @@ import { applyBidStatus } from '../drivers/operations.js';
 import { postEntry } from './ledger.js';
 import { attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
 import { isOperationalDriver } from '../drivers/status.js';
+import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -15,7 +16,7 @@ export const dayRange = (date: string) => {
   return { start, end: new Date(start.getTime() + 24 * 60 * 60 * 1000) };
 };
 
-export type CloseSummary = { business_date: string; drivers_processed: number; drivers_off_bid: number; dues: number; penalties: number; bpjstk: number; rewards: number; forced_off_active_orders: number };
+export type CloseSummary = { business_date: string; drivers_processed: number; drivers_off_bid: number; dues: number; penalties: number; bpjstk: number; rewards: number; forced_off_active_orders: number; auto_completed_orders?: number };
 
 /**
  * Nightly close (23:59 WIB). ON days retain existing fees; second and later whole-day OFF receive configured OFF fees. Every posting is idempotent per
@@ -72,6 +73,9 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       summary.penalties += totals.penalties;
       summary.bpjstk += totals.bpjstk;
     }
+
+    // Owner, 20 Okt 2026: orders still open at 23:59 are completed by the system before the day's totals, fees and rewards are computed.
+    if (isToday || input.trigger === 'SCHEDULE') summary.auto_completed_orders = await autoCompleteOpenOrders(db, driverIds, input.requestId);
 
     if (driverIds.length > 0) {
       const stats = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
