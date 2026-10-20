@@ -4,8 +4,8 @@ import { eq } from 'drizzle-orm';
 import type { InjectOptions } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { userPasswords, users } from '../src/db/schema.js';
-import { authHeader, createActor, createCustomer, issueSession, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { drivers, userPasswords, users } from '../src/db/schema.js';
+import { authHeader, createActor, createCustomer, createDriver, issueSession, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -35,7 +35,7 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     expect((await setPassword(actor.token, 'kata-sandi-panjang')).json().error.code).toBe('ELEVATION_REQUIRED');
 
     const elevated = await issueSession(resources.db, actor.userId, { elevated: true });
-    expect((await inject({ url: '/api/v1/auth/password', headers: authHeader(elevated) })).json().data).toEqual({ has_password: false, username: actor.email });
+    expect((await inject({ url: '/api/v1/auth/password', headers: authHeader(elevated) })).json().data).toMatchObject({ has_password: false, username: actor.email });
     expect((await setPassword(elevated, 'pendek')).statusCode).toBe(400);
     expect((await setPassword(elevated, actor.email)).json().error.code).toBe('PASSWORD_TOO_WEAK');
     expect((await setPassword(elevated, 'kata-sandi-panjang')).statusCode).toBe(200);
@@ -49,6 +49,29 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     expect(ok.headers['set-cookie']).toBeDefined();
     const me = await inject({ url: '/api/v1/auth/me', headers: authHeader(ok.json().data.session.access_token) });
     expect(me.json().data.verification_level).toBe('VERIFIED');
+  });
+
+  it('lets a driver sign in with email, Nama Stay (case-insensitive) or the registered WhatsApp number', async () => {
+    const { areaId } = await prepareDatabase(resources.db);
+    const driver = await createDriver(resources.db, areaId);
+    const email = 'driver-' + randomUUID() + '@example.com';
+    const nama = 'Stay' + randomUUID().slice(0, 8).replace(/-/g, '');
+    await resources.db.update(users).set({ email }).where(eq(users.id, driver.userId));
+    await resources.db.update(drivers).set({ username: nama }).where(eq(drivers.id, driver.driverId));
+    const [row] = await resources.db.select().from(users).where(eq(users.id, driver.userId));
+    const elevated = await issueSession(resources.db, driver.userId, { elevated: true });
+    expect((await setPassword(elevated, 'kata-sandi-panjang')).statusCode).toBe(200);
+
+    const identifiers = [email, nama.toUpperCase(), row!.whatsappNumber, '0' + row!.whatsappNumber.slice(3)];
+    for (const identifier of identifiers) {
+      const res = await login(identifier, 'kata-sandi-panjang');
+      expect(res.statusCode, identifier).toBe(200);
+      expect(res.json().data.user_id).toBe(driver.userId);
+    }
+    expect((await login(nama, 'salah-salah-salah')).statusCode).toBe(401);
+    expect((await login('tidak-ada-' + randomUUID().slice(0, 8), 'kata-sandi-panjang')).statusCode).toBe(401);
+    const status = await inject({ url: '/api/v1/auth/password', headers: authHeader(elevated) });
+    expect(status.json().data).toMatchObject({ nama_stay: nama, whatsapp_number: row!.whatsappNumber });
   });
 
   it('answers wrong passwords and unknown emails identically, and locks the account after five failures', async () => {

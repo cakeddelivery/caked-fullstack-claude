@@ -16,7 +16,7 @@ type ApplicationDetail = ApplicationRow & {
   bank_name: string | null; bank_account_number: string | null; platform_experience: string | null; platform_name: string | null;
   review_note: string | null; reviewed_at: string | null; driver_id: string | null; interview_location?: string | null; documents: Doc[];
 };
-type DriverRow = { id: string; driver_code: string; full_name: string; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
+type DriverRow = { id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
 type DriverDetail = DriverRow & {
   bpjstk_active?: boolean;
   email: string | null; gender: string | null; birth_date: string | null; education: string | null; address_text: string | null; region_name: string | null; bank_name: string | null; bank_account_masked: string | null;
@@ -176,13 +176,15 @@ function openManage(row: DriverDetail, onDone: () => void): void {
   status.input.value = row.status;
   const bpjs = field({ name: 'bpjstk_active', label: 'BPJS Ketenagakerjaan', required: true, options: [{ value: 'true', label: 'Terdaftar (iuran harian dipotong)' }, { value: 'false', label: 'Tidak terdaftar' }] });
   bpjs.input.value = String(Boolean(row.bpjstk_active));
+  const stayName = field({ name: 'username', label: 'Nama Stay', maxlength: 30, value: row.username ?? '', hint: 'Tampil di Antrean Stay dan bisa dipakai sebagai username login. Huruf, angka, titik, atau garis bawah; kosongkan untuk memakai nama lengkap.' });
   formDialog({
-    title: 'Kelola akun ' + row.driver_code, fields: [status, bpjs, reason], submitLabel: 'Simpan', successMessage: 'Akun driver diperbarui.',
+    title: 'Kelola akun ' + row.driver_code, fields: [stayName, status, bpjs, reason], submitLabel: 'Simpan', successMessage: 'Akun driver diperbarui.',
     intro: 'Menonaktifkan atau menangguhkan akun otomatis mengubah status driver menjadi OFF BID. Driver dengan order aktif tidak dapat dinonaktifkan.',
     onSubmit: async () => {
-      const body: Record<string, string | boolean> = { reason: reason.value() };
+      const body: Record<string, string | boolean | null> = { reason: reason.value() };
       if (status.value() !== row.status) body.status = status.value();
       if ((bpjs.value() === 'true') !== Boolean(row.bpjstk_active)) body.bpjstk_active = bpjs.value() === 'true';
+      if (stayName.value().trim() !== (row.username ?? '')) body.username = stayName.value().trim() || null;
       await patch('admin/drivers/' + row.id, body);
       onDone();
     },
@@ -199,7 +201,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
       mount(body,
         h('div', { class: 'ce-badges' }, badge((DRIVER_STATUS[data.status] ?? { label: data.status }).label, (DRIVER_STATUS[data.status] ?? { tone: 'warning' as Tone }).tone), badge(bid.label, bid.tone)),
         card('Profil', keyValues([
-          ['Kode', data.driver_code], ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Area', data.area_name], ['Wilayah', data.region_name ?? '—'],
+          ['Kode', data.driver_code], ['Nama Stay', data.username ?? '—'], ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Area', data.area_name], ['Wilayah', data.region_name ?? '—'],
           ['Alamat', data.address_text ?? '—'], ['Bergabung', dateOnly(data.joined_at)], ['Bank', data.bank_name ? data.bank_name + ' ' + (data.bank_account_masked ?? '') : '—'],
         ])),
         card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const))),
@@ -222,7 +224,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
 export function renderDriverDirectory(host: HTMLElement, app: AppContext): void {
   const canManage = app.identity.permissions.includes('drivers.manage');
   let cursor: string | null = null;
-  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', placeholder: 'Ketik kata kunci…', value: routeQuery('q') ?? '' });
+  const search = field({ name: 'q', label: 'Cari nama, Nama Stay, atau kode driver', type: 'search', placeholder: 'Ketik kata kunci…', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
@@ -240,11 +242,12 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
         mount(list, emptyState('users', 'Driver tidak ditemukan', q ? 'Coba kata kunci lain.' : 'Belum ada driver terdaftar. Setujui pendaftaran untuk menambahkan driver.'));
       } else {
         mount(list, dataTable(
-          [{ label: 'Nama', title: true }, { label: 'Kode' }, { label: 'WhatsApp' }, { label: 'Area' }, { label: 'Akun' }, { label: 'Status BID' }, { label: 'Aksi', action: true }],
+          [{ label: 'Nama', title: true }, { label: 'Nama Stay' }, { label: 'Kode' }, { label: 'WhatsApp' }, { label: 'Area' }, { label: 'Akun' }, { label: 'Status BID' }, { label: 'Aksi', action: true }],
           rows.map((row) => {
             const bid = BID_LABEL[row.bid_status] ?? { label: row.bid_status, tone: 'neutral' as Tone };
             return [
               h('strong', null, row.full_name),
+              row.username ?? '—',
               row.driver_code,
               row.whatsapp_number,
               row.area_name,

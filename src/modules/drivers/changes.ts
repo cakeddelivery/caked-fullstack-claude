@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
+import { and, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -55,7 +55,7 @@ export type ChangeRequestInput = z.infer<typeof changeRequestSchema>;
 
 const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') });
 const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(500).optional() }).strict().refine((value) => value.decision === 'APPROVE' || (value.note?.length ?? 0) >= 3, { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
-const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
+const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nama Stay 3-30 karakter: huruf, angka, titik, atau garis bawah.').nullable().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined || value.username !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
 
 type DocType = 'SELFIE' | 'SIM' | 'STNK' | 'VEHICLE_PHOTO';
 type StoredChanges = {
@@ -208,7 +208,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     },
 
     /** Account status and BPJSTK enrolment. Suspending also ends the shift so a blocked driver cannot stay ON BID. */
-    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; reason: string }, requestId: string) {
+    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; username?: string | null | undefined; reason: string }, requestId: string) {
       // Elevated (fresh Google re-login) when actually suspending/deactivating — cuts the driver's income and
       // force-ends their shift, comparable impact to the money-moving actions that already require it
       // (settlements.adjust, reviewDeposit, claims.review, refunds.review). Reactivating (status: ACTIVE) and a
@@ -223,10 +223,18 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
         const patch: Partial<typeof drivers.$inferInsert> = { updatedAt: new Date() };
         if (input.status) patch.status = input.status;
         if (input.bpjstk_active !== undefined) patch.bpjstkActive = input.bpjstk_active;
+        // Nama Stay doubles as the driver's login username, so it must be unique (case-insensitive) among live drivers.
+        if (input.username !== undefined && input.username !== driver.username) {
+          if (input.username) {
+            const [taken] = await tx.select({ id: drivers.id }).from(drivers).where(and(sql`lower(${drivers.username}) = lower(${input.username})`, isNull(drivers.deletedAt), ne(drivers.id, driverId)));
+            if (taken) throw new AppError(409, 'USERNAME_TAKEN', 'Nama Stay ini sudah dipakai driver lain.');
+          }
+          patch.username = input.username;
+        }
         const [updated] = await tx.update(drivers).set(patch).where(eq(drivers.id, driverId)).returning();
         if (input.status && input.status !== 'ACTIVE' && driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driverId, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Akun ' + input.status + ': ' + input.reason });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.managed', entityType: 'driver', entityId: driverId, before: { status: driver.status, bpjstk_active: driver.bpjstkActive }, after: { status: updated!.status, bpjstk_active: updated!.bpjstkActive, reason: input.reason } });
-        return { id: updated!.id, status: updated!.status, bpjstk_active: updated!.bpjstkActive };
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.managed', entityType: 'driver', entityId: driverId, before: { status: driver.status, bpjstk_active: driver.bpjstkActive, username: driver.username }, after: { status: updated!.status, bpjstk_active: updated!.bpjstkActive, username: updated!.username, reason: input.reason } });
+        return { id: updated!.id, status: updated!.status, bpjstk_active: updated!.bpjstkActive, username: updated!.username };
       });
     },
   };
