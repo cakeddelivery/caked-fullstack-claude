@@ -191,6 +191,8 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
     for (let attempt = 0; attempt < 100 && !distinct; attempt += 1) {
       const candidate = '+6289' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0');
       const probe = candidate.replace(/\D/g, '').slice(-6, -2);
+      // A search starting with 0 is read as a local number (0812... becomes 62812...), so it would never match mid-number.
+      if (probe.startsWith('0')) continue;
       const [taken] = await resources.db.select({ id: customers.id }).from(customers).where(sql`${customers.whatsappNumber} like ${'%' + probe + '%'}`).limit(1);
       if (!taken) distinct = candidate;
     }
