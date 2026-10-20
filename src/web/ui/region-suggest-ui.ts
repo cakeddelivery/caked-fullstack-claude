@@ -1,0 +1,40 @@
+import { button, type Field } from './components.js';
+import { h, mount } from './dom.js';
+import { matchRegionSuggestion } from './region-suggestion.js';
+
+/**
+ * Under an address field, offers the Master Ongkir region(s) named inside the address as one-tap buttons for the region
+ * field (Owner, 20 Okt 2026). It is only a suggestion: nothing is ever filled in until the person taps a button, and it
+ * stays silent when the region field already holds that name. `quietWhenNone` hides the box instead of saying "no match",
+ * for forms where the region is not always written in the address.
+ */
+export function attachRegionSuggestion(address: Field, region: Field, getNames: () => readonly string[], options: { quietWhenNone?: boolean; listeners?: Set<() => void> } = {}): void {
+  const box = h('div', { class: 'ce-hint', 'data-region-status': 'no-match', 'aria-live': 'polite' });
+  address.root.append(box);
+  const update = (): void => {
+    const names = getNames();
+    const result = matchRegionSuggestion(address.value(), [...names]);
+    box.setAttribute('data-region-status', result.status);
+    const current = region.value().trim().toLocaleLowerCase('id-ID');
+    const candidates = result.candidates.filter((name) => name.trim().toLocaleLowerCase('id-ID') !== current);
+    const settled = result.candidates.length > 0 && candidates.length === 0;
+    if (options.quietWhenNone && (result.status === 'error' || !address.value().trim() || settled || (!candidates.length && result.status === 'no-match'))) { mount(box); box.hidden = true; return; }
+    box.hidden = false;
+    const message = result.status === 'error' ? 'Data wilayah belum tersedia. Pilih wilayah secara manual.'
+      : candidates.length > 1 ? 'Beberapa wilayah cocok. Pilih salah satu:'
+      : candidates.length ? 'Saran wilayah — ketuk untuk memakai:'
+      : settled ? 'Wilayah sesuai dengan alamat.'
+      : 'Wilayah belum cocok. Pilih dari master wilayah.';
+    mount(box, h('span', null, message), ...candidates.map((name) => button(name, { variant: 'secondary', size: 'sm', onClick: () => {
+      region.input.value = name;
+      region.input.dispatchEvent(new Event('input', { bubbles: true }));
+      region.input.dispatchEvent(new Event('change', { bubbles: true }));
+      update();
+    } })));
+  };
+  address.input.addEventListener('input', update);
+  address.input.addEventListener('change', update);
+  region.input.addEventListener('change', update);
+  options.listeners?.add(update);
+  update();
+}

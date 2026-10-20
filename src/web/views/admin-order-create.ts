@@ -4,10 +4,11 @@ import { h, mount } from '../ui/dom.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { rupiah } from '../ui/format.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
+import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { shareLinkRow } from './order-share.js';
 import { photoField } from './register.js';
 
-type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_expires_at: string; invoice: { number: string } };
+type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string; invoice: { number: string } };
 type Parsed = {
   service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; pickup: { address: string | null }; destination: { address: string | null; region_name: string | null };
   item_description: string | null; payment_method: 'CASH_COD' | 'BANK_TRANSFER' | null; notes: string | null; confidence: number | null; warnings: string[]; missing_fields: string[]; assumptions: string[];
@@ -43,6 +44,9 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
   attachRegionCombobox(pickupRegion, () => regionOptions);
+  const regionNames = (): string[] => regionOptions.map((option) => option.name);
+  attachRegionSuggestion(destination, region, regionNames, { quietWhenNone: true });
+  attachRegionSuggestion(pickup, pickupRegion, regionNames, { quietWhenNone: true });
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
 
   // WhatsApp draft (AC-OPS-009): the AI only fills the form below and lists what it could not tell; the order exists only after the admin presses 'Buat order'.
@@ -131,7 +135,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
       const { data } = await post<Created>('admin/orders', payload, { idempotencyKey, timeoutMs: 45_000 });
       onCreated?.();
       const link = data.portal_link;
-      const message = 'Halo ' + data.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + data.order_code + '): ' + link;
+      const message = data.portal_message;
       dialog.close();
       const done = openDialog({ title: 'Order dibuat', variant: 'drawer', body: h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-success' }, h('h2', { class: 'ce-page-title' }, data.order_code), h('p', { class: 'ce-muted' }, rupiah(data.total_amount) + ' · Invoice ' + data.invoice.number), badge('Menunggu admin', 'info', 'stay')),

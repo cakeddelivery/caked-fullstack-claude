@@ -20,8 +20,13 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
 /** Completed orders a driver needs before a rating is shown (Owner, 6 Okt 2026). */
 const RATING_MIN_ORDERS = 50;
 
-/** Purple share of the check-in photo that earns the full dresscode score (Owner decision, 28 Sep 2026). */
+/** Purple share of the check-in photo that counts as "wearing the jacket" (Owner decision, 28 Sep 2026; since 20 Okt 2026
+ * the photo is a plain yes/no against this threshold, not a proportional score). */
 export const DRESSCODE_FULL_PERCENT = 40;
+/** The jacket score looks at the last 14 days of check-in photos and needs at least 7 measured days before it counts;
+ * with fewer it stays neutral (Owner approved 20 Okt 2026). */
+export const DRESSCODE_WINDOW_DAYS = 14;
+export const DRESSCODE_MIN_DAYS = 7;
 
 export const ratingConfigSchema = z.object({
   period_days: z.number().int().min(7).max(365), weight_customer: z.number().int().min(0).max(100), weight_performance: z.number().int().min(0).max(100), weight_professional: z.number().int().min(0).max(100),
@@ -60,7 +65,7 @@ export function createInsightService(db: Database) {
 
   type CompositeParts = {
     ratedTotal: number; ratedAverage: number; onBidDays: number; orderCount: number; cancelled: number;
-    rewardDaysTotal: number; checkedIn: number; complete: number; measured: number[]; lifetimeTotal: number;
+    rewardDaysTotal: number; checkedIn: number; complete: number; measured: { date: string; percent: number }[]; lifetimeTotal: number;
   };
 
   /**
@@ -80,7 +85,7 @@ export function createInsightService(db: Database) {
     if (!hasHistory) {
       return {
         score: null, customer: null, performance: null, professional: null, period_days: cfg.periodDays,
-        counts: { rating_count: 0, on_bid_days: 0, completed_orders: 0, reward_days: 0, driver_cancelled: 0, attendance_days: 0, attendance_complete_days: 0, dresscode_measured_days: 0 },
+        counts: { rating_count: 0, on_bid_days: 0, completed_orders: 0, reward_days: 0, driver_cancelled: 0, attendance_days: 0, attendance_complete_days: 0, dresscode_measured_days: 0, dresscode_jacket_days: 0 },
       };
     }
 
@@ -91,16 +96,21 @@ export function createInsightService(db: Database) {
     const performance = 0.4 * onBidScore + 0.35 * orderScore + 0.25 * rewardScore;
     const attendanceScore = checkedIn > 0 ? (complete / checkedIn) * 5 : 2.5;
     const completionScore = orderCount + cancelled > 0 ? (orderCount / (orderCount + cancelled)) * 5 : 2.5;
-    // Dresscode (Owner decision, 28 Sep 2026): half of Profesionalitas, from the purple share of each check-in photo
-    // (full marks at DRESSCODE_FULL_PERCENT); days without a measurement are ignored, and no data at all is neutral.
-    const dresscodeScore = measured.length ? (measured.reduce((sum, percent) => sum + clamp(percent / DRESSCODE_FULL_PERCENT, 0, 1), 0) / measured.length) * 5 : 2.5;
+    // Dresscode (Owner decisions, 28 Sep and 20 Okt 2026): half of Profesionalitas, from how often the driver wore the
+    // jacket. A day counts as "jacket" when the purple share of the check-in photo reaches DRESSCODE_FULL_PERCENT; the
+    // score is the share of such days over the last DRESSCODE_WINDOW_DAYS, and stays neutral until DRESSCODE_MIN_DAYS
+    // days have been measured.
+    const windowStart = businessDate(new Date(Date.now() - DRESSCODE_WINDOW_DAYS * 24 * 60 * 60 * 1000));
+    const recent = measured.filter((row) => row.date >= windowStart);
+    const jacketDays = recent.filter((row) => row.percent >= DRESSCODE_FULL_PERCENT).length;
+    const dresscodeScore = recent.length >= DRESSCODE_MIN_DAYS ? (jacketDays / recent.length) * 5 : 2.5;
     const professional = 0.5 * dresscodeScore + 0.25 * attendanceScore + 0.25 * completionScore;
     const weights = cfg.weightCustomer + cfg.weightPerformance + cfg.weightProfessional;
     const score = weights > 0 ? clamp((cfg.weightCustomer * customer + cfg.weightPerformance * performance + cfg.weightProfessional * professional) / weights, 0, 5) : 0;
     return {
       // Under 50 completed orders the score is withheld and the driver sees "Belum ada rating" (Owner, 6 Okt 2026).
       score: ratedEnough ? round1(score) : null, customer: round1(customer), performance: round1(performance), professional: round1(professional), period_days: cfg.periodDays,
-      counts: { rating_count: ratedTotal, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDaysTotal, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete, dresscode_measured_days: measured.length },
+      counts: { rating_count: ratedTotal, on_bid_days: onBidDays, completed_orders: orderCount, reward_days: rewardDaysTotal, driver_cancelled: cancelled, attendance_days: checkedIn, attendance_complete_days: complete, dresscode_measured_days: recent.length, dresscode_jacket_days: jacketDays },
     };
   }
 
@@ -125,7 +135,7 @@ export function createInsightService(db: Database) {
     const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
     const complete = [...byDay.values()].filter((types) => types.has('CHECK_IN') && types.has('CHECK_OUT')).length;
     const [lifetime] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'COMPLETED')));
-    const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
+    const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => ({ date: row.date, percent: row.purple! }));
     return scoreFromParts({
       ratedTotal: rated?.total ?? 0, ratedAverage: rated?.average ?? 0, onBidDays, orderCount: done?.total ?? 0, cancelled: driverCancelled?.total ?? 0,
       rewardDaysTotal: rewardDays?.total ?? 0, checkedIn, complete, measured, lifetimeTotal: lifetime?.total ?? 0,
@@ -188,7 +198,7 @@ export function createInsightService(db: Database) {
       for (const row of attendance) byDay.set(row.date, (byDay.get(row.date) ?? new Set()).add(row.type));
       const checkedIn = [...byDay.values()].filter((types) => types.has('CHECK_IN')).length;
       const complete = [...byDay.values()].filter((types) => types.has('CHECK_IN') && types.has('CHECK_OUT')).length;
-      const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => row.purple!);
+      const measured = attendance.filter((row) => row.type === 'CHECK_IN' && row.purple !== null).map((row) => ({ date: row.date, percent: row.purple! }));
       result.set(driverId, scoreFromParts({
         ratedTotal: rated?.total ?? 0, ratedAverage: rated?.average ?? 0, onBidDays: onBidDaysByDriver.get(driverId)?.size ?? 0,
         orderCount: doneByDriver.get(driverId) ?? 0, cancelled: cancelledByDriver.get(driverId) ?? 0, rewardDaysTotal: rewardDaysByDriver.get(driverId) ?? 0,

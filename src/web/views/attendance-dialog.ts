@@ -73,8 +73,8 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
       purplePercent = percent;
       dresscodeNote.hidden = false;
       dresscodeNote.textContent = percent >= DRESSCODE_FULL_PERCENT
-        ? 'Dresscode ungu terdeteksi ' + percent + '% — sesuai target ' + DRESSCODE_FULL_PERCENT + '%.'
-        : 'Warna ungu baru ' + percent + '% (target ' + DRESSCODE_FULL_PERCENT + '%). Pakai jaket/seragam Cak Ed dan pastikan terlihat jelas di foto agar nilai Profesionalitas Anda penuh.';
+        ? 'Jaket terdeteksi (ungu ' + percent + '%). Hari ini dihitung memakai jaket.'
+        : 'Jaket belum terdeteksi (ungu ' + percent + '%, perlu ' + DRESSCODE_FULL_PERCENT + '%). Pakai jaket/seragam Cak Ed dan pastikan terlihat jelas di foto agar hari ini dihitung berjaket di nilai Profesionalitas.';
     }, () => undefined);
   };
 

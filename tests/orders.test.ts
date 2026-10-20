@@ -86,6 +86,9 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     // The shareable link is absolute and built from the customer host, never from whichever portal the creator is on.
     expect(order.portal_link).toMatch(/^http:\/\/localhost:\d+\/portal\/[A-Za-z0-9_-]{43}$/);
     expect(order.portal_link.endsWith(order.portal_url)).toBe(true);
+    // The text behind "Kirim via WhatsApp" comes from the Owner-editable INVOICE_SHARE template.
+    expect(order.portal_message).toContain(order.order_code);
+    expect(order.portal_message).toContain(order.portal_link);
     expect(response.body).not.toMatch(/token_hash/);
 
     const [inv] = await resources.db.select().from(invoices).where(eq(invoices.orderId, order.id));

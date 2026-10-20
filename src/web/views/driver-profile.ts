@@ -15,7 +15,7 @@ type Profile = {
 };
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto motor', KTP: 'Foto KTP' };
 
-type Rating = { active: boolean; score: number | null; customer: number | null; performance: number | null; professional: number | null; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number; dresscode_measured_days: number } };
+type Rating = { active: boolean; score: number | null; customer: number | null; performance: number | null; professional: number | null; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number; dresscode_measured_days: number; dresscode_jacket_days: number } };
 type Change = { id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[] };
 
 /** The rating breakdown body, shared by the profile card and the popup opened from Beranda. */
@@ -29,7 +29,7 @@ function ratingBody(): HTMLElement {
       h('div', { class: 'ce-row-between' }, h('strong', { class: 'ce-stat-value' }, data.score.toFixed(1) + ' / 5'), h('small', null, 'Periode ' + data.period_days + ' hari terakhir')),
       row('Penilaian pelanggan', data.customer!, data.counts.rating_count ? data.counts.rating_count + ' penilaian' : 'Belum ada penilaian (netral 3.0)'),
       row('Performa', data.performance!, data.counts.on_bid_days + ' hari ON BID · ' + data.counts.completed_orders + ' order selesai · ' + data.counts.reward_days + ' hari reward'),
-      row('Profesionalitas', data.professional!, 'Dresscode ungu foto absen (' + data.counts.dresscode_measured_days + ' hari terukur), absensi lengkap, dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
+      row('Profesionalitas', data.professional!, (data.counts.dresscode_measured_days >= 7 ? 'Jaket: ' + data.counts.dresscode_jacket_days + ' dari ' + data.counts.dresscode_measured_days + ' hari terakhir' : 'Jaket: data belum cukup (' + data.counts.dresscode_measured_days + ' dari 7 hari foto absen)') + ', absensi lengkap, dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
   }, (error: unknown) => mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Rating tidak dapat dimuat.')));
   return body;
 }

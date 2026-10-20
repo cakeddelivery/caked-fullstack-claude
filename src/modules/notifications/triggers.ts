@@ -12,7 +12,7 @@ type Store = Database | Transaction;
 export const idr = (value: number): string => 'Rp ' + value.toLocaleString('id-ID');
 export const PORTAL_TOKEN_PURPOSE = 'portal-token';
 
-async function businessName(store: Store): Promise<string> {
+export async function businessName(store: Store): Promise<string> {
   const [row] = await store.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, 'branding'));
   const name = (row?.value as { business_name?: string } | undefined)?.business_name;
   return name && name.trim() ? name.trim() : 'Cak Ed';

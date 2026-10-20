@@ -13,7 +13,7 @@ import { localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { enqueue } from '../ui/offline-queue.js';
 import { attachRegionCombobox, type RegionLoad } from '../ui/region-combobox.js';
-import { matchRegionSuggestion } from '../ui/region-suggestion.js';
+import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { switchOnBid } from './driver-bid.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { itemSizeHint, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
@@ -28,7 +28,7 @@ type Outlet = { id: string; name: string; address: string; region_name: string |
 type Extras = { outlets: Outlet[] };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal?: number; total_amount: number; lines: { code: string; label: string; amount: number }[]; commission_percent: number; commission_amount: number };
 type CustomerHit = { name: string; whatsapp: string; address: string | null; region_name: string | null };
-type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; invoice: { number: string }; portal_url: string; portal_link: string; portal_expires_at: string };
+type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; invoice: { number: string }; portal_url: string; portal_link: string; portal_message: string; portal_expires_at: string };
 
 const DRAFT_KEY = 'driver-order-form';
 const PICKUP_LABEL: Record<Family, string> = { RIDE: 'Alamat Jemput', MARKETPLACE: 'Alamat Pembelian', DELIVERY: 'Alamat Pengambilan' };
@@ -228,24 +228,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     attachRegionCombobox(f.destination_region, () => form.regions, regionLoad);
 
-    // Address-derived candidates never mutate a region: only the driver's button click does.
-    function regionSuggestion(address: Field, region: Field): void {
-      const box = h('div', { class: 'ce-hint', 'data-region-status': 'no-match', 'aria-live': 'polite' });
-      address.root.append(box);
-      const update = () => {
-        const result = matchRegionSuggestion(address.value(), form.regions.map(item => item.name));
-        box.setAttribute('data-region-status', result.status);
-        const message = result.status === 'error' ? 'Data wilayah belum tersedia. Pilih wilayah secara manual.' : result.candidates.length > 1 ? 'Beberapa wilayah cocok. Driver harus memilih:' : result.candidates.length ? 'Saran wilayah — konfirmasi pilihan:' : 'Wilayah belum cocok. Pilih dari master wilayah.';
-        mount(box, h('span', {}, message), ...result.candidates.map(name => button(name, { variant: 'secondary', size: 'sm', onClick: () => {
-          region.input.value = name;
-          region.input.dispatchEvent(new Event('input', { bubbles: true }));
-          region.input.dispatchEvent(new Event('change', { bubbles: true }));
-        } })));
-      };
-      address.input.addEventListener('input', update);
-      regionLoad.listeners.add(update);
-      update();
-    }
+    // Address-derived candidates never mutate a region: only the driver's button click does (ui/region-suggest-ui.ts).
+    const regionSuggestion = (address: Field, region: Field): void => attachRegionSuggestion(address, region, () => form.regions.map((item) => item.name), { listeners: regionLoad.listeners });
     regionSuggestion(f.destination_address, f.destination_region);
 
     // Region master-data indicator: green when the typed name matches an active tariff region (or was set from a
@@ -800,7 +784,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     function drawDone(order: Created): void {
       const link = order.portal_link;
-      const message = 'Halo ' + order.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + order.order_code + '): ' + link;
+      const message = order.portal_message;
       const family = familyNow();
       mount(host, h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-success' }, icon('check', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order dibuat'), h('p', { class: 'ce-muted' }, order.order_code + ' · Invoice ' + order.invoice.number + ' · ' + rupiah(order.total_amount))),
