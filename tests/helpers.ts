@@ -50,7 +50,15 @@ export async function prepareDatabase(db: Database): Promise<{ areaId: string }>
 // invocations, and a counter that restarts at 0 every process collides with an earlier run's counter at the same
 // millisecond-timestamp tail (seen breaking tests/insights.test.ts and tests/announcements.test.ts).
 const randomDigits = (count: number): string => Array.from({ length: count }, () => Math.floor(Math.random() * 10)).join('');
-export const uniquePhone = (): string => '+6285' + String(Date.now()).slice(-7) + randomDigits(3);
+// Several numbers are often minted within one millisecond (3 random digits left to tell them apart), so a repeat inside
+// this process is re-rolled instead of left to chance.
+const issuedPhones = new Set<string>();
+export const uniquePhone = (): string => {
+  let phone = '';
+  do phone = '+6285' + String(Date.now()).slice(-7) + randomDigits(3); while (issuedPhones.has(phone));
+  issuedPhones.add(phone);
+  return phone;
+};
 export const uniqueNik = (): string => '35' + String(Date.now()).slice(-8) + randomDigits(6);
 
 export function withDriverParties<T extends { service_code: string; customer_name: string; customer_whatsapp: string }>(payload: T) {
