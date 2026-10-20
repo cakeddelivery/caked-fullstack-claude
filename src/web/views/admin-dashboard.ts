@@ -7,7 +7,8 @@ import { icon, type IconName } from '../ui/icons.js';
 import { createLiveMap, type LiveMap } from '../ui/live-map.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
-import { livePins, plot, type Live } from './admin-live.js';
+import { livePins, plot, renderAdminLive, type Live } from './admin-live.js';
+import { renderAdminOperations } from './admin-operations.js';
 import { STATUS_LABEL, statusTone } from './order-meta.js';
 
 type Overview = {
@@ -311,6 +312,11 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       // 13 stacked cards; grouped into the same hub pattern already used for Keuangan/Laporan/Master Data). ----
       const sections: HubSection[] = [
         { id: 'live', label: 'Operasional langsung', group: 'Ringkasan', icon: 'radar', badge: () => alerts.length, render: (panel) => { renderLiveSection(panel); } },
+        // Owner, 20 Okt 2026: the former Dashboard Operasional and Live Tracking pages now live in this group.
+        ...(can('operations.read') ? [
+          { id: 'ops', label: 'Dashboard Operasional', group: 'Ringkasan', icon: 'gauge' as const, render: (panel: HTMLElement) => { renderAdminOperations(panel, app, navigate); } },
+          { id: 'tracking', label: 'Live Tracking', group: 'Ringkasan', icon: 'radar' as const, render: (panel: HTMLElement) => { renderAdminLive(panel, app); } },
+        ] : []),
         { id: 'orders', label: 'Order & antrean', group: 'Order', icon: 'package', render: (panel) => { renderOrdersSection(panel); } },
         { id: 'charts', label: 'Grafik & analitik', group: 'Analitik', icon: 'chart', render: (panel) => { renderChartsSection(panel); } },
         { id: 'finance', label: 'Keuangan & lainnya', group: 'Lainnya', icon: 'wallet', render: (panel) => { renderFinanceSection(panel); } },

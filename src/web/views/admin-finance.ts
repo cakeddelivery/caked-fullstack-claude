@@ -480,6 +480,57 @@ function openLevel(level: Level | null, onSaved: () => void): void {
   });
 }
 
+type FeeCode = 'DAILY_DUES' | 'DAILY_PENALTY' | 'BPJSTK_DAILY' | 'WEEKLY_ABSENCE_PENALTY';
+type FeeBody = {
+  DAILY_DUES: { amount: number; status: string };
+  DAILY_PENALTY: { amount: number; status: string; min_orders: number; min_delivery_total: number };
+  BPJSTK_DAILY: { amount: number; status: string; monthly_cap: number };
+  WEEKLY_ABSENCE_PENALTY: { amount: number; status: string };
+};
+const FEE_ROWS: { code: FeeCode; label: string; summary: (fee: Fee) => string }[] = [
+  { code: 'DAILY_DUES', label: 'Iuran operasional', summary: (fee) => rupiah(fee.amount) + ' per hari' },
+  { code: 'DAILY_PENALTY', label: 'Denda target harian', summary: (fee) => rupiah(fee.amount) + ' bila order di bawah ' + (fee.min_orders ?? 0) + ' DAN omset di bawah ' + rupiah(fee.min_delivery_total ?? 0) },
+  { code: 'BPJSTK_DAILY', label: 'BPJS Ketenagakerjaan', summary: (fee) => rupiah(fee.amount) + ' per hari, maksimal ' + rupiah(fee.monthly_cap ?? 28400) + ' per bulan' },
+  { code: 'WEEKLY_ABSENCE_PENALTY', label: 'Denda Bolos (absensi mingguan)', summary: (fee) => rupiah(fee.amount) + ' per minggu' },
+];
+
+/** The four deduction rules are saved together, so one row's edit is sent with the other three unchanged. */
+function feeBody(fees: Fee[]): FeeBody {
+  const fee = (code: FeeCode) => fees.find((row) => row.code === code)!;
+  return {
+    DAILY_DUES: { amount: fee('DAILY_DUES').amount, status: fee('DAILY_DUES').status },
+    DAILY_PENALTY: { amount: fee('DAILY_PENALTY').amount, status: fee('DAILY_PENALTY').status, min_orders: fee('DAILY_PENALTY').min_orders ?? 0, min_delivery_total: fee('DAILY_PENALTY').min_delivery_total ?? 0 },
+    BPJSTK_DAILY: { amount: fee('BPJSTK_DAILY').amount, status: fee('BPJSTK_DAILY').status, monthly_cap: fee('BPJSTK_DAILY').monthly_cap ?? 28400 },
+    WEEKLY_ABSENCE_PENALTY: { amount: fee('WEEKLY_ABSENCE_PENALTY').amount, status: fee('WEEKLY_ABSENCE_PENALTY').status },
+  };
+}
+
+function openFee(code: FeeCode, fees: Fee[], onSaved: () => void): void {
+  const current = fees.find((row) => row.code === code)!;
+  const label = FEE_ROWS.find((row) => row.code === code)!.label;
+  const status = statusField('status', current.status);
+  let fields: Field[]; let apply: (body: FeeBody) => void;
+  if (code === 'DAILY_DUES') {
+    const amount = numberField('amount', 'Iuran operasional per hari (Rp)', current.amount);
+    fields = [amount, status]; apply = (body) => { body.DAILY_DUES = { amount: asNumber(amount), status: status.value() }; };
+  } else if (code === 'DAILY_PENALTY') {
+    const amount = numberField('amount', 'Nominal denda (Rp)', current.amount); const orders = numberField('min_orders', 'Target minimal order', current.min_orders ?? 0);
+    const total = numberField('min_delivery_total', 'Target minimal omset (Rp)', current.min_delivery_total ?? 0, 'Denda hanya jika order DAN omset sama-sama di bawah target.');
+    fields = [amount, status, orders, total]; apply = (body) => { body.DAILY_PENALTY = { amount: asNumber(amount), status: status.value(), min_orders: asNumber(orders), min_delivery_total: asNumber(total) }; };
+  } else if (code === 'BPJSTK_DAILY') {
+    const amount = numberField('amount', 'Iuran BPJS Ketenagakerjaan per hari (Rp)', current.amount, 'Hanya untuk driver yang terdaftar BPJSTK.');
+    const cap = numberField('monthly_cap', 'Target BPJSTK per bulan (Rp)', current.monthly_cap ?? 28400, 'Setelah total potongan bulan ini mencapai target, potongan harian berhenti otomatis sampai bulan berikutnya.');
+    fields = [amount, cap, status]; apply = (body) => { body.BPJSTK_DAILY = { amount: asNumber(amount), status: status.value(), monthly_cap: asNumber(cap) }; };
+  } else {
+    const amount = numberField('amount', 'Nominal Denda Bolos (Rp)', current.amount, 'Driver dapat 1x OFF BID gratis per minggu (Senin-Sabtu bebas syarat; Minggu boleh asal Senin-Sabtu lain ON BID + minimal 1 order selesai). OFF BID lebih dari 1x dalam seminggu kena denda ini, flat per minggu. Dipotong otomatis Minggu 23:59 WIB.');
+    fields = [amount, status]; apply = (body) => { body.WEEKLY_ABSENCE_PENALTY = { amount: asNumber(amount), status: status.value() }; };
+  }
+  drawerForm({
+    title: 'Ubah ' + label.toLowerCase(), fields, submitLabel: 'Simpan', successMessage: 'Aturan ' + label.toLowerCase() + ' disimpan.',
+    onSubmit: async () => { const body = feeBody(fees); apply(body); await put('admin/finance/rules/fees', body); onSaved(); },
+  });
+}
+
 function rulesTab(host: HTMLElement, canManage: boolean): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   mount(host, body);
@@ -487,44 +538,23 @@ function rulesTab(host: HTMLElement, canManage: boolean): void {
   async function load(): Promise<void> {
     try {
       const { data } = await get<{ fees: Fee[]; reward_levels: Level[] }>('admin/finance/rules');
-      const fee = (code: string) => data.fees.find((row) => row.code === code)!;
-      const dues = fee('DAILY_DUES'); const penalty = fee('DAILY_PENALTY'); const bpjs = fee('BPJSTK_DAILY'); const absence = fee('WEEKLY_ABSENCE_PENALTY');
-      const duesAmount = numberField('dues_amount', 'Iuran operasional per hari (Rp)', dues.amount); const duesStatus = statusField('dues_status', dues.status);
-      const penaltyAmount = numberField('penalty_amount', 'Nominal denda (Rp)', penalty.amount); const penaltyOrders = numberField('penalty_orders', 'Target minimal order', penalty.min_orders ?? 0);
-      const penaltyTotal = numberField('penalty_total', 'Target minimal omset (Rp)', penalty.min_delivery_total ?? 0, 'Denda hanya jika order DAN omset sama-sama di bawah target.'); const penaltyStatus = statusField('penalty_status', penalty.status);
-      const bpjsAmount = numberField('bpjs_amount', 'Iuran BPJS Ketenagakerjaan per hari (Rp)', bpjs.amount, 'Hanya untuk driver yang terdaftar BPJSTK.'); const bpjsStatus = statusField('bpjs_status', bpjs.status);
-      const bpjsCap = numberField('bpjs_cap', 'Target BPJSTK per bulan (Rp)', bpjs.monthly_cap ?? 28400, 'Setelah total potongan bulan ini mencapai target, potongan harian berhenti otomatis sampai bulan berikutnya.');
-      const absenceAmount = numberField('absence_amount', 'Nominal Denda Bolos (Rp)', absence.amount, 'Driver dapat 1x OFF BID gratis per minggu (Senin-Sabtu bebas syarat; Minggu boleh asal Senin-Sabtu lain ON BID + minimal 1 order selesai). OFF BID lebih dari 1x dalam seminggu kena denda ini, flat per minggu. Dipotong otomatis Minggu 23:59 WIB.'); const absenceStatus = statusField('absence_status', absence.status);
-      const all = [duesAmount, duesStatus, penaltyAmount, penaltyOrders, penaltyTotal, penaltyStatus, bpjsAmount, bpjsCap, bpjsStatus, absenceAmount, absenceStatus];
-      const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
-      const save = button('Simpan aturan potongan', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
-        void withBusy(target, async () => {
-          notice.hidden = true;
-          await put('admin/finance/rules/fees', {
-            DAILY_DUES: { amount: asNumber(duesAmount), status: duesStatus.value() },
-            DAILY_PENALTY: { amount: asNumber(penaltyAmount), status: penaltyStatus.value(), min_orders: asNumber(penaltyOrders), min_delivery_total: asNumber(penaltyTotal) },
-            BPJSTK_DAILY: { amount: asNumber(bpjsAmount), status: bpjsStatus.value(), monthly_cap: asNumber(bpjsCap) },
-            WEEKLY_ABSENCE_PENALTY: { amount: asNumber(absenceAmount), status: absenceStatus.value() },
-          });
-          toast('Aturan potongan disimpan.', 'success');
-        }, (error) => { notice.hidden = false; notice.textContent = friendlyError(error); });
-      } });
-      if (!canManage) for (const item of all) item.input.setAttribute('disabled', '');
+      const statusBadge = (value: string) => (value === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'));
       mount(body,
-        card('Potongan harian (pukul 23:59 WIB)', h('div', { class: 'ce-form' },
+        card('Potongan harian (pukul 23:59 WIB)', h('div', { class: 'ce-stack' },
           h('p', { class: 'ce-muted' }, 'Dipotong dari saldo hanya untuk driver yang ON BID hari itu. Komisi order dipotong saat order selesai sesuai persentase tiap layanan.'),
-          h('div', { class: 'ce-section-title' }, 'Iuran operasional'), h('div', { class: 'ce-form-row' }, duesAmount.root, duesStatus.root),
-          h('div', { class: 'ce-section-title' }, 'Denda target harian'), h('div', { class: 'ce-form-row' }, penaltyAmount.root, penaltyStatus.root), h('div', { class: 'ce-form-row' }, penaltyOrders.root, penaltyTotal.root),
-          h('div', { class: 'ce-section-title' }, 'BPJS Ketenagakerjaan'), h('div', { class: 'ce-form-row' }, bpjsAmount.root, bpjsCap.root), bpjsStatus.root,
-          h('div', { class: 'ce-section-title' }, 'Denda Bolos (absensi mingguan)'), h('div', { class: 'ce-form-row' }, absenceAmount.root, absenceStatus.root),
-          notice, canManage ? save : null), { className: 'ce-settings' }),
+          dataTable([{ label: 'Aturan', title: true }, { label: 'Nilai' }, { label: 'Status' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])],
+            FEE_ROWS.map((row) => {
+              const fee = data.fees.find((item) => item.code === row.code)!;
+              return [h('strong', null, row.label), row.summary(fee), statusBadge(fee.status),
+                ...(canManage ? [button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openFee(row.code, data.fees, () => { void load(); }) })] : [])];
+            })))),
         card('Level reward harian', data.reward_levels.length
           ? dataTable([{ label: 'Level', title: true }, { label: 'Syarat' }, { label: 'Reward', num: true }, { label: 'Status' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])],
             data.reward_levels.map((level) => [
               h('strong', null, level.name),
               [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau '),
               level.reward_percent + '% dari omset',
-              level.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'),
+              statusBadge(level.status),
               ...(canManage ? [button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openLevel(level, () => { void load(); }) })] : []),
             ]))
           : h('p', { class: 'ce-muted' }, 'Belum ada level reward.'),
