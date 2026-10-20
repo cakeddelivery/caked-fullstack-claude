@@ -554,6 +554,8 @@ export const orders = pgTable('orders', {
   cancelledByType: text('cancelled_by_type'),
   cancellationFeeAmount: integer('cancellation_fee_amount').notNull().default(0),
   completedAt: time('completed_at'),
+  /** Set when the 23:59 close finished an order the driver left open; null for orders the driver completed themselves. */
+  autoCompletedAt: time('auto_completed_at'),
   cancelledAt: time('cancelled_at'),
   /** Live location the customer shared from the portal page, on request from the driver. Null until they share it. */
   customerSharedLat: numeric('customer_shared_lat', { precision: 9, scale: 6 }),

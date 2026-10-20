@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, setupCharges } from '../src/db/schema.js';
+import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, orders, payments, setupCharges } from '../src/db/schema.js';
 import { dayRange, runDailyClose } from '../src/modules/finance/daily-close.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
@@ -158,13 +158,17 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const trainee = await createDriver(resources.db, areaId, { status: 'TRAINING', bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 100000 });
     for (let index = 0; index < 2; index += 1) await finish(worker.token, (await order(worker.token)).json().data.id);
     const live = (await order(busy.token)).json().data;
+    // Owner, 20 Okt 2026: a driver cannot go OFF BID while an order is still open.
+    const blocked = await call('POST', '/driver/status', busy.token, { bid_status: 'OFF_BID' });
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().error.code).toBe('DRIVER_HAS_ACTIVE_ORDERS');
 
     expect((await call('POST', '/admin/finance/daily-close', finance.token, {})).statusCode).toBe(403);
     const closed = await call('POST', '/admin/finance/daily-close', financeElevated.token, {});
     expect(closed.statusCode).toBe(200);
     const summary = closed.json().data;
     expect(summary.already_done).toBe(false);
-    expect(summary.forced_off_active_orders).toBeGreaterThanOrEqual(1);
+    expect(summary.forced_off_active_orders).toBe(0); // open orders are completed first, so nobody is forced OFF BID mid-order any more
 
     // worker: 2 commissions at completion, then dues, fine (both targets missed), BPJSTK and the 10% reward on omset 28000.
     const workerEntries = await entriesOf(worker.driverId);
@@ -182,11 +186,17 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect((await resources.db.select().from(drivers).where(eq(drivers.id, trainee.driverId)))[0]!.bidStatus).toBe('OFF_BID');
     // resting: was never ON today.
     expect(await entriesOf(resting.driverId)).toHaveLength(0);
-    // busy: charged and forced OFF BID like everyone else; the live order stays assigned to them.
+    // busy: the order still open at 23:59 is completed by the system (commission deducted, payment treated as received, labelled), then OFF BID like everyone else.
     const [busyRow] = await resources.db.select().from(drivers).where(eq(drivers.id, busy.driverId));
     expect(busyRow!.bidStatus).toBe('OFF_BID');
-    expect(busyRow!.currentActiveOrderCount).toBe(1);
+    expect(busyRow!.currentActiveOrderCount).toBe(0);
     expect(live.status).toBe('ASSIGNED');
+    expect(summary.auto_completed_orders).toBeGreaterThanOrEqual(1);
+    const [autoDone] = await resources.db.select().from(orders).where(eq(orders.id, live.id));
+    expect(autoDone).toMatchObject({ status: 'COMPLETED', paymentStatus: 'VERIFIED' });
+    expect(autoDone!.autoCompletedAt).not.toBeNull();
+    expect((await resources.db.select().from(payments).where(eq(payments.orderId, live.id))).every((row) => row.status === 'VERIFIED')).toBe(true);
+    expect((await entriesOf(busy.driverId)).filter((row) => row.entryType === 'ORDER_COMMISSION')).toHaveLength(1);
 
     const [run] = await resources.db.select().from(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, today()));
     expect(run).toMatchObject({ status: 'COMPLETED', trigger: 'MANUAL' });

@@ -50,6 +50,8 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
   const from = driver.bidStatus as BidStatus;
   if (from === to) return { driver, changed: false as const };
   if (!TRANSITIONS[from].includes(to)) throw new AppError(422, 'DRIVER_INVALID_STATE', 'Status ' + from + ' tidak dapat langsung menjadi ' + to + '.', { current_status: from, allowed: TRANSITIONS[from] });
+  // Owner, 20 Okt 2026: a driver finishes every order before going OFF BID; only the admin and the 23:59 close may override.
+  if (to === 'OFF_BID' && context.source === 'DRIVER' && driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan semua order terlebih dahulu sebelum OFF BID.', { active_orders: driver.currentActiveOrderCount });
   if (to === 'ON_BID') await assertCanGoOnBid(tx, driver, businessDate(), context.source);
   const now = new Date();
   const state = operationalState(to, driver.currentActiveOrderCount);
