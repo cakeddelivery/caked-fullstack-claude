@@ -113,14 +113,14 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     // The link in the message is the very same one the driver holds, and it opens the invoice.
     expect((await call('GET', '/public/orders/' + sharedToken)).statusCode).toBe(200);
 
-    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { limit: 500 });
+    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now: new Date(Date.now() + 1000), limit: 500 });
     const delivered = sent.find((item) => item.message.includes(order.order_code))!;
     expect(delivered.to).toBe(order.customer_whatsapp);
     const after = await rowFor('invoice:' + order.id);
     expect(after).toMatchObject({ status: 'SENT', body: '' });
     expect(after.sentAt).toBeInstanceOf(Date);
     // A second pass never re-sends what is already SENT.
-    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { limit: 500 });
+    await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now: new Date(Date.now() + 1000), limit: 500 });
     expect(sent.filter((item) => item.message.includes(order.order_code))).toHaveLength(1);
   });
 
