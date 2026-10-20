@@ -669,22 +669,31 @@ a.ce-btn { text-decoration: none; }
 
 .ce-dash-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-3); }
 .ce-dash-head p { margin: 2px 0 0; }
-.ce-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4); }
+/* KPI cards size themselves from the space they are given (container queries), not from the viewport: the grid fits
+   as many 220px+ columns as the area holds, each card is its own container, and the value's font size is derived from
+   the card's width and the value's length so "Rp 34.800" stays on one line instead of breaking mid-number. */
+.ce-kpi-wrap { container-type: inline-size; min-width: 0; }
+.ce-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--space-4); }
 /* Owner decision, 4 Okt 2026: one neutral card style for every KPI tile (was 4 pastel tints) — a minimalist grid
  * instead of a colorful one. The `tone` parameter still exists in admin-kpi.ts but no longer changes appearance;
  * status elsewhere (order state, etc.) keeps using color + icon + label as before, unaffected by this. */
-.ce-kpi { display: flex; align-items: center; gap: var(--space-4); width: 100%; padding: var(--space-4); border: 1px solid var(--border-default); border-radius: 22px; background: var(--surface-card); color: var(--text-primary); font: inherit; text-align: left; }
-button.ce-kpi { cursor: pointer; transition: transform var(--motion-fast); }
-button.ce-kpi:hover { transform: translateY(-2px); }
-.ce-kpi-icon { display: grid; place-items: center; flex: none; width: 56px; height: 56px; border-radius: 18px; background: var(--surface-section); color: var(--brand-primary); }
-.ce-kpi-text { display: grid; min-width: 0; }
-.ce-kpi-label { color: var(--text-secondary); font-size: var(--text-small); }
-/* overflow-wrap/word-break here (not just in the ≤767px block below): Intl.NumberFormat joins "Rp" to the digits
-   with a non-breaking space, so a big rupiah value is one unbreakable run — at the 768-1279px 2-column grid
-   (max-width:1279px rule below) it was spilling past the card edge exactly like the mobile case this was first
-   fixed for (Owner, 12 Okt 2026), just never guarded at this width. */
-.ce-kpi-value { width: 100%; font-size: 30px; line-height: 36px; letter-spacing: -.02em; overflow-wrap: anywhere; word-break: break-word; }
-.ce-kpi-text small { color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-kpi { display: block; container-type: inline-size; width: 100%; min-width: 0; padding: var(--space-4); border: 1px solid var(--border-default); border-radius: 22px; background: var(--surface-card); color: var(--text-primary); font: inherit; text-align: left; }
+.ce-kpi-in { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+button.ce-kpi { cursor: pointer; transition: transform var(--motion-fast), border-color var(--motion-fast); }
+button.ce-kpi:hover { transform: translateY(-2px); border-color: var(--brand-hero); }
+.ce-kpi-icon { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 16px; background: var(--surface-section); color: var(--brand-primary); }
+.ce-kpi-text { display: grid; flex: 1 1 0; gap: 2px; min-width: 0; }
+.ce-kpi-label { color: var(--text-secondary); font-size: var(--text-small); line-height: 1.3; }
+.ce-kpi-value { display: block; font-size: clamp(16px, calc((100cqi - 104px) / (var(--kpi-chars, 4) * .58)), 30px); line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ce-kpi-text small { color: var(--text-secondary); font-size: var(--text-caption); line-height: 1.3; }
+/* A narrow card (phone, 3 across): icon above the text, and the text gets the whole card width. */
+@container (max-width: 199px) {
+  .ce-kpi-in { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+  .ce-kpi-icon { width: 32px; height: 32px; border-radius: 10px; }
+  .ce-kpi-value { font-size: clamp(13px, calc(100cqi / (var(--kpi-chars, 4) * .55)), 20px); }
+  .ce-kpi-text small { display: none; }
+  .ce-kpi-label { font-size: var(--text-caption); overflow-wrap: anywhere; }
+}
 
 .ce-dash-live { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-4); align-items: start; }
 .ce-progress-head { display: grid; gap: var(--space-2); }
@@ -758,20 +767,12 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-state-mint { background: var(--tint-mint); } .ce-state-mint strong { color: var(--ink-mint); }
 .ce-state-purple { background: var(--tint-purple); } .ce-state-purple strong { color: var(--brand-hero); }
 .ce-state-orange { background: var(--tint-orange); } .ce-state-orange strong { color: var(--ink-orange); }
-@media (max-width: 1279px) { .ce-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ce-dash-live, .ce-dash-two { grid-template-columns: minmax(0, 1fr); } .ce-dash-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 1279px) { .ce-dash-live, .ce-dash-two { grid-template-columns: minmax(0, 1fr); } .ce-dash-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 767px) {
   .ce-dash-three { grid-template-columns: minmax(0, 1fr); }
-  /* Owner, 12 Okt 2026: 3 across instead of 2 — 6 cards reads as two full rows (3+3) and 5 as 3+2, instead of an
-     uneven trailing row; CSS grid auto-flow does this on its own once the column count is 3. */
+  /* Owner, 12 Okt 2026: 3 across on a phone — 6 cards read as two full rows, 5 as 3+2. */
   .ce-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
-  .ce-kpi { flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-2); border-radius: 16px; width: 100%; min-width: 0; }
-  .ce-kpi-icon { width: 36px; height: 36px; border-radius: 12px; }
-  /* Intl.NumberFormat('id-ID', {currency:'IDR'}) joins "Rp" to the digits with a non-breaking space, so a big
-     rupiah value is one unbreakable run of characters — at 3 cards across that run is wider than the card itself
-     unless it's allowed to break mid-string (Owner, 12 Okt 2026: values were spilling past the card edge). */
-  .ce-kpi-value { width: 100%; font-size: 18px; line-height: 22px; overflow-wrap: anywhere; word-break: break-word; }
-  .ce-kpi-label { width: 100%; font-size: var(--text-caption); overflow-wrap: anywhere; }
-  .ce-kpi-text small { display: none; }
+  .ce-kpi { padding: var(--space-3) var(--space-2); border-radius: 16px; }
   .ce-mini { padding: var(--space-2); gap: var(--space-2); }
   .ce-mini-icon { display: none; }
   .ce-dash-order { grid-template-columns: minmax(0, 1fr) auto; }
@@ -829,6 +830,17 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-search-results { position: fixed; top: 68px; right: var(--space-3); left: var(--space-3); }
 }
 
+/* Tablet (the sidebar still takes 248px): the top bar had breadcrumb + search + Order manual + bell + user chip in
+   about 490px and pushed the whole page wider than the screen. The breadcrumb and the user's name give way first,
+   and the search keeps a usable width. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .ce-admin-top .ce-breadcrumb, .ce-user-text { display: none; }
+  .ce-user-chip { padding: 0; background: transparent; }
+  .ce-topbar-label { display: none; }
+  .ce-topbar-order { width: 44px; padding: 0; }
+  .ce-search { flex-basis: 160px; }
+}
+
 /* ---- Admin pages inside the new frame: shared look for cards, lists, tabs and stat tiles ------------------- */
 .ce-shell-admin .ce-page-title { font-size: 28px; letter-spacing: -.02em; }
 .ce-shell-admin .ce-card { border: 1px solid var(--tint-purple); border-radius: 22px; box-shadow: none; }
@@ -850,6 +862,9 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-page-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: var(--space-3); }
 .ce-page-head p { margin: 2px 0 0; }
 .ce-page-head > .ce-btn { flex: none; }
+/* A top-level page's heading matches the hub/dashboard titles; the smaller size stays for headings inside a hub panel. */
+.ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { margin: 0; font-size: 28px; letter-spacing: -.02em; }
+@media (max-width: 767px) { .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 1.25rem; } }
 
 /* Admin list pages (pola pratinjau 4 Okt 2026): segmented status control at its natural width, search beside it,
    one record per table row with Aksi last, and forms opened in a drawer instead of sitting on the page */

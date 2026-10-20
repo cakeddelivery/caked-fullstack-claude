@@ -69,7 +69,7 @@ function openCustomerDetail(customer: Customer, app: AppContext): void {
 export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
   let cursor: string | null = null;
   let rows: Customer[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau nomor WhatsApp', type: 'search', value: routeQuery('q') ?? '' });
+  const search = field({ name: 'q', label: 'Cari nama atau nomor WhatsApp', type: 'search', placeholder: 'Ketik kata kunci…', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-list' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;

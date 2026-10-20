@@ -107,7 +107,7 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
   let cursor: string | null = null;
   let scores: Score[] = [];
   let reviews: Review[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', placeholder: 'Ketik kata kunci…' });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Rating driver' });
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });

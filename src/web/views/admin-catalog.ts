@@ -54,7 +54,7 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
   let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
   let cursor: string | null = null;
   let rows: Outlet[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau alamat', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari nama atau alamat', type: 'search', placeholder: 'Ketik kata kunci…' });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status outlet' });
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
@@ -123,7 +123,7 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
   let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
   let cursor: string | null = null;
   let rows: Product[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau SKU', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari nama atau SKU', type: 'search', placeholder: 'Ketik kata kunci…' });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status produk' });
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });

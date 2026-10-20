@@ -47,7 +47,7 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
   const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
   let cursor: string | null = null;
   let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
-  const search = field({ name: 'q', label: 'Cari region', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari region', type: 'search', placeholder: 'Ketik kata kunci…' });
   let rows: Tariff[] = [];
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
