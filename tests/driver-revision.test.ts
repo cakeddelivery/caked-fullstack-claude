@@ -8,7 +8,7 @@ import { createDatabase } from '../src/db/client.js';
 import { driverAttendance, drivers, orderItems, orders, setupCharges } from '../src/db/schema.js';
 import { postEntry } from '../src/modules/finance/ledger.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
@@ -24,7 +24,7 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
   const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const workingDriver = (over: Partial<typeof drivers.$inferInsert> = {}) => createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 500_000, ...over });
-  const base = (over: Record<string, unknown> = {}) => ({
+  const base = (over: Record<string, unknown> = {}) => withDriverParties({
     service_code: 'ED_FOOD', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 0, payment_method: 'CASH_COD', ...over,
   });

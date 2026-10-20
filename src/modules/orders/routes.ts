@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { adminOrderListQuery, adminOrderSchema, paymentChangeSchema, pickupPlaceSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -24,6 +24,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   };
 
   app.get('/api/v1/driver/order-form', async (request) => envelope(request, await service.formData(await authenticate(request))));
+  app.get('/api/v1/driver/order-regions', async (request) => envelope(request, await service.regionOptions(await authenticate(request))));
   app.get('/api/v1/driver/customers/lookup', async (request) => {
     const principal = await authenticate(request);
     const { whatsapp } = z.object({ whatsapp: z.string().min(5).max(40) }).parse(request.query);
@@ -52,6 +53,11 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const principal = await authenticate(request);
     const orderId = id(request.params);
     return envelope(request, await service.changePayment(principal, orderId, paymentChangeSchema.parse(request.body), request.id));
+  });
+  app.post('/api/v1/driver/orders/:order_id/fee-payer', async (request) => {
+    const principal = await authenticate(request);
+    const orderId = id(request.params);
+    return envelope(request, await service.changeDeliveryFeePayer(principal, orderId, feePayerChangeSchema.parse(request.body), request.id));
   });
   app.post('/api/v1/driver/orders/:order_id/pickup-details', async (request) => {
     const principal = await authenticate(request);

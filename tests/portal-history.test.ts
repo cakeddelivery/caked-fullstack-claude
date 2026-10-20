@@ -8,7 +8,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { auditLogs, customers, orderPortalLinks, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -23,10 +23,10 @@ describe.skipIf(!databaseUrl)('Order history from an invoice link (PostgreSQL in
     app.inject({ method: options.method ?? 'GET', url: '/api/v1' + url, remoteAddress: `10.55.${Math.floor(++counter / 250)}.${counter % 250}`,
       headers: { ...(options.token ? authHeader(options.token) : {}), ...(options.headers ?? {}), ...(options.payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(options.payload === undefined ? {} : { payload: JSON.stringify(options.payload) }) });
   const create = async (whatsapp: string, name: string) => {
-    const res = await call('/driver/orders', { method: 'POST', token: driver.token, headers: idem(), payload: {
+    const res = await call('/driver/orders', { method: 'POST', token: driver.token, headers: idem(), payload: withDriverParties({
       service_code: 'ED_SEND', customer_name: name, customer_whatsapp: whatsapp, pickup: { address: 'Toko Rahasia, Jl. Pahlawan 12' },
       destination: { address: 'Perumahan Rahasia Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
-    } });
+    }) });
     expect(res.statusCode).toBe(201);
     const data = res.json().data as { id: string; portal_url: string };
     return { id: data.id, token: data.portal_url.replace('/portal/', '') };

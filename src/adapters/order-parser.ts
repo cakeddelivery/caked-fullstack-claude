@@ -13,6 +13,8 @@ export const rawParseSchema = z.object({
   service_code: z.string().max(40).nullable().optional(),
   customer_name: z.string().max(120).nullable().optional(),
   customer_whatsapp: z.string().max(40).nullable().optional(),
+  recipient_name: z.string().max(120).nullable().optional(),
+  recipient_whatsapp: z.string().max(40).nullable().optional(),
   pickup_outlet_id: z.string().max(60).nullable().optional(),
   pickup_outlet_name: z.string().max(160).nullable().optional(),
   pickup_address: z.string().max(500).nullable().optional(),
@@ -26,10 +28,15 @@ export const rawParseSchema = z.object({
 }).strip();
 export type RawParse = z.infer<typeof rawParseSchema>;
 
+export type ParserTelemetry = {
+  provider: string | null; endpoint: string | null; requested_model: string;
+  response_model: string | null; underlying_model: string | null; disclosure: 'disclosed' | 'not_disclosed';
+  usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } | null;
+};
 export interface OrderParser {
   readonly enabled: boolean;
   readonly model: string;
-  parse(text: string, context: ParserContext): Promise<RawParse>;
+  parse(text: string, context: ParserContext, observe?: (telemetry: ParserTelemetry) => void): Promise<RawParse>;
 }
 
 export class OrderParserError extends Error {
@@ -73,6 +80,8 @@ const TOOL = {
       service_code: { type: ['string', 'null'], description: 'One of the provided service codes, or null.' },
       customer_name: { type: ['string', 'null'] },
       customer_whatsapp: { type: ['string', 'null'], description: 'Phone number of the customer as written.' },
+      recipient_name: { type: ['string', 'null'], description: 'Recipient name when explicitly stated.' },
+      recipient_whatsapp: { type: ['string', 'null'], description: 'Recipient WhatsApp when explicitly stated.' },
       pickup_outlet_id: { type: ['string', 'null'], description: 'id of a provided outlet only when the chat clearly names it, otherwise null.' },
       pickup_outlet_name: { type: ['string', 'null'], description: 'The name of the shop or restaurant to buy from or pick up at (e.g. "Restu Bundo"), exactly as written. Never put it in pickup_address. Null when none is named.' },
       pickup_address: { type: ['string', 'null'] },

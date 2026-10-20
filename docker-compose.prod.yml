@@ -39,7 +39,7 @@ services:
 
   migrate:
     build: .
-    image: cak-ed-app:latest
+    image: ${APP_IMAGE:-cak-ed-app:latest}
     restart: "no"
     env_file: ${ENV_FILE:-.env.production}
     environment:
@@ -51,7 +51,7 @@ services:
     networks: [internal]
 
   app:
-    image: cak-ed-app:latest
+    image: ${APP_IMAGE:-cak-ed-app:latest}
     restart: unless-stopped
     env_file: ${ENV_FILE:-.env.production}
     environment:

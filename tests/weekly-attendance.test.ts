@@ -1,12 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { driverBalanceEntries, driverStatusEvents, drivers, orders, serviceTypes } from '../src/db/schema.js';
+import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, driverWeeklyCloseRuns, drivers, orders, serviceTypes } from '../src/db/schema.js';
 import { runWeeklyAttendanceClose } from '../src/modules/finance/weekly-attendance.js';
+import { runDailyClose } from '../src/modules/finance/daily-close.js';
 import { authHeader, createActor, createArea, createCustomer, createDriver, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -51,6 +52,8 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
+    await resources.db.update(driverFeeRules).set({ amount: 3000 }).where(eq(driverFeeRules.code, 'DAILY_DUES'));
+    await resources.db.update(driverFeeRules).set({ amount: 3000 }).where(eq(driverFeeRules.code, 'DAILY_PENALTY'));
     areaId = await createArea(resources.db, 'WKA');
     const [service] = await resources.db.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, 'ED_FOOD'));
     serviceTypeId = service!.id;
@@ -63,7 +66,7 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('gives 1 free OFF BID day per week (Senin-Sabtu unconditional, Minggu only if the other 6 days all qualify), and fines a flat amount once OFF BID more than once', async () => {
+  it('gives 1 free OFF BID day per week (Senin-Sabtu unconditional, Minggu only if the other 6 days all qualify), and charges each subsequent OFF BID day', async () => {
     const worksAllWeek = await newDriver(); // 0 OFF BID days at all -> compliant
     const oneWeekdayOff = await newDriver(); // exactly 1 OFF BID day, Rabu -> compliant unconditionally
     const sundayOffQualifies = await newDriver(); // exactly 1 OFF BID day, Minggu, and the other 6 all qualify -> compliant
@@ -94,7 +97,7 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
     // 6 candidates are joined-before-the-week; midweekJoiner is excluded from the count entirely.
     expect(result.drivers_processed).toBe(6);
     expect(result.drivers_fined).toBe(3); // sundayOffShortfall, twoWeekdaysOff, wholeWeekOff
-    expect(result.penalty_total).toBe(3 * 6000);
+    expect(result.penalty_total).toBe(8 * 6000);
 
     expect(await entriesOf(worksAllWeek.driverId)).toHaveLength(0);
     expect(await balanceOf(worksAllWeek.driverId)).toBe(1_000_000);
@@ -111,21 +114,80 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
     expect(await balanceOf(sundayOffShortfall.driverId)).toBe(1_000_000 - 6000);
 
     const twoOffEntries = await entriesOf(twoWeekdaysOff.driverId);
-    expect(twoOffEntries).toHaveLength(1); // one flat fine, not one per extra OFF BID day
-    expect(twoOffEntries[0]).toMatchObject({ amount: -6000, businessDate: SUNDAY });
-    expect(await balanceOf(twoWeekdaysOff.driverId)).toBe(1_000_000 - 6000);
+    expect(twoOffEntries).toHaveLength(3); // absence, dues, target penalty on Friday
+    expect(twoOffEntries.find((e) => e.entryType === 'WEEKLY_ABSENCE_PENALTY')).toMatchObject({ amount: -6000, businessDate: WEEKDAYS[4] });
+    expect(await balanceOf(twoWeekdaysOff.driverId)).toBe(1_000_000 - 12000);
 
     const wholeWeekEntries = await entriesOf(wholeWeekOff.driverId);
-    expect(wholeWeekEntries).toHaveLength(1); // still just one flat fine, even OFF BID the entire week
-    expect(await balanceOf(wholeWeekOff.driverId)).toBe(1_000_000 - 6000);
+    expect(wholeWeekEntries).toHaveLength(18); // six charged days, three non-BPJS fees each
+    expect(await balanceOf(wholeWeekOff.driverId)).toBe(1_000_000 - 72000);
 
     expect(await entriesOf(midweekJoiner.driverId)).toHaveLength(0);
 
     // Re-running the same week is a no-op: the run is claimed COMPLETED and never re-enters posting.
     const rerun = await runWeeklyAttendanceClose(resources.db, { weekStartDate: WEEK_START, trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-weekly-2' });
     expect(rerun.already_done).toBe(true);
-    expect(await entriesOf(twoWeekdaysOff.driverId)).toHaveLength(1);
-    expect(await balanceOf(twoWeekdaysOff.driverId)).toBe(1_000_000 - 6000);
+    expect(await entriesOf(twoWeekdaysOff.driverId)).toHaveLength(3);
+    expect(await balanceOf(twoWeekdaysOff.driverId)).toBe(1_000_000 - 12000);
+  });
+
+  it('charges all four fees on second and third OFF, caps BPJS, resets Monday, and dedupes daily/weekly retries', async () => {
+    for (const [code, amount] of [['DAILY_DUES', 3000], ['DAILY_PENALTY', 3000], ['BPJSTK_DAILY', 2000]] as const) {
+      await resources.db.update(driverFeeRules).set({ amount, status: 'ACTIVE', minOrders: 10, minDeliveryTotal: 150000, monthlyCap: code === 'BPJSTK_DAILY' ? 3000 : null }).where(eq(driverFeeRules.code, code));
+    }
+    const days = ['2025-02-03', '2025-02-04', '2025-02-05', '2025-02-06', '2025-02-07', '2025-02-08', '2025-02-09'];
+    const active = await newDriver();
+    const inactive = await newDriver();
+    await resources.db.update(drivers).set({ bpjstkActive: true }).where(eq(drivers.id, active.driverId));
+    for (const driver of [active, inactive]) for (const day of [days[0]!, days[2]!, days[3]!, days[4]!]) await onBid(driver.driverId, day);
+    const daily = (date: string) => runDailyClose(resources.db, { date, trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-off-' + date });
+    const weekly = () => runWeeklyAttendanceClose(resources.db, { weekStartDate: days[0]!, trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-off-week' });
+    await daily(days[1]!);
+    expect(await entriesOf(active.driverId)).toHaveLength(0);
+    await daily(days[5]!);
+    expect((await entriesOf(active.driverId)).map((e) => [e.entryType, e.amount]).sort()).toEqual([
+      ['DAILY_BPJSTK', -2000], ['DAILY_DUES', -3000], ['DAILY_PENALTY', -3000], ['WEEKLY_ABSENCE_PENALTY', -6000],
+    ]);
+    await weekly();
+    const actual = (await entriesOf(active.driverId)).map((e) => [e.businessDate, e.entryType, e.amount]).sort();
+    expect(actual).toEqual([
+      [days[5], 'DAILY_BPJSTK', -2000], [days[5], 'DAILY_DUES', -3000], [days[5], 'DAILY_PENALTY', -3000], [days[5], 'WEEKLY_ABSENCE_PENALTY', -6000],
+      [days[6], 'DAILY_BPJSTK', -1000], [days[6], 'DAILY_DUES', -3000], [days[6], 'DAILY_PENALTY', -3000], [days[6], 'WEEKLY_ABSENCE_PENALTY', -6000],
+    ]);
+    expect(await balanceOf(active.driverId)).toBe(1_000_000 - 27000);
+    expect((await entriesOf(inactive.driverId)).filter((e) => e.entryType === 'DAILY_BPJSTK')).toHaveLength(0);
+    expect(await balanceOf(inactive.driverId)).toBe(1_000_000 - 24000);
+    await daily(days[6]!); await daily(days[5]!); await weekly();
+    await resources.db.update(driverWeeklyCloseRuns).set({ status: 'FAILED' }).where(eq(driverWeeklyCloseRuns.weekStart, days[0]!));
+    await resources.db.update(dailyCloseRuns).set({ status: 'FAILED' }).where(eq(dailyCloseRuns.businessDate, days[5]!));
+    await weekly(); await daily(days[5]!);
+    expect((await entriesOf(active.driverId)).map((e) => [e.businessDate, e.entryType, e.amount]).sort()).toEqual(actual);
+    await daily('2025-02-10');
+    expect(await balanceOf(active.driverId)).toBe(1_000_000 - 27000);
+  });
+
+  it('BREAK and forced OFF after ON are not whole-day absences', async () => {
+    const driver = await newDriver();
+    const days = ['2025-03-03', '2025-03-04', '2025-03-05', '2025-03-06', '2025-03-07', '2025-03-08', '2025-03-09'];
+    for (const day of days.slice(0, 6)) await resources.db.insert(driverStatusEvents).values({ driverId: driver.driverId, fromState: 'ON_BID', toState: 'BREAK', source: 'DRIVER', occurredAt: new Date(day + 'T10:00:00+07:00') });
+    await onBid(driver.driverId, days[6]!);
+    await resources.db.insert(driverStatusEvents).values({ driverId: driver.driverId, fromState: 'ON_BID', toState: 'OFF_BID', source: 'SYSTEM', occurredAt: new Date(days[6] + 'T23:59:00+07:00') });
+    await runWeeklyAttendanceClose(resources.db, { weekStartDate: days[0]!, trigger: 'MANUAL', runBy: owner.userId, requestId: 'break-week' });
+    expect(await entriesOf(driver.driverId)).toHaveLength(0);
+  });
+
+  it('rejects an unfinished current week without charging future days', async () => {
+    await expect(runWeeklyAttendanceClose(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'unfinished' })).rejects.toMatchObject({ code: 'WEEKLY_CLOSE_INCOMPLETE' });
+  });
+
+  it('does not debit unfinished current-day OFF drivers during a manual daytime close', async () => {
+    const driver = await newDriver();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-14T12:00:00+07:00'));
+    try {
+      await runDailyClose(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'unfinished-day' });
+      expect(await entriesOf(driver.driverId)).toHaveLength(0);
+    } finally { vi.useRealTimers(); }
   });
 
   it('refuses a future week and exposes the run history to Finance over the API', async () => {

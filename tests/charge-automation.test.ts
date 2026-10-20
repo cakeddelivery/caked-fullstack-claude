@@ -9,7 +9,7 @@ import { additionalCharges, orderEvents, setupCharges } from '../src/db/schema.j
 import { regionKey } from '../src/modules/master/region.js';
 import { computeQuote, type PricingRules, type Rate } from '../src/modules/pricing/quote.js';
 import { serviceWindow } from '../src/modules/pricing/window.js';
-import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 // 19:00 Jakarta is 12:00 UTC. Helper keeps the tests readable in Jakarta time.
 const jakarta = (hhmm: string): Date => {
@@ -76,7 +76,7 @@ describe.skipIf(!requireTestDatabase())('Waiting time is measured at pickup, and
 
   const call = (method: 'GET' | 'POST', url: string, token: string | null, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...(payload === undefined ? {} : { 'content-type': 'application/json' }), ...(method === 'POST' ? idem() : {}) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
-  const body = (whatsapp: string, over: Record<string, unknown> = {}) => ({
+  const body = (whatsapp: string, over: Record<string, unknown> = {}) => withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: whatsapp, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 0, payment_method: 'CASH_COD', ...over,
   });

@@ -2,6 +2,13 @@ import type { Field } from './components.js';
 import { h, mount } from './dom.js';
 
 export type RegionOption = { name: string; tariff_types: string[] };
+export type RegionLoad = { status: 'loading' | 'error' | 'ready'; retry: () => void; listeners: Set<() => void> };
+
+export function regionListMessage(options: readonly RegionOption[], status: RegionLoad['status']): string | null {
+  if (status === 'loading') return 'Memuat wilayah dari Master Ongkir…';
+  if (status === 'error') return 'Gagal memuat Master Ongkir. Coba lagi; pilihan manual tetap disimpan.';
+  return options.length ? null : 'Master Ongkir untuk area driver belum tersedia. Hubungi admin untuk mengisi tarif wilayah.';
+}
 
 const MAX_ROWS = 60;
 const norm = (value: string): string => value.trim().toLowerCase();
@@ -28,7 +35,7 @@ let counter = 0;
  * the field and fires `input` and `change`, so forms that recalculate a quote keep working. Typing something else stays
  * possible; each form decides whether an unknown name is allowed.
  */
-export function attachRegionCombobox(fld: Field, getOptions: () => readonly RegionOption[]): void {
+export function attachRegionCombobox(fld: Field, getOptions: () => readonly RegionOption[], load?: RegionLoad): void {
   const input = fld.input as HTMLInputElement;
   const id = 'region-combo-' + (++counter);
   input.removeAttribute('list');
@@ -41,6 +48,16 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
   const wrap = h('div', { class: 'ce-combo-wrap' });
   input.replaceWith(wrap);
   wrap.append(input, dropdown);
+  const status = h('small', { class: 'ce-hint', role: 'status', 'aria-live': 'polite' });
+  fld.root.append(status);
+  const refresh = () => {
+    const message = regionListMessage(getOptions(), load?.status ?? 'ready');
+    input.setAttribute('aria-busy', String(load?.status === 'loading'));
+    mount(status, message, load?.status === 'error' ? h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', onClick: () => load.retry() }, 'Coba lagi') : null);
+    status.hidden = !message;
+    if (document.activeElement === input) open();
+  };
+  load?.listeners.add(refresh);
 
   let items: RegionOption[] = [];
   let active = -1;
@@ -73,7 +90,13 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
   function open(): void {
     if (picking) return;
     const all = getOptions();
-    if (!all.length) { close(); return; }
+    const message = regionListMessage(all, load?.status ?? 'ready');
+    if (message) {
+      items = [];
+      mount(dropdown, h('div', { class: 'ce-combo-empty', role: 'status' }, message));
+      dropdown.hidden = false; input.setAttribute('aria-expanded', 'true');
+      return;
+    }
     items = rankRegions(all, input.value).slice(0, MAX_ROWS);
     if (!items.length) {
       mount(dropdown, h('div', { class: 'ce-combo-empty', role: 'status' }, 'Tidak ada di master data. Periksa ejaan atau pilih dari daftar.'));
@@ -102,4 +125,5 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
     else if (event.key === 'ArrowUp') { event.preventDefault(); highlight((active - 1 + items.length) % items.length); }
     else if (event.key === 'Enter' && active >= 0) { event.preventDefault(); pick(items[active]!); }
   });
+  refresh();
 }

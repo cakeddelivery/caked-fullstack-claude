@@ -9,6 +9,7 @@ on:
         type: string
 
 permissions:
+  actions: read
   contents: read
   packages: read
 
@@ -42,7 +43,8 @@ jobs:
           DEPLOY_SHA: ${{ inputs.commit_sha }}
         run: |
           set -euo pipefail
-          staging_runs=$(gh run list --workflow staging.yml --commit "$DEPLOY_SHA" --status success --json databaseId --jq 'length')
+          staging_runs=$(gh run list --workflow staging.yml --status success --limit 200 --json displayTitle \
+            --jq "[.[] | select(.displayTitle == \"Deploy staging ${DEPLOY_SHA}\")] | length")
           test "$staging_runs" -ge 1
 
       - name: Configure SSH
@@ -58,14 +60,14 @@ jobs:
 
       - name: Login production host to GHCR
         env:
-          GHCR_USERNAME: ${{ secrets.PRODUCTION_GHCR_USERNAME }}
-          GHCR_TOKEN: ${{ secrets.PRODUCTION_GHCR_PULL_TOKEN }}
+          GHCR_USERNAME: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
           HOST: ${{ secrets.PRODUCTION_HOST }}
           USER: ${{ secrets.PRODUCTION_USER }}
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | ssh -i "$HOME/.ssh/production_key" "$USER@$HOST" \
-            "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
+            "sudo docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
 
       - name: Deploy production through the documented server adapter
         env:

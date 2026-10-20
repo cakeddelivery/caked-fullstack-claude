@@ -22,7 +22,7 @@ import { copyLink, whatsappUrl } from './order-share.js';
 type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; destination: { address: string; region_name: string | null; notes: string | null };
-  service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
+  service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
@@ -240,6 +240,23 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status) && order.payment_status !== 'VERIFIED';
   }
 
+  function openFeePayerDialog(order: Detail): void {
+    if (!order.delivery_fee_payer) return;
+    const payer = field({ name: 'delivery_fee_payer', label: 'Pembayaran Ongkir', required: true, buttons: true,
+      options: [{ value: 'SENDER', label: 'Pengirim' }, { value: 'RECIPIENT', label: 'Penerima' }], value: order.delivery_fee_payer });
+    const save = button('Simpan pembayar ongkir', { variant: 'primary', full: true });
+    const dialog = openDialog({ title: 'Ubah pembayar ongkir', variant: 'sheet', body: [payer.root, h('small', { class: 'ce-hint' }, 'Hanya bisa diubah sebelum pembayaran dikonfirmasi. Setiap perubahan dicatat.')], footer: save });
+    save.addEventListener('click', () => {
+      if (payer.value() === order.delivery_fee_payer) { dialog.close(); return; }
+      void withBusy(save, async () => {
+        await post('driver/orders/' + order.id + '/fee-payer', { delivery_fee_payer: payer.value() });
+        dialog.close();
+        toast('Pembayar ongkir diperbarui.', 'success');
+        await load();
+      });
+    });
+  }
+
   /** Driver switches cash to transfer (or back) with its proof. Finance still verifies the transfer (Owner, 4 Okt 2026). */
   function openPaymentDialog(order: Detail): void {
     const method = field({ name: 'payment_method', label: 'Metode pembayaran', buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai saat diantar' }, { value: 'BANK_TRANSFER', label: 'Transfer' }] });
@@ -329,6 +346,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       invoice_number: order.invoice.number, order_code: order.order_code, status_label: statusLabel(order.status, order.service_family, order.service_code), customer_name: order.customer_name,
       issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
       payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
+      delivery_fee_payer: order.delivery_fee_payer,
     }, branding);
   }
 
@@ -499,9 +517,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('small', { class: 'ce-hint' }, 'Komisi Anda ' + order.commission_percent + '% dari ongkos kirim = ' + rupiah(order.commission_amount) + '.'),
       ]),
       card('Pembayaran', [
-        keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),
+        keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ...(order.delivery_fee_payer ? [['Pembayar Ongkir', order.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'] as const] : []), ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),
         order.payment?.proof_file_id ? authImage(order.payment.proof_file_id, 'Bukti transfer') : null,
         canChangePayment(order) ? button('Ubah pembayaran', { variant: 'secondary', full: true, onClick: () => openPaymentDialog(order) }) : null,
+        order.delivery_fee_payer && canChangePayment(order) ? button('Ubah pembayar ongkir', { variant: 'secondary', full: true, onClick: () => openFeePayerDialog(order) }) : null,
       ]),
       card('Link invoice pelanggan', [h('p', { class: 'ce-muted' }, 'Pelanggan membuka invoice dan progress lewat link ini tanpa login.'),
         h('div', { class: 'ce-actions-row' }, copyBtn, waBtn),

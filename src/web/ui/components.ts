@@ -35,7 +35,10 @@ let toastHost: HTMLElement | null = null;
 export function toast(message: string, kind: 'success' | 'error' | 'info' = 'info'): void {
   if (!toastHost) {
     toastHost = h('div', { class: 'ce-toasts', 'aria-live': 'polite', 'aria-atomic': 'false' });
+    // A modal <dialog> sits in the top layer above any z-index, so the host joins the top layer too or toasts raised from inside a dialog stay hidden.
+    toastHost.setAttribute('popover', 'manual');
     document.body.appendChild(toastHost);
+    try { toastHost.showPopover(); } catch { /* popover unsupported: z-index still applies outside dialogs */ }
   }
   const tone: Tone = kind === 'success' ? 'success' : kind === 'error' ? 'danger' : 'info';
   const node = h('div', { class: 'ce-toast ce-tone-' + tone, role: kind === 'error' ? 'alert' : 'status' }, icon(TONE_ICON[tone], { size: 18 }), h('span', null, message));
@@ -192,6 +195,8 @@ export function field(options: FieldOptions): Field {
     const paintButtons = () => { for (const node of Array.from(buttonGroup!.children)) node.setAttribute('aria-pressed', String((node as HTMLElement).dataset.value === select.value)); };
     buttonGroup = h('div', { class: 'ce-tabs', role: 'group', id }, options.options.map((item) =>
       h('button', { type: 'button', class: 'ce-tab', 'data-value': item.value, 'aria-pressed': 'false', onClick: () => choose(item.value) }, item.label)));
+    select.addEventListener('change', paintButtons);
+    select.addEventListener('input', paintButtons);
   } else if (options.options) {
     input = h('select', { id, name: options.name, required: options.required });
     input.append(h('option', { value: '' }, options.placeholder ?? 'Pilih…'));

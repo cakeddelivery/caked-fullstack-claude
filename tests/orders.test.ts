@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { auditLogs, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, orderEvents, payments, setupCharges } from '../src/db/schema.js';
+import { auditLogs, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, orderEvents, orders, payments, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -24,10 +24,13 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
 
   const call = (method: 'GET' | 'POST' | 'PATCH' | 'PUT', url: string, token: string, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
-  const body = (over: Record<string, unknown> = {}) => ({
-    service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
-    destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', item_description: 'Kue basah 2 dus', ...over,
-  });
+  const body = (over: Record<string, unknown> = {}) => {
+    const payload = {
+      service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+      destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD', item_description: 'Kue basah 2 dus', ...over,
+    };
+    return over.parties ? payload : withDriverParties(payload);
+  };
   const create = (token: string, over: Record<string, unknown> = {}) => call('POST', '/driver/orders', token, body(over), idem());
   const progress = (token: string, orderId: string, progress_type: string, extra: Record<string, unknown> = {}) => call('POST', '/driver/orders/' + orderId + '/progress', token, { progress_type, ...extra });
   const rate = (name: string, tariffType: string, amount: number) => resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType, amount }).returning();
@@ -93,6 +96,52 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     const state = await stateOf(driver.driverId);
     expect(state.currentActiveOrderCount).toBeGreaterThanOrEqual(1);
     expect(state.currentOperationalState).toBe('ON_PROGRESS');
+  });
+
+  it('does not invent parties or a payer for an older Driver order', async () => {
+    const response = await create(driver.token);
+    expect(response.statusCode).toBe(201);
+    const orderId = response.json().data.id as string;
+    await resources.db.update(orders).set({ partiesSnapshot: null }).where(eq(orders.id, orderId));
+    const detail = await call('GET', '/driver/orders/' + orderId, driver.token);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().data).toMatchObject({ parties: null, delivery_fee_payer: null });
+  });
+
+  it.each([
+    { serviceCode: 'ED_SEND', role: 'SENDER', selected: 'sender', payer: 'RECIPIENT' },
+    { serviceCode: 'ED_SEND', role: 'RECIPIENT', selected: 'recipient', payer: 'SENDER' },
+    { serviceCode: 'ED_SEND', role: 'OTHER', selected: 'other', payer: 'RECIPIENT' },
+    { serviceCode: 'ED_FOOD', role: 'OTHER', selected: 'other', payer: null },
+  ] as const)('persists selected customer and separate operational contacts for $serviceCode $role', async ({ serviceCode, role, selected, payer }) => {
+    const contacts = {
+      sender: { name: 'Pengirim Baru', whatsapp: uniquePhone() },
+      recipient: { name: 'Penerima Baru', whatsapp: uniquePhone() },
+      other: { name: 'Pelanggan Baru', whatsapp: uniquePhone() },
+    };
+    const oldNames = { sender: 'Pengirim Lama', recipient: 'Penerima Lama', other: 'Pelanggan Lama' };
+    const seeded = {} as Record<keyof typeof contacts, string>;
+    for (const key of ['sender', 'recipient', 'other'] as const) {
+      const [row] = await resources.db.insert(customers).values({ name: oldNames[key], whatsappNumber: contacts[key].whatsapp }).returning({ id: customers.id });
+      seeded[key] = row!.id;
+    }
+    const parties = serviceCode === 'ED_SEND'
+      ? { customer_role: role, sender: contacts.sender, service_recipient: contacts.recipient, ...(role === 'OTHER' ? { other_customer: contacts.other } : {}), delivery_fee_payer: payer }
+      : { customer_role: role, service_recipient: contacts.recipient, other_customer: contacts.other };
+    const response = await create(driver.token, { service_code: serviceCode, customer_name: contacts[selected].name, customer_whatsapp: contacts[selected].whatsapp, parties });
+    expect(response.statusCode).toBe(201);
+    const created = response.json().data;
+    const [saved] = await resources.db.select().from(orders).where(eq(orders.id, created.id));
+    expect(saved).toMatchObject({ customerId: seeded[selected], customerNameSnapshot: contacts[selected].name, customerWhatsappSnapshot: contacts[selected].whatsapp });
+    expect(saved!.partiesSnapshot).toEqual({ customer_role: role, sender: serviceCode === 'ED_SEND' ? contacts.sender : null, service_recipient: contacts.recipient, delivery_fee_payer: payer });
+    const detail = await call('GET', '/driver/orders/' + created.id, driver.token);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().data).toMatchObject({ customer_name: contacts[selected].name, customer_whatsapp: contacts[selected].whatsapp, parties: saved!.partiesSnapshot });
+    for (const key of ['sender', 'recipient', 'other'] as const) {
+      const rows = await resources.db.select().from(customers).where(eq(customers.whatsappNumber, contacts[key].whatsapp));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ id: seeded[key], name: key === selected ? contacts[key].name : oldNames[key] });
+    }
   });
 
   it('never trusts money sent by the client and validates the payload', async () => {
