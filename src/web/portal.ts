@@ -5,7 +5,7 @@ import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushPermission } from './ui/push.js';
-import { chatBubble, type ChatMessage } from './views/chat-ui.js';
+import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
 import { itemCheckCard, type ItemCheckView } from './views/order-extras.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
 
@@ -258,11 +258,13 @@ function renderChatPage(view: View): void {
   const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk driver…' });
   const send = button('Kirim', { variant: 'primary', icon: 'check' });
 
+  let scrolled = false;
   async function loadMessages(): Promise<void> {
     try {
       const { data } = await get<Message[]>(api('/messages'), { anonymous: true });
-      mount(list, data.length ? data.map((item) => chatBubble(item, item.sender_type === 'CUSTOMER')) : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
-      list.scrollTop = list.scrollHeight;
+      mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'CUSTOMER') : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
+      // Open at the newest message, but never yank the page while the customer scrolls back through history.
+      if (!scrolled) { scrolled = true; window.scrollTo(0, document.body.scrollHeight); }
     } catch { /* keep the last successful render on a transient poll failure */ }
   }
   send.addEventListener('click', () => {
@@ -278,6 +280,8 @@ function renderChatPage(view: View): void {
   // The outer page's own 30s status poll (`timer`) keeps running in the background and would otherwise overwrite
   // this whole page with the invoice view again mid-conversation; "Kembali" below restarts it via render(view).
   window.clearInterval(timer);
+  // The chat is a full-screen conversation: the site brand bar gives way to the driver's header at the very top.
+  document.body.classList.add('is-chat-open');
   mount(root!, h('div', { class: 'ce-stack ce-chat-page' },
     chatHeader(view, () => { window.clearInterval(chatTimer); render(view); }),
     list, suggestions,
@@ -362,6 +366,7 @@ const historyCard = h('div', { class: 'ce-stack' },
   historyBody);
 
 function render(view: View): void {
+  document.body.classList.remove('is-chat-open');
   const invoice = view.invoice;
   const cancelled = view.status === 'CANCELLED';
   mount(root!, h('div', { class: 'ce-stack' },

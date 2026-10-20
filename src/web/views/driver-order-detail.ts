@@ -9,7 +9,7 @@ import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } from '../ui/offline-queue.js';
 import { readPosition, type Position } from './attendance-dialog.js';
-import { chatBubble, type ChatMessage } from './chat-ui.js';
+import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraPlaceRows, itemCheckCard, pickupWord, stopLabel, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
@@ -304,7 +304,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     async function loadMessages(): Promise<void> {
       try {
         const { data } = await get<Message[]>('driver/orders/' + order.id + '/messages');
-        mount(list, data.length ? data.map((item) => chatBubble(item, item.sender_type === 'DRIVER')) : h('p', { class: 'ce-muted' }, 'Belum ada pesan.'));
+        mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'DRIVER') : h('p', { class: 'ce-muted' }, 'Belum ada pesan.'));
         list.scrollTop = list.scrollHeight;
       } catch { /* keep the last successful render on a transient poll failure */ }
     }
