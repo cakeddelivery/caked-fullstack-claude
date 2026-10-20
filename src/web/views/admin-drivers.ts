@@ -185,7 +185,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
 export function renderDriverDirectory(host: HTMLElement, app: AppContext): void {
   const canManage = app.identity.permissions.includes('drivers.manage');
   let cursor: string | null = null;
-  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', value: routeQuery('q') ?? '' });
+  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', placeholder: 'Ketik kata kunci…', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;

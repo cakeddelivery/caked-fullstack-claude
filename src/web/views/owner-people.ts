@@ -19,7 +19,7 @@ const ROLE_LABEL: Record<string, string> = { DRIVER: 'Driver', OWNER: 'Owner', O
 export function renderOwnerPeople(host: HTMLElement, _app: AppContext): void {
   let rows: PersonRow[] = [];
   let areas: Area[] = [];
-  const search = field({ name: 'q', label: 'Cari nama', type: 'search', maxlength: 120 });
+  const search = field({ name: 'q', label: 'Cari nama', type: 'search', placeholder: 'Ketik kata kunci…', maxlength: 120 });
   const list = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat daftar pengguna…'));
 
   function paint(): void {

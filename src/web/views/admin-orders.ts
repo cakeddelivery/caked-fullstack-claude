@@ -8,7 +8,6 @@ import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusT
 import { extraPlaceRows, itemCheckCard, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
-import { openAdminOrderDialog } from './admin-order-create.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 export type Row = {
@@ -121,7 +120,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = initialQuery ? '' : 'ACTIVE';
   let cursor: string | null = null;
   let rows: Row[] = [];
-  const search = field({ name: 'q', label: 'Cari kode order atau pelanggan', type: 'search', value: initialQuery });
+  const search = field({ name: 'q', label: 'Cari kode order atau pelanggan', type: 'search', placeholder: 'Ketik kata kunci…', value: initialQuery });
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
@@ -174,9 +173,8 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
       kpiCard('skin', 'check', 'Selesai hari ini', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% dari order masuk', () => { status = 'COMPLETED'; drawTabs(); void load(false); }),
     ]));
   }, () => undefined);
-  const canCreate = app.identity.permissions.includes('orders.correct');
-  const head = pageHead('Order dan Invoice', 'Pantau, tugaskan driver, dan koreksi order.',
-    canCreate ? button('Order manual', { variant: 'primary', icon: 'plus', onClick: () => openAdminOrderDialog((path) => { window.location.hash = path; }, () => { void load(false); }) }) : null);
+  // "Order manual" lives on the Admin top bar on every page; a second button here only duplicated it.
+  const head = pageHead('Order dan Invoice', 'Pantau, tugaskan driver, dan koreksi order.');
   mount(host, h('div', { class: 'ce-stack' }, head, kpiHost, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
   drawTabs();
   void load(false);

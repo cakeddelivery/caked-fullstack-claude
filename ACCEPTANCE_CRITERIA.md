@@ -1778,3 +1778,17 @@ Owner tanya apakah CI/CD staging sudah berfungsi. `ci.yml` dan `production.yml` 
 | `.env.production.example` diperbaiki | **PASS** | 2026-10-18 | Peninjauan kode | `R2_*`, `FONNTE_TOKEN`, `ANTHROPIC_API_KEY` yang sebelumnya dibiarkan tanpa `#` dengan nilai kosong (memicu kegagalan validasi di atas) sekarang dikomentari semua dengan catatan jelas; ditambah catatan `--env-file` dan perilaku `POSTGRES_PASSWORD` di bagian atas file. |
 
 Command: `npx tsc -p tsconfig.json --noEmit`, `npm run lint` bersih (perubahan murni dokumentasi + template env, tidak menyentuh kode aplikasi). Tidak ada migrasi database maupun test baru — ini perbaikan infrastruktur deploy, bukan perubahan domain/fitur. File yang diubah: `.env.production.example`, `docs/CICD.md`. `production.yml` masih belum pernah di-`workflow_dispatch` — menunggu konfirmasi Owner soal pola login GHCR (lihat body PR #24 dan "Next" di `AGENTS.md`).
+
+### Perapian tampilan Admin — kartu KPI, jarak tepi, judul, topbar tablet (batch 47) — 20 Okt 2026
+
+Murni CSS dan markup tampilan Admin, tanpa perubahan izin, API, atau data. Temuan dari memotret halaman Admin di 390px, 820px, 1440px, dan 1920px.
+
+| Perbaikan | Status | Bukti |
+|---|---|---|
+| Token `--space-5` dipakai di `ui.css` tetapi tidak pernah didefinisikan, sehingga padding konten Admin desktop menjadi 0 dan teks menempel ke tepi kartu putih | **PASS** | Token ditambahkan di `tokens.css`; terukur ulang lewat Playwright, konten kini berjarak dari tepi |
+| Kartu KPI: angka rupiah terpecah di tengah ("Rp 34." / "800") pada panel sempit | **PASS** | Kartu kini container query: ukuran font angka mengikuti lebar kartu dan panjang nilai, satu baris, kolom grid menyesuaikan ruang (bukan lebar layar); 3 kolom di HP tetap |
+| Topbar Admin melebar melewati layar di tablet (820px, scrollWidth 849) | **PASS** | Breadcrumb, nama pengguna, dan label "Order manual" disembunyikan di 768–1199px; scrollWidth = lebar layar di 820/1000/1200px |
+| Judul halaman tingkat atas tidak seragam (Laporan besar, Order/Driver kecil) | **PASS** | Satu ukuran judul untuk halaman tingkat atas; judul di dalam panel hub tetap kecil |
+| Kolom cari kosong tanpa petunjuk; tombol "Order manual" ganda di halaman Order | **PASS** | Placeholder ditambahkan; tombol ganda dihapus (topbar sudah punya di semua halaman) |
+
+Command: `npm run typecheck`, `npm run lint`, `npm run build` bersih; `npm run test:local` 542/542 lulus. Pemeriksaan visual Playwright di 390, 820, 1440, 1920px. Batas: halaman Admin lain (Master Data, Pesan, Absensi, dst.) belum ditinjau satu per satu; `prettier --check` sudah gagal di 320 file sebelum perubahan ini (bukan dari pekerjaan ini).

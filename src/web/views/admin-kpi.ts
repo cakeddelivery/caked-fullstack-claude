@@ -3,10 +3,18 @@ import { icon, type IconName } from '../ui/icons.js';
 
 export type KpiTone = 'purple' | 'orange' | 'mint' | 'skin';
 
-/** A pastel summary card; with `path` it is a button that opens the related page. */
+/**
+ * A summary card; with `onOpen` it is a button that opens the related page. The card is a size container: its
+ * layout (wide row, icon+label row, or stacked) and the value's font size follow the card's own width, not the
+ * viewport, so the same card reads right on a phone, in a 4-across page row, and inside a narrow hub panel.
+ * `--kpi-chars` lets CSS size the value so it fits on one line instead of breaking "Rp 34.800" mid-number.
+ */
 export function kpiCard(tone: KpiTone, iconName: IconName, label: string, value: string, note?: string, onOpen?: () => void): HTMLElement {
-  const body = [h('span', { class: 'ce-kpi-icon' }, icon(iconName, { size: 24 })), h('span', { class: 'ce-kpi-text' }, h('span', { class: 'ce-kpi-label' }, label), h('strong', { class: 'ce-kpi-value' }, value), note ? h('small', null, note) : null)];
-  return onOpen ? h('button', { type: 'button', class: 'ce-kpi ce-kpi-' + tone, onClick: onOpen }, body) : h('div', { class: 'ce-kpi ce-kpi-' + tone }, body);
+  const body = h('span', { class: 'ce-kpi-in' }, h('span', { class: 'ce-kpi-icon' }, icon(iconName, { size: 24 })), h('span', { class: 'ce-kpi-text' }, h('span', { class: 'ce-kpi-label' }, label), h('strong', { class: 'ce-kpi-value' }, value), note ? h('small', null, note) : null));
+  const card = onOpen ? h('button', { type: 'button', class: 'ce-kpi ce-kpi-' + tone, onClick: onOpen }, body) : h('div', { class: 'ce-kpi ce-kpi-' + tone }, body);
+  card.style.setProperty('--kpi-chars', String(Math.max(value.length, 4)));
+  return card;
 }
 
-export const kpiGrid = (cards: HTMLElement[]): HTMLElement => h('div', { class: 'ce-kpi-grid' }, cards);
+/** The wrapper is the container the grid's column count reads, so it follows the space it is given, not the viewport. */
+export const kpiGrid = (cards: HTMLElement[]): HTMLElement => h('div', { class: 'ce-kpi-wrap' }, h('div', { class: 'ce-kpi-grid' }, cards));

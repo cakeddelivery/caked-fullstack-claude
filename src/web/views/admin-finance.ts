@@ -305,7 +305,7 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
   let cursor: string | null = null;
   let negativeOnly = false;
   let rows: BalanceRow[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', placeholder: 'Ketik kata kunci…' });
   const toggle = h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': 'false', onClick: () => { negativeOnly = !negativeOnly; toggle.setAttribute('aria-pressed', String(negativeOnly)); void load(false); } }, 'Saldo minus saja');
   const list = h('div', { class: 'ce-stack' });
   const more = loadMore((append) => load(append));
@@ -414,7 +414,7 @@ function openMerchantLedger(row: MerchantBalanceRow, canAdjust: boolean, onChang
 function merchantBalancesTab(host: HTMLElement, canAdjust: boolean): void {
   let cursor: string | null = null;
   let rows: MerchantBalanceRow[] = [];
-  const search = field({ name: 'q', label: 'Cari nama usaha', type: 'search' });
+  const search = field({ name: 'q', label: 'Cari nama usaha', type: 'search', placeholder: 'Ketik kata kunci…' });
   const list = h('div', { class: 'ce-stack' });
   const more = loadMore((append) => load(append));
   let timer = 0;
