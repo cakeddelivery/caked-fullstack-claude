@@ -161,7 +161,7 @@ function stepUpPanel(app: AppContext): HTMLElement | null {
   return panel;
 }
 
-function isElevated(app: AppContext): boolean {
+export function isElevated(app: AppContext): boolean {
   return app.identity.verification_level === 'ELEVATED' && Date.parse(app.identity.elevated_until ?? '') > Date.now();
 }
 

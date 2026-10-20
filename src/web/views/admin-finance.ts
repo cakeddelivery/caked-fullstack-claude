@@ -3,11 +3,13 @@ import { get, post, put, type ApiError, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
+import { icon } from '../ui/icons.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { CLAIM_STATUS, type Claim } from './driver-claims.js';
 import { DEPOSIT_STATUS, ENTRY_LABEL, entryRow, signed } from './driver-wallet.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
+import { isElevated } from './account.js';
 import { renderAdminAccounts } from './admin-accounts.js';
 import { renderAdminExpenses } from './admin-expenses.js';
 import { renderHub, type HubSection } from './admin-hub.js';
@@ -626,7 +628,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     ]);
     pending.deposits = data.queues.deposits ?? 0; pending.claims = data.queues.claims ?? 0; pending.low = data.queues.low_balances ?? 0; pending.refunds = data.queues.refunds ?? 0;
     const saldoKas = accounts.find((account) => account.type === 'SALDO')?.balance ?? null;
-    return kpiGrid([
+    const grid = kpiGrid([
       kpiCard('orange', 'upload', 'Top-up menunggu', String(pending.deposits), pending.deposits > 0 ? 'Perlu diverifikasi' : 'Semua sudah diverifikasi', () => hub?.select('deposits')),
       kpiCard('purple', 'file', 'Klaim transfer menunggu', String(pending.claims), pending.claims > 0 ? 'Perlu dibayarkan ke driver' : 'Tidak ada klaim menunggu', () => hub?.select('claims')),
       kpiCard('skin', 'wallet', 'Refund resign menunggu', String(pending.refunds), pending.refunds > 0 ? 'Perlu diverifikasi' : 'Tidak ada pengajuan menunggu', () => hub?.select('refunds')),
@@ -634,6 +636,15 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
       kpiCard('skin', 'chart', 'Omset hari ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' order selesai' : 'Komisi ' + rupiah(data.today.commission), () => { window.location.hash = '/laporan'; }),
       kpiCard('purple', 'wallet', 'Saldo kas rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime dari rekening Saldo · crosscheck di Rekening', () => hub?.select('accounts')),
     ]);
+    // Approving top-ups, claims and refunds and correcting balances need a fresh verification; say so before the first attempt is refused.
+    const needsElevation = (can('settlements.verify') || can('settlements.adjust')) && !isElevated(app);
+    return needsElevation
+      ? h('div', { class: 'ce-stack' },
+        h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }),
+          h('span', null, 'Verifikasi tambahan belum aktif. Aktifkan dulu di Profil Saya agar bisa menyetujui top-up, klaim, refund, dan koreksi saldo.'),
+          button('Buka Profil Saya', { icon: 'user', onClick: () => { window.location.hash = '/profil'; } })),
+        grid)
+      : grid;
   };
   hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });
 }
