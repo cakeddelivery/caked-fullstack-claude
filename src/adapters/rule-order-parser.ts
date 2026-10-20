@@ -4,6 +4,8 @@ import { localOrderDraft } from '../web/ui/order-draft-parser.js';
 import { findDraftWhatsapp } from '../web/ui/whatsapp.js';
 import { detectOrderService, filterServiceDraft } from '../web/ui/order-service-schema.js';
 
+/** Chat filler that follows a place name: a standalone "ya", or a payment or WhatsApp clause after it. */
+const CHAT_TAIL_RE = /(?:,?\s+ya+\b|,\s*(?:bayar|cod|tf|transfer)\b|,?\s*\b(?:wa|whatsapp)\b\s*:?\s*\+?\d).*$/is;
 /** "ke <tempat>" / "menuju <tempat>" / "antar ke <tempat>", stopping at common sentence breaks. */
 const DESTINATION_RE = /\b(?:ke|menuju|antar\s+ke)\s+([^.,!?\n]{2,80})/i;
 /** "dari <tempat>" / "ambil di <tempat>" / "jemput di <tempat>" for the pickup side. */
@@ -99,6 +101,11 @@ export function createRuleParser(): OrderParser {
       const labeledDestination = labeledValue(text, LABELS.destinationAddress);
       const labeledPickup = labeledValue(text, LABELS.pickupAddress);
       const explicit = service_code ? localOrderDraft(text, service_code) : localOrderDraft(text);
+      // The draft parser reads an unlabeled "ke <tempat>" to the end of the line, so chat filler after the place
+      // ("ya, bayar cod. WA 0812...") rides along. Cut it, and drop what is left when it is only the region:
+      // a region is not a street address (the same rule DESTINATION_RE follows below).
+      const draftDestination = explicit.destination_address?.replace(CHAT_TAIL_RE, '').trim() || null;
+      const destinationAddress = draftDestination && !(region && draftDestination.toLowerCase() === region.toLowerCase()) ? draftDestination : null;
       const item_description = labeledValue(text, LABELS.itemDescription);
       const notes = labeledValue(text, LABELS.notes);
 
@@ -114,7 +121,7 @@ export function createRuleParser(): OrderParser {
         recipient_name: explicit.recipient_name ?? null,
         recipient_whatsapp: explicit.recipient_whatsapp ? normalizeWhatsapp(explicit.recipient_whatsapp) : null,
         destination_region: region,
-        destination_address: explicit.destination_address ?? labeledDestination ?? (!region && destinationMatch ? destinationMatch[1]!.trim() : null),
+        destination_address: destinationAddress ?? labeledDestination ?? (!region && destinationMatch ? destinationMatch[1]!.trim() : null),
         pickup_outlet_name: explicit.pickup_outlet_name ?? null,
         pickup_address: explicit.pickup_address ?? (explicit.pickup_outlet_name ? null : labeledPickup) ?? (pickupMatch ? pickupMatch[1]!.trim() : null),
         item_description: explicit.item_description ?? item_description,
