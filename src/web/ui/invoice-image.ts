@@ -26,7 +26,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   const canvas = document.createElement('canvas');
   const scale = 2;
   const width = 440;
-  const height = 320 + lines.length * 28 + 90;
+  const height = 342 + lines.length * 28 + (data.delivery_fee_payer ? 40 : 20);
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
@@ -66,7 +66,27 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.lineTo(width - 24, 214);
   ctx.stroke();
 
-  let y = 240;
+  // Total first, the breakdown below it (Owner, 20 Okt 2026): the amount to pay is what the reader looks for.
+  ctx.fillStyle = '#f4effb';
+  ctx.fillRect(24, 230, width - 48, 56);
+  ctx.textAlign = 'left';
+  ctx.font = '13px sans-serif';
+  ctx.fillStyle = '#625c72';
+  ctx.fillText('Total Tagihan', 40, 253);
+  ctx.font = '700 22px sans-serif';
+  ctx.fillStyle = '#6834a6';
+  ctx.fillText(rupiah(data.total_amount), 40, 276);
+  ctx.font = '12px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#70697f';
+  ctx.fillText(data.payment_label, width - 40, 253);
+  ctx.fillText(data.payment_status_label, width - 40, 273);
+
+  ctx.textAlign = 'left';
+  ctx.font = '700 13px sans-serif';
+  ctx.fillStyle = '#262237';
+  ctx.fillText('Rincian Biaya', 24, 316);
+  let y = 342;
   ctx.font = '14px sans-serif';
   for (const line of lines) {
     ctx.fillStyle = '#262237';
@@ -76,23 +96,10 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
     ctx.fillText((line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount), width - 24, y);
     y += 28;
   }
-  ctx.strokeStyle = '#e7e3ed';
-  ctx.beginPath();
-  ctx.moveTo(24, y - 12);
-  ctx.lineTo(width - 24, y - 12);
-  ctx.stroke();
-  ctx.font = '700 17px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#262237';
-  ctx.fillText('Total', 24, y + 14);
-  ctx.textAlign = 'right';
-  ctx.fillStyle = '#6834a6';
-  ctx.fillText(rupiah(data.total_amount), width - 24, y + 14);
   ctx.textAlign = 'left';
   ctx.font = '12px sans-serif';
   ctx.fillStyle = '#70697f';
-  ctx.fillText(data.payment_label + ' · ' + data.payment_status_label, 24, y + 42);
-  if (data.delivery_fee_payer) ctx.fillText('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'), 24, y + 62);
+  if (data.delivery_fee_payer) ctx.fillText('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'), 24, y + 6);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {

@@ -45,7 +45,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const cursor = decodeCursor(query.cursor);
       // The cursor carries milliseconds while the column holds microseconds, so both sides are compared at millisecond precision.
       const createdMs = sql`date_trunc('milliseconds', ${orders.createdAt})`;
-      const rows = await db.select({ id: orders.id, code: orders.orderCode, status: orders.status, createdAt: orders.createdAt, total: orders.totalAmount, fee: orders.cancellationFeeAmount, method: orders.paymentMethod, destination: orders.destinationSnapshot }).from(orders)
+      const rows = await db.select({ id: orders.id, code: orders.orderCode, status: orders.status, createdAt: orders.createdAt, total: orders.totalAmount, fee: orders.cancellationFeeAmount, method: orders.paymentMethod, paymentStatus: orders.paymentStatus, destination: orders.destinationSnapshot }).from(orders)
         .where(and(eq(orders.customerId, base.customerId), isNull(orders.deletedAt),
           cursor ? or(sql`${createdMs} < ${cursor.t}::timestamptz`, and(sql`${createdMs} = ${cursor.t}::timestamptz`, lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(createdMs), desc(orders.id)).limit(query.limit + 1);
@@ -54,7 +54,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       return {
         current_order_id: base.id,
         orders: page.data.map((row) => ({
-          id: row.id, order_code: row.code, status: row.status, created_at: row.createdAt, payment_method: row.method,
+          id: row.id, order_code: row.code, status: row.status, created_at: row.createdAt, payment_method: row.method, payment_status: row.paymentStatus,
           total_amount: row.status === 'CANCELLED' ? row.fee : row.total, region_name: (row.destination as { region_name?: string | null } | null)?.region_name ?? null,
         })),
         page: page.page,

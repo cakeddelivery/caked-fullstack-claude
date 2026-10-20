@@ -7,7 +7,7 @@ import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.j
 import { shareLinkRow } from './order-share.js';
 import { photoField } from './register.js';
 
-type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_expires_at: string; invoice: { number: string } };
+type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; portal_url: string; portal_link: string; portal_expires_at: string; invoice: { number: string } };
 type Parsed = {
   service_code: string | null; customer_name: string | null; customer_whatsapp: string | null; pickup: { address: string | null }; destination: { address: string | null; region_name: string | null };
   item_description: string | null; payment_method: 'CASH_COD' | 'BANK_TRANSFER' | null; notes: string | null; confidence: number | null; warnings: string[]; missing_fields: string[]; assumptions: string[];
@@ -130,7 +130,7 @@ export function openAdminOrderDialog(navigate: (path: string) => void, onCreated
     void withBusy(submit, async () => {
       const { data } = await post<Created>('admin/orders', payload, { idempotencyKey, timeoutMs: 45_000 });
       onCreated?.();
-      const link = window.location.origin + data.portal_url;
+      const link = data.portal_link;
       const message = 'Halo ' + data.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + data.order_code + '): ' + link;
       dialog.close();
       const done = openDialog({ title: 'Order dibuat', variant: 'drawer', body: h('div', { class: 'ce-stack' },
