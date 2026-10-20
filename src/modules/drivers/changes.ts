@@ -17,6 +17,7 @@ import { queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 import { requireOwnDriver } from './access.js';
 import { applyBidStatus } from './operations.js';
+import { isOperationalDriver } from './status.js';
 
 const photo = z.string().min(64).max(900_000);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(value + 'T00:00:00Z')), 'invalid date');
@@ -54,7 +55,7 @@ export type ChangeRequestInput = z.infer<typeof changeRequestSchema>;
 
 const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') });
 const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(500).optional() }).strict().refine((value) => value.decision === 'APPROVE' || (value.note?.length ?? 0) >= 3, { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
-const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
+const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
 
 type DocType = 'SELFIE' | 'SIM' | 'STNK' | 'VEHICLE_PHOTO';
 type StoredChanges = {
@@ -105,7 +106,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     // ---- Driver ---------------------------------------------------------------------------------
     async submit(principal: Principal, input: ChangeRequestInput, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'drivers.changes.submit.own');
-      if (driver.status !== 'ACTIVE') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Perubahan data hanya untuk akun driver yang aktif.');
+      if (!isOperationalDriver(driver.status)) throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Perubahan data hanya untuk akun driver yang aktif.');
       const docsInput: [DocType, string | undefined, string | undefined][] = [['SELFIE', input.selfie_photo, undefined], ['SIM', input.sim_photo, input.sim_expires_on], ['STNK', input.stnk_photo, input.stnk_expires_on], ['VEHICLE_PHOTO', input.vehicle_photo, undefined]];
       const uploadedDocs = await Promise.all(docsInput.map(async ([type, data, expires]) => (data ? { type, expires, uploaded: await uploadChangePhoto(data, type.toLowerCase()) } : null)));
       return db.transaction(async (tx) => {
@@ -207,7 +208,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     },
 
     /** Account status and BPJSTK enrolment. Suspending also ends the shift so a blocked driver cannot stay ON BID. */
-    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; reason: string }, requestId: string) {
+    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; reason: string }, requestId: string) {
       // Elevated (fresh Google re-login) when actually suspending/deactivating — cuts the driver's income and
       // force-ends their shift, comparable impact to the money-moving actions that already require it
       // (settlements.adjust, reviewDeposit, claims.review, refunds.review). Reactivating (status: ACTIVE) and a

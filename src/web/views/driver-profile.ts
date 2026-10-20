@@ -99,7 +99,7 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
       h('section', { class: 'ce-profile-head' },
         avatarImage(selfie?.file_id, initials),
         h('div', { class: 'ce-profile-text' }, h('h1', { class: 'ce-page-title' }, data.full_name), h('small', null, data.driver_code + ' · ' + data.area_name),
-          h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status, data.status === 'ACTIVE' ? 'success' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield'))), ratingChip()),
+          h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status === 'TRAINING' ? 'Training' : data.status, data.status === 'ACTIVE' ? 'success' : data.status === 'TRAINING' ? 'info' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield'))), ratingChip()),
     );
     mount(dataTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },
       h('div', null, h('strong', null, 'Data Driver'), h('small', null, 'Data pribadi, kendaraan, dan dokumen')),

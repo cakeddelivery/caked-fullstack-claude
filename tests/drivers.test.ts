@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { auditLogs, driverApplications, drivers, fileAssets, userRoles, users } from '../src/db/schema.js';
+import { auditLogs, driverApplications, drivers, fileAssets, notificationOutbox, userRoles, users } from '../src/db/schema.js';
 import { authHeader, createActor, idem, issueSession, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniqueNik, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -168,6 +168,42 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const again = await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + '/approve', headers: { ...authHeader(ops.token), ...idem() }, payload: { area_id: areaId } });
     expect(again.statusCode).toBe(422);
     expect(again.json().error.code).toBe('APPLICATION_INVALID_STATE');
+  });
+
+  it('invites to interview with one click, then approves into TRAINING, works like Active, and is activated by Ops', async () => {
+    const body = application();
+    const id = (await submit(body)).json().data.id as string;
+    const post = (path: string, payload: unknown, token = ops.token) => app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + path, headers: { ...authHeader(token), ...idem() }, payload: payload as object });
+    const when = new Date(Date.now() + 2 * 86_400_000).toISOString();
+
+    expect((await post('/interview', { scheduled_at: new Date(Date.now() - 86_400_000).toISOString(), location: 'Kantor Cak Ed' })).statusCode).toBe(422);
+    expect((await post('/interview', { scheduled_at: when, location: 'Kantor Cak Ed' }, stranger.token)).statusCode).toBe(403);
+    const invite = await post('/interview', { scheduled_at: when, location: 'Kantor Cak Ed' });
+    expect(invite.statusCode).toBe(200);
+    expect(invite.json().data.status).toBe('INTERVIEW');
+    const [sent] = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.entityId, id));
+    expect(sent!.recipient).toBe(body.whatsapp_number);
+    expect(sent!.body).toContain('Kantor Cak Ed');
+    expect(sent!.body).not.toContain('{');
+
+    // an applicant in INTERVIEW still blocks a duplicate application
+    expect((await submit(application({ whatsapp_number: body.whatsapp_number }))).statusCode).toBe(409);
+
+    const approve = await post('/approve', { area_id: areaId, initial_status: 'TRAINING' });
+    expect(approve.statusCode).toBe(200);
+    const driverId = approve.json().data.driver_id as string;
+    const [driver] = await resources.db.select().from(drivers).where(eq(drivers.id, driverId));
+    expect(driver!.status).toBe('TRAINING');
+
+    // a training driver can log in and works like an Active one: ON BID is not refused for their status
+    const token = await issueSession(resources.db, driver!.userId);
+    expect((await app.inject({ url: '/api/v1/driver/profile', headers: authHeader(token) })).statusCode).toBe(200);
+    const bid = await app.inject({ method: 'POST', url: '/api/v1/driver/status', headers: { ...authHeader(token), ...idem() }, payload: { bid_status: 'ON_BID' } });
+    expect(bid.json().error?.code).not.toBe('DRIVER_NOT_ACTIVE');
+
+    const activate = await app.inject({ method: 'PATCH', url: '/api/v1/admin/drivers/' + driverId, headers: { ...authHeader(ops.token), ...idem() }, payload: { status: 'ACTIVE', reason: 'Training selesai' } });
+    expect(activate.statusCode).toBe(200);
+    expect(activate.json().data.status).toBe('ACTIVE');
   });
 
   it('rejects with a mandatory note and blocks a second decision', async () => {

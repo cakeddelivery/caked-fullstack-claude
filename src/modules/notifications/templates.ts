@@ -22,6 +22,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'driver', 'link', 'usaha'] as const,
     body: 'Halo {nama}, pesanan {kode_order} sudah selesai diantar{driver}.\nLihat invoice dan klaim gratis ongkir Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
   },
+  DRIVER_INTERVIEW_INVITE: {
+    label: 'Undangan interview (ke pendaftar driver)',
+    placeholders: ['nama', 'hari', 'tanggal', 'jam', 'lokasi', 'usaha'] as const,
+    body: 'Halo {nama}, pendaftaran Anda sebagai driver {usaha} sudah kami periksa. Kami mengundang Anda interview pada {hari}, {tanggal} pukul {jam} WIB di {lokasi}. Mohon hadir tepat waktu dan membawa KTP, SIM, dan STNK asli.',
+  },
   INVOICE_SHARE: {
     label: 'Kirim invoice (dari driver atau admin lewat tombol WhatsApp, ke pelanggan)',
     placeholders: ['nama', 'kode_order', 'link', 'usaha'] as const,

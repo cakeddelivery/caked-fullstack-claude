@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
-import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, driverApplications, drivers, fileAssets, merchantApplications, merchantCategories, merchants, roles, userRoles, users } from '../../db/schema.js';
@@ -55,7 +55,7 @@ async function findConflict(tx: Transaction, data: { whatsapp: string; email: st
   if (userHit) return 'IDENTITY';
   const [driverHit] = await tx.select({ id: drivers.id }).from(drivers).where(and(isNull(drivers.deletedAt), sql`lower(${drivers.email}) = ${data.email}`)).limit(1);
   if (driverHit) return 'IDENTITY';
-  const [driverApplication] = await tx.select({ id: driverApplications.id }).from(driverApplications).where(and(eq(driverApplications.status, 'PENDING'), sql`(${driverApplications.whatsappNumber} = ${data.whatsapp} or lower(${driverApplications.email}) = ${data.email})`)).limit(1);
+  const [driverApplication] = await tx.select({ id: driverApplications.id }).from(driverApplications).where(and(inArray(driverApplications.status, ['PENDING', 'INTERVIEW']), sql`(${driverApplications.whatsappNumber} = ${data.whatsapp} or lower(${driverApplications.email}) = ${data.email})`)).limit(1);
   if (driverApplication) return 'IDENTITY';
   const [pendingIdentity] = await tx.select({ id: merchantApplications.id }).from(merchantApplications).where(and(eq(merchantApplications.status, 'PENDING'), notSelf, sql`(${merchantApplications.whatsappNumber} = ${data.whatsapp} or lower(${merchantApplications.email}) = ${data.email})`)).limit(1);
   if (pendingIdentity) return 'IDENTITY';

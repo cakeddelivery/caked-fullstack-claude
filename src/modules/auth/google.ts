@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
-import { and, eq, ilike, isNull, sql } from 'drizzle-orm';
+import { and, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { buildAuthorizationUrl, exchangeCodeForIdentity, GoogleAuthError } from '../../adapters/google-oauth.js';
 import { staffOtpAllowed, whatsappOtpAllowed, type Config } from '../../config/env.js';
@@ -188,7 +188,7 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
           // A common first login attempt: the applicant tries Google before Admin has approved them. Telling them
           // their application is still pending (instead of the generic "not registered") matches what they expect
           // to see, without querying anything they could not already infer from having applied with this email.
-          const [pendingDriver] = await db.select({ id: driverApplications.id }).from(driverApplications).where(and(ilike(driverApplications.email, identity.email), eq(driverApplications.status, 'PENDING')));
+          const [pendingDriver] = await db.select({ id: driverApplications.id }).from(driverApplications).where(and(ilike(driverApplications.email, identity.email), inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
           if (pendingDriver) throw new AppError(403, 'APPLICATION_PENDING', 'Pendaftaran Anda sebagai Driver sedang diverifikasi Admin. Anda dapat masuk setelah disetujui.');
           const [pendingMerchant] = await db.select({ id: merchantApplications.id }).from(merchantApplications).where(and(ilike(merchantApplications.email, identity.email), eq(merchantApplications.status, 'PENDING')));
           if (pendingMerchant) throw new AppError(403, 'APPLICATION_PENDING', 'Pendaftaran Merchant Anda sedang diverifikasi Admin. Anda dapat masuk setelah disetujui.');

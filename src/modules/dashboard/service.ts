@@ -10,6 +10,7 @@ import { accessContext } from '../rbac/policy.js';
 import { dayRange } from '../finance/daily-close.js';
 import { LOW_BALANCE_BLOCK } from '../finance/ledger.js';
 import { createFeedService } from './feed.js';
+import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
 const querySchema = z.object({ days: z.coerce.number().int().min(1).max(31).default(7) }).strict();
 
@@ -67,7 +68,7 @@ export function createDashboardService(db: Database) {
       }
 
       if (has('drivers.read.all')) {
-        const rows = await db.select({ bid: drivers.bidStatus, state: drivers.currentOperationalState, total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), eq(drivers.status, 'ACTIVE'))).groupBy(drivers.bidStatus, drivers.currentOperationalState);
+        const rows = await db.select({ bid: drivers.bidStatus, state: drivers.currentOperationalState, total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]))).groupBy(drivers.bidStatus, drivers.currentOperationalState);
         const sum = (predicate: (row: (typeof rows)[number]) => boolean) => rows.filter(predicate).reduce((total, row) => total + row.total, 0);
         result.drivers = { total: sum(() => true), on_bid: sum((row) => row.bid === 'ON_BID'), stay: sum((row) => row.state === 'STAY'), on_progress: sum((row) => row.state === 'ON_PROGRESS'), on_break: sum((row) => row.bid === 'BREAK'), off_bid: sum((row) => row.bid === 'OFF_BID') };
 
@@ -77,7 +78,7 @@ export function createDashboardService(db: Database) {
         const cutoff = businessDate(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
         const expiringDocs = await db.select({ driver_id: driverDocuments.driverId, doc_type: driverDocuments.docType, expires_on: driverDocuments.expiresOn, driver_code: drivers.driverCode, full_name: users.displayName })
           .from(driverDocuments).innerJoin(drivers, eq(drivers.id, driverDocuments.driverId)).innerJoin(users, eq(users.id, drivers.userId))
-          .where(and(inArray(driverDocuments.docType, ['SIM', 'STNK']), isNotNull(driverDocuments.expiresOn), lte(driverDocuments.expiresOn, cutoff), isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), eq(drivers.status, 'ACTIVE')))
+          .where(and(inArray(driverDocuments.docType, ['SIM', 'STNK']), isNotNull(driverDocuments.expiresOn), lte(driverDocuments.expiresOn, cutoff), isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES])))
           .orderBy(driverDocuments.expiresOn);
         const documentsExpiring = expiringDocs.map((row) => ({ driver_id: row.driver_id, driver_code: row.driver_code, full_name: row.full_name, document: row.doc_type as 'SIM' | 'STNK', expires_on: row.expires_on!, expired: row.expires_on! < today }));
         result.documents_expiring = documentsExpiring;
@@ -85,12 +86,12 @@ export function createDashboardService(db: Database) {
         queues.documents_expired = documentsExpiring.filter((item) => item.expired).length;
       }
 
-      if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(eq(driverApplications.status, 'PENDING')));
+      if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
       if (has('drivers.changes.review')) queues.driver_changes = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverChangeRequests).where(eq(driverChangeRequests.status, 'PENDING')));
       if (canFinance) {
         queues.deposits = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')));
         queues.claims = await count(db.select({ total: sql<number>`count(*)::int` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED')));
-        queues.low_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), eq(drivers.status, 'ACTIVE'), sql`${drivers.balanceAmount} <= ${LOW_BALANCE_BLOCK}`)));
+        queues.low_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} <= ${LOW_BALANCE_BLOCK}`)));
         queues.refunds = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverRefundRequests).where(eq(driverRefundRequests.status, 'SUBMITTED')));
         const [run] = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(1);
         result.last_close = run ? { business_date: run.businessDate, status: run.status, trigger: run.trigger, finished_at: run.finishedAt } : null;

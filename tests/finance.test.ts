@@ -155,6 +155,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     const lazy = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 100000 });
     const resting = await createDriver(resources.db, areaId, { balanceAmount: 100000 });
     const busy = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 100000 });
+    const trainee = await createDriver(resources.db, areaId, { status: 'TRAINING', bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 100000 });
     for (let index = 0; index < 2; index += 1) await finish(worker.token, (await order(worker.token)).json().data.id);
     const live = (await order(busy.token)).json().data;
 
@@ -175,6 +176,10 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     // lazy: ON but no orders -> dues + the fine (both targets missed), no BPJSTK (not enrolled), no reward.
     expect((await entriesOf(lazy.driverId)).map((row) => row.entryType).sort()).toEqual(['DAILY_DUES', 'DAILY_PENALTY']);
     expect(await balanceOf(lazy.driverId)).toBe(100000 - 5000 - 10000);
+    // trainee: works like an Active driver but pays no dues, fine or BPJSTK and earns no reward (Owner, 20 Okt 2026); the shift still ends.
+    expect(await entriesOf(trainee.driverId)).toHaveLength(0);
+    expect(await balanceOf(trainee.driverId)).toBe(100000);
+    expect((await resources.db.select().from(drivers).where(eq(drivers.id, trainee.driverId)))[0]!.bidStatus).toBe('OFF_BID');
     // resting: was never ON today.
     expect(await entriesOf(resting.driverId)).toHaveLength(0);
     // busy: charged and forced OFF BID like everyone else; the live order stays assigned to them.

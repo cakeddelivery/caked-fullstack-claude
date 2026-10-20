@@ -442,6 +442,13 @@
       "when": 1792472805373,
       "tag": "0062_drop_previous_delivery_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1792507436815,
+      "tag": "0063_driver_interview_training",
+      "breakpoints": true
     }
   ]
 }

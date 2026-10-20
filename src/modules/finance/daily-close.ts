@@ -7,6 +7,7 @@ import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../sha
 import { applyBidStatus } from '../drivers/operations.js';
 import { postEntry } from './ledger.js';
 import { attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
+import { isOperationalDriver } from '../drivers/status.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -89,22 +90,24 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       const bpjsPaidMap = new Map(bpjsPaidRows.map((row) => [row.driverId, row.paid]));
 
       for (const driver of rows) {
-        if (driver.status !== 'ACTIVE') continue;
+        if (!isOperationalDriver(driver.status)) continue;
         const day = dayStats.get(driver.id) ?? { total: 0, omset: 0 };
         const common = { driverId: driver.id, businessDate: date, createdBy: input.runBy, metadata: { day_orders: day.total, day_omset: day.omset, trigger: input.trigger } };
 
         await db.transaction(async (tx) => {
           summary.drivers_processed += 1;
 
-          const dues = rule('DAILY_DUES');
+          // Training drivers are exempt from dues, fines, BPJS and rewards (Owner, 20 Okt 2026); they still end the shift below.
+          const charged = driver.status === 'ACTIVE';
+          const dues = charged ? rule('DAILY_DUES') : undefined;
           if (dues && dues.amount > 0 && await postEntry(tx, { ...common, type: 'DAILY_DUES', amount: -dues.amount, description: 'Iuran operasional ' + date })) summary.dues += dues.amount;
 
-          const penalty = rule('DAILY_PENALTY');
+          const penalty = charged ? rule('DAILY_PENALTY') : undefined;
           // Legacy rule: the fine applies only when BOTH targets are missed.
           if (penalty && penalty.amount > 0 && day.total < (penalty.minOrders ?? 0) && day.omset < (penalty.minDeliveryTotal ?? 0)
             && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -penalty.amount, description: 'Denda target harian ' + date })) summary.penalties += penalty.amount;
 
-          if (bpjs && bpjs.amount > 0 && driver.bpjstkActive) {
+          if (charged && bpjs && bpjs.amount > 0 && driver.bpjstkActive) {
             const paidSoFar = bpjsPaidMap.get(driver.id) ?? 0;
             const charge = bpjs.monthlyCap ? Math.max(0, Math.min(bpjs.amount, bpjs.monthlyCap - paidSoFar)) : bpjs.amount;
             if (charge > 0 && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -charge, description: 'BPJS Ketenagakerjaan ' + date })) summary.bpjstk += charge;
@@ -112,7 +115,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
 
           let reward = 0;
           let levelName = '';
-          for (const level of levels) {
+          for (const level of charged ? levels : []) {
             const hit = (level.minOrders > 0 && day.total >= level.minOrders) || (level.minDeliveryTotal > 0 && day.omset >= level.minDeliveryTotal);
             const value = Math.round(day.omset * (Number(level.rewardPercent) / 100));
             if (hit && value > reward) { reward = value; levelName = level.name; }
