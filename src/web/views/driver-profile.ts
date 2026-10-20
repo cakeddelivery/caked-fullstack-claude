@@ -39,7 +39,7 @@ function ratingChip(): HTMLElement {
   const slot = h('span', { class: 'ce-profile-rating' });
   void get<Rating>('driver/rating').then(({ data }) => {
     mount(slot, h('button', { type: 'button', class: 'ce-profile-rating-btn', 'aria-label': 'Rating saya', onClick: () => openRatingDialog() },
-      icon('star', { size: 16 }), h('strong', null, data.score === null ? 'Belum ada' : data.score.toFixed(1))));
+      icon('star', { size: 16 }), h('strong', null, data.score === null ? 'Belum dinilai' : data.score.toFixed(1))));
   }, () => undefined);
   return slot;
 }

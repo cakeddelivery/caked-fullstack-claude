@@ -174,7 +174,7 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-sidebar-item.is-active { color: var(--brand-primary); background: var(--brand-primary-soft); font-weight: 800; }
 .ce-admin-content { display: grid; align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-6); }
 .ce-bottom-nav-admin { display: none; }
-.ce-admin-body { display: grid; align-content: start; gap: var(--space-4); min-width: 0; }
+.ce-admin-body { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); min-width: 0; }
 .ce-breadcrumb { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: var(--text-small); }
 .ce-breadcrumb strong { color: var(--text-primary); font-weight: 700; }
 .ce-breadcrumb-sep { opacity: .6; }
@@ -259,7 +259,7 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
 .ce-tappable-row { cursor: pointer; }
 .ce-tappable-row:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
-.ce-hero-stat-link { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; color: inherit; border: 0; background: transparent; font: inherit; font-weight: 700; cursor: pointer; }
+.ce-hero-stat-link { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 32px; padding: 0; color: inherit; border: 0; background: transparent; font: inherit; font-weight: 700; cursor: pointer; }
 .ce-hero-stat-link:hover, .ce-hero-stat-link:focus-visible { text-decoration: underline; }
 .ce-combo-wrap { position: relative; }
 .ce-combo-dropdown { position: absolute; z-index: 20; top: 100%; right: 0; left: 0; display: grid; margin-top: 4px; max-height: 132px; overflow-y: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); box-shadow: var(--shadow-overlay); }
@@ -406,7 +406,7 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 .ce-reward-promo .ce-card-body, .ce-reward-promo .ce-muted, .ce-reward-promo .ce-hint { color: var(--text-inverse); }
 .ce-reward-promo-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); color: var(--text-inverse); }
 .ce-reward-promo-head strong { display: block; font-size: var(--text-large); letter-spacing: .02em; text-transform: uppercase; }
-.ce-reward-promo-head small { opacity: .9; }
+.ce-reward-promo .ce-reward-promo-head small { color: var(--text-inverse); opacity: .9; }
 .ce-reward-promo-star { color: #ffd23f; }
 .ce-reward-promo .ce-progress { background: rgb(255 255 255 / 25%); }
 .ce-reward-promo .ce-progress > span { background: #ffd23f; }
@@ -871,7 +871,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 .ce-toolbar-search { flex: 1 1 240px; max-width: 360px; min-width: 0; }
 .ce-toolbar-search .ce-field { gap: 0; }
-.ce-tabs.ce-seg { display: inline-flex; width: max-content; max-width: 100%; }
+.ce-tabs.ce-seg { display: inline-flex; flex-wrap: wrap; width: max-content; max-width: 100%; }
 .ce-tabs.ce-seg .ce-tab { flex: 0 0 auto; }
 .ce-btn-text-danger { border-color: transparent; background: transparent; color: var(--status-danger); }
 .ce-btn-text-danger:hover { background: var(--status-danger-soft); border-color: transparent; }
@@ -1154,6 +1154,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-hero-balance > * { display: inline-block; vertical-align: middle; }
 .ce-hero-balance { border-radius: 999px; background: rgba(255, 255, 255, 0.12); font-weight: 600; display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto; align-self: flex-start; flex: 0 0 auto; white-space: nowrap; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.16); color: inherit; font: inherit; cursor: pointer; }
 .ce-hero-balance strong { font-size: var(--text-body); white-space: nowrap; }
+.ce-hero-balance { min-height: 36px; }
 .ce-hero-balance.is-low { background: var(--status-warning-soft); color: var(--status-warning); }
 
 /* Antrian Stay on the driver home: up to five rows, the caller's row highlighted. */
