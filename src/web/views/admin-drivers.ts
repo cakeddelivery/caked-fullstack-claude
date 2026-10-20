@@ -26,7 +26,7 @@ type DriverDetail = DriverRow & {
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto motor', KTP: 'Foto KTP' };
 const APP_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label: 'Perlu diverifikasi', tone: 'warning' }, INTERVIEW: { label: 'Interview', tone: 'info' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 const DRIVER_STATUS: Record<string, { label: string; tone: Tone }> = { ACTIVE: { label: 'Akun aktif', tone: 'success' }, TRAINING: { label: 'Training', tone: 'info' }, INACTIVE: { label: 'Nonaktif', tone: 'warning' }, SUSPENDED: { label: 'Ditangguhkan', tone: 'danger' } };
-const DEFAULT_INTERVIEW_PLACE = 'Kantor Cak Ed Lamongan';
+const DEFAULT_INTERVIEW_PLACE = 'Kantor Cak Ed Delivery\nJl. Sunan Giri Gang Beringin Indah no 3, Tumenggungan, Lamongan\nhttps://maps.app.goo.gl/5XQc3xUSvUB5aJtF8?g_st=ic';
 const BID_LABEL: Record<string, { label: string; tone: Tone }> = { ON_BID: { label: 'ON BID', tone: 'success' }, BREAK: { label: 'BREAK', tone: 'warning' }, OFF_BID: { label: 'OFF BID', tone: 'neutral' } };
 
 const docGrid = (documents: Doc[]): HTMLElement => h('div', { class: 'ce-doc-grid' }, documents.map((doc) => authImage(doc.file_id, DOC_LABEL[doc.type] ?? doc.type)));
@@ -107,12 +107,13 @@ function interviewInvite(detail: ApplicationDetail, applicationId: string, onSen
   const tomorrow = new Date(Date.now() + 86_400_000 + 7 * 3_600_000).toISOString().slice(0, 10);
   const date = field({ name: 'interview_date', label: 'Tanggal interview', type: 'date', required: true, value: detail.interview_at ? new Date(new Date(detail.interview_at).getTime() + 7 * 3_600_000).toISOString().slice(0, 10) : tomorrow });
   const time = field({ name: 'interview_time', label: 'Jam (WIB)', type: 'time', required: true, value: detail.interview_at ? new Date(new Date(detail.interview_at).getTime() + 7 * 3_600_000).toISOString().slice(11, 16) : '09:00' });
-  const place = field({ name: 'interview_location', label: 'Lokasi', required: true, maxlength: 200, minlength: 3, value: detail.interview_location ?? DEFAULT_INTERVIEW_PLACE, capitalize: true });
+  const place = field({ name: 'interview_location', label: 'Lokasi', required: true, multiline: true, maxlength: 500, placeholder: DEFAULT_INTERVIEW_PLACE, value: detail.interview_location ?? DEFAULT_INTERVIEW_PLACE });
   const send = button(detail.status === 'INTERVIEW' ? 'Kirim ulang undangan' : 'Kirim undangan interview', { variant: 'primary', icon: 'whatsapp', onClick: (_event, target) => {
     for (const item of [date, time, place]) item.setError(null);
     const missing = [date, time, place].find((item) => item.value().trim().length < 1);
     if (missing) { missing.setError('Wajib diisi.'); missing.input.focus(); return; }
     void withBusy(target, async () => {
+      if (detail.status === 'INTERVIEW' && !(await confirmDialog('Kirim ulang undangan?', detail.full_name + ' sudah menerima undangan interview. Kirim undangan lagi lewat WhatsApp?', 'Kirim ulang'))) return;
       await post('admin/driver-applications/' + applicationId + '/interview', { scheduled_at: date.value() + 'T' + time.value() + ':00+07:00', location: place.value().trim() }, { idempotent: true });
       toast('Undangan interview dikirim lewat WhatsApp ke ' + detail.full_name + '.', 'success');
       onSent();

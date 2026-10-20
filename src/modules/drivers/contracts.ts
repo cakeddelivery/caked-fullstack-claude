@@ -53,7 +53,7 @@ export const applicationListQuery = z
   .strict();
 
 export const approveSchema = z.object({ area_id: z.string().uuid(), note: text(500).optional(), initial_status: z.enum(['ACTIVE', 'TRAINING']).default('ACTIVE') }).strict();
-export const interviewSchema = z.object({ scheduled_at: z.string().datetime({ offset: true }), location: text(200, 3) }).strict();
+export const interviewSchema = z.object({ scheduled_at: z.string().datetime({ offset: true }), location: text(500, 3) }).strict();
 export const rejectSchema = z.object({ note: text(500, 3) }).strict();
 
 export const driverListQuery = z
