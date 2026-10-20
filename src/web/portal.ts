@@ -5,6 +5,7 @@ import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushPermission } from './ui/push.js';
+import { locationRequested } from './views/chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
 import { itemCheckCard, type ItemCheckView } from './views/order-extras.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
@@ -221,17 +222,15 @@ function notificationCard(view: View): HTMLElement | null {
   return card('Notifikasi', [status, enableBtn], { collapsible: true, open: true });
 }
 
-const NOTIFY_PROMPT_KEY = 'ce_portal_notify_prompted';
 
-/** Owner decision, 4 Okt 2026: explain the benefit in our own dialog before the browser's native permission
- * prompt, instead of leaving it as an easy-to-miss card — customers were landing on "denied" without ever
- * having seen why it matters. Shown once per browser (not once per order: the browser's permission is
- * origin-wide, so asking again on a different order link would not change anything), and only while there is
- * still a real decision to make (not yet granted or denied). */
+/** Owner decisions, 4 and 20 Okt 2026: explain the benefit in our own dialog before the browser's native permission
+ * prompt, instead of leaving it as an easy-to-miss card. It shows on the first visit and again after every page
+ * refresh while the customer has neither allowed nor blocked notifications — but only once per page load, because
+ * the invoice view re-renders on a 5-second poll and the dialog must not keep reappearing after "Nanti saja". */
+let notifyPromptShown = false;
 function maybePromptNotifications(view: View): void {
-  if (TERMINAL.includes(view.status) || pushPermission() !== 'default') return;
-  try { if (window.localStorage.getItem(NOTIFY_PROMPT_KEY)) return; } catch { return; }
-  try { window.localStorage.setItem(NOTIFY_PROMPT_KEY, '1'); } catch { /* shown this one time only; a blocked store just skips the one-time prompt */ }
+  if (notifyPromptShown || TERMINAL.includes(view.status) || pushPermission() !== 'default') return;
+  notifyPromptShown = true;
   const body = h('p', null, 'Aktifkan notifikasi supaya kabar order ini (progress, chat driver) langsung muncul di HP Anda, tanpa harus membuka halaman ini terus-menerus.');
   const dialog = openDialog({ title: 'Aktifkan Notifikasi?', body, footer: [
     button('Nanti saja', { variant: 'ghost', onClick: () => dialog.close() }),
@@ -259,9 +258,16 @@ function renderChatPage(view: View): void {
   const send = button('Kirim', { variant: 'primary', icon: 'check' });
 
   let scrolled = false;
+  // Sharing location is a suggested action inside the conversation, not a separate feature — sends the customer's
+  // position (via the existing endpoint the driver's "Rute ke Pelanggan" button reads from) and drops a message
+  // with a tappable map link into this same thread. The button hides once shared and returns when the location
+  // is asked for again (chat-rules.ts).
+  const shareBtn = button('Kirim Share Loc', { variant: 'primary', icon: 'pin', onClick: (_event, target) => shareLocation(target, () => { void loadMessages(); }) });
+  const suggestions = TERMINAL.includes(view.status) ? null : h('div', { class: 'ce-chat-suggestions ce-chat-suggestions-end' }, shareBtn);
   async function loadMessages(): Promise<void> {
     try {
       const { data } = await get<Message[]>(api('/messages'), { anonymous: true });
+      if (suggestions) suggestions.hidden = !locationRequested(data);
       mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'CUSTOMER') : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
       // Open at the newest message, but never yank the page while the customer scrolls back through history.
       if (!scrolled) { scrolled = true; window.scrollTo(0, document.body.scrollHeight); }
@@ -272,11 +278,6 @@ function renderChatPage(view: View): void {
     if (!body) return;
     void withBusy(send, async () => { await post(api('/messages'), { body }, { anonymous: true }); input.value = ''; await loadMessages(); }, (error: ApiError) => toast(error.message, 'error'));
   });
-  // Sharing location is a suggested action inside the conversation, not a separate feature — sends the customer's
-  // position (via the existing endpoint the driver's "Rute ke Pelanggan" button reads from) and drops a message
-  // with a tappable map link into this same thread.
-  const shareBtn = button('Kirim Share Loc', { variant: 'primary', icon: 'pin', onClick: (_event, target) => shareLocation(target, () => { void loadMessages(); }) });
-  const suggestions = TERMINAL.includes(view.status) ? null : h('div', { class: 'ce-chat-suggestions ce-chat-suggestions-end' }, shareBtn);
   // The outer page's own 30s status poll (`timer`) keeps running in the background and would otherwise overwrite
   // this whole page with the invoice view again mid-conversation; "Kembali" below restarts it via render(view).
   window.clearInterval(timer);
@@ -311,7 +312,7 @@ function shareLocation(target: HTMLButtonElement, onDone: () => void): void {
 
 // ---- Order history, reached from this invoice link (the link itself proves whose history it is) -------------------
 
-type HistoryRow = { id: string; order_code: string; status: string; created_at: string; payment_method: string; total_amount: number; region_name: string | null };
+type HistoryRow = { id: string; order_code: string; status: string; created_at: string; payment_method: string; payment_status: string; total_amount: number; region_name: string | null };
 type HistoryDetail = {
   order_code: string; status: string; created_at: string; completed_at: string | null; region_name: string | null; item_description: string | null; driver_name: string | null; merchant_name: string | null;
   payment: { method: string; status: string }; invoice: { number: string; status: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null; events: { status: string | null; occurred_at: string }[];
@@ -351,6 +352,8 @@ async function loadHistory(append: boolean): Promise<void> {
       historyList.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openHistoryOrder(row), onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openHistoryOrder(row); } } },
         h('div', null,
           h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package')),
+          // Transaction label on every order (Owner, 20 Okt 2026): payment method and its status, so a customer can tell paid from unpaid at a glance.
+          h('div', { class: 'ce-badges' }, badge((PAYMENT_LABEL[row.payment_method] ?? row.payment_method) + ' · ' + (PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status), row.payment_status === 'VERIFIED' ? 'success' : row.payment_status === 'FAILED' ? 'danger' : 'neutral', 'wallet')),
           h('small', null, dateTime(row.created_at) + (row.region_name ? ' · ' + row.region_name : '') + (row.id === historyCurrentId ? ' · pesanan ini' : ''))),
         h('strong', { class: 'ce-money' }, rupiah(row.total_amount))));
     }
@@ -360,13 +363,40 @@ async function loadHistory(append: boolean): Promise<void> {
   } catch (error) { mount(historyList, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void loadHistory(false); })); }
 }
 
+function toggleHistory(): void {
+  historyBody.hidden = !historyBody.hidden;
+  if (!historyLoaded) { historyLoaded = true; void loadHistory(false); }
+}
+
 /** Kept as one persistent element so the 30-second refresh of the invoice does not close or reset an open history. */
 const historyCard = h('div', { class: 'ce-stack' },
-  button('Lihat riwayat pesanan saya', { icon: 'history', full: true, onClick: () => { historyBody.hidden = !historyBody.hidden; if (!historyLoaded) { historyLoaded = true; void loadHistory(false); } } }),
+  button('Lihat riwayat pesanan saya', { icon: 'history', full: true, onClick: toggleHistory }),
   historyBody);
+
+/** A finished order shows only what is left to do (Owner, 20 Okt 2026): the free-shipping progress under a short
+ * thank-you, the rating forms, and the way back to the order history. The invoice download stays as a quiet link
+ * because the JPG is only offered for completed orders. */
+function renderCompleted(view: View): void {
+  const progress = view.reward.progress;
+  const remaining = progress ? Math.max(0, progress.min_orders - progress.orders_in_cycle) : null;
+  const praise = view.reward.available ? 'Selamat! Gratis ongkir Anda siap diklaim.'
+    : remaining !== null && remaining > 0 ? 'Pesanan selesai, terima kasih! Tinggal ' + remaining + ' pesanan lagi untuk gratis ongkir.'
+    : 'Pesanan selesai, terima kasih sudah memakai Cak Ed!';
+  mount(root!, h('div', { class: 'ce-stack' },
+    h('section', { class: 'ce-card ce-completed-praise' }, h('div', { class: 'ce-card-body' }, h('strong', null, praise), h('small', { class: 'ce-hint' }, 'Order ' + view.order_code))),
+    rewardCard(view),
+    ratingCard(view),
+    merchantRatingCard(view),
+    view.invoice ? button('Unduh invoice (JPG)', { variant: 'ghost', icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
+    button('Kembali ke riwayat pesanan saya', { icon: 'history', full: true, onClick: toggleHistory }),
+    historyBody,
+    branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
+  window.clearInterval(timer);
+}
 
 function render(view: View): void {
   document.body.classList.remove('is-chat-open');
+  if (view.status === 'COMPLETED') { renderCompleted(view); return; }
   const invoice = view.invoice;
   const cancelled = view.status === 'CANCELLED';
   mount(root!, h('div', { class: 'ce-stack' },

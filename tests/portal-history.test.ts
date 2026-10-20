@@ -54,7 +54,7 @@ describe.skipIf(!databaseUrl)('Order history from an invoice link (PostgreSQL in
       expect(res.statusCode).toBe(200);
       const rows = res.json().data.orders as { id: string; status: string; total_amount: number; region_name: string }[];
       expect(rows.map((row) => row.id)).toEqual([a3.id, a2.id, a1.id]);
-      expect(rows[0]).toMatchObject({ region_name: 'Lamongan Kota', total_amount: 14000 });
+      expect(rows[0]).toMatchObject({ region_name: 'Lamongan Kota', total_amount: 14000, payment_status: expect.any(String) });
       expect(res.json().data.current_order_id).toBe(link.id);
       expect(res.body).not.toContain(b1.id);
       expect(res.body).not.toMatch(/Perumahan Rahasia|Toko Rahasia|Bu Ani|whatsapp|customer_id/i);

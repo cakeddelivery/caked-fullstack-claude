@@ -9,6 +9,7 @@ import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } from '../ui/offline-queue.js';
 import { readPosition, type Position } from './attendance-dialog.js';
+import { DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraPlaceRows, itemCheckCard, pickupWord, stopLabel, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
@@ -322,13 +323,16 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // itself, visible to both sides as a chat message. Hidden once the customer has already shared it once.
     const suggestions = terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
       button('Minta Share Location', { variant: 'secondary', full: true, icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
+    // One-tap replies above the composer (Owner, 20 Okt 2026); each sends immediately like a typed message.
+    const quickReplies = h('div', { class: 'ce-chat-suggestions ce-quick-replies', role: 'group', 'aria-label': 'Balasan cepat' },
+      DRIVER_QUICK_REPLIES.map((text) => button(text, { variant: 'secondary', size: 'sm', onClick: (_event, target) => { void sendMessage(text, target); } })));
     mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
       h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
         h('div', { class: 'ce-chat-head-info' }, h('strong', null, order.customer_name)),
         h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan pelanggan' },
           h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })))),
       list, suggestions,
-      h('div', { class: 'ce-sticky-action' }, input, send)));
+      h('div', { class: 'ce-sticky-action' }, quickReplies, input, send)));
     void loadMessages();
     window.clearInterval(chatPollTimer);
     // Unlike the in-page back button, the router (router.ts) mounts every route into a fresh child of the
@@ -471,8 +475,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // each fetch a fresh link and act on it immediately (copy, or open WhatsApp), instead of a separate "buat
     // ulang" step whose result then had to be copied/sent as a second action.
     async function freshLink(): Promise<{ link: string; message: string }> {
-      const { data } = await post<{ portal_url: string; portal_expires_at: string }>('driver/orders/' + order.id + '/portal-link', {});
-      const link = window.location.origin + data.portal_url;
+      const { data } = await post<{ portal_url: string; portal_link: string; portal_expires_at: string }>('driver/orders/' + order.id + '/portal-link', {});
+      const link = data.portal_link;
       return { link, message: 'Halo ' + order.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + order.order_code + '): ' + link };
     }
     const copyBtn = button('Salin Link', { icon: 'file', onClick: (_event, target) => {

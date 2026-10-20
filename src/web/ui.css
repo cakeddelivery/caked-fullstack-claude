@@ -1235,3 +1235,12 @@ body.is-chat-open .ce-portal-head { display: none; }
   .ce-sticky-action.is-compact .ce-sticky-stats > :not(.ce-stat-tagihan) { display: none; }
   .ce-sticky-action.is-compact .ce-btn { min-height: 44px; }
 }
+
+/* Driver chat quick replies: one line that scrolls sideways instead of growing the sticky composer. */
+.ce-quick-replies { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.ce-quick-replies::-webkit-scrollbar { display: none; }
+.ce-quick-replies .ce-btn { white-space: nowrap; }
+
+/* Finished-order invoice: a short thank-you above the free-shipping progress. */
+.ce-completed-praise { text-align: center; }
+.ce-completed-praise .ce-card-body { display: grid; gap: var(--space-1); }

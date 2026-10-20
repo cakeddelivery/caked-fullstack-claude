@@ -83,6 +83,9 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect(order.invoice.number).toMatch(/^INV-\d{6}-\d{4}$/);
     expect(order.invoice.status).toBe('DRAFT');
     expect(order.portal_url).toMatch(/^\/portal\/[A-Za-z0-9_-]{43}$/);
+    // The shareable link is absolute and built from the customer host, never from whichever portal the creator is on.
+    expect(order.portal_link).toMatch(/^http:\/\/localhost:\d+\/portal\/[A-Za-z0-9_-]{43}$/);
+    expect(order.portal_link.endsWith(order.portal_url)).toBe(true);
     expect(response.body).not.toMatch(/token_hash/);
 
     const [inv] = await resources.db.select().from(invoices).where(eq(invoices.orderId, order.id));

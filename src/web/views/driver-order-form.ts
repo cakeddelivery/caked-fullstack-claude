@@ -28,7 +28,7 @@ type Outlet = { id: string; name: string; address: string; region_name: string |
 type Extras = { outlets: Outlet[] };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal?: number; total_amount: number; lines: { code: string; label: string; amount: number }[]; commission_percent: number; commission_amount: number };
 type CustomerHit = { name: string; whatsapp: string; address: string | null; region_name: string | null };
-type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; invoice: { number: string }; portal_url: string; portal_expires_at: string };
+type Created = { id: string; order_code: string; total_amount: number; customer_name: string; customer_whatsapp: string; invoice: { number: string }; portal_url: string; portal_link: string; portal_expires_at: string };
 
 const DRAFT_KEY = 'driver-order-form';
 const PICKUP_LABEL: Record<Family, string> = { RIDE: 'Alamat Jemput', MARKETPLACE: 'Alamat Pembelian', DELIVERY: 'Alamat Pengambilan' };
@@ -799,7 +799,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     }
 
     function drawDone(order: Created): void {
-      const link = window.location.origin + order.portal_url;
+      const link = order.portal_link;
       const message = 'Halo ' + order.customer_name + ', berikut invoice pesanan Anda di Cak Ed (' + order.order_code + '): ' + link;
       const family = familyNow();
       mount(host, h('div', { class: 'ce-stack' },

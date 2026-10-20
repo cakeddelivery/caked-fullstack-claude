@@ -26,7 +26,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   const canvas = document.createElement('canvas');
   const scale = 2;
   const width = 440;
-  const height = 320 + lines.length * 28 + 90;
+  const height = 252 + lines.length * 32 + 44 + (data.delivery_fee_payer ? 100 : 80);
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
@@ -66,33 +66,42 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.lineTo(width - 24, 214);
   ctx.stroke();
 
-  let y = 240;
+  // Breakdown as a table with the total as its last row (Owner, 20 Okt 2026).
+  ctx.textAlign = 'left';
+  ctx.font = '700 13px sans-serif';
+  ctx.fillStyle = '#262237';
+  ctx.fillText('Rincian Biaya', 24, 238);
+  const tableTop = 252;
+  const rowHeight = 32;
   ctx.font = '14px sans-serif';
-  for (const line of lines) {
+  lines.forEach((line, index) => {
+    const top = tableTop + index * rowHeight;
+    if (index % 2 === 1) { ctx.fillStyle = '#faf8fc'; ctx.fillRect(24, top, width - 48, rowHeight); }
     ctx.fillStyle = '#262237';
     ctx.textAlign = 'left';
-    ctx.fillText(line.label, 24, y);
+    ctx.fillText(line.label, 34, top + 21);
     ctx.textAlign = 'right';
-    ctx.fillText((line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount), width - 24, y);
-    y += 28;
-  }
+    ctx.fillText((line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount), width - 34, top + 21);
+  });
+  const totalTop = tableTop + lines.length * rowHeight;
   ctx.strokeStyle = '#e7e3ed';
-  ctx.beginPath();
-  ctx.moveTo(24, y - 12);
-  ctx.lineTo(width - 24, y - 12);
-  ctx.stroke();
-  ctx.font = '700 17px sans-serif';
+  ctx.strokeRect(24, tableTop, width - 48, lines.length * rowHeight + 44);
+  ctx.fillStyle = '#f4effb';
+  ctx.fillRect(25, totalTop, width - 50, 43);
+  ctx.font = '700 16px sans-serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#262237';
-  ctx.fillText('Total', 24, y + 14);
+  ctx.fillText('Total Tagihan', 34, totalTop + 27);
   ctx.textAlign = 'right';
   ctx.fillStyle = '#6834a6';
-  ctx.fillText(rupiah(data.total_amount), width - 24, y + 14);
+  ctx.fillText(rupiah(data.total_amount), width - 34, totalTop + 27);
+
   ctx.textAlign = 'left';
   ctx.font = '12px sans-serif';
   ctx.fillStyle = '#70697f';
-  ctx.fillText(data.payment_label + ' · ' + data.payment_status_label, 24, y + 42);
-  if (data.delivery_fee_payer) ctx.fillText('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'), 24, y + 62);
+  const noteY = totalTop + 70;
+  ctx.fillText(data.payment_label + ' · ' + data.payment_status_label, 24, noteY);
+  if (data.delivery_fee_payer) ctx.fillText('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'), 24, noteY + 20);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
