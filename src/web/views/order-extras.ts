@@ -17,8 +17,9 @@ export function pickupWord(serviceCode: string | null | undefined, family?: stri
 /** Label of one pickup place: outlet name and address together, e.g. "Geprek Sai - Jalan Lamongrejo" (Owner, 6 Okt 2026). Same rule as the server. */
 export function stopLabel(outletName: string | null | undefined, address: string): string { return outletName ? outletName + ' - ' + address : address; }
 
-export function extraPlaceRows(pickup: { additional?: ExtraPlace[] | undefined } | null | undefined, word = 'Jemput'): (readonly [string, string])[] {
-  return (pickup?.additional ?? []).map((place, index) => [word + ' ' + (index + 2), stopLabel(place.outlet_name, place.address) + (place.region_name ? ' (' + place.region_name + ')' : '')] as const);
+/** `nameOnly` lists a named place by its name alone (driver order detail); a place without a name still shows its address. */
+export function extraPlaceRows(pickup: { additional?: ExtraPlace[] | undefined } | null | undefined, word = 'Jemput', nameOnly = false): (readonly [string, string])[] {
+  return (pickup?.additional ?? []).map((place, index) => [word + ' ' + (index + 2), nameOnly && place.outlet_name ? place.outlet_name : stopLabel(place.outlet_name, place.address) + (place.region_name ? ' (' + place.region_name + ')' : '')] as const);
 }
 
 /** Ed Send "Validasi Barang" record: the driver's camera photo plus what was measured and charged. Staff load the photo with their session; a customer's invoice passes a token-scoped photo_url instead. */

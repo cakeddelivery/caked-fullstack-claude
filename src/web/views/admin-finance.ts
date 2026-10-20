@@ -44,6 +44,15 @@ const loadMore = (load: (append: boolean) => Promise<void>): HTMLButtonElement =
 const statusTabButtons = <T extends string>(values: readonly T[], labels: Record<T, string>, current: () => T, choose: (value: T) => void, redraw: () => void): HTMLElement[] =>
   values.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current() === value), onClick: () => { choose(value); redraw(); } }, labels[value]));
 
+let appRef: AppContext | null = null;
+/** The page banner sits behind a drawer, so the drawer itself warns when this approval will be refused for lack of a fresh verification. */
+function elevationNotice(): HTMLElement | null {
+  if (!appRef || isElevated(appRef)) return null;
+  return h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }),
+    h('span', null, 'Verifikasi tambahan belum aktif. Aktifkan dulu di Profil Saya, lalu kembali ke sini untuk menyetujui.'),
+    button('Buka Profil Saya', { icon: 'user', onClick: () => { window.location.hash = '/profil'; } }));
+}
+
 /** A finance approval needs a fresh verification: a toast alone vanishes unseen, so explain it and offer the way to Profil Saya. */
 function reviewFailed(error: ApiError): void {
   if (error.code !== 'ELEVATION_REQUIRED') { toast(friendlyError(error), 'error'); return; }
@@ -76,7 +85,7 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
       h('div', null, badge(status.label, status.tone)),
       card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, ['Catatan verifikasi', row.review_note ?? '—'] as const])])),
       card('Bukti transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti transfer ' + row.deposit_number) : h('p', { class: 'ce-muted' }, 'Tidak ada bukti.')),
-      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, note.root, button('Verifikasi top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, elevationNotice(), note.root, button('Verifikasi top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -167,7 +176,7 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
         item.proof_asset_id ? authImage(item.proof_asset_id, 'Bukti transfer ' + item.order_code) : h('p', { class: 'ce-muted' }, item.order_code + ': bukti transfer tidak ditemukan.')))),
       row.pay_proof_file_id ? card('Bukti pembayaran ke driver', authImage(row.pay_proof_file_id, 'Bukti pembayaran ' + row.claim_number)) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
-      row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, account.root, proof.root, note.root, button('Tandai sudah dibayar', { variant: 'primary', icon: 'check', onClick: decide('PAY') }), button('Tolak klaim', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, elevationNotice(), account.root, proof.root, note.root, button('Tandai sudah dibayar', { variant: 'primary', icon: 'check', onClick: decide('PAY') }), button('Tolak klaim', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -239,7 +248,7 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
       card('Driver', keyValues([['Nama', row.driver_code + ' · ' + row.full_name], ['Bank', row.bank_name ?? '—'], ['Nomor rekening', row.bank_account_number ?? '—'], ['Saldo saat diajukan', rupiah(row.amount)], ['Alasan', row.reason ?? '—'], ['Diajukan', dateTime(row.submitted_at)]])),
       row.pay_proof_file_id ? card('Bukti transfer ke driver', [authImage(row.pay_proof_file_id, 'Bukti transfer ' + row.request_number), row.paid_amount !== null ? h('p', null, 'Dibayarkan: ', h('strong', null, rupiah(row.paid_amount))) : null]) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
-      row.status === 'SUBMITTED' && canVerify ? card('Verifikasi', h('div', { class: 'ce-form' }, proof.root, note.root, button('Setujui dan nonaktifkan akun', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'SUBMITTED' && canVerify ? card('Verifikasi', h('div', { class: 'ce-form' }, elevationNotice(), proof.root, note.root, button('Setujui dan nonaktifkan akun', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -636,6 +645,7 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
 // ---- Screen -------------------------------------------------------------------------------------
 
 export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?: string): void {
+  appRef = app;
   const can = (permission: string) => app.identity.permissions.includes(permission);
   const pending = { deposits: 0, claims: 0, low: 0, refunds: 0 };
   const sections: HubSection[] = [
