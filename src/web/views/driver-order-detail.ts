@@ -218,7 +218,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     if (next === 'PICKED_UP' && (order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND')) { void openPickupFlow(order); return; }
     const photoLabel = next === 'COMPLETED' ? 'Foto serah terima (opsional)' : pickupPhotoLabel(order.service_family);
     // Nota and serah terima photos are taken live with the camera only (Owner decision, 4 Okt 2026): no gallery file.
-    const evidence = cameraField({ label: photoLabel, hint: 'Ambil foto langsung dari kamera. Foto dari galeri tidak diterima.' });
+    const evidence = cameraField({ label: photoLabel, hint: 'Ambil foto langsung dari kamera. Foto dari galeri tidak diterima.', shutterOutside: true });
     const confirm = button(stepLabel(order, next), { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({
       title: stepLabel(order, next), variant: 'sheet', onClose: evidence.stop,
@@ -226,7 +226,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('p', { class: 'ce-muted' }, next === 'COMPLETED' ? 'Pastikan pesanan sudah diterima pelanggan dan pembayaran sudah sesuai.' : 'Progress diubah manual oleh Anda. GPS hanya menjadi data pendukung.'),
         evidence.root,
       ],
-      footer: confirm,
+      // The shutter sits in the pinned footer right above the confirm button, so it never scrolls out of reach.
+      footer: [evidence.shutter ?? null, confirm],
     });
     confirm.addEventListener('click', () => {
       void withBusy(confirm, async () => {
@@ -504,7 +505,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
-      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family)), ['Barang', goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Barang', goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
       order.service_family === 'MARKETPLACE' && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
         ? h('div', { class: 'ce-actions-row' }, button('Tambah ' + pickupWord(order.service_code, order.service_family).toLowerCase(), { icon: 'plus', onClick: () => void openAddPlace(order) }))
         : null,

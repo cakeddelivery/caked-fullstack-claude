@@ -8,6 +8,8 @@ export type CameraField = {
   value: () => string;
   /** Turns the camera off. Call when the form or dialog that holds the field closes. */
   stop: () => void;
+  /** With `shutterOutside`: the "Ambil foto" button, for the caller to place (e.g. pinned in a dialog footer). It shows itself only while the camera is live. */
+  shutter?: HTMLButtonElement;
 };
 
 /**
@@ -15,7 +17,7 @@ export type CameraField = {
  * `allowGallery` adds a "Pilih dari galeri" option; nota and serah terima photos leave it off so only a fresh photo counts.
  * If the browser refuses the camera, the field says so and (without the gallery option) offers nothing else, rather than a file picker.
  */
-export function cameraField(options: { label: string; hint: string; allowGallery?: boolean }): CameraField {
+export function cameraField(options: { label: string; hint: string; allowGallery?: boolean; shutterOutside?: boolean }): CameraField {
   let photo = '';
   let stream: MediaStream | null = null;
 
@@ -58,8 +60,7 @@ export function cameraField(options: { label: string; hint: string; allowGallery
   } });
   take.hidden = true; retake.hidden = true;
   // The shutter sits inside the viewfinder, white with purple text (Owner, 6 Okt 2026).
-  take.classList.add('ce-camera-take');
-  frame.append(take);
+  if (!options.shutterOutside) { take.classList.add('ce-camera-take'); frame.append(take); }
   // Starts the camera the first time the field is actually visible, so a hidden section does not ask for the camera early.
   let autoStarted = false;
   const autoStart = (): void => { if (autoStarted) return; autoStarted = true; void startCamera(); };
@@ -89,5 +90,5 @@ export function cameraField(options: { label: string; hint: string; allowGallery
     const observer = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting)) { observer.disconnect(); autoStart(); } });
     queueMicrotask(() => observer.observe(root));
   }
-  return { root, value: () => photo, stop };
+  return { root, value: () => photo, stop, ...(options.shutterOutside ? { shutter: take } : {}) };
 }

@@ -38,8 +38,12 @@ export function toast(message: string, kind: 'success' | 'error' | 'info' = 'inf
     // A modal <dialog> sits in the top layer above any z-index, so the host joins the top layer too or toasts raised from inside a dialog stay hidden.
     toastHost.setAttribute('popover', 'manual');
     document.body.appendChild(toastHost);
-    try { toastHost.showPopover(); } catch { /* popover unsupported: z-index still applies outside dialogs */ }
   }
+  // Re-shown on every toast: the top layer stacks in opening order, so a dialog opened after the host was first
+  // shown would otherwise sit on top of it. While a dialog is open the toasts move to the top edge, clear of its buttons.
+  try { toastHost.hidePopover(); } catch { /* not shown yet */ }
+  try { toastHost.showPopover(); } catch { /* popover unsupported: z-index still applies outside dialogs */ }
+  toastHost.classList.toggle('is-over-dialog', Boolean(document.querySelector('dialog[open]')));
   const tone: Tone = kind === 'success' ? 'success' : kind === 'error' ? 'danger' : 'info';
   const node = h('div', { class: 'ce-toast ce-tone-' + tone, role: kind === 'error' ? 'alert' : 'status' }, icon(TONE_ICON[tone], { size: 18 }), h('span', null, message));
   toastHost.appendChild(node);

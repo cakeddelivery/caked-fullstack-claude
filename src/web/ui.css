@@ -333,7 +333,7 @@ img.ce-camera { transform: none; }
 /* The order form keeps its last buttons clear of the sticky totals bar (poin 4, 6 Okt 2026). 150px left only a
    ~4px margin against the real measured sticky-bar height (133.6px) — any small growth (a wrapped stats label,
    an extra stop) would overlap "Tambah tempat" (audit, 12 Okt 2026); 190px keeps a real safety margin. */
-.ce-order-form { padding-bottom: 190px; }
+.ce-order-form { padding-bottom: 0; }
 .ce-order-template { margin: 0; padding: var(--space-3); overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-section); font: inherit; font-size: var(--text-small); }
 /* A page that hides the bottom nav (order detail) needs its sticky bar to sit at the true bottom instead of
  * leaving the space the (now invisible) nav would have occupied. */
@@ -1224,3 +1224,14 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-chat-bubble-foot { justify-content: flex-end; }
 .ce-msg-ticks { opacity: .6; }
 .ce-msg-ticks.is-read { opacity: 1; }
+
+/* Toasts raised while a dialog is open go to the top edge so they never cover its action buttons (mobile sheets sit at the bottom). */
+.ce-toasts.is-over-dialog { inset: var(--space-4) var(--space-4) auto var(--space-4); }
+
+/* Order form, phone keyboard open: the sticky bar folds to the total and the button (Owner, 20 Okt 2026). */
+@media (max-width: 767px) {
+  .ce-sticky-action.is-compact { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); padding-block: var(--space-2); }
+  .ce-sticky-action.is-compact .ce-sticky-stats { display: block; padding-bottom: 0; border-bottom: 0; }
+  .ce-sticky-action.is-compact .ce-sticky-stats > :not(.ce-stat-tagihan) { display: none; }
+  .ce-sticky-action.is-compact .ce-btn { min-height: 44px; }
+}

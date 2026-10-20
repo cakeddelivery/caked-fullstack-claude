@@ -814,11 +814,21 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const saved = loadDraft(DRAFT_KEY);
     const savedStops = (saved?.['_stops'] ?? '').split(',').map(Number).filter((value) => Number.isInteger(value) && value > 0);
     if (savedStops.length) for (const id of savedStops) addStop(id); else addStop();
-    mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
+    const page = h('div', { class: 'ce-stack ce-has-sticky' },
       // The bottom nav is hidden on this page (its raised FAB collides with the sticky action bar below), so this
       // is the only way back; the draft is already auto-saved, so leaving loses nothing.
       h('div', { class: 'ce-row-between ce-form-head' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') }), h('h1', { class: 'ce-page-title' }, 'Order Baru')),
-      formNode, actionBar));
+      formNode, actionBar);
+    mount(host, page);
+    // The space under the form follows the real height of the sticky bar, so there is neither a gap to scroll through
+    // nor a button hidden behind it. While a text field is focused (phone keyboard open) the bar folds down to the
+    // total and the button, leaving room for the keyboard.
+    const reserve = (): void => { page.style.paddingBottom = actionBar.offsetHeight + 16 + 'px'; };
+    const isTyping = (node: EventTarget | null): boolean => node instanceof HTMLElement && node.matches('textarea, input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="button"])');
+    formNode.addEventListener('focusin', (event) => { if (isTyping(event.target)) actionBar.classList.add('is-compact'); });
+    formNode.addEventListener('focusout', (event) => { if (!isTyping((event as FocusEvent).relatedTarget)) actionBar.classList.remove('is-compact'); });
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(reserve).observe(actionBar);
+    reserve();
     syncFamily();
     drawItemCheck();
     if (saved) {
