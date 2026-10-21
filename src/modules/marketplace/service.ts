@@ -41,7 +41,7 @@ const branchReady = and(isNull(merchantBranches.deletedAt), eq(merchantBranches.
 
 export function createMarketplaceService(db: Database) {
   return {
-    async listMerchants(query: { merchant_type?: 'FOOD' | 'SHOP' | undefined; area_id?: string | undefined; q?: string | undefined; sort?: 'rating' | 'newest' | undefined; limit?: number | undefined }) {
+    async listMerchants(query: { merchant_type?: 'FOOD' | 'SHOP' | undefined; area_id?: string | undefined; category_id?: string | undefined; q?: string | undefined; sort?: 'rating' | 'newest' | undefined; limit?: number | undefined }) {
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       // Sorting and the cap happen in SQL, so the list is the right slice of ALL open merchants and not an arbitrary first hundred re-sorted afterwards.
       const ratingAverage = sql`coalesce((${merchants.ratingSummary}->>'average')::numeric, 0)`;
@@ -49,7 +49,7 @@ export function createMarketplaceService(db: Database) {
       const order = query.sort === 'rating' ? [desc(ratingAverage), desc(ratingCount), asc(merchants.name)] : query.sort === 'newest' ? [desc(merchants.createdAt), asc(merchants.name)] : [asc(merchants.name)];
       const openBranch = db.select({ one: sql`1` }).from(merchantBranches).where(and(eq(merchantBranches.merchantId, merchants.id), isNull(merchantBranches.deletedAt), eq(merchantBranches.operatingStatus, 'OPEN')));
       const rows = await db.select().from(merchants)
-        .where(and(eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt), exists(openBranch), query.merchant_type ? eq(merchants.merchantType, query.merchant_type) : undefined, query.area_id ? eq(merchants.areaId, query.area_id) : undefined, term ? ilike(merchants.name, term) : undefined))
+        .where(and(eq(merchants.status, 'ACTIVE'), isNull(merchants.deletedAt), exists(openBranch), query.merchant_type ? eq(merchants.merchantType, query.merchant_type) : undefined, query.area_id ? eq(merchants.areaId, query.area_id) : undefined, query.category_id ? eq(merchants.categoryId, query.category_id) : undefined, term ? ilike(merchants.name, term) : undefined))
         .orderBy(...order).limit(query.limit ?? 100);
       return rows.map(shapeMerchant);
     },
