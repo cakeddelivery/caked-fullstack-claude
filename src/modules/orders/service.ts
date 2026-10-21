@@ -871,18 +871,29 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id))
-        .where(and(eq(orders.assignedDriverId, driver.id), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
+        .where(and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
-      return pageOf(rows.map((row) => summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null)), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
+      return pageOf(rows.map((row) => ({ ...summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
     },
 
     async detail(principal: Principal, orderId: string) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
-      const order = await ownOrder(db, orderId, driver.id);
+      // The second driver of a Boncengan order may look at it, read-only (Owner, 21 Okt 2026).
+      const [row] = await db.select().from(orders).where(and(eq(orders.id, orderId), or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt)));
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan dalam penugasan Anda.');
+      const order = row;
+      const isPartner = order.boncenganDriverId === driver.id;
       const [unread] = await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
-      const [partner] = order.boncenganDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.boncenganDriverId)) : [];
-      return { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0 };
+      const otherDriverId = isPartner ? order.assignedDriverId : order.boncenganDriverId;
+      const [partner] = otherDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, otherDriverId)) : [];
+      const base = { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0, my_role: isPartner ? 'BONCENGAN' as const : 'MAIN' as const };
+      if (!isPartner) return base;
+      // The partner sees their own share only: no customer phone number, no chat, no actions.
+      const mainPercent = order.boncenganMainPercent ?? 60;
+      const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;
+      const mainFee = Math.round(order.deliveryFeeAmount * mainPercent / 100);
+      return { ...base, customer_whatsapp: '', unread_messages: 0, commission_amount: myCommission, partner_share: { percent: 100 - mainPercent, delivery_fee: order.deliveryFeeAmount - mainFee, commission_amount: myCommission } };
     },
 
     async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {
