@@ -1,0 +1,135 @@
+/**
+ * Browser smoke test for the Admin/Owner portal: signs in as an Owner against a throwaway _auth_test database, opens
+ * every menu page on desktop and the main pages on a phone-sized screen, and fails on a page that shows an error state,
+ * an uncaught script error, a failed API call, or sideways scrolling. It also opens the Laba Rugi component drawer.
+ *
+ *   npm run build
+ *   TEST_DATABASE_URL=postgres://.../xxx_auth_test npm run smoke:admin
+ *
+ * Playwright is not a project dependency; point PLAYWRIGHT_MODULE at an install (default: the `playwright` package
+ * resolved from NODE_PATH or node_modules). SMOKE_SCREENSHOTS=<dir> saves one screenshot per page.
+ */
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { createActor, prepareDatabase, requireTestDatabase, testConfig } from '../tests/helpers.js';
+import { businessDate } from '../src/shared/time.js';
+import { operatingExpenses } from '../src/db/schema.js';
+
+const databaseUrl = requireTestDatabase();
+if (!databaseUrl) throw new Error('TEST_DATABASE_URL (a database whose name ends in _auth_test) is required.');
+const port = Number(process.env.SMOKE_PORT ?? 3078);
+// 127.0.0.1 is not the configured customer host (localhost), so the server serves the portal app instead of the marketplace.
+const base = 'http://127.0.0.1:' + port;
+const shots = process.env.SMOKE_SCREENSHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE ?? 'playwright');
+
+const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-smoke-'));
+const resources = createDatabase(databaseUrl);
+await prepareDatabase(resources.db);
+await resources.db.insert(operatingExpenses).values({ category: 'Listrik & Air', amount: 30000, expenseDate: businessDate(), description: 'Data uji smoke' });
+const owner = await createActor(resources.db, 'OWNER', 'Owner Smoke');
+const app = await buildApp(testConfig(databaseUrl, storageDir, port));
+await app.listen({ host: '127.0.0.1', port });
+
+const failures = [];
+const fail = (where, what) => { failures.push(where + ': ' + what); console.error('GAGAL ' + where + ' -> ' + what); };
+
+const browser = await chromium.launch();
+async function openPortal(viewport) {
+  const context = await browser.newContext({ viewport });
+  await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
+  const page = await context.newPage();
+  // The access token lives only in page memory and is renewed from an httpOnly cookie, so the harness answers that
+  // renewal with a session it issued directly; every other request reaches the real server.
+  await page.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { session: { access_token: owner.token, expires_at: new Date(Date.now() + 50 * 60_000).toISOString() } }, meta: {} }) }));
+  let where = 'awal';
+  page.on('pageerror', (error) => fail(where, 'error script: ' + error.message));
+  page.on('console', (message) => { if (message.type() === 'error' && !/favicon|Failed to load resource/.test(message.text())) fail(where, 'console error: ' + message.text()); });
+  page.on('response', (response) => { if (response.url().includes('/api/') && response.status() >= 400 && !response.url().endsWith('/auth/refresh')) fail(where, response.status() + ' ' + response.request().method() + ' ' + response.url().replace(base, '')); });
+  return { context, page, at: (name) => { where = name; } };
+}
+
+async function settle(page) {
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+  await page.waitForFunction(() => !document.querySelector('.ce-skeleton'), undefined, { timeout: 10_000 }).catch(() => undefined);
+}
+
+async function checkPage(page, name, mobile) {
+  await settle(page);
+  const state = await page.evaluate(() => ({
+    errorState: Array.from(document.querySelectorAll('.ce-empty-error')).map((node) => node.textContent?.trim().slice(0, 120) ?? ''),
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+    blank: (document.querySelector('#app')?.textContent ?? '').trim().length < 20,
+  }));
+  if (state.errorState.length) fail(name, 'halaman menampilkan error: ' + state.errorState.join(' | '));
+  if (state.blank) fail(name, 'halaman kosong');
+  if (mobile && state.overflow > 1) fail(name, 'layar HP bergeser ke samping (' + state.overflow + 'px)');
+  if (shots) await page.screenshot({ path: join(shots, (mobile ? 'hp-' : 'desktop-') + name.replace(/\W+/g, '_') + '.png'), fullPage: true });
+}
+
+try {
+  // Desktop: every sidebar entry the Owner can see.
+  const desktop = await openPortal({ width: 1280, height: 800 });
+  desktop.at('masuk');
+  await desktop.page.goto(base + '/#/dashboard');
+  await settle(desktop.page);
+  await desktop.page.waitForSelector('.ce-sidebar-item', { timeout: 15_000 }).catch(() => fail('masuk', 'menu samping Admin tidak muncul (login gagal?)'));
+  if (!(await desktop.page.$('.ce-sidebar-item'))) console.error('Isi halaman: ' + ((await desktop.page.textContent('body')) ?? '').trim().replace(/\s+/g, ' ').slice(0, 300));
+  const labels = await desktop.page.$$eval('.ce-sidebar-item', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  console.info('Menu Admin: ' + labels.length + ' halaman');
+  if (labels.length < 10) fail('masuk', 'menu terlalu sedikit (' + labels.length + ')');
+  for (const label of labels) {
+    desktop.at(label);
+    // Sidebar groups are an accordion: make sure the group holding this item is open (only one opens at a time).
+    const item = desktop.page.locator('.ce-sidebar-item').filter({ has: desktop.page.getByText(label, { exact: true }) }).first();
+    if (!(await item.isVisible())) {
+      await item.evaluate((node) => node.closest('.ce-sidebar-group-items')?.previousElementSibling?.click());
+      await desktop.page.waitForTimeout(250);
+    }
+    await item.click({ timeout: 5_000 }).catch((error) => fail(label, 'menu tidak bisa diklik: ' + String(error.message).split('\n')[0]));
+    await checkPage(desktop.page, label, false);
+  }
+
+  // Laba Rugi: every component opens its transaction drawer.
+  desktop.at('Laba Rugi');
+  await desktop.page.goto(base + '/#/laporan');
+  await settle(desktop.page);
+  await desktop.page.getByRole('tab', { name: /Laba rugi/i }).or(desktop.page.getByText('Laba rugi', { exact: true })).first().click({ timeout: 5_000 }).catch(() => fail('Laba Rugi', 'tab Laba rugi tidak ditemukan'));
+  await settle(desktop.page);
+  const detailButtons = desktop.page.getByRole('button', { name: 'Lihat transaksi' });
+  const count = await detailButtons.count();
+  if (count !== 8) fail('Laba Rugi', 'jumlah komponen ' + count + ', seharusnya 8');
+  for (let index = 0; index < count; index += 1) {
+    await detailButtons.nth(index).click();
+    await desktop.page.waitForSelector('dialog[open] table, dialog[open] .ce-muted', { timeout: 8_000 }).catch(() => fail('Laba Rugi komponen ' + (index + 1), 'drawer rincian tidak terisi'));
+    if (await desktop.page.locator('dialog[open] .ce-empty-error').count()) fail('Laba Rugi komponen ' + (index + 1), 'drawer menampilkan error');
+    await desktop.page.keyboard.press('Escape');
+  }
+  await desktop.context.close();
+
+  // Phone: the pages an Admin uses most, with no sideways scrolling.
+  const phone = await openPortal({ width: 390, height: 844 });
+  for (const path of ['/dashboard', '/order', '/driver', '/laporan', '/keuangan', '/profil']) {
+    phone.at('HP ' + path);
+    await phone.page.goto(base + '/#' + path);
+    await checkPage(phone.page, 'HP ' + path, true);
+  }
+  await phone.context.close();
+} finally {
+  await browser.close();
+  await app.close();
+  await resources.client.end();
+  rmSync(storageDir, { recursive: true, force: true });
+}
+
+if (failures.length) {
+  console.error('\nTes asap Admin: ' + failures.length + ' masalah.');
+  process.exitCode = 1;
+} else console.info('\nTes asap Admin: semua halaman lolos.');
