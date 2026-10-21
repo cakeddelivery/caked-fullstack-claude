@@ -15,6 +15,8 @@ export type QuoteInput = {
   order_count: number;
   /** Jumlah item = jumlah jenis produk yang dibeli (Ed Shop). Charged per item above the ITEM tier's start (Owner, 21 Okt 2026). */
   item_count?: number | undefined;
+  /** Mixed-service order: the quantity of every service on the order. Replaces the single order_count/order_unit/item_count when present. */
+  parts?: QuotePart[] | undefined;
   /** Satuan of the order (Pcs, Porsi, Box, ...): picks the quantity tier of that satuan (Owner, 6 Okt 2026). */
   order_unit?: string | undefined;
   extra_stops: number;
@@ -35,11 +37,14 @@ export type QuoteInput = {
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
 export type ChargeRule = { code: ChargeCode; name: string; calculation: 'RATIO' | 'FIXED'; ratioPercent: number | null; minimumAmount: number; fixedAmount: number | null; thresholdAmount: number | null; thresholdMinutes?: number | null; active: boolean };
 export type QuantityTier = { minQty: number; maxQty: number | null; ratioPercent: number; unit?: string | null; kind?: 'ORDER' | 'ITEM'; amountPerItem?: number };
+export type QuotePart = { service_code: string; service_name: string; order_count: number; order_unit?: string | null | undefined; item_count?: number | undefined };
 export type PricingRules = {
   service: { id: string; code: string; name: string; fareRatio: number; minimumFare: number; sameDirectionSurcharge: number; active: boolean };
   commission: { ruleId: string | null; percent: number };
   charges: Partial<Record<ChargeCode, ChargeRule>>;
   quantityTiers: QuantityTier[];
+  /** Tiers of every service in a mixed order, by service code. */
+  partTiers?: Record<string, QuantityTier[]> | undefined;
 };
 
 export type QuoteLine = { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE'; code: string; label: string; amount: number };
@@ -136,22 +141,32 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     if (flag && rule) add(code, ratioCharge(rule, deliveryFee));
   }
 
-  // Biaya jumlah order (Owner rule): tingkatan per layanan berdasar order_count, rasio dikali ongkir dibulatkan ke atas kelipatan Rp1.000.
-  const orderTiers = rules.quantityTiers.filter((row) => (row.kind ?? 'ORDER') === 'ORDER');
-  const inTierRange = (row: QuantityTier) => input.order_count >= row.minQty && (row.maxQty === null || input.order_count <= row.maxQty);
-  const tier = orderTiers.find((row) => Boolean(row.unit) && row.unit === input.order_unit && inTierRange(row)) ?? orderTiers.find((row) => !row.unit && inTierRange(row));
+  // Biaya jumlah order and jumlah item, per service part (Owner, 21 Okt 2026): an order that mixes services (Food + Shop) prices each service
+  // with its own tiers and satuan, then sums them; the lines stay separate so the breakdown is shown per charge.
+  const parts: QuotePart[] = input.parts?.length
+    ? input.parts
+    : [{ service_code: rules.service.code, service_name: rules.service.name, order_count: input.order_count, order_unit: input.order_unit, item_count: input.item_count ?? 0 }];
+  const mixed = parts.length > 1;
   let quantityChargeAmount = 0;
-  if (tier && tier.ratioPercent > 0) {
-    // Rasio × ongkir, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 2.100 becomes 3.000.
-    quantityChargeAmount = ceilToThousand(ceilToThousand(deliveryFee) * (tier.ratioPercent / 100));
-    if (quantityChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order', amount: quantityChargeAmount });
+  let itemChargeAmount = 0;
+  for (const part of parts) {
+    const tiers = input.parts?.length ? (rules.partTiers?.[part.service_code] ?? []) : rules.quantityTiers;
+    const suffix = mixed ? ' — ' + part.service_name : '';
+    // Biaya jumlah order: tingkatan per layanan berdasar order_count, rasio dikali ongkir dibulatkan ke atas kelipatan Rp1.000.
+    const orderTiers = tiers.filter((row) => (row.kind ?? 'ORDER') === 'ORDER');
+    const inTierRange = (row: QuantityTier) => part.order_count >= row.minQty && (row.maxQty === null || part.order_count <= row.maxQty);
+    const tier = orderTiers.find((row) => Boolean(row.unit) && row.unit === part.order_unit && inTierRange(row)) ?? orderTiers.find((row) => !row.unit && inTierRange(row));
+    if (tier && tier.ratioPercent > 0) {
+      // Rasio × ongkir, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 2.100 becomes 3.000.
+      const amount = ceilToThousand(ceilToThousand(deliveryFee) * (tier.ratioPercent / 100));
+      if (amount > 0) { quantityChargeAmount += amount; lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order' + suffix + (mixed ? ' (' + part.order_count + ')' : ''), amount }); }
+    }
+    // Biaya jumlah item: Rp per item mulai item ke-minQty, mis. mulai item ke-6 Rp1.000, 8 item = 3 x Rp1.000.
+    const itemCount = Math.max(0, Math.round(part.item_count ?? 0));
+    const itemTier = tiers.filter((row) => row.kind === 'ITEM' && (row.amountPerItem ?? 0) > 0 && itemCount >= row.minQty).sort((left, right) => right.minQty - left.minQty)[0];
+    const itemAmount = itemTier ? (itemCount - itemTier.minQty + 1) * (itemTier.amountPerItem ?? 0) : 0;
+    if (itemAmount > 0) { itemChargeAmount += itemAmount; lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_COUNT_CHARGE', label: 'Biaya jumlah item' + suffix + ' (' + itemCount + ' item)', amount: itemAmount }); }
   }
-
-  // Biaya jumlah item (Owner, 21 Okt 2026): Rp per item mulai item ke-minQty, mis. mulai item ke-6 Rp1.000, 8 item = 3 x Rp1.000.
-  const itemCount = Math.max(0, Math.round(input.item_count ?? 0));
-  const itemTier = rules.quantityTiers.filter((row) => row.kind === 'ITEM' && (row.amountPerItem ?? 0) > 0 && itemCount >= row.minQty).sort((left, right) => right.minQty - left.minQty)[0];
-  const itemChargeAmount = itemTier ? (itemCount - itemTier.minQty + 1) * (itemTier.amountPerItem ?? 0) : 0;
-  if (itemChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_COUNT_CHARGE', label: 'Biaya jumlah item (' + itemCount + ' item)', amount: itemChargeAmount });
 
   const parkingAmount = Math.max(0, Math.round(input.parking_amount ?? 0));
   if (parkingAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'PARKING', label: 'Parkir', amount: parkingAmount });

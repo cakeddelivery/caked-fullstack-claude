@@ -1153,6 +1153,8 @@ export const orderItems = pgTable('order_items', {
   quantity: integer('quantity').notNull(),
   // Satuan of a purchase row (Porsi/Pcs/Box/...), entered per outlet at pickup (Owner, 6 Okt 2026).
   unit: text('unit'),
+  // Which service of a mixed order this purchase belongs to; null = the order's own service (Owner, 21 Okt 2026).
+  serviceCode: text('service_code'),
   unitPrice: integer('unit_price').notNull(),
   subtotal: integer('subtotal').notNull(),
 }, (t) => [index('order_items_order_index').on(t.orderId), check('order_items_qty_valid', sql`${t.quantity} > 0 and ${t.unitPrice} >= 0`)]);

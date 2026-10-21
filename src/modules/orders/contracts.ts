@@ -34,7 +34,8 @@ const itemCheckNumbers = { length_cm: sizeNumber(1000), width_cm: sizeNumber(100
 export const itemCheckSchema = z.object({ photo, size_class: z.enum(['KECIL', 'SEDANG', 'BESAR']), ...itemCheckNumbers }).strict();
 const itemCheckQuote = z.object(itemCheckNumbers).strict();
 const purchaseAmount = z.number().int().min(0).max(100_000_000);
-const pickupStop = z.object({ outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional() }).strict();
+const stopService = z.enum(['ED_FOOD', 'ED_SHOP']);
+const pickupStop = z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional() }).strict();
 const driverPartiesSchema = z.object({
   customer_role: z.enum(['SENDER', 'RECIPIENT', 'OTHER', 'CUSTOMER']),
   sender: partySchema.optional(),
@@ -52,7 +53,7 @@ export const orderSchema = z
     customer_name: text(120),
     customer_whatsapp: phone,
     parties: driverPartiesSchema,
-    pickup: z.object({ outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional() }).strict(),
+    pickup: z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional() }).strict(),
     extra_pickups: z.array(pickupStop).max(9).default([]),
     item_check: itemCheckSchema.optional(),
     items: itemsField,
@@ -103,10 +104,10 @@ export const pickupDetailsSchema = z.object({
   purchases_replace: z.boolean().optional(),
   item_description: text(1000).optional(),
   item_check: itemCheckSchema.optional(),
-  purchases: z.array(z.object({ name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
+  purchases: z.array(z.object({ service_code: stopService.optional(), name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
 }).strict();
 
-export const pickupPlaceSchema = z.object({ outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional() }).strict();
+export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional() }).strict();
 
 export const progressSchema = z
   .object({

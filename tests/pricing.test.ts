@@ -167,6 +167,34 @@ describe('pricing: Ed Shop two charges (Owner, 21 Okt 2026)', () => {
   });
 });
 
+describe('pricing: order that mixes services (Owner, 21 Okt 2026)', () => {
+  const mixedRules = () => {
+    const base = rules();
+    base.charges.ORDER = { ...base.charges.ORDER!, active: false };
+    base.partTiers = {
+      ED_FOOD: [{ minQty: 11, maxQty: 29, ratioPercent: 30, unit: 'Porsi', kind: 'ORDER' }],
+      ED_SHOP: [{ minQty: 21, maxQty: null, ratioPercent: 30, unit: 'Kg', kind: 'ORDER' }, { minQty: 6, maxQty: null, ratioPercent: 0, kind: 'ITEM', amountPerItem: 1000 }],
+    };
+    return base;
+  };
+  const parts = [
+    { service_code: 'ED_FOOD', service_name: 'Ed Food', order_count: 11, order_unit: 'Porsi', item_count: 0 },
+    { service_code: 'ED_SHOP', service_name: 'Ed Shop', order_count: 21, order_unit: 'Kg', item_count: 8 },
+  ];
+  it('prices each service with its own tiers and satuan, then sums them as separate lines', () => {
+    const quote = computeQuote(input({ destination_region: 'Sukodadi', parts }), RATES, mixedRules());
+    const lines = quote.lines.filter((line) => line.kind === 'ADDITIONAL_CHARGE');
+    expect(lines.map((line) => [line.label, line.amount])).toEqual([
+      ['Biaya jumlah order — Ed Food (11)', 3000], ['Biaya jumlah order — Ed Shop (21)', 3000], ['Biaya jumlah item — Ed Shop (8 item)', 3000],
+    ]);
+    expect(quote.additionalCharge).toBe(9000);
+  });
+  it('charges only the service whose tier matches (11 porsi hits Food, 3 kg hits nothing in Shop)', () => {
+    const quote = computeQuote(input({ destination_region: 'Sukodadi', parts: [parts[0]!, { ...parts[1]!, order_count: 3, item_count: 2 }] }), RATES, mixedRules());
+    expect(quote.additionalCharge).toBe(3000);
+  });
+});
+
 describe('pricing: commission and snapshot', () => {
   it('takes the commission from the delivery fee plus biaya tambahan, never from parking (Owner, 4 Okt 2026)', () => {
     // Paciran Rp20.000 + biaya per order Rp6.000 = Rp26.000 x 15%.
