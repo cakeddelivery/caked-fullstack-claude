@@ -3,7 +3,6 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import { and, eq, gte, lt, sql } from 'drizzle-orm';
 import { join } from 'node:path';
 import { z, ZodError } from 'zod';
 import type { Config } from './config/env.js';
@@ -65,7 +64,6 @@ import { AppError } from './shared/errors.js';
 import { ProviderError } from './adapters/otp-provider.js';
 import { normalizeWhatsapp, requestId } from './shared/security.js';
 import { captureError } from './shared/sentry.js';
-import { jakartaHourMinute, previousBusinessDate, businessDate } from './shared/time.js';
 import { isHealthy, runHealthChecks } from './modules/health/checks.js';
 
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
