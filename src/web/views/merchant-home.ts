@@ -3,7 +3,7 @@ import { ApiError, get, patch } from '../ui/api.js';
 import { badge, errorState, keyValues, skeleton, toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
-import { icon, type IconName } from '../ui/icons.js';
+import { icon } from '../ui/icons.js';
 
 type Profile = {
   name: string; merchant_type: 'FOOD' | 'SHOP'; verification_status: 'PENDING' | 'VERIFIED' | 'REJECTED';
@@ -17,14 +17,6 @@ const VERIFICATION_TONE = { PENDING: 'warning', VERIFIED: 'success', REJECTED: '
 const VERIFICATION_LABEL = { PENDING: 'Menunggu verifikasi', VERIFIED: 'Terverifikasi', REJECTED: 'Ditolak' } as const;
 const PREP_LABEL = { NEW: 'Baru', PREPARING: 'Diproses', READY: 'Siap diambil' } as const;
 const PREP_TONE = { NEW: 'info', PREPARING: 'warning', READY: 'success' } as const;
-const SHORTCUTS: { path: string; label: string; icon: IconName; tone: string }[] = [
-  { path: '/order', label: 'Order', icon: 'bell', tone: 'purple' },
-  { path: '/produk', label: 'Produk', icon: 'package', tone: 'orange' },
-  { path: '/promosi', label: 'Promo', icon: 'star', tone: 'green' },
-  { path: '/banner', label: 'Banner', icon: 'camera', tone: 'yellow' },
-  { path: '/cabang', label: 'Cabang', icon: 'pin', tone: 'red' },
-];
-
 const go = (path: string): void => { window.location.hash = path; };
 const initials = (name: string): string => name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
 
@@ -86,8 +78,6 @@ export function renderMerchantHome(host: HTMLElement, _app: AppContext): void {
         h('section', { class: 'ce-mh-counts', 'aria-label': 'Order aktif' },
           [['NEW', 'Order baru'], ['PREPARING', 'Diproses'], ['READY', 'Siap diambil']].map(([status, label]) => h('button', { type: 'button', onClick: () => go('/order') },
             h('strong', { class: status === 'NEW' ? 'is-accent' : '' }, count(status as 'NEW')), h('small', null, label)))),
-        h('nav', { class: 'ce-mh-shortcuts', 'aria-label': 'Menu cepat' },
-          SHORTCUTS.map((item) => h('button', { type: 'button', onClick: () => go(item.path) }, h('span', { 'data-tone': item.tone }, icon(item.icon, { size: 22 })), item.label))),
         h('section', { class: 'ce-mh-group' }, h('h2', null, 'Ringkasan Penjualan'), h('small', { class: 'ce-muted' }, '30 hari terakhir'),
           keyValues([
             ['Order selesai', finance ? String(finance.order_count) : '—'],
