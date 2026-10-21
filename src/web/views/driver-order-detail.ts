@@ -385,7 +385,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
       payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
       delivery_fee_payer: order.delivery_fee_payer, payment_verified: order.payment_status === 'VERIFIED',
-      service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, pickup_region: order.pickup.region_name, destination_region: order.destination.region_name,
+      service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, pickup_address: order.pickup.address, destination_address: order.destination.address,
       boncengan_driver_name: order.boncengan_driver?.name ?? null,
     }, branding);
   }

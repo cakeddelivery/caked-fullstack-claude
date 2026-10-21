@@ -74,7 +74,8 @@ function downloadInvoice(view: View): void {
     issued_at: view.invoice.issued_at, lines: view.invoice.lines, total_amount: view.invoice.total_amount,
     payment_label: PAYMENT_LABEL[view.payment.method] ?? view.payment.method, payment_status_label: PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status,
     delivery_fee_payer: view.delivery_fee_payer, payment_verified: view.payment.status === 'VERIFIED',
-    service_name: view.service_name, pickup_region: view.pickup.region_name, destination_region: view.destination.region_name,
+    service_name: view.service_name, pickup_address: view.pickup.address, destination_address: view.destination.address,
+    payment_proof_url: view.payment.has_proof ? '/api/v1/' + api('/payment-proof') : null,
     driver_name: view.driver?.name ?? null, boncengan_driver_name: view.boncengan_driver?.name ?? null,
   }, branding).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gambar tidak dapat dibuat.', 'error'));
 }
