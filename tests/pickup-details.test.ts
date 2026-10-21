@@ -246,8 +246,39 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
     }
   });
 
-  it('refuses a different service per place on a Send order', async () => {
-    const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_SEND'), extra_pickups: [{ address: 'Pasar Lamongan, Jl. Basuki Rahmat', service_code: 'ED_SHOP' }] });
+  it('prices an Ed Send order with an Ed Shop stop service by service, with separate lines (Owner, 21 Okt 2026)', async () => {
+    const tiers = [
+      await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_SEND', unit: 'Dus', min_qty: 3, max_qty: 9, ratio_percent: 20 }),
+      await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_SHOP', unit: 'Kg', min_qty: 21, max_qty: null, ratio_percent: 30 }),
+      await call('POST', '/admin/master/quantity-tiers', owner.token, { kind: 'ITEM', service_code: 'ED_SHOP', unit: null, min_qty: 6, max_qty: null, ratio_percent: 0, amount_per_item: 1000 }),
+    ];
+    for (const tier of tiers) expect(tier.statusCode).toBe(201);
+    try {
+      const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_SEND'), extra_pickups: [{ address: 'Pasar Lamongan, Jl. Basuki Rahmat', service_code: 'ED_SHOP' }] });
+      expect(res.statusCode).toBe(201);
+      const order = res.json().data as { id: string };
+      await toArrived(order.id);
+      const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, {
+        progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(38), pickup_details: {
+          order_count: 4, order_unit: 'Dus', item_count: 8,
+          purchases: [{ name: 'Outlet 2 — Pasar', amount: 150000, quantity: 21, unit: 'Kg', service_code: 'ED_SHOP' }],
+        },
+      });
+      expect(picked.statusCode).toBe(200);
+      const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { delivery_fee: number; lines: { label: string; amount: number }[] };
+      const charges = detail.lines.filter((line) => line.label.startsWith('Biaya jumlah'));
+      expect(charges.map((line) => [line.label, line.amount])).toEqual([
+        ['Biaya jumlah order — Ed Send (4)', Math.ceil((detail.delivery_fee * 0.2) / 1000) * 1000],
+        ['Biaya jumlah order — Ed Shop (21)', Math.ceil((detail.delivery_fee * 0.3) / 1000) * 1000],
+        ['Biaya jumlah item — Ed Shop (8 item)', 3000],
+      ]);
+    } finally {
+      for (const tier of tiers) await call('PATCH', '/admin/master/quantity-tiers/' + tier.json().data.id, owner.token, { status: 'INACTIVE' });
+    }
+  });
+
+  it('refuses an Ed Food place on a Send order', async () => {
+    const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_SEND'), extra_pickups: [{ address: 'Warung Lamongan, Jl. Basuki Rahmat', service_code: 'ED_FOOD' }] });
     expect(res.statusCode).toBe(422);
   });
 });
