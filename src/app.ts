@@ -141,14 +141,16 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const result = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   const allowedRolesFor = (request: FastifyRequest) => signInRoles(config, portalKindOf(config, request.headers.host));
+  /** Roles of the dedicated portal host (admin/driver/merchant) a request came in on; null on the customer host or anywhere else. */
+  const portalOnlyRolesFor = (request: FastifyRequest) => { const kind = portalKindOf(config, request.headers.host); return kind === 'admin' || kind === 'driver' || kind === 'merchant' ? signInRoles(config, kind) : null; };
   app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
   const assertWhatsappOtp = () => { if (!whatsappOtpAllowed(config)) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'); };
-  app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { assertWhatsappOtp(); const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id))); });
+  app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { assertWhatsappOtp(); const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id, portalOnlyRolesFor(request)))); });
   const secureCookie = config.nodeEnv === 'production';
   app.post('/api/v1/auth/otp/verify', authLimit, async (request, reply) => {
     assertWhatsappOtp();
     const input = otpVerifySchema.parse(request.body);
-    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request));
+    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request), portalOnlyRolesFor(request));
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
     return result(request, data);
   });
