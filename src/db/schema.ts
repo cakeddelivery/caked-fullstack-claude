@@ -1120,7 +1120,18 @@ export const outlets = pgTable('outlets', {
   longitude: numeric('longitude', { precision: 9, scale: 6 }),
   mapsUrl: text('maps_url'),
   regionName: text('region_name'),
+  /** WhatsApp the outlet uses to receive orders from drivers; optional (Owner, 21 Okt 2026). */
   whatsappNumber: text('whatsapp_number'),
+  /** The owner's / person in charge's own number, kept for a later acquisition of this outlet by its owner; optional. */
+  ownerWhatsapp: text('owner_whatsapp'),
+  /** Jam operasional in WIB, HH:MM 24 hours ("24:00" closes at midnight). Both null = not filled yet. */
+  openTime: text('open_time'),
+  closeTime: text('close_time'),
+  frontPhotoAssetId: uuid('front_photo_asset_id').references(() => fileAssets.id),
+  menuPhotoAssetId: uuid('menu_photo_asset_id').references(() => fileAssets.id),
+  /** Set when the owner registers as a Merchant and an Admin confirms this outlet is theirs (outlet acquisition foundation, Owner 21 Okt 2026). */
+  claimedMerchantId: uuid('claimed_merchant_id').references(() => merchants.id),
+  claimedAt: time('claimed_at'),
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
@@ -1129,6 +1140,8 @@ export const outlets = pgTable('outlets', {
   index('outlets_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
   index('outlets_address_trgm_index').using('gin', t.address.op('gin_trgm_ops')),
   check('outlets_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('outlets_hours_valid', sql`(${t.openTime} is null and ${t.closeTime} is null) or (${t.openTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.closeTime} ~ '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$')`),
+  index('outlets_claimed_merchant_index').on(t.claimedMerchantId).where(sql`${t.claimedMerchantId} is not null`),
 ]);
 
 /** Outlet data a designated collector driver submitted in the field; an Admin approves it into `outlets` (poin 23). `feeAmount` is the collector's fee at submission time. */
@@ -1141,7 +1154,10 @@ export const outletSubmissions = pgTable('outlet_submissions', {
   address: text('address').notNull(),
   latitude: numeric('latitude', { precision: 9, scale: 6 }).notNull(),
   longitude: numeric('longitude', { precision: 9, scale: 6 }).notNull(),
-  whatsappNumber: text('whatsapp_number').notNull(),
+  whatsappNumber: text('whatsapp_number'),
+  ownerWhatsapp: text('owner_whatsapp'),
+  openTime: text('open_time'),
+  closeTime: text('close_time'),
   regionName: text('region_name').notNull(),
   frontPhotoAssetId: uuid('front_photo_asset_id').notNull().references(() => fileAssets.id),
   menuPhotoAssetId: uuid('menu_photo_asset_id').references(() => fileAssets.id),
@@ -1648,7 +1664,10 @@ export const merchantApplications = pgTable('merchant_applications', {
   reviewedAt: time('reviewed_at'),
   reviewNote: text('review_note'),
   merchantId: uuid('merchant_id').references(() => merchants.id),
+  /** The collected outlet the applicant says is theirs; an Admin confirms it on approval (Owner, 21 Okt 2026). */
+  claimOutletId: uuid('claim_outlet_id').references(() => outlets.id),
 }, (t) => [
+  uniqueIndex('merchant_applications_pending_claim').on(t.claimOutletId).where(sql`${t.status} = 'PENDING' and ${t.claimOutletId} is not null`),
   index('merchant_applications_status_index').on(t.status, t.submittedAt),
   uniqueIndex('merchant_applications_pending_phone').on(t.whatsappNumber).where(sql`${t.status} = 'PENDING'`),
   uniqueIndex('merchant_applications_pending_email').on(sql`lower(${t.email})`).where(sql`${t.status} = 'PENDING'`),

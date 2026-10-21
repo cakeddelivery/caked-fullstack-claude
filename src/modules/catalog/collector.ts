@@ -16,6 +16,7 @@ import { listRegionOptions } from '../pricing/regions.js';
 import { authorize } from '../rbac/policy.js';
 import { postEntry } from '../finance/ledger.js';
 import { businessDate } from '../../shared/time.js';
+import { CLOSE_TIME_PATTERN, OPEN_TIME_PATTERN } from '../../shared/hours.js';
 import { normalizeName } from './service.js';
 
 /**
@@ -30,7 +31,10 @@ const photo = z.string().min(64).max(900_000);
 export const collectorSubmitSchema = z.object({
   name: text(120, 2), service_family: z.enum(['FOOD', 'SHOP']), address: text(500, 5), region_name: text(120, 2),
   latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180),
-  whatsapp_number: z.string().trim().min(8).max(24), front_photo: photo, menu_photo: photo.optional(),
+  // Both numbers are optional (Owner, 21 Okt 2026): the outlet's own WhatsApp for orders from drivers, and the owner's number kept for a later acquisition of the data.
+  whatsapp_number: z.string().trim().min(8).max(24).optional(), owner_whatsapp: z.string().trim().min(8).max(24).optional(),
+  open_time: z.string().regex(OPEN_TIME_PATTERN, 'Jam buka memakai format 24 jam HH:MM.'), close_time: z.string().regex(CLOSE_TIME_PATTERN, 'Jam tutup memakai format 24 jam HH:MM (24:00 untuk tengah malam).'),
+  front_photo: photo, menu_photo: photo.optional(),
 }).strict();
 export const collectorDesignateSchema = z.object({ enabled: z.boolean(), fee_amount: z.number().int().min(0).max(1_000_000).default(0) }).strict();
 export const collectorReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(300).optional() }).strict()
@@ -40,7 +44,7 @@ const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'APPROVED', 'R
 export function createCollectorService(db: Database, storage: FileStorage) {
   const view = (row: typeof outletSubmissions.$inferSelect) => ({
     id: row.id, name: row.name, service_family: row.serviceFamily, address: row.address, region_name: row.regionName, latitude: Number(row.latitude), longitude: Number(row.longitude),
-    whatsapp_number: row.whatsappNumber, front_photo_file_id: row.frontPhotoAssetId, menu_photo_file_id: row.menuPhotoAssetId, status: row.status, fee_amount: row.feeAmount,
+    whatsapp_number: row.whatsappNumber, owner_whatsapp: row.ownerWhatsapp, open_time: row.openTime, close_time: row.closeTime, front_photo_file_id: row.frontPhotoAssetId, menu_photo_file_id: row.menuPhotoAssetId, status: row.status, fee_amount: row.feeAmount,
     outlet_id: row.outletId, review_note: row.reviewNote, reviewed_at: row.reviewedAt, submitted_at: row.submittedAt,
   });
 
@@ -69,8 +73,14 @@ export function createCollectorService(db: Database, storage: FileStorage) {
 
     async submit(principal: Principal, input: z.infer<typeof collectorSubmitSchema>, requestId: string) {
       const { actor, driver } = await requireCollector(principal);
-      const whatsapp = normalizeWhatsapp(input.whatsapp_number);
-      if (!/^\+[1-9]\d{7,14}$/.test(whatsapp)) throw new AppError(422, 'VALIDATION_ERROR', 'Nomor WhatsApp outlet tidak valid.', { whatsapp_number: ['Nomor WhatsApp outlet tidak valid.'] });
+      const phoneOf = (value: string | undefined, label: string, key: string): string | null => {
+        if (!value) return null;
+        const normalized = normalizeWhatsapp(value);
+        if (!/^\+[1-9]\d{7,14}$/.test(normalized)) throw new AppError(422, 'VALIDATION_ERROR', 'Nomor WhatsApp ' + label + ' tidak valid.', { [key]: ['Nomor WhatsApp ' + label + ' tidak valid.'] });
+        return normalized;
+      };
+      const whatsapp = phoneOf(input.whatsapp_number, 'outlet', 'whatsapp_number');
+      const ownerWhatsapp = phoneOf(input.owner_whatsapp, 'penanggung jawab', 'owner_whatsapp');
       const region = (await listRegionOptions(db, driver.areaId)).find((option) => option.name.trim().toLowerCase() === input.region_name.trim().toLowerCase());
       if (!region) throw new AppError(422, 'VALIDATION_ERROR', 'Region ongkir tidak ditemukan di data master.', { region_name: ['Pilih region ongkir dari daftar.'] });
       const [front, menu] = await Promise.all([upload(input.front_photo, 'front_photo'), input.menu_photo ? upload(input.menu_photo, 'menu_photo') : Promise.resolve(null)]);
@@ -89,7 +99,7 @@ export function createCollectorService(db: Database, storage: FileStorage) {
         const menuId = menu ? await insertAsset(menu) : null;
         const [created] = await tx.insert(outletSubmissions).values({
           id, driverId: driver.id, areaId: driver.areaId, name: input.name, serviceFamily: input.service_family, address: input.address, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6),
-          whatsappNumber: whatsapp, regionName: region.name, frontPhotoAssetId: frontId, menuPhotoAssetId: menuId, feeAmount: driver.collectorFeeAmount,
+          whatsappNumber: whatsapp, ownerWhatsapp, openTime: input.open_time, closeTime: input.close_time, regionName: region.name, frontPhotoAssetId: frontId, menuPhotoAssetId: menuId, feeAmount: driver.collectorFeeAmount,
         }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet_submission.created', entityType: 'outlet_submission', entityId: id, after: { name: input.name, service_family: input.service_family, fee_amount: driver.collectorFeeAmount } });
         return view(created!);
@@ -156,6 +166,7 @@ export function createCollectorService(db: Database, storage: FileStorage) {
           const [created] = await tx.insert(outlets).values({
             areaId: submission.areaId, name: submission.name, nameNormalized: normalizeName(submission.name), serviceFamily: submission.serviceFamily, address: submission.address,
             regionName: submission.regionName, latitude: submission.latitude, longitude: submission.longitude, whatsappNumber: submission.whatsappNumber,
+            ownerWhatsapp: submission.ownerWhatsapp, openTime: submission.openTime, closeTime: submission.closeTime, frontPhotoAssetId: submission.frontPhotoAssetId, menuPhotoAssetId: submission.menuPhotoAssetId,
             mapsUrl: 'https://www.google.com/maps?q=' + submission.latitude + ',' + submission.longitude,
           }).returning({ id: outlets.id });
           outletId = created!.id;

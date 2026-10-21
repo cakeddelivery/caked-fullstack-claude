@@ -26,7 +26,7 @@ describe.skipIf(!databaseUrl)('Poin 23: collector data outlet', () => {
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const body = (name: string, extra: Record<string, unknown> = {}) => ({
     name, service_family: 'FOOD', address: 'Jl. Veteran 10, Lamongan', region_name: 'Lamongan Kota', latitude: -7.12, longitude: 112.41,
-    whatsapp_number: '081234567890', front_photo: tinyJpeg(1), ...extra,
+    whatsapp_number: '081234567890', open_time: '08:00', close_time: '22:00', front_photo: tinyJpeg(1), ...extra,
   });
   const balanceOf = async (driverId: string) => (await resources.db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driverId)))[0]!.balance;
 

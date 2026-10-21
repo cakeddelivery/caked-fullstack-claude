@@ -10,7 +10,7 @@ import { FAMILY_LABEL, SUBMISSION_STATUS } from './driver-collect.js';
 
 type Collector = { id: string; driver_code: string; full_name: string; fee_amount: number; submitted: number; approved: number; rejected: number };
 type Submission = {
-  id: string; name: string; service_family: 'FOOD' | 'SHOP'; address: string; region_name: string; latitude: number; longitude: number; whatsapp_number: string;
+  id: string; name: string; service_family: 'FOOD' | 'SHOP'; address: string; region_name: string; latitude: number; longitude: number; whatsapp_number: string | null; owner_whatsapp?: string | null; open_time?: string | null; close_time?: string | null;
   front_photo_file_id: string; menu_photo_file_id: string | null; status: 'SUBMITTED' | 'APPROVED' | 'REJECTED'; fee_amount: number; review_note: string | null; submitted_at: string;
   driver_code: string; full_name: string;
 };
@@ -111,7 +111,7 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
     const state = SUBMISSION_STATUS[row.status];
     return card(row.name, [
       h('div', { class: 'ce-badges' }, badge(state.label, state.tone), badge(FAMILY_LABEL[row.service_family], 'info'), badge('Fee ' + rupiah(row.fee_amount), 'neutral')),
-      h('p', null, row.address, h('small', { class: 'ce-hint ce-block' }, 'Region ongkir: ' + row.region_name + ' · WhatsApp ' + row.whatsapp_number)),
+      h('p', null, row.address, h('small', { class: 'ce-hint ce-block' }, [`Region ongkir: ${row.region_name}`, `WhatsApp outlet ${row.whatsapp_number ?? '—'}`, `WhatsApp pemilik ${row.owner_whatsapp ?? '—'}`, row.open_time && row.close_time ? `Buka ${row.open_time} – ${row.close_time} WIB` : ''].filter(Boolean).join(' · '))),
       h('p', null, h('a', { href: 'https://www.google.com/maps?q=' + row.latitude + ',' + row.longitude, target: '_blank', rel: 'noopener noreferrer' }, 'Lihat titik lokasi di peta'),
         h('small', { class: 'ce-hint ce-block' }, 'Dikirim ' + row.full_name + ' (' + row.driver_code + ') · ' + dateTime(row.submitted_at))),
       h('div', { class: 'ce-doc-grid' }, authImage(row.front_photo_file_id, 'Tampak depan ' + row.name), row.menu_photo_file_id ? authImage(row.menu_photo_file_id, 'Menu ' + row.name) : null),

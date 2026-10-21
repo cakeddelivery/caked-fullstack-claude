@@ -5,7 +5,9 @@ import type { Database } from '../../db/client.js';
 import { areas, outlets, products } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
+import { CLOSE_TIME_PATTERN, OPEN_TIME_PATTERN } from '../../shared/hours.js';
 import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
@@ -19,7 +21,11 @@ const outletBase = {
   latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), maps_url: z.string().trim().url().max(500).optional(),
 };
 export const outletCreateSchema = z.object({ area_id: z.string().uuid(), ...outletBase }).strict().refine((v) => (v.latitude === undefined) === (v.longitude === undefined), { message: 'Isi latitude dan longitude bersamaan.', path: ['longitude'] });
-export const outletUpdateSchema = z.object(outletBase).partial().extend({ status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
+const optionalPhone = z.string().trim().min(8).max(24).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/, 'Nomor WhatsApp tidak valid.')).nullable();
+export const outletUpdateSchema = z.object(outletBase).partial().extend({
+  status: z.enum(['ACTIVE', 'INACTIVE']).optional(), whatsapp_number: optionalPhone.optional(), owner_whatsapp: optionalPhone.optional(),
+  open_time: z.string().regex(OPEN_TIME_PATTERN, 'Jam buka memakai format 24 jam HH:MM.').nullable().optional(), close_time: z.string().regex(CLOSE_TIME_PATTERN, 'Jam tutup memakai format 24 jam HH:MM.').nullable().optional(),
+}).strict().refine((v) => (v.open_time === undefined && v.close_time === undefined) || ((v.open_time === null) === (v.close_time === null) && (v.open_time === undefined) === (v.close_time === undefined)), { message: 'Jam buka dan jam tutup diisi bersamaan.', path: ['close_time'] });
 export const productSchema = z.object({
   name: text(160, 2), product_type: z.enum(['FOOD', 'DRINK', 'GOODS', 'SERVICE']).default('GOODS'), category: text(60).optional(), sku: text(40).optional(), unit: text(20).default('Pcs'),
   price: z.number().int().min(0).max(100_000_000), description: text(500).optional(), sort_order: z.number().int().min(0).max(100_000).default(0), status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
@@ -34,6 +40,7 @@ export function createCatalogService(db: Database) {
   const outletView = (row: typeof outlets.$inferSelect) => ({
     id: row.id, area_id: row.areaId, name: row.name, service_family: row.serviceFamily, address: row.address, region_name: row.regionName,
     latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude), maps_url: row.mapsUrl, status: row.status,
+    whatsapp_number: row.whatsappNumber, owner_whatsapp: row.ownerWhatsapp, open_time: row.openTime, close_time: row.closeTime,
     created_at: row.createdAt,
   });
   const productView = (row: typeof products.$inferSelect) => ({ id: row.id, name: row.name, product_type: row.productType, category: row.category, sku: row.sku, unit: row.unit, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder });
@@ -77,7 +84,9 @@ export function createCatalogService(db: Database) {
         const [updated] = await tx.update(outlets).set({
           ...(input.name ? { name: input.name, nameNormalized: normalizeName(input.name) } : {}), ...(input.service_family !== undefined ? { serviceFamily: input.service_family } : {}), ...(input.address ? { address: input.address } : {}),
           ...(input.region_name !== undefined ? { regionName: input.region_name } : {}), ...(input.latitude !== undefined ? { latitude: input.latitude.toFixed(6) } : {}), ...(input.longitude !== undefined ? { longitude: input.longitude.toFixed(6) } : {}),
-          ...(input.maps_url !== undefined ? { mapsUrl: input.maps_url } : {}), ...(input.status ? { status: input.status } : {}), updatedAt: new Date(),
+          ...(input.maps_url !== undefined ? { mapsUrl: input.maps_url } : {}), ...(input.status ? { status: input.status } : {}),
+          ...(input.whatsapp_number !== undefined ? { whatsappNumber: input.whatsapp_number } : {}), ...(input.owner_whatsapp !== undefined ? { ownerWhatsapp: input.owner_whatsapp } : {}),
+          ...(input.open_time !== undefined ? { openTime: input.open_time, closeTime: input.close_time ?? null } : {}), updatedAt: new Date(),
         }).where(eq(outlets.id, outletId)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.updated', entityType: 'outlet', entityId: outletId, before: { name: existing.name, status: existing.status }, after: input });
         return outletView(updated!);

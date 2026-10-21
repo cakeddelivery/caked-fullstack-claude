@@ -23,6 +23,7 @@ import { renderAdminStaff } from '../views/admin-staff.js';
 import { renderStaffAttendance } from '../views/staff-attendance.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
+import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports } from '../views/admin-reports.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
@@ -56,6 +57,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' },
       { path: '/driver/collector', label: 'Collector Outlet', icon: 'pin', permission: 'catalog.manage' },
     ] },
+    // Owner, 21 Okt 2026: outlet directory by claim status + merchant registrations; seed of the later Merchant portal.
+    { label: 'Merchant', items: [{ path: '/merchant', label: 'Merchant', icon: 'shop', permission: 'catalog.manage' }] },
     { label: 'Keuangan', items: [
       { path: '/keuangan', label: 'Verifikasi & Saldo', icon: 'wallet', permission: 'settlements.read.all' },
       { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' },
@@ -226,6 +229,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/pengaturan': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'loyalty')),
       '/pesan': guarded('/pesan', 'notifications.manage', (host) => renderAdminMessages(host, app)),
       '/informasi': guarded('/informasi', 'notifications.manage', (host) => renderAdminAnnouncements(host, app)),
+      '/merchant': guarded('/merchant', 'catalog.manage', (host) => renderAdminMerchants(host, can('catalog.manage'))),
       '/driver/collector': guarded('/driver/collector', 'catalog.manage', (host) => renderAdminCollector(host, app)),
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', (host) => renderAdminAttendance(host, app)),
       '/absensi': guarded('/absensi', 'staff.attendance.submit.own', (host) => renderStaffAttendance(host, app)),
