@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { attachRupiahInput, attachSearchSelect, type SearchOption } from '../ui/search-select.js';
 import { FAMILY_LABEL, SUBMISSION_STATUS } from './driver-collect.js';
 
 type Collector = { id: string; driver_code: string; full_name: string; fee_amount: number; submitted: number; approved: number; rejected: number };
@@ -31,18 +32,36 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
   const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadSubmissions(true)); } });
   more.hidden = true;
 
+  /** Every active or training driver, fetched a page at a time, for the Nama Driver dropdown. */
+  async function loadDriverOptions(into: DriverHit[]): Promise<void> {
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page += 1) {
+      const url: string = 'admin/drivers?limit=100' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const result: { data: (DriverHit & { status: string })[]; page: PageInfo | null } = await get<(DriverHit & { status: string })[]>(url);
+      into.push(...result.data.filter((row) => row.status === 'ACTIVE' || row.status === 'TRAINING'));
+      cursor = result.page?.next_cursor ?? null;
+      if (!result.page?.has_more || !cursor) return;
+    }
+  }
+
   function openDesignate(existing: Collector | null): void {
-    const code = field({ name: 'driver_code', label: 'Kode driver', required: true, maxlength: 30, value: existing?.driver_code ?? '', placeholder: 'Contoh: DRV-0001' });
-    if (existing) code.input.disabled = true;
-    const fee = field({ name: 'fee_amount', label: 'Fee per outlet yang disetujui (Rp)', required: true, type: 'number', inputmode: 'numeric', min: 0, max: 1_000_000, value: String(existing?.fee_amount ?? '') });
+    const drivers: DriverHit[] = [];
+    let loading = !existing;
+    const name = field({ name: 'driver', label: 'Nama Driver', required: true, maxlength: 120, placeholder: 'Cari nama atau kode driver…', value: existing ? existing.full_name + ' (' + existing.driver_code + ')' : '' });
+    const options = (): SearchOption[] => drivers.map((row) => ({ label: row.full_name + ' (' + row.driver_code + ')', value: row.id }));
+    const picker = attachSearchSelect(name, options, { empty: 'Driver tidak ditemukan.', loading: () => (loading ? 'Memuat daftar driver…' : null) });
+    if (existing) (name.input as HTMLInputElement).disabled = true;
+    else void loadDriverOptions(drivers).catch(() => toast('Daftar driver tidak dapat dimuat.', 'error')).finally(() => { loading = false; });
+    const fee = field({ name: 'fee_amount', label: 'Fee per outlet yang disetujui', required: true, value: existing ? String(existing.fee_amount) : '' });
+    const money = attachRupiahInput(fee);
     formDialog({
-      title: existing ? 'Ubah fee collector' : 'Tambah collector', fields: [code, fee], submitLabel: 'Simpan', successMessage: 'Collector tersimpan.',
+      title: existing ? 'Ubah fee collector' : 'Tambah collector', fields: [name, fee], submitLabel: 'Simpan', successMessage: 'Collector tersimpan.',
       intro: 'Hanya driver yang ditunjuk yang melihat menu Collect data outlet. Fee masuk ke saldo driver setelah data outlet disetujui.',
       onSubmit: async () => {
-        const { data } = await get<DriverHit[]>('admin/drivers?limit=10&q=' + encodeURIComponent(code.value()));
-        const hit = data.find((row) => row.driver_code.toLowerCase() === code.value().trim().toLowerCase());
-        if (!hit) throw new ApiError('Kode driver tidak ditemukan.', 422, 'NOT_FOUND');
-        await put('admin/drivers/' + hit.id + '/collector', { enabled: true, fee_amount: Number(fee.value() || 0) });
+        const driverId = existing ? existing.id : picker.selected()?.value;
+        if (!driverId) throw new ApiError('Pilih driver dari daftar.', 422, 'NOT_FOUND');
+        if (money.parse() > 1_000_000) throw new ApiError('Fee maksimal Rp 1.000.000 per outlet.', 422, 'VALIDATION_ERROR');
+        await put('admin/drivers/' + driverId + '/collector', { enabled: true, fee_amount: money.parse() });
         await loadCollectors();
       },
     });
