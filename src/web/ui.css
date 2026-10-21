@@ -1285,7 +1285,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 /* ---- Marketplace Customer, new look (Owner, 21 Okt 2026) -------------------------------------------------------
    Presentation only: coloured top blocks per service, white top bar on checkout/orders/profile, rounded cards, a
    +/- box on every product, and a soft four-petal flower ornament (tile 80px shown at 88px, top right of the block). */
-.ce-mp { --mp-flower-light: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22 viewBox=%220 0 80 80%22%3E%3Cg fill=%22%23ffffff%22 fill-opacity=%220.16%22%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(0 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(90 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(180 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(270 40 40)%22/%3E%3C/g%3E%3Cg fill=%22%23ffffff%22 fill-opacity=%220.096%22%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(45 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(135 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(225 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(315 40 40)%22/%3E%3C/g%3E%3Ccircle cx=%2240%22 cy=%2240%22 r=%224%22 fill=%22%23ffffff%22 fill-opacity=%220.224%22/%3E%3C/svg%3E"); --mp-flower-purple: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22 viewBox=%220 0 80 80%22%3E%3Cg fill=%22%236834a6%22 fill-opacity=%220.09%22%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(0 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(90 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(180 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(270 40 40)%22/%3E%3C/g%3E%3Cg fill=%22%236834a6%22 fill-opacity=%220.054%22%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(45 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(135 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(225 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(315 40 40)%22/%3E%3C/g%3E%3Ccircle cx=%2240%22 cy=%2240%22 r=%224%22 fill=%22%236834a6%22 fill-opacity=%220.126%22/%3E%3C/svg%3E"); position: relative; background: var(--surface-page); }
+.ce-mp, .ce-mh { --mp-flower-light: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22 viewBox=%220 0 80 80%22%3E%3Cg fill=%22%23ffffff%22 fill-opacity=%220.16%22%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(0 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(90 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(180 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(270 40 40)%22/%3E%3C/g%3E%3Cg fill=%22%23ffffff%22 fill-opacity=%220.096%22%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(45 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(135 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(225 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(315 40 40)%22/%3E%3C/g%3E%3Ccircle cx=%2240%22 cy=%2240%22 r=%224%22 fill=%22%23ffffff%22 fill-opacity=%220.224%22/%3E%3C/svg%3E"); --mp-flower-purple: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2280%22 height=%2280%22 viewBox=%220 0 80 80%22%3E%3Cg fill=%22%236834a6%22 fill-opacity=%220.09%22%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(0 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(90 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(180 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2222%22 rx=%229%22 ry=%2217%22 transform=%22rotate(270 40 40)%22/%3E%3C/g%3E%3Cg fill=%22%236834a6%22 fill-opacity=%220.054%22%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(45 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(135 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(225 40 40)%22/%3E%3Cellipse cx=%2240%22 cy=%2226%22 rx=%226%22 ry=%2211%22 transform=%22rotate(315 40 40)%22/%3E%3C/g%3E%3Ccircle cx=%2240%22 cy=%2240%22 r=%224%22 fill=%22%236834a6%22 fill-opacity=%220.126%22/%3E%3C/svg%3E"); position: relative; background: var(--surface-page); }
 .ce-mp-body { padding: var(--space-5) var(--space-5) var(--space-6); }
 .ce-mp-hero { --mp-accent: var(--brand-primary); position: relative; display: grid; gap: var(--space-1); padding: var(--space-5) var(--space-5) var(--space-6); color: #fff; border-radius: 0 0 24px 24px; background-color: var(--mp-accent); background-image: var(--mp-flower-light); background-repeat: no-repeat; background-size: 88px 88px; background-position: right -20px top -14px; }
 .ce-mp-hero[data-accent='food'] { --mp-accent: #b8530f; }
@@ -1439,3 +1439,69 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-cat[data-tone='2'] .ce-mp-cat-mark { color: var(--ink-skin); background: var(--tint-skin); }
 .ce-mp-cat[data-tone='3'] .ce-mp-cat-mark { color: var(--ink-mint); background: var(--tint-mint); }
 .ce-mp-cat[data-tone='4'] .ce-mp-cat-mark { color: var(--ink-red); background: var(--tint-red); }
+
+/* ---- Portal Merchant HP (design "Portal Merchant HP", Owner OK 21 Okt 2026) ----
+   Purple header band with the same soft 4-petal ornament as the Marketplace, cards on a light page, five-item nav.
+   The band's title replaces each view's own .ce-page-title. */
+.ce-mh { background: var(--surface-page); }
+.ce-mh-hero { position: relative; margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; padding: var(--space-5) var(--space-5) var(--space-4); color: #fff; border-radius: 0 0 24px 24px; background-color: var(--brand-primary); background-image: var(--mp-flower-light); background-repeat: no-repeat; background-size: 88px 88px; background-position: right -20px top -14px; }
+.ce-mh-bar { display: flex; align-items: center; gap: var(--space-2); }
+.ce-mh-bar[hidden] { display: none; }
+.ce-mh-bar-title { margin: 0; font-size: 1.375rem; font-weight: 700; letter-spacing: -.01em; }
+.ce-mh-back { display: grid; place-items: center; width: 36px; height: 36px; margin-left: calc(-1 * var(--space-2)); color: #fff; border: 0; border-radius: 50%; background: transparent; }
+.ce-mh-back[hidden] { display: none; }
+.ce-mh-body .ce-page-title { display: none; }
+.ce-mh-body > div { display: grid; gap: var(--space-4); }
+.ce-mh .ce-card, .ce-mh .ce-list-item { background: var(--surface-card); }
+.ce-mh-segment { background: var(--surface-section); }
+
+.ce-mh-home { display: grid; gap: var(--space-4); }
+.ce-mh-hero.is-home { display: grid; gap: var(--space-4); padding-bottom: 56px; border-radius: 0 0 28px 28px; }
+.ce-mh-hero-id { display: flex; align-items: center; gap: var(--space-3); }
+.ce-mh-hero-id > div:nth-child(2) { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ce-mh-hero-id strong { font-size: 1.125rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-mh-hero-id small { color: rgba(255, 255, 255, .88); }
+.ce-mh-hero .ce-store-logo { border: 3px solid #fff; border-radius: 50%; background: var(--tint-orange); }
+.ce-mh-hero .ce-store-logo-initials { color: var(--ink-orange); }
+.ce-mh-status { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; min-height: 46px; padding: var(--space-2) var(--space-3) var(--space-2) 14px; color: #fff; border: 0; border-radius: var(--radius-container); background: rgba(255, 255, 255, .16); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.ce-mh-switch { position: relative; flex: none; width: 44px; height: 26px; }
+.ce-mh-switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ce-mh-switch span { position: absolute; inset: 0; border-radius: 13px; background: rgba(255, 255, 255, .35); pointer-events: none; transition: background .15s; }
+.ce-mh-switch span::after { content: ''; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.ce-mh-switch input:checked + span { background: var(--ink-mint); }
+.ce-mh-switch input:checked + span::after { transform: translateX(18px); }
+.ce-mh-switch input:focus-visible + span { outline: 2px solid #fff; outline-offset: 2px; }
+.ce-mh-home-body { position: relative; display: grid; gap: var(--space-4); margin-top: -48px; }
+.ce-mh-counts { display: flex; padding: var(--space-4) var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
+.ce-mh-counts button { display: grid; gap: 2px; flex: 1; justify-items: center; padding: 0; color: var(--text-secondary); border: 0; background: transparent; font: inherit; cursor: pointer; }
+.ce-mh-counts strong { color: var(--text-primary); font-size: 1.5rem; }
+.ce-mh-counts strong.is-accent { color: var(--brand-primary); }
+.ce-mh-shortcuts { display: flex; }
+.ce-mh-shortcuts button { display: grid; flex: 1; gap: 6px; justify-items: center; padding: 0; color: var(--text-primary); border: 0; background: transparent; font: inherit; font-size: var(--text-caption); font-weight: 600; cursor: pointer; }
+.ce-mh-shortcuts button > span { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 16px; color: var(--brand-primary); background: var(--tint-purple); }
+.ce-mh-shortcuts [data-tone='orange'] { color: var(--ink-orange); background: var(--tint-orange); }
+.ce-mh-shortcuts [data-tone='green'] { color: var(--ink-mint); background: var(--tint-mint); }
+.ce-mh-shortcuts [data-tone='yellow'] { color: var(--ink-skin); background: var(--tint-skin); }
+.ce-mh-shortcuts [data-tone='red'] { color: var(--ink-red); background: var(--tint-red); }
+.ce-mh-section-title { margin: 0; font-size: 1rem; }
+.ce-mh-link { padding: 0; color: var(--brand-primary); border: 0; background: transparent; font: inherit; font-size: var(--text-small); font-weight: 600; cursor: pointer; }
+.ce-mh-order { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; padding: 14px; color: inherit; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); font: inherit; text-align: left; cursor: pointer; }
+.ce-mh-order > div { display: grid; gap: 3px; min-width: 0; }
+.ce-mh-order small { color: var(--text-tertiary); }
+
+.ce-mh-group { display: grid; gap: var(--space-1); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
+.ce-mh-group > h2 { margin: 0 0 var(--space-1); font-size: 1rem; }
+.ce-mh-group .ce-kv { margin-top: var(--space-1); }
+.ce-mh-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 48px; padding: 0; color: inherit; border: 0; border-top: 1px solid var(--border-default); background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.ce-mh-group > h2 + .ce-mh-row { border-top: 0; }
+.ce-mh-row svg { color: var(--text-tertiary); }
+.ce-mh-profile { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card) var(--mp-flower-purple) no-repeat right -24px top -24px / 96px 96px; }
+.ce-mh-profile > div:nth-child(2) { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.ce-mh-profile .ce-store-logo { border-radius: 50%; background: var(--tint-orange); }
+.ce-mh-profile .ce-store-logo-initials { color: var(--ink-orange); }
+.ce-mh-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.ce-mh-tile { display: grid; gap: 2px; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-card); }
+.ce-mh-tile:first-child { border-color: var(--brand-primary-soft); background: var(--tint-purple); }
+.ce-mh-tile strong { font-size: 1.125rem; }
+.ce-mh-tile small { color: var(--text-secondary); }
+.ce-bottom-nav-merchant .ce-nav-item { font-size: 11px; }

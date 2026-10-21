@@ -85,7 +85,7 @@ async function enter(): Promise<void> {
     return;
   }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
-  if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' ? '/beranda' : kind === 'merchant' ? '/profil' : '/dashboard';
+  if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' || kind === 'merchant' ? '/beranda' : '/dashboard';
   // Dynamic import per shell: a static import here would make the browser fetch all three shells' module
   // graphs (and every view they import) on every portal host, even though each host only ever uses one.
   teardown = kind === 'driver' ? (await import('./shell/driver.js')).mountDriverShell(root!, app)
