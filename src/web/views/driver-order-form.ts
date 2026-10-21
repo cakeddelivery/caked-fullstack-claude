@@ -38,7 +38,7 @@ const pickupTitleFor = (serviceCode: string, family: Family): string => (service
 const STOP_LABEL: Record<Family, string> = { RIDE: 'Titik', MARKETPLACE: 'Outlet', DELIVERY: 'Titik' };
 const ADD_STOP_LABEL: Record<Family, string> = { RIDE: 'Tambah tempat', MARKETPLACE: 'Tambah Outlet/Toko', DELIVERY: 'Tambah tempat' };
 const OUTLET_LABEL = 'Nama Toko/Resto';
-const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Item', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
+const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Order', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
 // Malam dan luar jam dihitung otomatis dari jam operasional (server); waktu tunggu diukur saat pickup. Hujan dan PP tetap manual.
 const CHARGE_SWITCHES = [{ code: 'RAIN', flag: 'rain', label: 'Charge hujan' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
@@ -213,6 +213,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       payment_method: field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
     };
     const order_count = stepperField({ name: 'order_count', label: 'Jumlah Pesanan', value: 0, max: 10000 });
+    // Ed Shop only (Owner, 21 Okt 2026): kinds of product bought, charged per item above the master limit.
+    const item_count = stepperField({ name: 'item_count', label: 'Jumlah Item', value: 0, max: 1000 });
+    item_count.root.hidden = true;
     const parkingChoice = field({ name: 'parking', label: 'Parkir', buttons: true, options: PARKING_OPTIONS, value: '0' });
     // "Nominal lain" is a tab; while it is picked, the tab itself becomes the amount input. Any other tab puts it back.
     const customTab = parkingChoice.root.querySelector('[data-value="custom"]') as HTMLElement;
@@ -405,7 +408,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const flagValue = (name: string): boolean => flagInputs.get(name)?.getAttribute('aria-checked') === 'true';
     const purchaseTotal = (): number => (familyNow() === 'MARKETPLACE' ? stops.reduce((sum, stop) => sum + (Number(stop.purchase.value()) || 0), 0) : 0);
     const pricing = () => ({
-      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: Number(order_count.value()) || 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
+      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: Number(order_count.value()) || 0, item_count: f.service_code.value() === 'ED_SHOP' ? Number(item_count.value()) || 0 : 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
       rain: flagValue('rain'), round_trip: flagValue('round_trip'),
     });
     const itemNumbers = () => (itemCheck && f.service_code.value() === 'ED_SEND' ? { length_cm: itemCheck.length_cm, width_cm: itemCheck.width_cm, height_cm: itemCheck.height_cm, weight_kg: itemCheck.weight_kg } : null);
@@ -450,6 +453,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     f.destination_region.input.addEventListener('input', () => suggestTariff());
     for (const item of [f.service_code, f.tariff_type, f.route, f.destination_region] as Field[]) { item.input.addEventListener('input', scheduleQuote); item.input.addEventListener('change', scheduleQuote); }
     order_count.input.addEventListener('input', scheduleQuote);
+    item_count.input.addEventListener('input', scheduleQuote);
 
     // ---- Pelanggan: WhatsApp suggestions from 4 digits, green/orange hint, autofill and reset -------------
     const clearCustomerFields = () => {
@@ -624,6 +628,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       recipientName.root.hidden = recipientPhone.root.hidden = code !== 'ED_SEND';
       const family = familyOf(code);
       if (countLabel) countLabel.firstChild!.textContent = COUNT_LABEL[code] ?? 'Jumlah Order';
+      item_count.root.hidden = code !== 'ED_SHOP';
       f.item_description.root.hidden = (family === 'MARKETPLACE' || family === 'RIDE') && !f.item_description.value();
       checkBlock.hidden = code !== 'ED_SEND';
       if (code !== 'ED_SEND' && itemCheck) { itemCheck = null; itemHint = null; drawItemCheck(); }
@@ -650,6 +655,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         checkBlock,
         f.item_description.root,
         h('div', { class: 'ce-two' }, order_count.root, f.order_unit.root),
+        item_count.root,
         flags));
     const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf order sebelumnya dipulihkan.'),
       button('Mulai dari awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));

@@ -184,4 +184,30 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
       await call('PATCH', '/admin/master/quantity-tiers/' + tierKarton.json().data.id, owner.token, { status: 'INACTIVE' });
     }
   });
+
+  it('charges Ed Shop per item above the master limit, as its own invoice line, from item_count at pickup (Owner, 21 Okt 2026)', async () => {
+    const tier = await call('POST', '/admin/master/quantity-tiers', owner.token, { kind: 'ITEM', service_code: 'ED_SHOP', unit: null, min_qty: 6, max_qty: null, ratio_percent: 0, amount_per_item: 1000 });
+    expect(tier.statusCode).toBe(201);
+    expect(tier.json().data).toMatchObject({ kind: 'ITEM', amount_per_item: 1000 });
+    try {
+      const order = await created('ED_SHOP');
+      await toArrived(order.id);
+      const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, {
+        progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(35), pickup_details: { item_count: 8, purchases: [{ name: 'Outlet 1 — Pasar', amount: 90000, quantity: 21, unit: 'Pcs' }] },
+      });
+      expect(picked.statusCode).toBe(200);
+      const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { item_count: number; lines: { label: string; amount: number }[] };
+      expect(detail.item_count).toBe(8);
+      expect(detail.lines.find((line) => line.label === 'Biaya jumlah item (8 item)')?.amount).toBe(3000);
+
+      // Five items stay under the limit: no item line at all.
+      const small = await created('ED_SHOP');
+      await toArrived(small.id);
+      await call('POST', '/driver/orders/' + small.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(36), pickup_details: { item_count: 5, purchases: [{ name: 'Outlet 1 — Pasar', amount: 50000, quantity: 5, unit: 'Pcs' }] } });
+      const smallDetail = (await call('GET', '/driver/orders/' + small.id, driver.token)).json().data as { lines: { label: string }[] };
+      expect(smallDetail.lines.some((line) => line.label.startsWith('Biaya jumlah item'))).toBe(false);
+    } finally {
+      await call('PATCH', '/admin/master/quantity-tiers/' + tier.json().data.id, owner.token, { status: 'INACTIVE' });
+    }
+  });
 });

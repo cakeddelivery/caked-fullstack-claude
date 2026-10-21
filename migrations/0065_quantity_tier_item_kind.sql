@@ -1,0 +1,3 @@
+ALTER TABLE "service_quantity_tiers" ADD COLUMN "kind" text DEFAULT 'ORDER' NOT NULL;--> statement-breakpoint
+ALTER TABLE "service_quantity_tiers" ADD COLUMN "amount_per_item" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "service_quantity_tiers" ADD CONSTRAINT "service_quantity_tiers_kind_valid" CHECK ("service_quantity_tiers"."kind" in ('ORDER', 'ITEM') and "service_quantity_tiers"."amount_per_item" >= 0);

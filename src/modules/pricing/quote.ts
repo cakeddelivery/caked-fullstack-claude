@@ -13,6 +13,8 @@ export type QuoteInput = {
   destination_tariff_type?: TariffType | undefined;
   origin_tariff_type?: TariffType | undefined;
   order_count: number;
+  /** Jumlah item = jumlah jenis produk yang dibeli (Ed Shop). Charged per item above the ITEM tier's start (Owner, 21 Okt 2026). */
+  item_count?: number | undefined;
   /** Satuan of the order (Pcs, Porsi, Box, ...): picks the quantity tier of that satuan (Owner, 6 Okt 2026). */
   order_unit?: string | undefined;
   extra_stops: number;
@@ -32,7 +34,7 @@ export type QuoteInput = {
 
 export type Rate = { id: string; regionKey: string; regionName: string; tariffType: TariffType; amount: number };
 export type ChargeRule = { code: ChargeCode; name: string; calculation: 'RATIO' | 'FIXED'; ratioPercent: number | null; minimumAmount: number; fixedAmount: number | null; thresholdAmount: number | null; thresholdMinutes?: number | null; active: boolean };
-export type QuantityTier = { minQty: number; maxQty: number | null; ratioPercent: number; unit?: string | null };
+export type QuantityTier = { minQty: number; maxQty: number | null; ratioPercent: number; unit?: string | null; kind?: 'ORDER' | 'ITEM'; amountPerItem?: number };
 export type PricingRules = {
   service: { id: string; code: string; name: string; fareRatio: number; minimumFare: number; sameDirectionSurcharge: number; active: boolean };
   commission: { ruleId: string | null; percent: number };
@@ -135,8 +137,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   }
 
   // Biaya jumlah order (Owner rule): tingkatan per layanan berdasar order_count, rasio dikali ongkir dibulatkan ke atas kelipatan Rp1.000.
+  const orderTiers = rules.quantityTiers.filter((row) => (row.kind ?? 'ORDER') === 'ORDER');
   const inTierRange = (row: QuantityTier) => input.order_count >= row.minQty && (row.maxQty === null || input.order_count <= row.maxQty);
-  const tier = rules.quantityTiers.find((row) => Boolean(row.unit) && row.unit === input.order_unit && inTierRange(row)) ?? rules.quantityTiers.find((row) => !row.unit && inTierRange(row));
+  const tier = orderTiers.find((row) => Boolean(row.unit) && row.unit === input.order_unit && inTierRange(row)) ?? orderTiers.find((row) => !row.unit && inTierRange(row));
   let quantityChargeAmount = 0;
   if (tier && tier.ratioPercent > 0) {
     // Rasio × ongkir, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 2.100 becomes 3.000.
@@ -144,13 +147,19 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     if (quantityChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order', amount: quantityChargeAmount });
   }
 
+  // Biaya jumlah item (Owner, 21 Okt 2026): Rp per item mulai item ke-minQty, mis. mulai item ke-6 Rp1.000, 8 item = 3 x Rp1.000.
+  const itemCount = Math.max(0, Math.round(input.item_count ?? 0));
+  const itemTier = rules.quantityTiers.filter((row) => row.kind === 'ITEM' && (row.amountPerItem ?? 0) > 0 && itemCount >= row.minQty).sort((left, right) => right.minQty - left.minQty)[0];
+  const itemChargeAmount = itemTier ? (itemCount - itemTier.minQty + 1) * (itemTier.amountPerItem ?? 0) : 0;
+  if (itemChargeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_COUNT_CHARGE', label: 'Biaya jumlah item (' + itemCount + ' item)', amount: itemChargeAmount });
+
   const parkingAmount = Math.max(0, Math.round(input.parking_amount ?? 0));
   if (parkingAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'PARKING', label: 'Parkir', amount: parkingAmount });
 
   const itemSizeAmount = Math.max(0, input.item_size_charge ?? 0);
   if (itemSizeAmount > 0) lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'ITEM_SIZE', label: input.item_size_label ?? 'Charge ukuran/berat barang', amount: itemSizeAmount });
 
-  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemSizeAmount + parkingAmount;
+  const additionalCharge = applied.reduce((sum, item) => sum + item.amount, 0) + quantityChargeAmount + itemChargeAmount + itemSizeAmount + parkingAmount;
   // Commission is taken from the ongkir plus every biaya tambahan, but never from parking (Owner decision, 4 Okt 2026).
   const commissionBase = deliveryFee + additionalCharge - parkingAmount;
   const commissionAmount = Math.round(commissionBase * (rules.commission.percent / 100));

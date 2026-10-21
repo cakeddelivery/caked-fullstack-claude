@@ -15,6 +15,8 @@ const pricingFields = {
   destination_tariff_type: tariffType.optional(),
   origin_tariff_type: tariffType.optional(),
   order_count: z.number().int().min(0).max(10_000).default(0),
+  /** Jumlah item (Ed Shop): jumlah jenis produk yang dibeli. */
+  item_count: z.number().int().min(0).max(1_000).default(0),
   extra_stops: z.number().int().min(0).max(1_000).default(0),
   waiting_minutes: z.number().int().min(0).max(1_440).default(0),
   /** Parkir nominal chosen by the driver (Owner, 4 Okt 2026): 0 when none. Capped to keep it a plausible parking fee. */
@@ -90,6 +92,7 @@ export const paymentChangeSchema = z
 /** Entered when the order reaches Pesanan Diambil (Owner, 5 Okt 2026): the nota popup. Everything is optional. */
 export const pickupDetailsSchema = z.object({
   order_count: z.number().int().min(0).max(10_000).optional(),
+  item_count: z.number().int().min(0).max(1_000).optional(),
   rain: z.boolean().optional(),
   round_trip: z.boolean().optional(),
   parking_amount: z.number().int().min(0).max(50_000).optional(),
@@ -186,6 +189,7 @@ export const shippingCheckSchema = z.object({
   destination_region: text(120, 2),
   origin_region: text(120, 2).optional(),
   order_count: z.number().int().min(0).max(10_000).default(0),
+  item_count: z.number().int().min(0).max(1_000).default(0),
   order_unit: text(40).optional(),
   rain: z.boolean().default(false),
   round_trip: z.boolean().default(false),

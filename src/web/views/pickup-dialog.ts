@@ -9,7 +9,7 @@ import { pickupWord, stopLabel, type ExtraPlace } from './order-extras.js';
 
 /** What the driver enters when the order reaches Pesanan Diambil, or later when it edits the charges. Mirrors the server's pickupDetailsSchema. */
 export type PickupDetails = {
-  order_count?: number; rain?: boolean; round_trip?: boolean; parking_amount?: number; parking_by_place?: number[]; item_description?: string;
+  order_count?: number; item_count?: number; rain?: boolean; round_trip?: boolean; parking_amount?: number; parking_by_place?: number[]; item_description?: string;
   item_check?: ItemCheck; purchases?: { name: string; amount: number; quantity: number; unit: string }[];
 };
 
@@ -25,11 +25,13 @@ export type PickupOrder = {
   /** Satuan options for this service family (Owner master data). */
   units?: string[];
   purchases?: StoredPurchase[];
+  /** Jumlah item already saved on the order (Ed Shop). */
+  item_count?: number;
 };
 
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
 const FIXED_PARKING = new Set(['0', '2000', '3000', '5000']);
-const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Item', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
+const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Order', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
 /** Food and Shop must have every purchase column filled before the step can be confirmed (Owner, 6 Okt 2026). Send may leave them empty. */
 const PURCHASE_REQUIRED = new Set(['ED_FOOD', 'ED_SHOP']);
 
@@ -76,6 +78,10 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const nota = cameraField({ label: 'Foto nota', hint: 'Ambil foto nota langsung dari kamera.' });
   const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, value: '' });
   count.input.setAttribute('placeholder', '0');
+  // Ed Shop has two counts (Owner, 21 Okt 2026): Jumlah Item = kinds of product bought, charged per item above the master limit.
+  const isShop = code === 'ED_SHOP';
+  const itemCount = field({ name: 'item_count', label: 'Jumlah Item', type: 'number', inputmode: 'numeric', min: 0, value: order.item_count ? String(order.item_count) : '', hint: 'Jumlah jenis produk yang dibeli, mis. beras, telur, tepung = 3.' });
+  itemCount.input.setAttribute('placeholder', '0');
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
   const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
   const description = field({ name: 'item_description', label: 'Deskripsi barang', multiline: true, maxlength: 1000, capitalize: true, value: order.item_description ?? '' });
@@ -143,6 +149,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total pembelian'), totalRow))) : null,
       editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
+      isShop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Jumlah Item'), itemCount.root) : null,
       h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian order'), h('div', { class: 'ce-stack' },
         isMarketplace ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
         isMarketplace ? null : description.root,
@@ -163,6 +170,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       parking_amount: parkingTotal,
       ...(hasPlaces ? { parking_by_place: parkingByPlace } : {}),
       ...(isMarketplace ? {} : { order_count: Number(count.input.value) || 0 }),
+      ...(isShop ? { item_count: Number(itemCount.input.value) || 0 } : {}),
       ...(isSend ? { order_unit: unitField.value() } : {}),
       ...(editing && hasPlaces ? { purchases_replace: true } : {}),
       ...(!isMarketplace && description.value().trim() ? { item_description: description.value().trim() } : {}),

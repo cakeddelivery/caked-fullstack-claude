@@ -424,6 +424,9 @@ export const serviceQuantityTiers = pgTable('service_quantity_tiers', {
   // Satuan this tier belongs to (Owner, 6 Okt 2026). Empty means every satuan of the service.
   unit: text('unit'),
   ratioPercent: numeric('ratio_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  // ORDER = rasio dari ongkir berdasar jumlah order (satuan). ITEM = Rp per item mulai item ke-`min_qty` (jumlah jenis produk, Owner 21 Okt 2026).
+  kind: text('kind').notNull().default('ORDER'),
+  amountPerItem: integer('amount_per_item').notNull().default(0),
   sortOrder: integer('sort_order').notNull().default(0),
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
@@ -431,6 +434,7 @@ export const serviceQuantityTiers = pgTable('service_quantity_tiers', {
   index('service_quantity_tiers_service_index').on(t.serviceCode, t.status),
   check('service_quantity_tiers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('service_quantity_tiers_range_valid', sql`${t.minQty} >= 0 and (${t.maxQty} is null or ${t.maxQty} >= ${t.minQty})`),
+  check('service_quantity_tiers_kind_valid', sql`${t.kind} in ('ORDER', 'ITEM') and ${t.amountPerItem} >= 0`),
   check('service_quantity_tiers_ratio_valid', sql`${t.ratioPercent} >= 0 and ${t.ratioPercent} <= 1000`),
 ]);
 
