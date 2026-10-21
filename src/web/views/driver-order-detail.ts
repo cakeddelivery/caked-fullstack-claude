@@ -18,6 +18,7 @@ import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
+import { attachSearchSelect } from '../ui/search-select.js';
 import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 
@@ -29,6 +30,7 @@ type Detail = {
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
+  boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
   purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
@@ -204,6 +206,35 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         toast(word + ' ditambahkan. Tagihan ikut diperbarui.', 'success');
         await load();
       });
+    });
+  }
+
+  /** Boncengan (Owner, 21 Okt 2026): the main driver marks the second driver, who rides along and shares the ongkir 60:40. */
+  async function openBoncenganDialog(order: Detail): Promise<void> {
+    type Candidate = { id: string; name: string; code: string };
+    const candidates = await get<Candidate[]>('driver/boncengan/candidates').then((res) => res.data, () => [] as Candidate[]);
+    const options = candidates.map((row) => ({ label: row.name + ' (' + row.code + ')', value: row.id }));
+    const who = field({ name: 'boncengan_driver', label: 'Nama Driver', required: true, hint: 'Driver ON BID di area yang sama yang ikut membonceng. Ongkir menjadi 2,5x dan dibagi 60:40.' });
+    const picker = attachSearchSelect(who, () => options, { empty: 'Tidak ada driver ON BID yang tersedia.' });
+    const save = button('Tandai boncengan', { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({ title: 'Boncengan', variant: 'sheet', body: [who.root], footer: save });
+    save.addEventListener('click', () => {
+      const chosen = picker.selected();
+      if (!chosen) { who.setError('Pilih nama driver dari daftar.'); return; }
+      void withBusy(save, async () => {
+        await post('driver/orders/' + order.id + '/boncengan', { driver_id: chosen.value }, { idempotent: true });
+        dialog.close();
+        toast('Boncengan ditandai. Ongkir dan tagihan diperbarui.', 'success');
+        await load();
+      });
+    });
+  }
+
+  async function removeBoncengan(order: Detail, target: HTMLButtonElement): Promise<void> {
+    await withBusy(target, async () => {
+      await post('driver/orders/' + order.id + '/boncengan', { driver_id: null }, { idempotent: true });
+      toast('Boncengan dibatalkan. Ongkir kembali normal.', 'success');
+      await load();
     });
   }
 
@@ -521,7 +552,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       itemCheckCard(order.item_check),
       card('Tagihan pelanggan', [
         keyValues([['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),
-        h('small', { class: 'ce-hint' }, 'Komisi Anda ' + order.commission_percent + '% dari ongkos kirim = ' + rupiah(order.commission_amount) + '.'),
+        h('small', { class: 'ce-hint' }, order.boncengan
+          ? 'Boncengan dengan ' + (order.boncengan_driver?.name ?? 'driver lain') + ': ongkir 2,5x dibagi ' + order.boncengan.main_percent + ':' + (100 - order.boncengan.main_percent) + '. Komisi Anda ' + order.commission_percent + '% dari bagian Anda = ' + rupiah(order.commission_amount - Math.round(order.commission_amount * (100 - order.boncengan.main_percent) / 100)) + '.'
+          : 'Komisi Anda ' + order.commission_percent + '% dari ongkos kirim = ' + rupiah(order.commission_amount) + '.'),
+        !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
+          ? (order.boncengan ? button('Batalkan boncengan', { variant: 'secondary', full: true, onClick: (_event, target) => { void removeBoncengan(order, target); } }) : button('Tandai boncengan', { variant: 'secondary', icon: 'user', full: true, onClick: () => void openBoncenganDialog(order) }))
+          : null,
       ]),
       card('Pembayaran', [
         keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ...(order.delivery_fee_payer ? [['Pembayar Ongkir', order.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'] as const] : []), ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),

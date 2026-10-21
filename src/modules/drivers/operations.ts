@@ -88,7 +88,7 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
 export async function syncDriverState(tx: Transaction, driverId: string): Promise<void> {
   const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
   if (!driver) return;
-  const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED'])));
+  const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(or(eq(orders.assignedDriverId, driverId), eq(orders.boncenganDriverId, driverId)), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED'])));
   const active = row?.total ?? 0;
   const now = new Date();
   const state = operationalState(driver.bidStatus as BidStatus, active, driver.bidStatus === 'ON_BID' && active === 0 && await isOutsideGeofence(tx, driver));
