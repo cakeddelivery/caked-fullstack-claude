@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { driverStatusEvents, geofenceConfigs } from '../src/db/schema.js';
+import { driverLocations, driverStatusEvents, geofenceConfigs } from '../src/db/schema.js';
 import { applyBidStatus } from '../src/modules/drivers/operations.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
@@ -124,6 +124,28 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
     expect(near.json().data.geofence_status).toBe('INSIDE');
     expect(near.json().data.distance_m).toBeLessThan(200);
     expect((await status(driver.token, 'ON_BID')).statusCode).toBe(200);
+  });
+
+  it('keeps an idle ON BID driver outside the area geofence ON PROGRESS and out of the queue until they are back inside', async () => {
+    const driver = await createDriver(resources.db, fencedArea);
+    await attend(driver.token, { type: 'CHECK_IN', latitude: CENTER.latitude + 0.001, longitude: CENTER.longitude });
+    const stateOf = async () => (await app.inject({ url: '/api/v1/driver/home', headers: authHeader(driver.token) })).json().data.driver.operational_state;
+    const report = async (latitude: number) => {
+      // The server rate-limits reports to one per few seconds; age the stored position so the next report is accepted.
+      await resources.db.update(driverLocations).set({ recordedAt: new Date(Date.now() - 60_000) }).where(eq(driverLocations.driverId, driver.driverId));
+      const res = await app.inject({ method: 'POST', url: '/api/v1/driver/location', headers: { ...authHeader(driver.token), 'content-type': 'application/json' }, payload: JSON.stringify({ latitude, longitude: CENTER.longitude }) });
+      expect(res.json().data.accepted).toBe(true);
+    };
+    expect((await status(driver.token, 'ON_BID')).statusCode).toBe(200);
+    expect(await stateOf()).toBe('STAY');
+    await report(CENTER.latitude + 0.05);
+    expect(await stateOf()).toBe('ON_PROGRESS');
+    await report(CENTER.latitude + 0.001);
+    expect(await stateOf()).toBe('STAY');
+    await report(CENTER.latitude + 0.05);
+    expect(await stateOf()).toBe('ON_PROGRESS');
+    // Going OFF BID erases the position, so a later ON BID is not held back by a stale one.
+    expect((await status(driver.token, 'OFF_BID')).statusCode).toBe(200);
   });
 
   it('keeps suspended drivers off the road', async () => {

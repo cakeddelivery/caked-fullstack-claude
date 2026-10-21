@@ -7,6 +7,7 @@ import { areas, driverDocuments, driverLocations, drivers, driverStatusEvents, g
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
+import { syncDriverState } from '../drivers/operations.js';
 import { dayRange } from '../finance/daily-close.js';
 import { LOW_BALANCE_BLOCK } from '../finance/ledger.js';
 import { authorize } from '../rbac/policy.js';
@@ -46,7 +47,11 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const [previous] = await db.select({ recordedAt: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
       if (previous && now.getTime() - previous.recordedAt.getTime() < MIN_REPORT_GAP_MS) return { accepted: false as const, reason: 'TOO_FREQUENT' as const };
       const values = { latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m === undefined ? null : Math.round(input.accuracy_m), recordedAt: now };
-      await db.insert(driverLocations).values({ driverId: driver.id, ...values }).onConflictDoUpdate({ target: driverLocations.driverId, set: values });
+      await db.transaction(async (tx) => {
+        await tx.insert(driverLocations).values({ driverId: driver.id, ...values }).onConflictDoUpdate({ target: driverLocations.driverId, set: values });
+        // Leaving or re-entering the area geofence flips an idle ON BID driver between ON PROGRESS and STAY (the queue).
+        if (driver.bidStatus === 'ON_BID') await syncDriverState(tx, driver.id);
+      });
       return { accepted: true as const, recorded_at: now };
     },
 

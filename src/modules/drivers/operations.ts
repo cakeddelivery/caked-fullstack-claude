@@ -22,8 +22,18 @@ type DriverRow = typeof drivers.$inferSelect;
 /** OFF BID -> ON BID needs today's check-in; BREAK is a pause inside a shift, never a way to start one. */
 const TRANSITIONS: Record<BidStatus, readonly BidStatus[]> = { OFF_BID: ['ON_BID'], ON_BID: ['BREAK', 'OFF_BID'], BREAK: ['ON_BID', 'OFF_BID'] };
 
-export const operationalState = (bid: BidStatus, activeOrders: number): 'STAY' | 'ON_PROGRESS' | 'BREAK' | null =>
-  bid === 'OFF_BID' ? null : bid === 'BREAK' ? 'BREAK' : activeOrders > 0 ? 'ON_PROGRESS' : 'STAY';
+/** `outsideArea`: an ON BID driver with no order who is outside the area geofence is not waiting in the queue, so stays ON PROGRESS (Owner, poin 26). */
+export const operationalState = (bid: BidStatus, activeOrders: number, outsideArea = false): 'STAY' | 'ON_PROGRESS' | 'BREAK' | null =>
+  bid === 'OFF_BID' ? null : bid === 'BREAK' ? 'BREAK' : activeOrders > 0 || outsideArea ? 'ON_PROGRESS' : 'STAY';
+
+/** True only when the area has an active geofence AND the driver's latest reported position is beyond its radius; no fence or no position counts as inside. */
+export async function isOutsideGeofence(tx: Transaction | Database, driver: Pick<DriverRow, 'id' | 'areaId'>): Promise<boolean> {
+  const [fence] = await tx.select().from(geofenceConfigs).where(and(eq(geofenceConfigs.areaId, driver.areaId), eq(geofenceConfigs.status, 'ACTIVE'), isNull(geofenceConfigs.deletedAt)));
+  if (!fence) return false;
+  const [position] = await tx.select({ latitude: driverLocations.latitude, longitude: driverLocations.longitude }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
+  if (!position) return false;
+  return distanceMeters({ lat: Number(position.latitude), lng: Number(position.longitude) }, { lat: Number(fence.latitude), lng: Number(fence.longitude) }) > fence.radiusM;
+}
 
 /** Extension point: settlement and balance rules (M6) add their own blocks here. */
 export async function assertCanGoOnBid(tx: Transaction | Database, driver: DriverRow, today: string, source: Source): Promise<void> {
@@ -54,7 +64,7 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
   if (to === 'OFF_BID' && context.source === 'DRIVER' && driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan semua order terlebih dahulu sebelum OFF BID.', { active_orders: driver.currentActiveOrderCount });
   if (to === 'ON_BID') await assertCanGoOnBid(tx, driver, businessDate(), context.source);
   const now = new Date();
-  const state = operationalState(to, driver.currentActiveOrderCount);
+  const state = operationalState(to, driver.currentActiveOrderCount, to === 'ON_BID' && driver.currentActiveOrderCount === 0 && await isOutsideGeofence(tx, driver));
   // The FIFO queue starts the moment a driver becomes STAY and keeps its place while STAY.
   const staySince = state === 'STAY' ? (driver.currentOperationalState === 'STAY' ? driver.staySince ?? now : now) : null;
   const [updated] = await tx.update(drivers).set({ bidStatus: to, currentOperationalState: state, staySince, updatedAt: now, ...(to === 'ON_BID' ? { lastOnlineAt: now } : {}) }).where(eq(drivers.id, driverId)).returning();
@@ -81,7 +91,8 @@ export async function syncDriverState(tx: Transaction, driverId: string): Promis
   const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED'])));
   const active = row?.total ?? 0;
   const now = new Date();
-  const state = operationalState(driver.bidStatus as BidStatus, active);
+  const state = operationalState(driver.bidStatus as BidStatus, active, driver.bidStatus === 'ON_BID' && active === 0 && await isOutsideGeofence(tx, driver));
+  if (active === driver.currentActiveOrderCount && state === driver.currentOperationalState) return;
   const staySince = state === 'STAY' ? (driver.currentOperationalState === 'STAY' ? driver.staySince ?? now : now) : null;
   await tx.update(drivers).set({ currentActiveOrderCount: active, currentOperationalState: state, staySince, updatedAt: now }).where(eq(drivers.id, driverId));
 }
