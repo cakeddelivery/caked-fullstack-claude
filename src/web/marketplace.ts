@@ -782,22 +782,56 @@ function drawLoggedOut(body: HTMLElement): void {
     moreLinks());
 }
 
-/** One step after Google: the Customer identity model is phone-first and Google never supplies a number. */
+/** One step after Google: the Customer identity model is phone-first and Google never supplies a number. The number is proven with a WhatsApp code before anything is linked to it. */
 function drawCompleteSignup(body: HTMLElement, ticket: string): void {
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
-  const submit = button('Selesaikan Pendaftaran', { variant: 'primary', icon: 'check', full: true });
-  submit.addEventListener('click', () => {
-    void withBusy(submit, async () => {
-      const { data } = await post<{ session: { access_token: string; expires_at: string } }>('auth/google/customer/complete', { ticket, whatsapp_number: phone.value(), name: name.value() }, { anonymous: true });
+  const code = field({ name: 'otp', label: 'Kode dari WhatsApp', required: true, inputmode: 'numeric', maxlength: 6, placeholder: '6 digit', autocomplete: 'one-time-code' });
+  const notice = h('p', { class: 'ce-muted', role: 'status' });
+  let challengeId: string | null = null;
+  let sentTo = '';
+  const request = button('Kirim Kode ke WhatsApp', { variant: 'primary', icon: 'check', full: true });
+  const verify = button('Verifikasi & Selesaikan', { variant: 'primary', icon: 'check', full: true });
+  const resend = button('Kirim ulang kode', { variant: 'ghost', full: true });
+  const change = button('Ganti nomor', { variant: 'ghost', full: true });
+  const codeBlock = h('div', { class: 'ce-stack' }, code.root, verify, resend, change);
+  codeBlock.hidden = true;
+  const showStep = (step: 'phone' | 'code') => {
+    codeBlock.hidden = step !== 'code';
+    request.hidden = step !== 'phone';
+    name.root.hidden = step !== 'phone';
+    phone.root.hidden = step !== 'phone';
+    if (step === 'code') code.input.focus();
+  };
+  const send = async () => {
+    const { data } = await post<{ challenge_id: string }>('auth/google/customer/otp/request', { ticket, whatsapp_number: phone.value() }, { anonymous: true });
+    challengeId = data.challenge_id;
+    sentTo = phone.value();
+    code.input.value = '';
+    notice.textContent = 'Kode 6 digit sudah dikirim ke WhatsApp ' + sentTo + '. Berlaku beberapa menit — jangan bagikan kepada siapa pun.';
+    showStep('code');
+  };
+  request.addEventListener('click', () => {
+    if (!name.value()) { name.setError('Nama wajib diisi.'); name.input.focus(); return; }
+    if (!phone.value()) { phone.setError('Nomor WhatsApp wajib diisi.'); phone.input.focus(); return; }
+    name.setError(null); phone.setError(null);
+    void withBusy(request, send, (error) => { toast(error.message, 'error'); });
+  });
+  resend.addEventListener('click', () => { void withBusy(resend, send, (error) => { toast(error.message, 'error'); }); });
+  change.addEventListener('click', () => { challengeId = null; notice.textContent = ''; showStep('phone'); phone.input.focus(); });
+  verify.addEventListener('click', () => {
+    if (!/^\d{6}$/.test(code.value())) { code.setError('Masukkan 6 digit kode.'); code.input.focus(); return; }
+    code.setError(null);
+    void withBusy(verify, async () => {
+      const { data } = await post<{ session: { access_token: string; expires_at: string } }>('auth/google/customer/complete', { ticket, whatsapp_number: sentTo, name: name.value(), challenge_id: challengeId, otp: code.value() }, { anonymous: true });
       credentials.set(data.session.access_token, data.session.expires_at);
       toast('Berhasil masuk sebagai pelanggan.', 'success');
       void showProfil();
-    }, (error) => { toast(error.message, 'error'); });
+    }, (error) => { code.setError(error.message); });
   });
   mount(body, card('Lengkapi Profil', h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted' }, 'Satu langkah lagi — nomor WhatsApp ini dipakai driver untuk menghubungi Anda saat pesanan diantar.'),
-    h('form', { class: 'ce-form', novalidate: true }, name.root, phone.root, submit))));
+    h('p', { class: 'ce-muted' }, 'Satu langkah lagi — kami kirim kode ke WhatsApp Anda untuk memastikan nomor ini milik Anda. Nomor ini juga dipakai driver untuk menghubungi Anda saat pesanan diantar.'),
+    h('form', { class: 'ce-form', novalidate: true, onsubmit: (event: Event) => event.preventDefault() }, name.root, phone.root, request, notice, codeBlock))));
 }
 
 function drawProfile(body: HTMLElement, me: { display_name: string }): void {

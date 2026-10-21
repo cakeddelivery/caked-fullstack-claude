@@ -17,8 +17,15 @@ const KEY = 'messaging';
 const PURPOSE = 'fonnte-token';
 const PURPOSE_CLOUD = 'whatsapp-cloud-token';
 const CACHE_MS = 10_000;
+const LIVE_CACHE_MS = 8_000;
 
 type Checked = { at: string; connected: boolean; name: string | null; number: string | null } | null;
+export type LiveStatus = {
+  /** CONNECTED = Fonnte accepts the token and the WhatsApp device is linked, so OTP codes can be delivered. */
+  state: 'CONNECTED' | 'DISCONNECTED' | 'TOKEN_REJECTED' | 'UNREACHABLE' | 'NOT_CONFIGURED';
+  source: 'database' | 'environment' | 'none';
+  device_name: string | null; device_number: string | null; message: string; checked_at: string;
+};
 type LastTest = { at: string; ok: boolean; message: string } | null;
 type Stored =
   | { provider: 'FONNTE'; token_sealed: string; checked: Checked; last_test: LastTest }
@@ -46,7 +53,8 @@ export function createMessagingSettings(db: Database, config: Config, options: {
     cache = { at: Date.now(), stored: (row?.value as Stored | undefined) ?? null };
     return cache.stored;
   }
-  const forget = () => { cache = null; };
+  let liveCache: { at: number; value: LiveStatus } | null = null;
+  const forget = () => { cache = null; liveCache = null; };
 
   /** OTP delivery to customers stays Fonnte/environment-only — a stored WHATSAPP_CLOUD row (notifications only) never affects this. */
   async function effectiveOtp(): Promise<{ source: 'database' | 'environment' | 'none'; token: string | undefined }> {
@@ -111,6 +119,26 @@ export function createMessagingSettings(db: Database, config: Config, options: {
     },
     async sender(): Promise<MessageSender> {
       return senderFrom(await effectiveSender());
+    },
+
+    /** Real-time health of the Fonnte device that delivers OTP codes (asks Fonnte itself, never a stored result). Read-only, so no step-up; cached a few seconds so a polling admin screen cannot hammer Fonnte. */
+    async live(principal: Principal): Promise<LiveStatus> {
+      await admin(principal, false);
+      if (liveCache && Date.now() - liveCache.at < LIVE_CACHE_MS) return liveCache.value;
+      const current = await effectiveOtp();
+      const checkedAt = new Date().toISOString();
+      let value: LiveStatus;
+      if (!current.token) value = { state: 'NOT_CONFIGURED', source: 'none', device_name: null, device_number: null, message: 'Token Fonnte belum diisi, kode OTP tidak bisa terkirim.', checked_at: checkedAt };
+      else {
+        try {
+          const device = await checkFonnteDevice(current.token, fetcherOption);
+          value = { state: !device.valid ? 'TOKEN_REJECTED' : device.connected ? 'CONNECTED' : 'DISCONNECTED', source: current.source === 'database' ? 'database' : 'environment', device_name: device.name, device_number: device.number, message: device.message, checked_at: checkedAt };
+        } catch (error) {
+          value = { state: 'UNREACHABLE', source: current.source === 'database' ? 'database' : 'environment', device_name: null, device_number: null, message: error instanceof Error ? error.message : 'Fonnte tidak dapat dihubungi.', checked_at: checkedAt };
+        }
+      }
+      liveCache = { at: Date.now(), value };
+      return value;
     },
 
     async status(principal: Principal) {
@@ -194,6 +222,7 @@ export function registerMessagingRoutes(app: FastifyInstance, settings: Messagin
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const limit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   app.get('/api/v1/admin/settings/messaging', async (request) => envelope(request, await settings.status(await authenticate(request))));
+  app.get('/api/v1/admin/settings/messaging/live', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => envelope(request, await settings.live(await authenticate(request))));
   app.put('/api/v1/admin/settings/messaging', limit, async (request) => envelope(request, await settings.save(await authenticate(request), tokenSchema.parse(request.body), request.id)));
   app.delete('/api/v1/admin/settings/messaging', limit, async (request) => envelope(request, await settings.remove(await authenticate(request), request.id)));
   app.post('/api/v1/admin/settings/messaging/test', limit, async (request) => {
