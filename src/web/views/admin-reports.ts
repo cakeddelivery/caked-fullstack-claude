@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { downloadFile, get, post, put } from '../ui/api.js';
-import { badge, button, capitalizeWords, card, dataTable, errorState, field, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, dataTable, errorState, field, openDialog, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { exportBar } from './report-export.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
@@ -21,7 +21,9 @@ type StatusCount = { count: number; amount: number };
 type TopupKlaim = { days: number; deposits: Record<string, StatusCount>; claims: Record<string, StatusCount> };
 type PerformaDriver = { driver_id: string; driver_code: string; full_name: string; completed: number; omset: number; rating_average: number; rating_count: number };
 type Performa = { days: number; drivers: PerformaDriver[] };
-type LabaRugi = { days: number; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
+type LabaRugiComponent = { key: string; label: string; kind: 'income' | 'expense'; amount: number };
+type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date: string; reference: string; party: string; description: string; amount: number }[]; total_rows: number; total_amount: number };
+type LabaRugi = { days: number; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
 type ArusKas = { days: number; operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number }; net: number }; net_cash_flow: number };
 type Neraca = {
   as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
@@ -141,6 +143,22 @@ async function performaTab(host: HTMLElement, days: number): Promise<void> {
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan performa tidak dapat dimuat.', () => { void performaTab(host, days); })); }
 }
 
+/** Drawer with the individual transactions behind one Laba Rugi line (Owner, 21 Okt 2026: Laba Rugi bisa diklik per komponen). */
+async function openComponentDetail(component: LabaRugiComponent, days: number): Promise<void> {
+  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  openDialog({ title: component.label, variant: 'drawer', guard: false, body });
+  try {
+    const { data } = await get<LabaRugiDetail>('admin/reports/laba-rugi/detail?component=' + component.key + '&days=' + days);
+    mount(body, h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, data.total_rows + ' transaksi · total ' + rupiah(data.total_amount) + ' · ' + days + ' hari terakhir'),
+      data.rows.length
+        ? dataTable([{ label: 'Tanggal', title: true }, { label: 'Referensi' }, { label: 'Pihak' }, { label: 'Keterangan' }, { label: 'Jumlah', num: true }],
+          data.rows.map((row) => [dateOnly(row.date), row.reference, row.party, row.description, rupiah(row.amount)]))
+        : h('p', { class: 'ce-muted' }, 'Belum ada transaksi pada periode ini.'),
+      data.total_rows > data.rows.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + data.rows.length + ' transaksi terbaru dari ' + data.total_rows + '.') : null));
+  } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Rincian tidak dapat dimuat.')); }
+}
+
 async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
   mount(host, skeleton(3));
   try {
@@ -154,6 +172,11 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
         kpiCard('orange', 'wallet', 'Biaya reward', rupiah(data.reward_expense)),
         kpiCard('orange', 'file', 'Biaya operasional', rupiah(data.operating_expense)),
         kpiCard('mint', 'gauge', 'Laba bersih', rupiah(data.net))])),
+      card('Rincian per komponen', h('div', { class: 'ce-stack' },
+        h('p', { class: 'ce-muted' }, 'Ketuk satu baris untuk melihat transaksi di baliknya.'),
+        dataTable([{ label: 'Komponen', title: true }, { label: 'Jenis' }, { label: 'Jumlah', num: true }, { label: '' }],
+          data.components.map((row) => [h('strong', null, row.label), badge(row.kind === 'income' ? 'Pendapatan' : 'Biaya', row.kind === 'income' ? 'success' : 'warning'), rupiah(row.amount),
+            button('Lihat transaksi', { variant: 'ghost', onClick: () => { void openComponentDetail(row, days); } })])))),
       card('Biaya operasional per kategori', data.operating_expense_by_category.length
         ? h('div', { class: 'ce-list' }, data.operating_expense_by_category.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, row.category), h('strong', null, rupiah(row.amount)))))
         : h('p', { class: 'ce-muted' }, 'Belum ada biaya operasional tercatat pada periode ini.'))));

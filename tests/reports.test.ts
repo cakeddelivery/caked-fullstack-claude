@@ -157,6 +157,26 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(data.operating_expense_by_category.some((row: { category: string }) => row.category === 'Listrik & Air')).toBe(true);
   });
 
+  it('breaks laba rugi into components that add up to the totals, and lists the transactions behind each one', async () => {
+    const data = (await report('laba-rugi', owner.token)).json().data;
+    const amountOf = (key: string) => data.components.find((row: { key: string }) => row.key === key).amount;
+    expect(amountOf('KOMISI') + amountOf('IURAN') + amountOf('DENDA') + amountOf('DENDA_BOLOS')).toBe(data.revenue);
+    expect(amountOf('BIAYA_ADMIN_MERCHANT')).toBe(data.merchant_revenue);
+    expect(amountOf('REWARD') + amountOf('BIAYA_COLLECTOR')).toBe(data.reward_expense);
+    expect(amountOf('BIAYA_OPERASIONAL')).toBe(data.operating_expense);
+
+    const detailOf = (component: string, token = owner.token) => call('GET', '/admin/reports/laba-rugi/detail?component=' + component + '&days=7', token);
+    const commission = (await detailOf('KOMISI')).json().data;
+    expect(commission.total_amount).toBe(amountOf('KOMISI'));
+    expect(commission.rows.length).toBeGreaterThan(0);
+    expect(commission.rows[0]).toMatchObject({ reference: expect.stringMatching(/\S/), party: expect.stringContaining('('), amount: expect.any(Number) });
+    const expenses = (await detailOf('BIAYA_OPERASIONAL')).json().data;
+    expect(expenses.rows.some((row: { party: string; amount: number }) => row.party === 'Listrik & Air' && row.amount === 30000)).toBe(true);
+
+    expect((await detailOf('REWARD', ops.token)).statusCode).toBe(403);
+    expect((await detailOf('TIDAK_ADA')).statusCode).toBe(400);
+  });
+
   it('computes arus kas from the Saldo account only (top-up in, opex out) -- Klaim TF never appears here', async () => {
     const response = await report('arus-kas', owner.token);
     expect(response.statusCode).toBe(200);
