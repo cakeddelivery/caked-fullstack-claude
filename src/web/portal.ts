@@ -212,7 +212,24 @@ function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boo
   });
   return card(title, [stars, review, submit], { collapsible: true, open: true });
 }
-const ratingCard = (view: View): HTMLElement | null => ratingFormCard('Beri penilaian driver', '/rating', view.rating);
+/** Who is being rated: photo, name, motor and plate above the rating form, so the customer knows which driver the stars are for. */
+function ratedDriverCard(view: View): HTMLElement | null {
+  const driver = view.driver;
+  if (!driver) return null;
+  const initials = driver.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
+  const partner = view.boncengan_driver;
+  return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card ce-rated-driver' },
+    driverAvatar(driver.photo_url, initials, 'ce-avatar-large'),
+    h('div', { class: 'ce-driver-card-info' },
+      h('small', null, 'Driver yang mengantar pesanan Anda'),
+      h('strong', null, driver.name),
+      h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed'),
+      partner ? h('small', { class: 'ce-boncengan-note' }, 'Boncengan dengan ' + partner.name + (partner.plate_number ? ' · ' + partner.plate_number : '')) : null)));
+}
+const ratingCard = (view: View): HTMLElement | null => {
+  const form = ratingFormCard('Beri penilaian driver', '/rating', view.rating);
+  return form && view.rating.score === null ? h('div', { class: 'ce-stack' }, ratedDriverCard(view), form) : form;
+};
 const merchantRatingCard = (view: View): HTMLElement | null => (view.merchant ? ratingFormCard('Beri penilaian ' + view.merchant.name, '/rating/merchant', view.merchant.rating) : null);
 
 /** Where to send the money for transfer orders that are not verified yet. */
