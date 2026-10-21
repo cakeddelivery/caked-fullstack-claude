@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, drivers, fileAssets, merchantApplications, merchantCategories, merchants, roles, userRoles, users } from '../../db/schema.js';
+import { areas, driverApplications, drivers, fileAssets, merchantApplications, merchantCategories, merchants, outlets, roles, userRoles, users } from '../../db/schema.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -29,6 +29,8 @@ export const merchantApplicationSchema = z.object({
   address_text: text(500, 5),
   region_name: text(120, 2),
   contact_reference: text(160).optional(),
+  /** The collected outlet the applicant confirmed is theirs (from the public outlet-matches list); an Admin checks it on approval. */
+  claim_outlet_id: z.string().uuid().optional(),
   // Owner decision, 5 Okt 2026: the logo and the front photo are required; the pin is set on a map.
   category_id: z.string().uuid(),
   logo: z.string().min(64).max(700_000),
@@ -70,7 +72,7 @@ const lockKeys = (tx: Transaction, keys: string[]) => Promise.all([...keys].sort
 const shape = (row: typeof merchantApplications.$inferSelect) => ({
   id: row.id, status: row.status, owner_name: row.ownerName, whatsapp_number: row.whatsappNumber, email: row.email, outlet_name: row.outletName, merchant_type: row.merchantType,
   address_text: row.addressText, region_name: row.regionName, contact_reference: row.contactReference, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, merchant_id: row.merchantId,
-  category_id: row.categoryId, logo_asset_id: row.logoAssetId, front_photo_asset_id: row.frontPhotoAssetId, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude),
+  claim_outlet_id: row.claimOutletId, category_id: row.categoryId, logo_asset_id: row.logoAssetId, front_photo_asset_id: row.frontPhotoAssetId, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude),
 });
 
 // Split in two (perf audit, 13 Okt 2026): the upload must not run inside a DB transaction.
@@ -97,12 +99,19 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
         if (conflict === 'OUTLET') throw OUTLET_TAKEN();
         const [category] = await tx.select({ id: merchantCategories.id }).from(merchantCategories).where(and(eq(merchantCategories.id, input.category_id), eq(merchantCategories.merchantType, input.merchant_type), eq(merchantCategories.status, 'ACTIVE'), isNull(merchantCategories.deletedAt)));
         if (!category) throw new AppError(422, 'CATEGORY_INVALID', 'Kategori tidak tersedia untuk jenis usaha ini. Pilih kategori lain.');
+        if (input.claim_outlet_id) {
+          const [outlet] = await tx.select({ id: outlets.id, claimedMerchantId: outlets.claimedMerchantId, status: outlets.status }).from(outlets).where(and(eq(outlets.id, input.claim_outlet_id), isNull(outlets.deletedAt))).for('update');
+          if (!outlet || outlet.status !== 'ACTIVE') throw new AppError(422, 'OUTLET_CLAIM_INVALID', 'Outlet yang dipilih tidak ditemukan. Muat ulang daftar lalu pilih lagi, atau daftar tanpa klaim.');
+          if (outlet.claimedMerchantId) throw new AppError(409, 'OUTLET_ALREADY_CLAIMED', 'Outlet ini sudah dimiliki merchant lain. Hubungi admin Cak Ed jika ini outlet Anda.');
+          const [pendingClaim] = await tx.select({ id: merchantApplications.id }).from(merchantApplications).where(and(eq(merchantApplications.claimOutletId, outlet.id), eq(merchantApplications.status, 'PENDING'))).limit(1);
+          if (pendingClaim) throw new AppError(409, 'OUTLET_CLAIM_PENDING', 'Outlet ini sedang diklaim pendaftar lain dan menunggu verifikasi. Hubungi admin Cak Ed jika ini outlet Anda.');
+        }
         const logoAssetId = await insertPublicPhoto(tx, uploadedLogo, 'MERCHANT_APPLICATION', null);
         const frontPhotoAssetId = await insertPublicPhoto(tx, uploadedFront, 'MERCHANT_APPLICATION', null);
         const [created] = await tx.insert(merchantApplications).values({
           ownerName: input.owner_name, whatsappNumber: input.whatsapp_number, email: input.email, outletName: input.outlet_name, outletNameNormalized: outletNormalized,
           merchantType: input.merchant_type, addressText: input.address_text, regionName: input.region_name, contactReference: input.contact_reference ?? null, consentAcceptedAt: new Date(),
-          categoryId: category.id, logoAssetId, frontPhotoAssetId,
+          categoryId: category.id, logoAssetId, frontPhotoAssetId, claimOutletId: input.claim_outlet_id ?? null,
           latitude: input.latitude === undefined ? null : String(input.latitude), longitude: input.longitude === undefined ? null : String(input.longitude),
         }).returning({ id: merchantApplications.id, status: merchantApplications.status, submittedAt: merchantApplications.submittedAt });
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'merchant_application.submitted', entityType: 'merchant_application', entityId: created!.id, after: { outlet_name: input.outlet_name, merchant_type: input.merchant_type } });
@@ -112,8 +121,9 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
 
     async list(principal: Principal, query: z.infer<typeof listQuery>) {
       await authorize(db, principal.userId, principal.sessionId, PERMISSION);
-      const rows = await db.select().from(merchantApplications).where(eq(merchantApplications.status, query.status)).orderBy(desc(merchantApplications.submittedAt)).limit(query.limit);
-      return rows.map(shape);
+      const rows = await db.select({ row: merchantApplications, claim: { id: outlets.id, name: outlets.name, address: outlets.address, region_name: outlets.regionName, whatsapp_number: outlets.whatsappNumber, owner_whatsapp: outlets.ownerWhatsapp } })
+        .from(merchantApplications).leftJoin(outlets, eq(outlets.id, merchantApplications.claimOutletId)).where(eq(merchantApplications.status, query.status)).orderBy(desc(merchantApplications.submittedAt)).limit(query.limit);
+      return rows.map(({ row, claim }) => ({ ...shape(row), claim_outlet: claim && claim.id ? claim : null }));
     },
 
     async approve(principal: Principal, applicationId: string, input: z.infer<typeof approveSchema>, requestId: string) {
@@ -138,6 +148,12 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
         await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
         // The photos, pin, and category travel with the outlet; the application keeps its own copy as the record.
         await tx.update(merchants).set({ categoryId: application.categoryId, logoAssetId: application.logoAssetId, frontPhotoAssetId: application.frontPhotoAssetId, latitude: application.latitude, longitude: application.longitude, updatedAt: now }).where(eq(merchants.id, merchant.id));
+        // The applicant said a collected outlet is theirs: approving confirms it, so the outlet now belongs to the new merchant (Owner, 21 Okt 2026).
+        if (application.claimOutletId) {
+          const claimed = await tx.update(outlets).set({ claimedMerchantId: merchant.id, claimedAt: now, updatedAt: now }).where(and(eq(outlets.id, application.claimOutletId), isNull(outlets.claimedMerchantId), isNull(outlets.deletedAt))).returning({ id: outlets.id });
+          if (!claimed.length) throw new AppError(409, 'OUTLET_ALREADY_CLAIMED', 'Outlet yang diklaim pendaftar ini sudah dimiliki merchant lain. Tolak pendaftaran ini atau hubungi pendaftar.');
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.claimed', entityType: 'outlet', entityId: application.claimOutletId, after: { merchant_id: merchant.id, application_id: application.id } });
+        }
         await tx.update(merchantApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, merchantId: merchant.id }).where(eq(merchantApplications.id, application.id));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant_application.approved', entityType: 'merchant_application', entityId: application.id, before: { status: 'PENDING' }, after: { status: 'APPROVED', merchant_id: merchant.id } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: 'MERCHANT', scope: 'SELF', scope_id: merchant.id } });

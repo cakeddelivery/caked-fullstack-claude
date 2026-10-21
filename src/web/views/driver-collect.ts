@@ -11,7 +11,7 @@ import { photoField } from './register.js';
 
 type Me = { enabled: boolean; fee_amount: number; counts: { SUBMITTED: number; APPROVED: number; REJECTED: number } };
 type Submission = {
-  id: string; name: string; service_family: 'FOOD' | 'SHOP'; address: string; region_name: string; latitude: number; longitude: number; whatsapp_number: string;
+  id: string; name: string; service_family: 'FOOD' | 'SHOP'; address: string; region_name: string; latitude: number; longitude: number; whatsapp_number: string | null; owner_whatsapp: string | null; open_time: string | null; close_time: string | null;
   front_photo_file_id: string; menu_photo_file_id: string | null; status: 'SUBMITTED' | 'APPROVED' | 'REJECTED'; fee_amount: number; review_note: string | null; submitted_at: string;
 };
 
@@ -49,7 +49,10 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       service_family: field({ name: 'service_family', label: 'Jenis outlet', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Ed Food' }, { value: 'SHOP', label: 'Ed Shop' }] }),
       address: field({ name: 'address', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
       region_name: field({ name: 'region_name', label: 'Region ongkir', required: true, maxlength: 120, capitalize: true, hint: 'Ketik atau pilih dari daftar region ongkir.' }),
-      whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp outlet / toko', required: true, type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx' }),
+      whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp outlet / toko (opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Untuk menerima pesanan dari driver.' }),
+      owner_whatsapp: field({ name: 'owner_whatsapp', label: 'Nomor WhatsApp penanggung jawab / pemilik (opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Data cadangan bila pemilik nanti ingin bergabung.' }),
+      open_time: field({ name: 'open_time', label: 'Jam buka (WIB)', required: true, maxlength: 5, inputmode: 'numeric', placeholder: '08:00', hint: 'Format 24 jam, contoh 08:00.' }),
+      close_time: field({ name: 'close_time', label: 'Jam tutup (WIB)', required: true, maxlength: 5, inputmode: 'numeric', placeholder: '22:00', hint: 'Format 24 jam, contoh 22:00 atau 24:00.' }),
     };
     attachRegionCombobox(f.region_name, () => regions);
     const front = photoField('front_photo', 'Foto tampak depan', { required: true, hint: 'Foto bagian depan outlet / toko, jelas dan tidak buram.' });
@@ -63,7 +66,7 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
         locationText.textContent = 'Titik lokasi tersimpan (' + result.latitude.toFixed(5) + ', ' + result.longitude.toFixed(5) + ', akurasi ±' + result.accuracy_m + ' m).';
       }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi belum tersedia.', 'error'));
     } });
-    const fields = [f.name, f.service_family, f.address, f.region_name, f.whatsapp_number, front, menu];
+    const fields = [f.name, f.service_family, f.address, f.region_name, f.whatsapp_number, f.owner_whatsapp, f.open_time, f.close_time, front, menu];
 
     const submit = button('Kirim data outlet', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => {
       clearIssues(fields);
@@ -71,7 +74,10 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       if (!front.value()) { front.setError('Foto tampak depan wajib diisi.'); return; }
       void withBusy(target, async () => {
         await post('driver/collector/outlets', {
-          name: f.name.value(), service_family: f.service_family.value(), address: f.address.value(), region_name: f.region_name.value(), whatsapp_number: f.whatsapp_number.value(),
+          name: f.name.value(), service_family: f.service_family.value(), address: f.address.value(), region_name: f.region_name.value(),
+          ...(f.whatsapp_number.value().trim() ? { whatsapp_number: f.whatsapp_number.value().trim() } : {}),
+          ...(f.owner_whatsapp.value().trim() ? { owner_whatsapp: f.owner_whatsapp.value().trim() } : {}),
+          open_time: f.open_time.value().trim(), close_time: f.close_time.value().trim(),
           latitude: position!.latitude, longitude: position!.longitude, front_photo: front.value(), ...(menu.value() ? { menu_photo: menu.value() } : {}),
         }, { idempotencyKey: idempotencyKey.value });
         toast('Data outlet terkirim. Fee masuk saldo setelah disetujui Admin.', 'success');
@@ -79,7 +85,7 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       }, (error: ApiError) => { if (!showIssues(fields, error)) toast(friendlyError(error), 'error'); });
     } });
 
-    const form = card('Kirim data outlet baru', h('div', { class: 'ce-stack' }, f.name.root, f.service_family.root, f.address.root, f.region_name.root, f.whatsapp_number.root, h('div', { class: 'ce-field' }, locationNote, locationButton), front.root, menu.root, submit));
+    const form = card('Kirim data outlet baru', h('div', { class: 'ce-stack' }, f.name.root, f.service_family.root, f.address.root, f.region_name.root, f.open_time.root, f.close_time.root, f.whatsapp_number.root, f.owner_whatsapp.root, h('div', { class: 'ce-field' }, locationNote, locationButton), front.root, menu.root, submit));
     const summary = card('Fee Anda', [
       h('p', null, 'Setiap outlet yang disetujui Admin menambah saldo Anda sebesar ', h('strong', null, rupiah(me.fee_amount)), '.'),
       h('div', { class: 'ce-badges' }, badge(me.counts.SUBMITTED + ' menunggu', 'warning'), badge(me.counts.APPROVED + ' disetujui', 'success'), badge(me.counts.REJECTED + ' ditolak', 'danger')),
@@ -88,7 +94,8 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       ? h('div', { class: 'ce-list' }, list.map((item) => {
         const status = SUBMISSION_STATUS[item.status];
         return h('article', { class: 'ce-list-item' },
-          h('div', null, h('strong', null, item.name), h('small', null, FAMILY_LABEL[item.service_family] + ' · ' + item.region_name), h('small', null, dateTime(item.submitted_at)),
+          h('div', null, h('strong', null, item.name), h('small', null, FAMILY_LABEL[item.service_family] + ' · ' + item.region_name), item.open_time && item.close_time ? h('small', null, 'Buka ' + item.open_time + ' – ' + item.close_time + ' WIB') : null,
+            h('small', null, dateTime(item.submitted_at)),
             item.review_note ? h('small', null, 'Catatan Admin: ' + item.review_note) : null, badge(status.label, status.tone),
             h('div', { class: 'ce-doc-grid' }, authImage(item.front_photo_file_id, 'Tampak depan ' + item.name), item.menu_photo_file_id ? authImage(item.menu_photo_file_id, 'Menu ' + item.name) : null)),
           h('strong', { class: 'ce-money' }, item.status === 'REJECTED' ? '—' : rupiah(item.fee_amount)));

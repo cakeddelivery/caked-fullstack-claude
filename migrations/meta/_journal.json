@@ -484,6 +484,13 @@
       "when": 1792556999917,
       "tag": "0068_order_boncengan",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1792558847140,
+      "tag": "0069_merchant_outlets",
+      "breakpoints": true
     }
   ]
 }

@@ -6,6 +6,7 @@ import { dateTime } from '../ui/format.js';
 type Application = {
   id: string; status: string; owner_name: string; whatsapp_number: string; email: string; outlet_name: string; merchant_type: 'FOOD' | 'SHOP'; address_text: string;
   region_name: string; contact_reference: string | null; submitted_at: string; reviewed_at: string | null; review_note: string | null; merchant_id: string | null;
+  claim_outlet?: { id: string; name: string; address: string; whatsapp_number: string | null; owner_whatsapp: string | null } | null;
 };
 type Area = { id: string; name: string; status: string };
 const STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
@@ -20,6 +21,13 @@ function review(row: Application, onDecided: () => void): void {
     card('Pemilik', keyValues([['Nama', row.owner_name], ['WhatsApp', row.whatsapp_number], ['Email Google', row.email]])),
     card('Outlet', keyValues([['Nama outlet', row.outlet_name], ['Jenis', TYPE_LABEL[row.merchant_type]], ['Alamat', row.address_text], ['Desa/Kelurahan', row.region_name], ['Kontak outlet', row.contact_reference ?? '—'], ['Masuk', dateTime(row.submitted_at)]])),
   ];
+  if (row.claim_outlet) {
+    const outlet = row.claim_outlet;
+    parts.push(card('Klaim outlet terdata', [
+      keyValues([['Outlet di master', outlet.name], ['Alamat', outlet.address], ['WhatsApp outlet', outlet.whatsapp_number ?? '—'], ['WhatsApp pemilik (data collect)', outlet.owner_whatsapp ?? '—']]),
+      h('p', { class: 'ce-hint' }, 'Pendaftar menyatakan ini outlet miliknya. Saat disetujui, outlet tersebut ditautkan ke akun merchant baru.'),
+    ]));
+  }
   if (row.status !== 'PENDING') {
     parts.push(card('Hasil verifikasi', keyValues([['Diputuskan', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])));
     mount(body, parts);

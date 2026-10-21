@@ -31,6 +31,39 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   attachRegionCombobox(text.region_name, () => regionOptions);
   void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => undefined);
 
+  // Foundation for outlet acquisition (Owner, 21 Okt 2026): drivers already collected many outlets, so a new merchant whose outlet name looks like one of
+  // them is asked to confirm "ini outlet saya"; an Admin checks the claim before the account is created.
+  type Match = { id: string; name: string; address: string; region_name: string | null };
+  let claimOutletId: string | null = null;
+  const matchHost = h('div', { class: 'ce-stack', 'aria-live': 'polite' });
+  let matchTimer = 0;
+  const drawMatches = (items: Match[]): void => {
+    if (!items.some((item) => item.id === claimOutletId)) claimOutletId = null;
+    if (!items.length) { mount(matchHost, null); return; }
+    const rows = items.map((item) => {
+      const chosen = claimOutletId === item.id;
+      return h('div', { class: 'ce-claim-row' + (chosen ? ' is-chosen' : '') },
+        h('div', null, h('strong', null, item.name), h('small', null, item.address + (item.region_name ? ' · ' + item.region_name : ''))),
+        button(chosen ? 'Dipilih' : 'Ya, ini outlet saya', { size: 'sm', variant: chosen ? 'primary' : 'secondary', ...(chosen ? { icon: 'check' as const } : {}), onClick: () => { claimOutletId = chosen ? null : item.id; drawMatches(items); } }));
+    });
+    mount(matchHost, h('div', { class: 'ce-claim' },
+      h('strong', null, 'Outlet ini mungkin sudah ada di data Cak Ed'),
+      h('small', null, 'Driver kami pernah mendata outlet berikut. Jika ini outlet Anda, pilih "Ya, ini outlet saya" dan Admin akan menghubungkannya ke akun Anda. Jika bukan, abaikan saja.'),
+      rows));
+  };
+  const loadMatches = (): void => {
+    window.clearTimeout(matchTimer);
+    const name = text.outlet_name.value();
+    if (name.length < 3) { drawMatches([]); return; }
+    matchTimer = window.setTimeout(() => {
+      const type = text.merchant_type.value();
+      void get<Match[]>('public/outlet-matches?name=' + encodeURIComponent(name) + (type ? '&merchant_type=' + type : ''), { anonymous: true }).then(({ data }) => {
+        if (text.outlet_name.value() === name) drawMatches(data);
+      }, () => undefined);
+    }, 500);
+  };
+  text.outlet_name.input.addEventListener('input', loadMatches);
+
   // Kategori follows the chosen type; the list comes from the master data Owner maintains.
   let category: Field | null = null;
   const categoryHost = h('div', { class: 'ce-stack' });
@@ -45,7 +78,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       mount(categoryHost, category.root);
     }, () => { mount(categoryHost, h('p', { class: 'ce-inline-notice ce-inline-notice-danger' }, 'Kategori belum dapat dimuat. Muat ulang halaman.')); });
   };
-  text.merchant_type.input.addEventListener('change', () => renderCategories(text.merchant_type.value()));
+  text.merchant_type.input.addEventListener('change', () => { renderCategories(text.merchant_type.value()); loadMatches(); });
   renderCategories('');
 
   const logo: PhotoField = photoField('logo', 'Logo Outlet', { required: true, hint: 'Logo dipakai sebagai identitas outlet di Marketplace. JPG atau PNG.' });
@@ -75,7 +108,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   const form = h('form', { class: 'ce-form', novalidate: true },
     summary,
     card('Data Pemilik', [text.owner_name.root, text.whatsapp_number.root, text.email.root]),
-    card('Data Outlet', [text.outlet_name.root, text.merchant_type.root, categoryHost, text.address_text.root, text.region_name.root, text.contact_reference.root]),
+    card('Data Outlet', [text.outlet_name.root, matchHost, text.merchant_type.root, categoryHost, text.address_text.root, text.region_name.root, text.contact_reference.root]),
     card('Logo, Foto, Dan Lokasi', [logo.root, front.root, pinHost]),
     card('Persetujuan', [h('p', { class: 'ce-muted' }, 'Data yang Anda kirim hanya dipakai Admin Cak Ed untuk memverifikasi outlet. Setelah disetujui, Anda masuk ke Portal Merchant dengan akun Google memakai email di atas.'), consent.root]),
     submit,
@@ -109,6 +142,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     const body: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(text)) { const value = item.value(); if (value !== '') body[key] = value; }
     body.consent = true;
+    if (claimOutletId) body.claim_outlet_id = claimOutletId;
     body.category_id = category ? category.value() : undefined;
     body.logo = logo.value();
     body.front_photo = front.value();
