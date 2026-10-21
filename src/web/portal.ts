@@ -12,6 +12,7 @@ import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, 
 
 type Line = { kind: string; label: string; amount: number };
 type View = {
+  service_name: string | null; boncengan_driver: { name: string; plate_number: string | null } | null;
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null;
   pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null; scheduled_pickup_at: string | null;
   driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
@@ -72,7 +73,9 @@ function downloadInvoice(view: View): void {
     invoice_number: view.invoice.number, order_code: view.order_code, status_label: STATUS_LABEL[view.status] ?? view.status, customer_name: view.customer_name,
     issued_at: view.invoice.issued_at, lines: view.invoice.lines, total_amount: view.invoice.total_amount,
     payment_label: PAYMENT_LABEL[view.payment.method] ?? view.payment.method, payment_status_label: PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status,
-    delivery_fee_payer: view.delivery_fee_payer,
+    delivery_fee_payer: view.delivery_fee_payer, payment_verified: view.payment.status === 'VERIFIED',
+    service_name: view.service_name, pickup_region: view.pickup.region_name, destination_region: view.destination.region_name,
+    driver_name: view.driver?.name ?? null, boncengan_driver_name: view.boncengan_driver?.name ?? null,
   }, branding).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gambar tidak dapat dibuat.', 'error'));
 }
 
@@ -85,9 +88,11 @@ function driverProfileCard(view: View, onOpenChat: () => void): HTMLElement | nu
   const initials = driver.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
   const chatIcon = h('span', { class: 'ce-icon-action-icon is-chat' }, icon('chat', { size: 20 }));
   if (driver.unread_messages > 0) { chatIcon.classList.add('ce-chat-badge', 'has-unread'); chatIcon.setAttribute('data-count', String(driver.unread_messages)); }
+  const partner = view.boncengan_driver;
   return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card' },
     driverAvatar(driver.photo_url, initials),
-    h('div', { class: 'ce-driver-card-info' }, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
+    h('div', { class: 'ce-driver-card-info' }, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed'),
+      partner ? h('small', { class: 'ce-boncengan-note' }, 'Boncengan dengan ' + partner.name + (partner.plate_number ? ' · ' + partner.plate_number : '')) : null),
     h('div', { class: 'ce-driver-card-actions' },
       h('button', { type: 'button', class: 'ce-icon-action', onClick: onOpenChat },
         chatIcon, h('span', { class: 'ce-icon-action-label' }, 'Chat dengan Driver')),
@@ -112,13 +117,26 @@ function chatHeader(view: View, onBack: () => void): HTMLElement {
       h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true }))) : null);
 }
 
-/** Bordered, zebra-striped line items with the total called out in its own accent box (DESIGN_SYSTEM-style invoice
- * look) instead of a plain definition list — every line the backend already computes (ongkir, extra charges,
- * discounts) shows here, nothing new to add for that. */
+/** One flat row per fee, as the backend computed them (ongkir, each extra charge, discounts), with the total in its own
+ * soft box. A discount row is tinted with the orange accent; nothing else on the page uses it except free shipping. */
 function invoiceTable(lines: Line[], total: number): HTMLElement {
   return h('div', { class: 'ce-invoice-table' },
-    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' }, h('span', null, line.label), h('span', null, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount))))),
-    h('div', { class: 'ce-invoice-total-box' }, h('span', null, 'Total Tagihan'), h('strong', null, rupiah(total))));
+    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' + (line.kind === 'DISCOUNT' ? ' is-discount' : '') }, h('span', null, line.label), h('span', null, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount))))),
+    h('div', { class: 'ce-invoice-total-box' }, h('span', null, 'Total tagihan'), h('strong', null, rupiah(total))));
+}
+
+/** Four coarse phases for the at-a-glance bar; the full step-by-step timeline stays one tap away below it. */
+const PHASES = ['Diterima', 'Dijemput', 'Diantar', 'Selesai'] as const;
+function phaseIndex(status: string): number {
+  if (status === 'COMPLETED') return 3;
+  if (status === 'GOING_TO_CUSTOMER' || status === 'ARRIVED_CUSTOMER') return 2;
+  if (status === 'GOING_TO_PICKUP' || status === 'ARRIVED_PICKUP' || status === 'PICKED_UP') return 1;
+  return 0;
+}
+function phaseBar(status: string): HTMLElement {
+  const current = phaseIndex(status);
+  return h('ol', { class: 'ce-phases', 'aria-label': 'Tahap pesanan' }, PHASES.map((name, index) =>
+    h('li', { class: 'ce-phase ' + (index < current ? 'is-done' : index === current ? 'is-current' : ''), 'aria-current': index === current ? 'step' : undefined }, h('span', { class: 'ce-phase-dot', 'aria-hidden': 'true' }), h('small', null, name))));
 }
 
 /** Lihat Nota: the driver's pickup photo in a popup, so the customer never leaves the invoice. */
@@ -401,18 +419,18 @@ function render(view: View): void {
   const cancelled = view.status === 'CANCELLED';
   mount(root!, h('div', { class: 'ce-stack' },
     notificationCard(view),
+    h('section', { class: 'ce-card ce-status-card' }, h('div', { class: 'ce-card-body' },
+      h('small', { class: 'ce-hint' }, 'Invoice ' + (invoice?.number ?? view.order_code) + ' · atas nama ' + view.customer_name),
+      h('h1', { class: 'ce-status-title' }, STATUS_LABEL[view.status] ?? view.status),
+      cancelled ? null : phaseBar(view.status),
+      invoice ? h('div', { class: 'ce-badges' }, badge(invoice.status === 'FINAL' ? 'Invoice final' : invoice.status === 'VOID' ? 'Invoice dibatalkan' : 'Invoice sementara', 'brand', 'file')) : null,
+      h('details', { class: 'ce-fold' }, h('summary', null, 'Rincian pengiriman'),
+        keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—'], ...(view.scheduled_pickup_at ? [['Jadwal jemput', dateTime(view.scheduled_pickup_at)] as const] : [])])))),
     driverProfileCard(view, () => { renderChatPage(view); }),
-    h('section', { class: 'ce-hero' },
-      h('span', { class: 'ce-hero-label' }, 'INVOICE PELANGGAN'),
-      h('h1', { class: 'ce-hero-name' }, invoice?.number ?? view.order_code),
-      h('small', null, 'Order ' + view.order_code + ' · atas nama ' + view.customer_name),
-      h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[view.status] ?? view.status, statusTone(view.status), STATUS_ICON[view.status] ?? 'package'), invoice ? badge(invoice.status === 'FINAL' ? 'Invoice final' : invoice.status === 'VOID' ? 'Invoice dibatalkan' : 'Invoice sementara', 'brand', 'file') : null),
-      h('details', { class: 'ce-fold ce-hero-fold' }, h('summary', null, 'Rincian pengiriman'),
-        keyValues([['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—'], ...(view.scheduled_pickup_at ? [['Jadwal jemput', dateTime(view.scheduled_pickup_at)] as const] : [])]))),
     card('Status pengiriman', [
       cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
       timeline(view),
-    ], { action: button('Muat ulang', { variant: 'ghost', icon: 'refresh', onClick: () => { void load(); } }) }),
+    ], { collapsible: true, open: false, action: button('Muat ulang', { variant: 'ghost', icon: 'refresh', onClick: () => { void load(); } }) }),
     invoice ? card('Rincian tagihan', [
       invoiceTable(invoice.lines, invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),

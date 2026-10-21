@@ -2,7 +2,7 @@ import { and, avg, count, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { driverDocuments, drivers, driverVehicles, fileAssets, invoiceItems, invoices, merchantBranches, merchants, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, ratings, users } from '../../db/schema.js';
+import { driverDocuments, drivers, driverVehicles, fileAssets, invoiceItems, invoices, merchantBranches, merchants, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, ratings, serviceTypes, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
@@ -116,9 +116,14 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const [check] = await db.select().from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
       // Lihat Nota: the photo the driver took at pickup, linked to the Pesanan Diambil step.
       const notaFileId = await pickupEvidenceId(db, order.id);
+      const [service] = await db.select({ name: serviceTypes.name }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
+      // Boncengan: the second driver is named on the invoice (name and plate only, never a phone number).
+      const [partner] = order.boncenganDriverId ? await db.select({ name: users.displayName, plate: driverVehicles.plateNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(driverVehicles, eq(driverVehicles.driverId, drivers.id)).where(eq(drivers.id, order.boncenganDriverId)).limit(1) : [];
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
       const destination = order.destinationSnapshot as { address: string; region_name: string | null };
       return {
+        service_name: service?.name ?? null,
+        boncengan_driver: partner ? { name: partner.name, plate_number: partner.plate ?? null } : null,
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
         delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,
         nota_url: notaFileId ? '/api/v1/public/orders/' + token + '/nota' : null,
