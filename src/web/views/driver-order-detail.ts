@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { ApiError, get, post } from '../ui/api.js';
+import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
 import { cameraField } from '../ui/camera-field.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
@@ -31,6 +31,7 @@ type Detail = {
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
+  my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
   purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
@@ -380,14 +381,18 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   async function downloadInvoice(order: Detail): Promise<void> {
     if (!order.invoice) return;
     const branding = await get<{ business_name: string; tagline: string | null; company_address: string | null; company_phone: string | null; logo_url: string | null }>('public/branding', { anonymous: true }).then((result) => result.data, () => null);
-    await downloadInvoiceImage({
-      invoice_number: order.invoice.number, order_code: order.order_code, status_label: statusLabel(order.status, order.service_family, order.service_code), customer_name: order.customer_name,
-      issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
-      payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
-      delivery_fee_payer: order.delivery_fee_payer, payment_verified: order.payment_status === 'VERIFIED',
-      service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, pickup_address: order.pickup.address, destination_address: order.destination.address,
-      boncengan_driver_name: order.boncengan_driver?.name ?? null,
-    }, branding);
+    // The transfer proof is a private file: fetched with the session token as a blob so it can be drawn into the image.
+    const proofUrl = order.payment?.proof_file_id ? await getObjectUrl('files/' + encodeURIComponent(order.payment.proof_file_id)).catch(() => null) : null;
+    try {
+      await downloadInvoiceImage({
+        invoice_number: order.invoice.number, order_code: order.order_code, status_label: statusLabel(order.status, order.service_family, order.service_code), customer_name: order.customer_name,
+        issued_at: order.invoice_issued_at ?? new Date().toISOString(), lines: order.lines, total_amount: order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount,
+        payment_label: PAYMENT_LABEL[order.payment_method] ?? order.payment_method, payment_status_label: PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status,
+        delivery_fee_payer: order.delivery_fee_payer, payment_verified: order.payment_status === 'VERIFIED',
+        service_name: SERVICE_LABEL[order.service_code ?? '']?.replace('Layanan ', '') ?? null, pickup_address: order.pickup.address, destination_address: order.destination.address,
+        boncengan_driver_name: order.boncengan_driver?.name ?? null, payment_proof_url: proofUrl,
+      }, branding);
+    } finally { if (proofUrl) URL.revokeObjectURL(proofUrl); }
   }
 
   function openCancel(order: Detail): void {
@@ -500,8 +505,23 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return order.item_description ?? '—';
   }
 
+  /** Read-only view for the second driver of a Boncengan order (Owner, 21 Okt 2026): progress, route and their own share, nothing to press. */
+  function drawPartner(order: Detail): void {
+    const share = order.partner_share;
+    mount(host, h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
+      h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), badge('Boncengan', 'info', 'user')),
+      card('Boncengan', [
+        keyValues([['Driver utama', order.boncengan_driver ? order.boncengan_driver.name + ' (' + order.boncengan_driver.code + ')' : '—'], ['Bagian Anda', share ? share.percent + '% dari ongkir = ' + rupiah(share.delivery_fee) : '—'], ['Komisi Anda', rupiah(share?.commission_amount ?? 0)]]),
+        h('small', { class: 'ce-hint' }, 'Anda ikut membonceng. Driver utama yang memperbarui progress dan menyelesaikan order; pembagian tunai dilakukan antar driver.')]),
+      progressCard(order),
+      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', goodsText(order)]])),
+      card('Pelanggan', keyValues([['Nama', order.customer_name]]))));
+  }
+
   function draw(order: Detail): void {
     currentOrder = order;
+    if (order.my_role === 'BONCENGAN') { drawPartner(order); return; }
     const next = order.next_progress;
     const terminal = order.status === 'COMPLETED' || order.status === 'CANCELLED';
     const queuedProgress = offlineQueue().find((item) => item.kind === 'driver-progress' && item.path === progressPath(order));
