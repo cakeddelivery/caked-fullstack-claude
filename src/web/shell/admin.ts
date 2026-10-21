@@ -6,6 +6,7 @@ import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createRouter } from '../ui/router.js';
 import { renderAccount } from '../views/account.js';
+import { renderAdminCollector } from '../views/admin-collector.js';
 import { renderAdminAttendance } from '../views/admin-attendance.js';
 import { DATA_HUB_PERMISSIONS, renderAdminDataHub } from '../views/admin-data-hub.js';
 import { renderDriverApplications, renderDriverDirectory } from '../views/admin-drivers.js';
@@ -53,6 +54,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' },
       { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' },
+      { path: '/driver/collector', label: 'Collector Outlet', icon: 'pin', permission: 'catalog.manage' },
     ] },
     { label: 'Keuangan', items: [
       { path: '/keuangan', label: 'Verifikasi & Saldo', icon: 'wallet', permission: 'settlements.read.all' },
@@ -224,6 +226,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/pengaturan': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'loyalty')),
       '/pesan': guarded('/pesan', 'notifications.manage', (host) => renderAdminMessages(host, app)),
       '/informasi': guarded('/informasi', 'notifications.manage', (host) => renderAdminAnnouncements(host, app)),
+      '/driver/collector': guarded('/driver/collector', 'catalog.manage', (host) => renderAdminCollector(host, app)),
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', (host) => renderAdminAttendance(host, app)),
       '/absensi': guarded('/absensi', 'staff.attendance.submit.own', (host) => renderStaffAttendance(host, app)),
       '/absensi-gaji': guarded('/absensi-gaji', 'staff.attendance.read.all', (host) => renderAdminStaff(host, app)),

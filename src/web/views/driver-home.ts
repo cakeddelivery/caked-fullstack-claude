@@ -21,7 +21,7 @@ type Home = {
   driver: {
     id: string; driver_code: string; full_name: string; area_name: string; status: string; verification_status: string; bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK';
     operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null; active_order_count: number; vehicle: { brand_model: string; plate_number: string; manufacture_year: number | null } | null;
-    completed_order_count: number; rating: number | null; balance: number; avatar_file_id: string | null;
+    completed_order_count: number; rating: number | null; balance: number; avatar_file_id: string | null; data_collector?: boolean;
   };
   business_date: string;
   attendance: { checked_in: boolean; checked_out: boolean; check_in_at: string | null; check_out_at: string | null };
@@ -182,7 +182,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       attendance.checked_in ? null : h('small', { class: 'ce-hint' }, 'Absen masuk otomatis dengan foto saat Anda menyalakan ON BID.'),
     ]);
 
-    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, summary, informationCard(announcements), stayQueueCard(queue)));
+    // Owner, 21 Okt 2026 (poin 23): only drivers an Admin designated see the Collect data outlet entry.
+    const collect = driver.data_collector
+      ? card('Collect data outlet', [h('p', { class: 'ce-muted' }, 'Catat outlet Food dan Shop baru. Fee masuk ke saldo setelah data disetujui Admin.'), button('Buka Collect data', { icon: 'pin', variant: 'primary', full: true, onClick: () => navigate('/collect') })])
+      : null;
+    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, summary, collect, informationCard(announcements), stayQueueCard(queue)));
   }
 
   void load();

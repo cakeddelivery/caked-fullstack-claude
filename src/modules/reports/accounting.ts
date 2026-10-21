@@ -23,7 +23,8 @@ export async function revenueOf(db: Database, since: string, until: string): Pro
   return sumEntryMagnitude(db, REVENUE_ENTRY_TYPES, since, until);
 }
 export async function rewardExpenseOf(db: Database, since: string, until: string): Promise<number> {
-  return sumEntryMagnitude(db, ['DAILY_REWARD'], since, until);
+  // Collector fees (poin 23) are likewise company money credited to a driver, so they sit with rewards as an expense.
+  return sumEntryMagnitude(db, ['DAILY_REWARD', 'COLLECTOR_FEE'], since, until);
 }
 /** The company's cut of Marketplace orders — `orders.merchant_fee_amount`, previously recorded on every completed
  * Marketplace order but never read by any report (Owner, 12 Okt 2026: fold it into Laba Rugi alongside Driver

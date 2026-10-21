@@ -176,6 +176,9 @@ export const drivers = pgTable('drivers', {
   bpjstkActive: boolean('bpjstk_active').notNull().default(false),
   bankName: text('bank_name'),
   bankAccountNumber: text('bank_account_number'),
+  /** Owner, 21 Okt 2026 (poin 23): only drivers an Admin designated may collect outlet data; `collectorFeeAmount` is the Rp per approved outlet. */
+  dataCollector: boolean('data_collector').notNull().default(false),
+  collectorFeeAmount: integer('collector_fee_amount').notNull().default(0),
   joinedAt: time('joined_at').notNull().defaultNow(),
   ...timestamps(),
 }, (t) => [
@@ -763,7 +766,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -1112,6 +1115,7 @@ export const outlets = pgTable('outlets', {
   longitude: numeric('longitude', { precision: 9, scale: 6 }),
   mapsUrl: text('maps_url'),
   regionName: text('region_name'),
+  whatsappNumber: text('whatsapp_number'),
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
@@ -1120,6 +1124,35 @@ export const outlets = pgTable('outlets', {
   index('outlets_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
   index('outlets_address_trgm_index').using('gin', t.address.op('gin_trgm_ops')),
   check('outlets_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+
+/** Outlet data a designated collector driver submitted in the field; an Admin approves it into `outlets` (poin 23). `feeAmount` is the collector's fee at submission time. */
+export const outletSubmissions = pgTable('outlet_submissions', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  name: text('name').notNull(),
+  serviceFamily: text('service_family').notNull(),
+  address: text('address').notNull(),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }).notNull(),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }).notNull(),
+  whatsappNumber: text('whatsapp_number').notNull(),
+  regionName: text('region_name').notNull(),
+  frontPhotoAssetId: uuid('front_photo_asset_id').notNull().references(() => fileAssets.id),
+  menuPhotoAssetId: uuid('menu_photo_asset_id').references(() => fileAssets.id),
+  status: text('status').notNull().default('SUBMITTED'),
+  feeAmount: integer('fee_amount').notNull().default(0),
+  outletId: uuid('outlet_id').references(() => outlets.id),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  submittedAt: time('submitted_at').notNull().defaultNow(),
+}, (t) => [
+  index('outlet_submissions_driver_index').on(t.driverId, t.submittedAt),
+  index('outlet_submissions_status_index').on(t.status, t.submittedAt),
+  check('outlet_submissions_status_valid', sql`${t.status} in ('SUBMITTED', 'APPROVED', 'REJECTED')`),
+  check('outlet_submissions_family_valid', sql`${t.serviceFamily} in ('FOOD', 'SHOP')`),
+  check('outlet_submissions_fee_valid', sql`${t.feeAmount} >= 0`),
 ]);
 
 export const products = pgTable('products', {
