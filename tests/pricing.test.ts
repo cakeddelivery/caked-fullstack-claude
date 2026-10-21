@@ -135,6 +135,38 @@ describe('pricing: quantity tiers (biaya jumlah order per layanan)', () => {
   });
 });
 
+describe('pricing: Ed Shop two charges (Owner, 21 Okt 2026)', () => {
+  const shop = () => {
+    const withTiers = rules();
+    withTiers.charges.ORDER = { ...withTiers.charges.ORDER!, active: false };
+    withTiers.quantityTiers = [
+      { minQty: 1, maxQty: 20, ratioPercent: 0, unit: 'Kg', kind: 'ORDER' },
+      { minQty: 21, maxQty: null, ratioPercent: 30, unit: 'Kg', kind: 'ORDER' },
+      { minQty: 6, maxQty: null, ratioPercent: 0, kind: 'ITEM', amountPerItem: 1000 },
+    ];
+    return withTiers;
+  };
+  it('charges the order-count tier on total kg and the item tier on kinds of product, as separate lines', () => {
+    // 3 products (beras 10 kg + telur 5 kg + tepung 6 kg): 21 kg hits the 30% tier, 3 items stay under the limit of 5.
+    const quote = computeQuote(input({ destination_region: 'Sukodadi', order_count: 21, order_unit: 'Kg', item_count: 3 }), RATES, shop());
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')).toMatchObject({ amount: 3000 });
+    expect(quote.lines.find((line) => line.code === 'ITEM_COUNT_CHARGE')).toBeUndefined();
+    expect(quote.additionalCharge).toBe(3000);
+  });
+  it('charges Rp1.000 per item from the 6th item: 8 items = Rp3.000, 5 items = nothing', () => {
+    const eight = computeQuote(input({ destination_region: 'Sukodadi', order_count: 5, order_unit: 'Kg', item_count: 8 }), RATES, shop());
+    expect(eight.lines.find((line) => line.code === 'ITEM_COUNT_CHARGE')).toMatchObject({ amount: 3000, label: 'Biaya jumlah item (8 item)' });
+    expect(eight.additionalCharge).toBe(3000);
+    const five = computeQuote(input({ destination_region: 'Sukodadi', order_count: 5, order_unit: 'Kg', item_count: 5 }), RATES, shop());
+    expect(five.additionalCharge).toBe(0);
+  });
+  it('adds both charges together and includes them in the commission base', () => {
+    const quote = computeQuote(input({ destination_region: 'Sukodadi', order_count: 21, order_unit: 'Kg', item_count: 8 }), RATES, shop());
+    expect(quote.additionalCharge).toBe(6000);
+    expect(quote.commissionAmount).toBe(Math.round((8000 + 6000) * 0.15));
+  });
+});
+
 describe('pricing: commission and snapshot', () => {
   it('takes the commission from the delivery fee plus biaya tambahan, never from parking (Owner, 4 Okt 2026)', () => {
     // Paciran Rp20.000 + biaya per order Rp6.000 = Rp26.000 x 15%.

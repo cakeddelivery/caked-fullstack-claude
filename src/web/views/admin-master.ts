@@ -12,7 +12,7 @@ type Service = { id: string; code: string; name: string; service_family: string;
 type Charge = { id: string; code: string; name: string; calculation: 'RATIO' | 'FIXED'; ratio_percent: number | null; minimum_amount: number; fixed_amount: number | null; threshold_amount: number | null; status: string };
 type Unit = { id: string; service_family: string; name: string; sort_order: number; status: string };
 type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT'; min_value: number; max_value: number; amount: number; status: string };
-type QuantityTier = { id: string; service_code: string; unit: string | null; min_qty: number; max_qty: number | null; ratio_percent: number; status: string };
+type QuantityTier = { id: string; service_code: string; unit: string | null; min_qty: number; max_qty: number | null; ratio_percent: number; kind: 'ORDER' | 'ITEM'; amount_per_item: number; status: string };
 const FAMILY_LABEL: Record<string, string> = { MARKETPLACE: 'Food & Shop', DELIVERY: 'Send', RIDE: 'Bike & Car' };
 type Settings = {
   operating_hours: { opens_at: string; closes_at: string; night_starts_at: string; night_ends_at: string } | null;
@@ -210,6 +210,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
   }
   // Satuan (Owner, 6 Okt 2026): a tier belongs to one satuan of the service, or to every satuan when left as "Semua satuan".
   const UNIT_ALL = 'ALL';
+  const orderTiers = tiers.filter((row) => row.kind !== 'ITEM');
   const familyOfService = (code: string): string | null => services.find((item) => item.code === code)?.service_family ?? null;
   const unitOptions = (family: string | null) => [{ value: UNIT_ALL, label: 'Semua satuan' }, ...units.filter((item) => !family || item.service_family === family).map((item) => ({ value: item.name, label: item.name }))];
   function addTier(preset: Unit | null = null): void {
@@ -231,9 +232,24 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
     drawerForm({ title: 'Ubah tingkatan · ' + serviceName(row.service_code), fields: [unit, minQty, maxQty, ratio, status], submitLabel: 'Simpan', successMessage: 'Tingkatan diperbarui.',
       onSubmit: async () => { await patch('admin/master/quantity-tiers/' + row.id, { unit: unit.value() === UNIT_ALL ? null : unit.value(), min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()), status: status.value() }); reload(); } });
   }
+  // Biaya jumlah item (Owner, 21 Okt 2026): Rp per item mulai item ke-N; contoh mulai item ke-6 Rp1.000, 8 item = 3 x Rp1.000 = Rp3.000.
+  function addItemTier(): void {
+    const service = field({ name: 'service_code', label: 'Layanan', required: true, options: services.map((item) => ({ value: item.code, label: item.name })), value: services.find((item) => item.code === 'ED_SHOP')?.code ?? '' });
+    const minQty = field({ name: 'min_qty', label: 'Mulai dikenai charge di item ke-', type: 'number', required: true, min: 1, value: '6', hint: 'Contoh 6: item 1–5 gratis, item ke-6 dan seterusnya kena charge.' });
+    const amount = field({ name: 'amount_per_item', label: 'Charge per item (Rp)', type: 'number', required: true, min: 1, value: '1000' });
+    drawerForm({ title: 'Tambah biaya jumlah item', fields: [service, minQty, amount], submitLabel: 'Tambah', successMessage: 'Biaya jumlah item ditambahkan.',
+      onSubmit: async () => { await post('admin/master/quantity-tiers', { kind: 'ITEM', service_code: service.value(), unit: null, min_qty: Number(minQty.value()), max_qty: null, ratio_percent: 0, amount_per_item: Number(amount.value()) }, { idempotent: true }); reload(); } });
+  }
+  function editItemTier(row: QuantityTier): void {
+    const minQty = field({ name: 'min_qty', label: 'Mulai dikenai charge di item ke-', type: 'number', required: true, min: 1, value: String(row.min_qty) });
+    const amount = field({ name: 'amount_per_item', label: 'Charge per item (Rp)', type: 'number', required: true, min: 1, value: String(row.amount_per_item) });
+    const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
+    drawerForm({ title: 'Ubah biaya jumlah item · ' + serviceName(row.service_code), fields: [minQty, amount, status], submitLabel: 'Simpan', successMessage: 'Biaya jumlah item diperbarui.',
+      onSubmit: async () => { await patch('admin/master/quantity-tiers/' + row.id, { min_qty: Number(minQty.value()), amount_per_item: Number(amount.value()), status: status.value() }); reload(); } });
+  }
   /** Detail on a satuan row: the quantity tiers of that satuan for every service of its family. */
   function openUnitDetail(unitRow: Unit): void {
-    const rows = tiers.filter((item) => item.unit === unitRow.name && familyOfService(item.service_code) === unitRow.service_family);
+    const rows = orderTiers.filter((item) => item.unit === unitRow.name && familyOfService(item.service_code) === unitRow.service_family);
     const table = rows.length
       ? dataTable([{ label: 'Layanan', title: true }, { label: 'Qty', num: true }, { label: 'Rasio', num: true }, { label: 'Status' }, ...writeColumn],
         rows.map((row) => [serviceName(row.service_code), row.min_qty + '–' + (row.max_qty ?? '∞'), row.ratio_percent + '%',
@@ -263,6 +279,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
       onSubmit: async () => { await patch('admin/master/item-size-tiers/' + row.id, { min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()), status: status.value() }); reload(); } });
   }
 
+  const itemTiers = tiers.filter((row) => row.kind === 'ITEM');
   const writeColumn = canWrite ? [{ label: 'Aksi', action: true }] : [];
   const addButton = (label: string, onClick: () => void) => (canWrite ? button(label, { variant: 'primary', size: 'sm', icon: 'plus', onClick }) : null);
 
@@ -279,9 +296,9 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
         ]))), { action: addButton('Tambah satuan', addUnit) }),
     card('Tingkatan untuk semua satuan', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, 'Dipakai bila satuan tidak punya tingkatan sendiri.'),
-      tiers.filter((row) => !row.unit).length
+      orderTiers.filter((row) => !row.unit).length
         ? dataTable([{ label: 'Layanan', title: true }, { label: 'Qty', num: true }, { label: 'Rasio', num: true }, { label: 'Status' }, ...writeColumn],
-          tiers.filter((row) => !row.unit).map((row) => [
+          orderTiers.filter((row) => !row.unit).map((row) => [
             serviceName(row.service_code),
             row.min_qty + '–' + (row.max_qty ?? '∞'),
             row.ratio_percent + '%',
@@ -289,6 +306,18 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
             ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editTier(row) })] : []),
           ]))
         : h('p', { class: 'ce-muted' }, services.length ? 'Belum ada tingkatan qty.' : 'Belum ada layanan.')), { action: addButton('Tambah tingkatan', () => addTier(null)) }),
+    card('Biaya jumlah item (Ed Shop)', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Jumlah item = jumlah jenis produk yang dibeli (beras, telur, tepung = 3). Mulai item ke-N tiap item dikenai charge tetap, mis. mulai item ke-6 Rp1.000: 8 item = Rp3.000.'),
+      itemTiers.length
+        ? dataTable([{ label: 'Layanan', title: true }, { label: 'Mulai item ke-', num: true }, { label: 'Per item', num: true }, { label: 'Status' }, ...writeColumn],
+          itemTiers.map((row) => [
+            serviceName(row.service_code),
+            String(row.min_qty),
+            rupiah(row.amount_per_item),
+            badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
+            ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editItemTier(row) })] : []),
+          ]))
+        : h('p', { class: 'ce-muted' }, 'Belum ada aturan biaya jumlah item.')), { action: addButton('Tambah aturan', addItemTier) }),
     card('Validasi barang Ed Send (dimensi dan berat)', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, 'Driver mengisi panjang, lebar, tinggi, dan berat di "Validasi Barang". Charge diambil dari tingkatan di bawah; bila dimensi dan berat sama-sama kena, yang terbesar berlaku. Nilai di atas batas tertinggi ditolak.'),
       sizeTiers.length

@@ -47,7 +47,7 @@ async function loadFreshPricingContext(store: Store, areaId: string, serviceCode
       service: { id: service.id, code: service.code, name: service.name, fareRatio: Number(service.fareRatio), minimumFare: service.minimumFare, sameDirectionSurcharge: service.sameDirectionSurcharge, active: service.status === 'ACTIVE' },
       commission: { ruleId: commission?.id ?? null, percent: commission ? Number(commission.percent) : 15 },
       charges,
-      quantityTiers: tierRows.map((row) => ({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: Number(row.ratioPercent), unit: row.unit ?? null })),
+      quantityTiers: tierRows.map((row) => ({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: Number(row.ratioPercent), unit: row.unit ?? null, kind: row.kind as 'ORDER' | 'ITEM', amountPerItem: row.amountPerItem })),
     },
   };
 }

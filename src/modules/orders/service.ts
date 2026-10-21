@@ -89,11 +89,11 @@ export function chargesOpen(order: { status: string; pickupSnapshot: unknown }):
 }
 
 export type PickupPlace = { outlet_name?: string | undefined; address: string; region_name?: string | undefined };
-export type PickupDetails = { order_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined };
+export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined };
 
 const toQuoteInput = (input: QuoteRequest, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
-  destination_tariff_type: input.destination_tariff_type, origin_tariff_type: input.origin_tariff_type, order_count: input.order_count, extra_stops: input.extra_stops,
+  destination_tariff_type: input.destination_tariff_type, origin_tariff_type: input.origin_tariff_type, order_count: input.order_count, item_count: input.item_count, extra_stops: input.extra_stops,
   // Night and out-of-hours are set by the server clock (serviceWindow), not by the client, so they are not copied here.
   // Waiting time is measured from Tiba di Pickup to Pesanan Diambil (settleWaiting), never typed in at order time.
   waiting_minutes: 0, night: false, rain: input.rain, out_of_operation: false, round_trip: input.round_trip, parking_amount: input.parking_amount,
@@ -309,7 +309,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
   /** What the driver changes when the order reaches pickup (Owner, 5 Okt 2026). Everything is optional. */
   type PickupChange = {
-    actorId: string; order_count?: number | undefined; extra_stops?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined;
+    actorId: string; order_count?: number | undefined; item_count?: number | undefined; extra_stops?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined;
     item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined;
     purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined }[] | undefined;
     parking_by_place?: number[] | undefined;
@@ -384,6 +384,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const quoteInput: QuoteInput = {
       ...(base as QuoteInput),
       order_count: change.order_count ?? purchaseQty ?? base.order_count ?? 0,
+      item_count: change.item_count ?? base.item_count ?? 0,
       order_unit: unitNow ?? base.order_unit,
       extra_stops: extraCount,
       extra_stop_amount: extraAmount,
@@ -766,7 +767,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const window = serviceWindow(context.hours, new Date());
       const quote = computeQuote({
         tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: input.origin_region,
-        order_count: input.order_count, order_unit: input.order_unit, extra_stops: 0, waiting_minutes: 0, rain: input.rain, round_trip: input.round_trip, parking_amount: 0, ...window, ...sizeCharge(size),
+        order_count: input.order_count, item_count: input.item_count, order_unit: input.order_unit, extra_stops: 0, waiting_minutes: 0, rain: input.rain, round_trip: input.round_trip, parking_amount: 0, ...window, ...sizeCharge(size),
       }, context.rates, context.rules);
       return {
         delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, total_amount: quote.deliveryFee + quote.additionalCharge,
@@ -982,7 +983,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
         const now = new Date();
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, item_count: details.item_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
         return { order_id: order.id };
       });
     },
@@ -1014,7 +1015,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (input.progress_type === 'PICKED_UP') {
           const details = input.pickup_details;
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
+          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
         if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
         // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.
@@ -1164,6 +1165,6 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pickupTotal = pickupStops(pickupSnap);
     const pastPickup = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'].includes(order.status);
     const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal, labels: pickupLabels(pickupSnap), names: pickupNames(pickupSnap) };
-    return { ...shaped, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    return { ...shaped, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }
