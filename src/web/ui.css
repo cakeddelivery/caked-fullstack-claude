@@ -1408,3 +1408,18 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; color: var(--text-secondary); text-decoration: none; }
 .ce-mp .ce-bottom-nav { border-top-color: var(--border-default); }
 .ce-mp .ce-nav-item.is-active { color: var(--brand-primary); }
+
+/* Owner, 21 Okt 2026: a folded block on the invoice reads as tappable — tinted bar with a chevron that turns when open. */
+.ce-fold-hint > summary { justify-content: space-between; padding: 0 var(--space-3); border-radius: var(--radius-control); background: var(--brand-primary-soft); }
+.ce-fold-hint > summary::after { flex: none; width: 9px; height: 9px; margin-left: var(--space-2); content: ''; border-right: 2px solid var(--brand-primary); border-bottom: 2px solid var(--brand-primary); transform: translateY(-2px) rotate(45deg); transition: transform var(--motion-fast); }
+.ce-fold-hint[open] > summary::after { transform: translateY(2px) rotate(-135deg); }
+.ce-fold-card.ce-fold-hint { padding: 0; }
+.ce-fold-card.ce-fold-hint > summary { padding: 0 var(--space-4); border-radius: var(--radius-card); }
+.ce-fold-card.ce-fold-hint[open] > summary { border-radius: var(--radius-card) var(--radius-card) 0 0; }
+.ce-fold-card.ce-fold-hint[open] { padding-bottom: 0; }
+.ce-fold-hint > .ce-card-body { padding: var(--space-4); }
+/* Chat header: one slim row (Owner, 21 Okt 2026). */
+.ce-chat-head { gap: var(--space-2); padding: var(--space-2) var(--space-3); }
+.ce-chat-head > .ce-btn { width: 36px; min-width: 36px; min-height: 40px; height: 40px; }
+.ce-chat-head-avatar { width: 36px; height: 36px; font-size: 13px; }
+.ce-chat-head .ce-icon-action-icon { width: 36px; height: 36px; }
