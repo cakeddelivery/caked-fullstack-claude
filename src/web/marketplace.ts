@@ -265,16 +265,30 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
       if (!filtered.length) list.append(emptyState('package', 'Belum ada produk', 'Cabang ini belum menambahkan produk.'));
       for (const product of filtered) list.append(productRow(product, () => mount(bar, cartBar(() => void showCheckout()))));
     };
-    mount(body,
-      storeHeader(data.merchant, branch),
-      padded(
-        h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, branch.address), hoursBadge(branch)),
-        categories.length > 1 ? chips : null,
-        h('div', { class: 'ce-row-between' }, h('small', { class: 'ce-hint' }, 'Tampilan'), modeSwitch),
-        list));
-    drawMode();
-    if (categories.length > 1) drawChips();
-    drawList();
+    const floatingBack = (): HTMLElement | null => document.querySelector<HTMLElement>('.ce-mp-back-float');
+    const drawStore = (): void => {
+      floatingBack()?.removeAttribute('hidden');
+      mount(body,
+        storeHeader(data.merchant, branch),
+        padded(
+          h('div', { class: 'ce-row-between' }, h('p', { class: 'ce-muted' }, branch.address), hoursBadge(branch)),
+          categories.length > 1 ? h('div', { class: 'ce-row-between' }, chips, h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); drawCategories(); } }, 'Semua kategori')) : null,
+          h('div', { class: 'ce-row-between' }, h('small', { class: 'ce-hint' }, 'Tampilan'), modeSwitch),
+          list));
+      drawMode();
+      if (categories.length > 1) drawChips();
+      drawList();
+    };
+    // Category grid (Kategori screen of the design): one tile per product category with its product count; a tap
+    // returns to the store filtered on that category.
+    const drawCategories = (): void => {
+      floatingBack()?.setAttribute('hidden', '');
+      const tiles = categories.map((category, index) => h('button', { type: 'button', class: 'ce-mp-cat', 'data-tone': String(index % 5), onClick: () => { activeCategory = category; drawStore(); } },
+        h('span', { class: 'ce-mp-cat-mark', 'aria-hidden': 'true' }, category.slice(0, 1).toUpperCase()),
+        h('strong', null, category), h('small', null, data.products.filter((product) => product.category === category).length + ' produk')));
+      mount(body, header(data.merchant.name, drawStore), padded(h('p', { class: 'ce-muted' }, 'Pilih kategori produk'), h('div', { class: 'ce-mp-cat-grid' }, tiles)));
+    };
+    drawStore();
     mount(bar, cartBar(() => void showCheckout()));
   } catch (error) { mount(body, padded(errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.'))); }
 }
@@ -756,10 +770,11 @@ async function showPesanan(): Promise<void> {
 // ---- Profil: Google sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
 
 function benefitsList(): HTMLElement {
+  const row = (text: string) => h('div', { class: 'ce-list-item ce-mp-benefit' }, icon('check', { size: 18 }), h('span', null, text));
   return h('div', { class: 'ce-list' },
-    h('div', { class: 'ce-list-item' }, h('span', null, icon('check', { size: 18 }), ' Riwayat pesanan tersimpan — tidak perlu link invoice setiap kali.')),
-    h('div', { class: 'ce-list-item' }, h('span', null, icon('check', { size: 18 }), ' Gratis ongkir otomatis setelah 10 pesanan dalam 90 hari.')),
-    h('div', { class: 'ce-list-item' }, h('span', null, icon('check', { size: 18 }), ' Info promo dan penawaran terbaru.')));
+    row('Riwayat pesanan tersimpan — tidak perlu link invoice setiap kali.'),
+    row('Gratis ongkir otomatis setelah 10 pesanan dalam 90 hari.'),
+    row('Info promo dan penawaran terbaru.'));
 }
 
 /** The same registration and company links as the Beranda footer, as a plain list on the Profil tab. */
