@@ -7,6 +7,7 @@ import { startDailyCloseScheduler } from './modules/finance/daily-close.js';
 import { startWeeklyMerchantSettlementScheduler } from './modules/finance/merchant-settlement.js';
 import { startWeeklyAttendanceScheduler } from './modules/finance/weekly-attendance.js';
 import { parseRecipients, startDailyReportScheduler } from './modules/reports/daily-report.js';
+import { startHealthAlertScheduler } from './modules/health/alert.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
 import { captureError, initSentry } from './shared/sentry.js';
 
@@ -27,9 +28,11 @@ async function main() {
     { scope: 'FULL', phones: parseRecipients(process.env.DAILY_REPORT_OWNER_WHATSAPP) },
     { scope: 'OPERATIONAL', phones: parseRecipients(process.env.DAILY_REPORT_OPS_WHATSAPP) },
   ], 'Cak Ed', app.log);
+  // WhatsApp alert to the Owner when the readiness checks stay red. HEALTH_ALERT_WHATSAPP wins; otherwise the Owner's daily-report number is used.
+  const stopHealthAlert = startHealthAlertScheduler(database.db, parseRecipients(process.env.HEALTH_ALERT_WHATSAPP ?? process.env.DAILY_REPORT_OWNER_WHATSAPP), app.log);
   const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
   const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
-  app.addHook('onClose', async () => { stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopOutbox(); await database.client.end({ timeout: 5 }); });
+  app.addHook('onClose', async () => { stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopHealthAlert(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {
     if (closing) return;
