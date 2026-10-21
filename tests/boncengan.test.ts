@@ -58,7 +58,10 @@ describe.skipIf(!databaseUrl)('Boncengan: two drivers on one order, ongkir 2,5x 
     expect(detail.boncengan).toMatchObject({ driver_id: partner.driverId, main_percent: 60 });
     expect(detail.delivery_fee).toBe(Math.ceil((order.delivery_fee * 2.5) / 1000) * 1000);
     expect(detail.lines[0]!.label).toBe('Ongkos kirim Boncengan (2,5x)');
-    expect(detail.commission_amount).toBe(Math.round((detail.delivery_fee + detail.additional_charge) * 0.15));
+    // No jumlah order or jumlah item charge on a boncengan order: the commission is just the split ongkir.
+    expect(detail.additional_charge).toBe(0);
+    expect(detail.lines.some((line) => line.label.startsWith('Biaya jumlah'))).toBe(false);
+    expect(detail.commission_amount).toBe(Math.round(detail.delivery_fee * 0.15));
 
     // The partner is busy while riding along, so they leave the candidate list.
     const partnerRow = (await resources.db.select().from(drivers).where(eq(drivers.id, partner.driverId)))[0]!;

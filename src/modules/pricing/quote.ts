@@ -130,7 +130,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   };
 
   const orderRule = usable('ORDER');
-  if (input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, regularFee), ' (' + input.order_count + ' order)');
+  // Boncengan (Owner, 21 Okt 2026): the 2,5x ongkir replaces the jumlah order and jumlah item charges.
+  const boncengan = multiplier > 1;
+  if (!boncengan && input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, regularFee), ' (' + input.order_count + ' order)');
   const stopRule = usable('EXTRA_STOP');
   if (input.extra_stops > 0 && stopRule) add('EXTRA_STOP', input.extra_stop_amount ?? input.extra_stops * (stopRule.fixedAmount ?? 0), ' (' + input.extra_stops + ' titik)');
   const waitingRule = usable('WAITING');
@@ -153,7 +155,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const mixed = parts.length > 1;
   let quantityChargeAmount = 0;
   let itemChargeAmount = 0;
-  for (const part of parts) {
+  for (const part of boncengan ? [] : parts) {
     const tiers = input.parts?.length ? (rules.partTiers?.[part.service_code] ?? []) : rules.quantityTiers;
     const suffix = mixed ? ' — ' + part.service_name : '';
     // Biaya jumlah order: tingkatan per layanan berdasar order_count, rasio dikali ongkir dibulatkan ke atas kelipatan Rp1.000.
