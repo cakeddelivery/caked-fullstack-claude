@@ -33,8 +33,6 @@ const SERVICE_NAME: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed 
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
 const FIXED_PARKING = new Set(['0', '2000', '3000', '5000']);
 const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Order', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
-/** Food and Shop must have every purchase column filled before the step can be confirmed (Owner, 6 Okt 2026). Send may leave them empty. */
-const PURCHASE_REQUIRED = new Set(['ED_FOOD', 'ED_SHOP']);
 
 /** Parkir: four fixed choices, and "Nominal lain" turns into an amount input while it is picked (same as the order form). */
 function parkingPicker(initial = 0): { root: HTMLElement; amount: () => number } {
@@ -70,9 +68,6 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const family = order.service_family;
   const isMarketplace = family === 'MARKETPLACE';
   const isSend = code === 'ED_SEND';
-  // Purchases and the per-outlet parkir are Food and Shop only; Send has one place and one parkir (Owner, 6 Okt 2026).
-  const hasPlaces = isMarketplace;
-  const required = PURCHASE_REQUIRED.has(code);
   const word = pickupWord(code, family);
   const units = order.units?.length ? order.units : ['Pcs'];
 
@@ -83,6 +78,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const placeServiceCodes = [order.pickup.service_code ?? code, ...(order.pickup.additional ?? []).map((place) => place.service_code ?? code)];
   const isShop = placeServiceCodes.includes('ED_SHOP');
   const mixedServices = new Set(placeServiceCodes).size > 1;
+  // Purchases and the per-outlet parkir are Food and Shop only; a plain Send has one place and one parkir (Owner, 6 Okt 2026).
+  // An Ed Send order that also stops at an Ed Shop place gets one block per place (Owner, 21 Okt 2026).
+  const hasPlaces = isMarketplace || mixedServices;
   const itemCount = field({ name: 'item_count', label: 'Jumlah Item', type: 'number', inputmode: 'numeric', min: 0, value: order.item_count ? String(order.item_count) : '', hint: 'Jumlah jenis produk yang dibeli, mis. beras, telur, tepung = 3.' });
   itemCount.input.setAttribute('placeholder', '0');
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
@@ -106,6 +104,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // One block per place on the route: the first is the order's own pickup, the rest are the extra outlets or shops.
   type PlaceRow = { index: number; service: string; name: string; qty: HTMLInputElement; unit: HTMLSelectElement; amount: HTMLInputElement; parking: ReturnType<typeof parkingPicker> };
   const rows: PlaceRow[] = [];
+  const placeParking = new Map<number, ReturnType<typeof parkingPicker>>();
   const stored = new Map((order.purchases ?? []).map((row) => [row.name, row]));
   const places = [
     { label: stopLabel(order.pickup.outlet_name, order.pickup.address), parking: order.pickup.parking_amount ?? 0, service: order.pickup.service_code ?? code },
@@ -116,11 +115,19 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const unitSelect = (value: string): HTMLSelectElement => field({ name: 'unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value }).input as HTMLSelectElement;
   // Pickup: only the outlet the driver is going to now. Editing shows every outlet.
   const shown = editing || places.length < 2 ? places.map((_place, index) => index) : [Math.min(order.picked ?? 0, places.length - 1)];
+  const showSend = isSend && (editing || shown.some((index) => places[index]!.service === 'ED_SEND'));
   const placeBlocks = shown.map((index) => {
     const place = places[index]!;
     const name = word + ' ' + (index + 1) + ' — ' + place.label;
     // Rows saved before the outlet name was added match by their place order.
     const previous = stored.get(name) ?? (order.purchases ?? [])[index];
+    const buysHere = place.service !== 'ED_SEND';
+    if (!buysHere) {
+      // The Send place has no purchase; only its parkir is asked, and the Send fields sit under Rincian order.
+      const sendParking = parkingPicker(place.parking);
+      placeParking.set(index, sendParking);
+      return h('div', { class: 'ce-purchase-block' }, h('strong', { class: 'ce-purchase-outlet' }, place.label + ' · ' + (SERVICE_NAME[place.service] ?? place.service)), h('div', { class: 'ce-purchase-parking' }, sendParking.root));
+    }
     const qty = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '10000', step: '1', class: 'ce-tab-input', 'aria-label': 'Jumlah pesanan ' + place.label }) as HTMLInputElement;
     qty.value = previous ? String(previous.quantity) : '';
     qty.placeholder = '0';
@@ -131,6 +138,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     const parking = parkingPicker(place.parking);
     amount.addEventListener('input', refreshTotal);
     rows.push({ index, service: place.service, name, qty, unit, amount, parking });
+    placeParking.set(index, parking);
     return h('div', { class: 'ce-purchase-block' },
       h('strong', { class: 'ce-purchase-outlet' }, place.label + (mixedServices ? ' · ' + (SERVICE_NAME[place.service] ?? place.service) : '')),
       h('div', { class: 'ce-purchase-line' },
@@ -140,6 +148,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       h('div', { class: 'ce-purchase-parking' }, parking.root));
   });
   refreshTotal();
+  const required = rows.length > 0;
 
   // Bike and Car have no outlets: one parkir for the trip.
   const soloParking = hasPlaces ? null : parkingPicker(order.pickup.parking_amount ?? 0);
@@ -154,9 +163,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       isShop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Jumlah Item'), itemCount.root) : null,
       h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian order'), h('div', { class: 'ce-stack' },
-        isMarketplace ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
-        isMarketplace ? null : description.root,
-        isSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)),
+        isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
+        isMarketplace || (isSend && !showSend) ? null : description.root,
+        showSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)),
     ],
     footer: confirm,
   });
@@ -167,17 +176,17 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       return;
     }
     // Places not shown keep their saved parkir; the shown ones take the new value.
-    const parkingByPlace = places.map((place, index) => rows.find((row) => row.index === index)?.parking.amount() ?? place.parking);
+    const parkingByPlace = places.map((place, index) => placeParking.get(index)?.amount() ?? place.parking);
     const parkingTotal = hasPlaces ? parkingByPlace.reduce((sum, value) => sum + value, 0) : soloParking!.amount();
     const details: PickupDetails = {
       parking_amount: parkingTotal,
       ...(hasPlaces ? { parking_by_place: parkingByPlace } : {}),
-      ...(isMarketplace ? {} : { order_count: Number(count.input.value) || 0 }),
+      ...(isMarketplace || (isSend && !showSend) ? {} : { order_count: Number(count.input.value) || 0 }),
       ...(isShop ? { item_count: Number(itemCount.input.value) || 0 } : {}),
-      ...(isSend ? { order_unit: unitField.value() } : {}),
+      ...(showSend ? { order_unit: unitField.value() } : {}),
       ...(editing && hasPlaces ? { purchases_replace: true } : {}),
-      ...(!isMarketplace && description.value().trim() ? { item_description: description.value().trim() } : {}),
-      ...(isSend && check ? { item_check: check } : {}),
+      ...(!isMarketplace && !(isSend && !showSend) && description.value().trim() ? { item_description: description.value().trim() } : {}),
+      ...(showSend && check ? { item_check: check } : {}),
       ...(hasPlaces ? { purchases: rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || required) } : {}),
     };
     void withBusy(confirm, async () => {

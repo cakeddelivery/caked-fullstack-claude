@@ -353,7 +353,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       regionSuggestion(address, region);
       const regionUpdate = regionStatus(region, 'Ketik atau pilih region asal pengambilan barang.');
       // Each extra outlet or shop can be a different service (Food + Shop on one order, Owner 21 Okt 2026); the charges are priced per service at pickup.
-      const service = field({ name: 'stop' + id + '.service', label: 'Layanan tempat ini', buttons: true, options: [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SHOP', label: 'Ed Shop' }], value: '' });
+      const service = field({ name: 'stop' + id + '.service', label: 'Layanan tempat ini', buttons: true, options: [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }], value: '' });
       service.root.hidden = true;
       const purchase = stepperField({ name: 'stop' + id + '.purchase', label: 'Total pembelian', value: 0, step: 1000, money: true, max: 100_000_000 });
       const purchaseName = h('strong', null, '');
@@ -399,8 +399,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         stop.heading.hidden = stops.length === 1;
         stop.removeButton.hidden = index === 0;
         // Only an extra place of a Food or Shop order picks its own service; it defaults to the order's service.
-        stop.service.root.hidden = index === 0 || family !== 'MARKETPLACE';
-        if (!stop.service.value() && family === 'MARKETPLACE') { stop.service.input.value = f.service_code.value(); stop.service.input.dispatchEvent(new Event('change')); }
+        // An Ed Send order can also stop at an Ed Shop place to buy something on the way (Owner, 21 Okt 2026).
+        const orderCode = f.service_code.value();
+        const stopServices = family === 'MARKETPLACE' ? ['ED_FOOD', 'ED_SHOP'] : orderCode === 'ED_SEND' ? ['ED_SEND', 'ED_SHOP'] : [];
+        stop.service.root.hidden = index === 0 || !stopServices.length;
+        stop.service.root.querySelectorAll<HTMLElement>('[data-value]').forEach((choice) => { choice.hidden = !stopServices.includes(choice.dataset['value'] ?? ''); });
+        if (stopServices.length && !stopServices.includes(stop.service.value())) { stop.service.input.value = orderCode; stop.service.input.dispatchEvent(new Event('change')); }
         stop.outlet.root.hidden = family !== 'MARKETPLACE';
         const addressLabel = stop.address.root.querySelector('label');
         if (addressLabel) addressLabel.firstChild!.textContent = pickupTitleFor(f.service_code.value(), family);
@@ -754,7 +758,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           }
         }
         const stopPayload = (stop: Stop) => ({
-          ...(family === 'MARKETPLACE' && stops.indexOf(stop) > 0 && stop.service.value() && stop.service.value() !== f.service_code.value() ? { service_code: stop.service.value() } : {}),
+          ...((family === 'MARKETPLACE' || f.service_code.value() === 'ED_SEND') && stops.indexOf(stop) > 0 && stop.service.value() && stop.service.value() !== f.service_code.value() ? { service_code: stop.service.value() } : {}),
           ...(family === 'MARKETPLACE' && stop.resolvedOutletId ? { outlet_id: stop.resolvedOutletId } : {}), ...(family === 'MARKETPLACE' && stop.outlet.value() ? { outlet_name: stop.outlet.value() } : {}),
           address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}),
           ...(family === 'MARKETPLACE' && Number(stop.purchase.value()) > 0 ? { purchase_amount: Number(stop.purchase.value()) } : {}),

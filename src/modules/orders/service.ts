@@ -88,6 +88,9 @@ export function chargesOpen(order: { status: string; pickupSnapshot: unknown }):
   return started > 0 && ['GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status);
 }
 
+/** Which service a place may have besides the order's own (Owner, 21 Okt 2026): Food and Shop mix with each other; Ed Send only adds Ed Shop places. */
+export const placeServiceAllowed = (orderService: string, placeService: string | null | undefined): boolean =>
+  !placeService || placeService === orderService || (orderService === 'ED_SEND' ? placeService === 'ED_SHOP' : orderService === 'ED_FOOD' || orderService === 'ED_SHOP');
 export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined };
 export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined }[] | undefined };
 
@@ -392,12 +395,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       partTiers = loaded.tiers;
       parts = mixedCodes.map((code) => {
         const rows = purchaseRows.filter((row) => (row.serviceCode ?? serviceCode) === code);
+        // Ed Send has no purchase rows: its quantity is the order's own jumlah barang and satuan (total dus over all points).
+        if (code === 'ED_SEND') return { service_code: code, service_name: loaded.names[code] ?? code, order_count: change.order_count ?? base.order_count ?? 0, order_unit: unitNow ?? base.order_unit ?? null, item_count: 0 };
         return { service_code: code, service_name: loaded.names[code] ?? code, order_count: rows.reduce((sum, row) => sum + row.quantity, 0), order_unit: rows[0]?.unit ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
       });
     }
     const quoteInput: QuoteInput = {
       ...(base as QuoteInput),
-      order_count: change.order_count ?? purchaseQty ?? base.order_count ?? 0,
+      order_count: change.order_count ?? (serviceCode === 'ED_SEND' ? undefined : purchaseQty) ?? base.order_count ?? 0,
       item_count: change.item_count ?? base.item_count ?? 0,
       parts,
       order_unit: unitNow ?? base.order_unit,
@@ -572,8 +577,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           if (found.length !== new Set(extraOutletIds).size) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Sebagian outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'extra_pickups', code: 'invalid_enum_value' }]);
         }
         // A place can be a different service than the order's own only for Food and Shop (Owner, 21 Okt 2026); the ongkir stays one.
-        const mixedPlaces = [input.pickup.service_code, ...input.extra_pickups.map((stop) => stop.service_code)].some((code) => code && code !== input.service_code);
-        if (mixedPlaces && input.service_code !== 'ED_FOOD' && input.service_code !== 'ED_SHOP') throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food dan Ed Shop.', [{ field: 'extra_pickups', code: 'invalid_enum_value' }]);
+        if (![input.pickup.service_code, ...input.extra_pickups.map((stop) => stop.service_code)].every((code) => placeServiceAllowed(input.service_code, code))) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food dan Ed Shop, atau tempat Ed Shop pada Ed Send.', [{ field: 'extra_pickups', code: 'invalid_enum_value' }]);
         const purchases = [
           { name: input.pickup.outlet_name ?? outlet?.name ?? pickupAddress, amount: input.pickup.purchase_amount ?? 0, service_code: input.pickup.service_code ?? null },
           ...input.extra_pickups.map((stop) => ({ name: stop.outlet_name ?? stop.address, amount: stop.purchase_amount ?? 0, service_code: stop.service_code ?? null })),
@@ -975,7 +979,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const now = new Date();
         const pickup = order.pickupSnapshot as Record<string, unknown> & { additional?: unknown[] };
         const ownService = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
-        if (place.service_code && place.service_code !== ownService && ownService !== 'ED_FOOD' && ownService !== 'ED_SHOP') throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food dan Ed Shop.');
+        if (!placeServiceAllowed(ownService, place.service_code)) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food dan Ed Shop, atau tempat Ed Shop pada Ed Send.');
         // The place's tariff and charge come from master data here, never from the client (Owner, 6 Okt 2026): LAMKOT pays the
         // master's Tambah Tempat amount, NO LAMKOT pays that region's ongkir.
         const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
