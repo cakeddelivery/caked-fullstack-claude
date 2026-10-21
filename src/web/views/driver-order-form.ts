@@ -1,3 +1,4 @@
+import { suggestTariffType } from '../ui/tariff-suggest.js';
 import type { AppContext } from '../session.js';
 import { localOrderDraft, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
 import { driverOrderPartyPayload } from '../ui/order-party-form.js';
@@ -255,6 +256,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     function syncByTariff(): void {
       f.route.root.hidden = f.tariff_type.value() !== 'NO_LAMKOT';
     }
+    // Tipe follows the master data of the first place and the destination (Owner, 21 Okt 2026); the driver can still change it by hand.
+    function suggestTariff(): void {
+      const next = suggestTariffType(form.regions, stops[0]?.region.value() ?? '', f.destination_region.value());
+      if (!next || next === f.tariff_type.value()) return;
+      f.tariff_type.input.value = next;
+      f.tariff_type.input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
     f.tariff_type.input.addEventListener('change', syncByTariff);
     syncByTariff();
 
@@ -349,7 +357,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), outlet.root, address.root, region.root);
       // Editing an address or region by hand means it is no longer the saved outlet's own data.
       outlet.input.addEventListener('input', () => { if (!outlet.results().length && stop.resolvedOutletId && !outlet.value()) stop.resolvedOutletId = null; repaintPurchases(); });
-      for (const node of [region.input]) node.addEventListener('input', () => scheduleQuote());
+      for (const node of [region.input]) node.addEventListener('input', () => { suggestTariff(); scheduleQuote(); });
       purchase.input.addEventListener('input', () => { repaintPurchaseTotal(); scheduleQuote(); });
       const stop: Stop = { id, root, heading, outlet, address, region, purchase, purchaseRow, purchaseName, resolvedOutletId: null, removeButton, regionUpdate };
       stopRef.current = stop;
@@ -439,6 +447,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         );
       }, 450);
     }
+    f.destination_region.input.addEventListener('input', () => suggestTariff());
     for (const item of [f.service_code, f.tariff_type, f.route, f.destination_region] as Field[]) { item.input.addEventListener('input', scheduleQuote); item.input.addEventListener('change', scheduleQuote); }
     order_count.input.addEventListener('input', scheduleQuote);
 

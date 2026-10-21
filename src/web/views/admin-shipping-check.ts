@@ -1,3 +1,4 @@
+import { suggestTariffType } from '../ui/tariff-suggest.js';
 import { get, post } from '../ui/api.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
 import { button, card, dataTable, field, pageHead } from '../ui/components.js';
@@ -25,7 +26,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
   const service = field({ name: 'service_code', label: 'Layanan', required: true, buttons: true, options: SERVICES, value: 'ED_FOOD' });
   const destination = field({ name: 'destination_region', label: 'Region tujuan', required: true, maxlength: 120, placeholder: 'Ketik lalu pilih dari daftar' });
   const tariff = field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' });
-  const origin = field({ name: 'origin_region', label: 'Region asal', maxlength: 120, placeholder: 'Wajib untuk NO LAMKOT' });
+  const origin = field({ name: 'origin_region', label: 'Region asal', maxlength: 120, placeholder: 'Isi untuk memeriksa tipe NO LAMKOT' });
   const route = field({ name: 'route', label: 'Rute', buttons: true, options: ROUTES, value: 'BEDA_ARAH' });
   // Empty with a "0" placeholder, not a literal 0 to delete first (Owner, 7 Okt 2026: same pattern as the pickup popup).
   const count = field({ name: 'order_count', label: 'Jumlah order', type: 'number', inputmode: 'numeric', min: 0, value: '', placeholder: '0' });
@@ -58,7 +59,6 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
 
   const sync = (): void => {
     const noLamkot = tariff.value() === 'NO_LAMKOT';
-    originBlock.hidden = !noLamkot;
     routeBlock.hidden = !noLamkot;
     dimensions.hidden = service.value() !== 'ED_SEND';
     fillUnits();
@@ -85,7 +85,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     try {
       const { data } = await post<CheckResult>('admin/shipping-check', {
         service_code: service.value(), tariff_type: tariff.value(), destination_region: dest,
-        ...(noLamkot ? { route: route.value(), origin_region: origin.value().trim() } : {}),
+        ...(noLamkot ? { route: route.value() } : {}), ...(origin.value().trim() ? { origin_region: origin.value().trim() } : {}),
         order_count: Number(count.value()) || 0, order_unit: unit.value(), rain: rain.value() === 'yes', round_trip: roundTrip.value() === 'yes',
         ...(dims ? { item_check: dims } : {}),
       });
@@ -102,6 +102,16 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     }
   }
 
+  // Tipe follows the master data of both regions (Owner, 21 Okt 2026); the admin can still pick it by hand afterwards.
+  const suggest = (): void => {
+    const next = suggestTariffType(regions, origin.value(), destination.value());
+    if (!next || next === tariff.value()) return;
+    tariff.input.value = next;
+    tariff.input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  destination.input.addEventListener('input', suggest);
+  origin.input.addEventListener('input', suggest);
+
   for (const item of [destination, origin, route, count, unit, length, width, height, weight, rain, roundTrip]) {
     item.input.addEventListener('input', scheduleCheck);
     item.input.addEventListener('change', scheduleCheck);
@@ -112,7 +122,6 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
     card('Alamat tujuan', [destination.root, tariff.root, originBlock, routeBlock]),
     card('Detail Barang & Charge Khusus', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-two' }, count.root, unit.root), dimensions, rain.root, roundTrip.root)),
   );
-  originBlock.hidden = true;
   routeBlock.hidden = true;
   dimensions.hidden = true;
 
