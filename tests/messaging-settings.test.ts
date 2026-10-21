@@ -161,4 +161,26 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
     expect((await messaging.sender()).enabled).toBe(false);
     await expect(createAuthService(db, config as never, messaging).requestOtp(uniquePhone(), randomUUID())).rejects.toMatchObject({ code: 'PROVIDER_ERROR' });
   });
+
+  it('reports the Fonnte device state in real time for the OTP gateway, read-only for any Owner/Admin', async () => {
+    await db.delete(appSettings).where(eq(appSettings.key, 'messaging'));
+    await call('DELETE', '/admin/settings/messaging', owner.token);
+    const none = await call('GET', '/admin/settings/messaging/live', plainOwner.token);
+    expect(none.statusCode).toBe(200);
+    expect(none.json().data).toMatchObject({ state: 'NOT_CONFIGURED', source: 'none' });
+
+    expect((await call('PUT', '/admin/settings/messaging', owner.token, { provider: 'FONNTE', token: TOKEN })).statusCode).toBe(200);
+    const connected = await call('GET', '/admin/settings/messaging/live', plainOwner.token);
+    expect(connected.json().data).toMatchObject({ state: 'CONNECTED', source: 'database', device_name: 'Cak Ed' });
+    expect(connected.body).not.toContain(TOKEN);
+
+    deviceReply = () => json({ status: true, device_status: 'disconnect' });
+    expect((await call('PUT', '/admin/settings/messaging', owner.token, { provider: 'FONNTE', token: TOKEN })).statusCode).toBe(200);
+    expect((await call('GET', '/admin/settings/messaging/live', plainOwner.token)).json().data.state).toBe('DISCONNECTED');
+
+    deviceReply = () => json({}, 500);
+    expect((await call('DELETE', '/admin/settings/messaging', owner.token)).statusCode).toBe(200);
+    deviceReply = () => json({ status: true, device: '6281200000009', name: 'Cak Ed', device_status: 'connect' });
+    expect((await call('GET', '/admin/settings/messaging/live', ops.token)).statusCode).toBe(403);
+  });
 });

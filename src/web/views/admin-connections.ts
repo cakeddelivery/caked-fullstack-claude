@@ -8,6 +8,7 @@ type Messaging = {
   device: { at: string; connected: boolean; name: string | null; number: string | null } | null; last_test: { at: string; ok: boolean; message: string } | null;
   phone_number_id: string | null;
 };
+type LiveStatus = { state: 'CONNECTED' | 'DISCONNECTED' | 'TOKEN_REJECTED' | 'UNREACHABLE' | 'NOT_CONFIGURED'; source: Messaging['source']; device_name: string | null; device_number: string | null; message: string; checked_at: string };
 type TestResult = { valid: boolean; connected: boolean; device_name: string | null; message: string; sent: { ok: boolean; message: string } | null };
 type SystemStatus = {
   environment: string;
@@ -24,7 +25,44 @@ const when = dateTime;
 
 const PROVIDER_OPTIONS = [{ value: 'FONNTE', label: 'Fonnte' }, { value: 'WHATSAPP_CLOUD', label: 'WhatsApp Resmi (Meta)' }] as const;
 
-export async function whatsappTab(host: HTMLElement): Promise<void> {
+const LIVE_BADGE: Record<LiveStatus['state'], { label: string; variant: 'success' | 'danger' | 'warning' }> = {
+  CONNECTED: { label: 'Terhubung', variant: 'success' },
+  DISCONNECTED: { label: 'Perangkat terputus', variant: 'danger' },
+  TOKEN_REJECTED: { label: 'Token ditolak', variant: 'danger' },
+  UNREACHABLE: { label: 'Fonnte tidak terjangkau', variant: 'warning' },
+  NOT_CONFIGURED: { label: 'Belum dikonfigurasi', variant: 'warning' },
+};
+const LIVE_REFRESH_MS = 30_000;
+
+/** Real-time Fonnte health (the device that sends OTP codes): checked against Fonnte on open, every 30 s while the tab is on screen, and on demand. */
+function liveStatusCard(liveHost: HTMLElement): void {
+  const draw = (status: LiveStatus | null, error?: string) => {
+    const test = button('Tes koneksi sekarang', { icon: 'refresh', onClick: (_event, self) => { void withBusy(self, async () => { await refresh(); }, () => undefined); } });
+    mount(liveHost, card('Status koneksi Fonnte (langsung)', h('div', { class: 'ce-stack' },
+      keyValues([
+        ['Status', status ? badge(LIVE_BADGE[status.state].label, LIVE_BADGE[status.state].variant) : badge(error ? 'Gagal memeriksa' : 'Memeriksa...', error ? 'warning' : 'neutral')],
+        ['Perangkat/nomor WhatsApp', status ? ([status.device_name, status.device_number].filter(Boolean).join(' · ') || '-') : '-'],
+        ['Sumber token', status ? SOURCE_LABEL[status.source] : '-'],
+        ['Diperiksa', status ? when(status.checked_at) : '-'],
+      ]),
+      h('p', { class: (status && status.state !== 'CONNECTED') || error ? 'ce-inline-notice ce-inline-notice-danger' : 'ce-muted' }, error ?? status?.message ?? ''),
+      h('p', { class: 'ce-muted' }, 'Kode OTP pendaftaran marketplace dikirim lewat perangkat ini. Bila statusnya bukan Terhubung, pelanggan tidak menerima kode: sambungkan ulang perangkat di dasbor Fonnte. Diperbarui otomatis tiap 30 detik.'),
+      h('div', { class: 'ce-import-actions' }, test))));
+  };
+  const refresh = async () => {
+    try { const { data } = await get<LiveStatus>('admin/settings/messaging/live'); draw(data); }
+    catch (error) { draw(null, error instanceof Error ? error.message : 'Gagal memeriksa koneksi.'); }
+  };
+  draw(null);
+  void refresh();
+  const timer = setInterval(() => { if (!liveHost.isConnected) { clearInterval(timer); return; } if (!document.hidden) void refresh(); }, LIVE_REFRESH_MS);
+}
+
+export async function whatsappTab(outer: HTMLElement): Promise<void> {
+  const liveHost = h('div');
+  const host = h('div');
+  mount(outer, h('div', { class: 'ce-stack' }, liveHost, host));
+  liveStatusCard(liveHost);
   const draw = (state: Messaging) => {
     let selected: 'FONNTE' | 'WHATSAPP_CLOUD' = state.provider === 'WhatsApp Resmi (Meta)' ? 'WHATSAPP_CLOUD' : 'FONNTE';
     const providerField = field({ name: 'provider', label: 'Provider notifikasi WhatsApp', options: PROVIDER_OPTIONS, value: selected });

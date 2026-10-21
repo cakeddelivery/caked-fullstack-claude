@@ -114,14 +114,27 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
       return { url: buildAuthorizationUrl(cfg, signState(config, { purpose: 'customer-login', nonce: randomUUID(), iat: Date.now() })) };
     },
 
-    /** Verifies the phone-step ticket `callback()` issued and finishes creating/linking the Customer identity. */
-    async completeCustomerSignup(ticket: string, phone: string, name: string, requestId: string) {
+    /** Opens the phone-step ticket `callback()` issued; throws a clear error when it is forged, malformed or too old. */
+    openCustomerTicket(ticket: string): { sub: string; email: string } {
       const opened = openValue(ticket, config.tokenSecret, CUSTOMER_PENDING_PURPOSE);
       if (!opened) throw new AppError(400, 'INVALID_STATE', 'Tautan pendaftaran sudah tidak valid. Masuk dengan Google lagi.');
       let parsed: { sub: string; email: string; iat: number };
       try { parsed = JSON.parse(opened) as { sub: string; email: string; iat: number }; } catch { throw new AppError(400, 'INVALID_STATE', 'Tautan pendaftaran tidak valid.'); }
       if (Date.now() - parsed.iat > STATE_TTL_MS) throw new AppError(400, 'STATE_EXPIRED', 'Tautan pendaftaran sudah kedaluwarsa. Masuk dengan Google lagi.');
-      return authService.completeGoogleCustomerSignup({ sub: parsed.sub, email: parsed.email }, phone, name, { name: 'Google sign-in', platform: 'web' }, requestId);
+      return { sub: parsed.sub, email: parsed.email };
+    },
+
+    /** Sends the WhatsApp ownership code for the number typed in the phone step. Needs a valid ticket so the endpoint cannot be used as an open code sender. */
+    async requestCustomerOtp(ticket: string, phone: string, requestId: string) {
+      this.openCustomerTicket(ticket);
+      if (await authService.phoneHasAccount(phone)) throw new AppError(409, 'IDENTITY_VERIFICATION_REQUIRED', 'Nomor WhatsApp ini sudah terdaftar. Masuk dengan kode WhatsApp ke nomor itu, bukan Google.');
+      return authService.requestOtp(phone, requestId);
+    },
+
+    /** Verifies the ticket and the WhatsApp code, then finishes creating/linking the Customer identity. */
+    async completeCustomerSignup(ticket: string, phone: string, name: string, otp: { challengeId: string; code: string }, requestId: string) {
+      const identity = this.openCustomerTicket(ticket);
+      return authService.completeGoogleCustomerSignup(identity, phone, name, otp, { name: 'Google sign-in', platform: 'web' }, requestId);
     },
 
     /** Requires an elevated session (self step-up): starts the "link my Google account" flow from Profil. */
@@ -237,16 +250,23 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   const callbackQuery = z.object({ code: z.string().min(1).optional(), state: z.string().min(1), error: z.string().optional() });
   // Mirrors app.ts's own `phone` schema (not imported from there to avoid a circular app.ts <-> google.ts dependency).
   const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
-  const customerCompleteSchema = z.object({ ticket: z.string().min(10), whatsapp_number: phone, name: z.string().trim().min(1).max(120) }).strict();
+  const customerCompleteSchema = z.object({ ticket: z.string().min(10), whatsapp_number: phone, name: z.string().trim().min(1).max(120), challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/) }).strict();
+  const customerOtpRequestSchema = z.object({ ticket: z.string().min(10), whatsapp_number: phone }).strict();
 
   app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config), whatsapp_otp: whatsappOtpAllowed(config), portal: portalInfo(request) }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (request, reply) => reply.redirect(service.loginStart(originOf(request)).url));
   app.get('/api/v1/auth/google/customer/login/start', limit, async (request, reply) => reply.redirect(service.customerLoginStart(originOf(request)).url));
 
+  app.post('/api/v1/auth/google/customer/otp/request', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+    if (!whatsappOtpAllowed(config)) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Verifikasi kode WhatsApp sedang dinonaktifkan sementara.');
+    const input = customerOtpRequestSchema.parse(request.body);
+    return reply.code(202).send(envelope(request, await service.requestCustomerOtp(input.ticket, input.whatsapp_number, request.id)));
+  });
+
   app.post('/api/v1/auth/google/customer/complete', limit, async (request, reply) => {
     const input = customerCompleteSchema.parse(request.body);
-    const outcome = await service.completeCustomerSignup(input.ticket, input.whatsapp_number, input.name, request.id);
+    const outcome = await service.completeCustomerSignup(input.ticket, input.whatsapp_number, input.name, { challengeId: input.challenge_id, code: input.otp }, request.id);
     if (outcome.refresh) reply.header('set-cookie', [refreshCookie(outcome.refresh.token, outcome.refresh.max_age_seconds, secureCookie), hintCookie(outcome.refresh.max_age_seconds, secureCookie)]);
     return envelope(request, outcome);
   });
