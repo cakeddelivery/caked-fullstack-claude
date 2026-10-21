@@ -4,7 +4,7 @@ import type { Database } from '../../db/client.js';
 import { createMarketplaceService } from './service.js';
 
 const listMerchantsQuery = z.object({
-  merchant_type: z.enum(['FOOD', 'SHOP']).optional(), area_id: z.string().uuid().optional(), q: z.string().trim().max(120).optional(),
+  merchant_type: z.enum(['FOOD', 'SHOP']).optional(), area_id: z.string().uuid().optional(), category_id: z.string().uuid().optional(), q: z.string().trim().max(120).optional(),
   sort: z.enum(['rating', 'newest']).optional(), limit: z.coerce.number().int().min(1).max(100).optional(),
 }).strict();
 
