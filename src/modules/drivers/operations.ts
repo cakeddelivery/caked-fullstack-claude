@@ -152,7 +152,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
         driver: {
           id: driver.id, driver_code: driver.driverCode, full_name: identity?.full_name ?? '', area_name: identity?.area_name ?? '', status: driver.status, verification_status: driver.verificationStatus,
           bid_status: driver.bidStatus, operational_state: driver.currentOperationalState, active_order_count: driver.currentActiveOrderCount, vehicle: vehicle ?? null, avatar_file_id: selfie?.file_id ?? null,
-          balance: driver.balanceAmount, completed_order_count: done?.total ?? 0, rating: summary && summary.count > 0 ? summary.average : null, rating_count: summary?.count ?? 0,
+          balance: driver.balanceAmount, data_collector: driver.dataCollector, completed_order_count: done?.total ?? 0, rating: summary && summary.count > 0 ? summary.average : null, rating_count: summary?.count ?? 0,
         },
         business_date: today,
         attendance: { checked_in: Boolean(checkIn), checked_out: Boolean(checkOut), check_in_at: checkIn?.occurredAt ?? null, check_out_at: checkOut?.occurredAt ?? null },

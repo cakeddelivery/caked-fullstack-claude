@@ -470,6 +470,13 @@
       "when": 1792546541571,
       "tag": "0066_order_item_service_code",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1792551063753,
+      "tag": "0067_outlet_data_collector",
+      "breakpoints": true
     }
   ]
 }

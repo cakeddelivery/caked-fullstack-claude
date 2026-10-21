@@ -16,6 +16,7 @@ import { createPasswordAuthService, registerPasswordRoutes } from './modules/aut
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
 import { whatsappOtpAllowed } from './config/env.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
+import { registerCollectorRoutes } from './modules/catalog/collector.js';
 import { registerCatalogRoutes } from './modules/catalog/service.js';
 import { registerImportRoutes } from './modules/import/routes.js';
 import { registerOperationRoutes } from './modules/operations/service.js';
@@ -270,6 +271,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerDriverChangeRoutes(app, resources.db, storage, authenticate);
   registerMasterRoutes(app, resources.db, authenticate);
   registerCatalogRoutes(app, resources.db, authenticate);
+  registerCollectorRoutes(app, resources.db, storage, authenticate);
   registerImportRoutes(app, resources.db, storage, authenticate);
   registerInsightRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);

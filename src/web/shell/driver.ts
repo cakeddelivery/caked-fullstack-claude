@@ -4,6 +4,7 @@ import { locationReporter } from '../ui/location-reporter.js';
 import { createRouter } from '../ui/router.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
+import { renderDriverCollect } from '../views/driver-collect.js';
 import { renderDriverHome } from '../views/driver-home.js';
 import { renderDriverOrderDetail } from '../views/driver-order-detail.js';
 import { renderDriverOrderForm } from '../views/driver-order-form.js';
@@ -57,6 +58,7 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
       '/riwayat': (_route, host) => { setActive('/riwayat'); renderDriverOrders(host, app, router.navigate); },
       '/order-baru': (_route, host) => { setActive('/order-baru'); renderDriverOrderForm(host, app, router.navigate); },
       '/order/:id': (route, host) => { setActive('/riwayat'); renderDriverOrderDetail(host, app, route.params.id ?? '', router.navigate); },
+      '/collect': (_route, host) => { setActive('/beranda'); renderDriverCollect(host, app, router.navigate); },
       '/saldo': (_route, host) => { setActive('/saldo'); renderDriverWallet(host, app); },
       '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },
     },

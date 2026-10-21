@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints } from '../../db/schema.js';
+import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, outletSubmissions } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -253,6 +253,9 @@ export function createDriverService(db: Database, storage: FileStorage) {
       } else if (asset.ownerType === 'TRANSFER_CLAIM' && asset.ownerId) {
         const [owner] = await db.select({ userId: drivers.userId }).from(transferClaims).innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).where(eq(transferClaims.id, asset.ownerId));
         allowed = has('settlements.read.all') || owner?.userId === userId;
+      } else if (asset.ownerType === 'OUTLET_SUBMISSION' && asset.ownerId) {
+        const [owner] = await db.select({ userId: drivers.userId }).from(outletSubmissions).innerJoin(drivers, eq(drivers.id, outletSubmissions.driverId)).where(eq(outletSubmissions.id, asset.ownerId));
+        allowed = has('catalog.manage') || owner?.userId === userId;
       } else if (asset.ownerType === 'DRIVER_DEPOSIT' && asset.ownerId) {
         const [owner] = await db.select({ userId: drivers.userId }).from(driverDeposits).innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).where(eq(driverDeposits.id, asset.ownerId));
         allowed = has('settlements.read.all') || owner?.userId === userId;
