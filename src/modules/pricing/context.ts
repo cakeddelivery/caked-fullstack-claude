@@ -3,7 +3,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { additionalCharges, commissionRules, operatingHours, serviceQuantityTiers, serviceTypes, setupCharges } from '../../db/schema.js';
 import { createCache } from '../../shared/cache.js';
 import { AppError } from '../../shared/errors.js';
-import type { ChargeCode, ChargeRule, PricingRules, Rate } from './quote.js';
+import type { ChargeCode, ChargeRule, PricingRules, QuantityTier, Rate } from './quote.js';
 import type { OperatingWindow } from './window.js';
 
 type Store = Database | Transaction;
@@ -50,4 +50,18 @@ async function loadFreshPricingContext(store: Store, areaId: string, serviceCode
       quantityTiers: tierRows.map((row) => ({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: Number(row.ratioPercent), unit: row.unit ?? null, kind: row.kind as 'ORDER' | 'ITEM', amountPerItem: row.amountPerItem })),
     },
   };
+}
+
+/** Quantity tiers of several services at once, for an order that mixes services (Owner, 21 Okt 2026). */
+export async function loadServiceTiers(store: Store, serviceCodes: readonly string[]): Promise<{ names: Record<string, string>; tiers: Record<string, QuantityTier[]> }> {
+  const names: Record<string, string> = {};
+  const tiers: Record<string, QuantityTier[]> = {};
+  for (const code of new Set(serviceCodes)) {
+    const [service] = await store.select({ name: serviceTypes.name }).from(serviceTypes).where(and(eq(serviceTypes.code, code), isNull(serviceTypes.deletedAt)));
+    if (!service) throw new AppError(422, 'SERVICE_UNKNOWN', 'Layanan tidak dikenal.', { service_code: code });
+    names[code] = service.name;
+    const rows = await store.select().from(serviceQuantityTiers).where(and(eq(serviceQuantityTiers.serviceCode, code), eq(serviceQuantityTiers.status, 'ACTIVE'), isNull(serviceQuantityTiers.deletedAt)));
+    tiers[code] = rows.map((row) => ({ minQty: row.minQty, maxQty: row.maxQty, ratioPercent: Number(row.ratioPercent), unit: row.unit ?? null, kind: row.kind as 'ORDER' | 'ITEM', amountPerItem: row.amountPerItem }));
+  }
+  return { names, tiers };
 }
