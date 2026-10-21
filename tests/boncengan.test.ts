@@ -120,4 +120,28 @@ describe.skipIf(!databaseUrl)('Boncengan: two drivers on one order, ongkir 2,5x 
     const order = await create(main.token);
     expect((await call('POST', '/driver/orders/' + order.id + '/boncengan', other.token, { driver_id: partner.driverId })).statusCode).toBe(404);
   });
+
+  it('the second driver sees the order read-only with their own share, and cannot act on it', async () => {
+    const main = await newDriver();
+    const partner = await newDriver();
+    const outsider = await newDriver();
+    const order = await create(main.token);
+    expect((await call('POST', '/driver/orders/' + order.id + '/boncengan', main.token, { driver_id: partner.driverId })).statusCode).toBe(200);
+
+    const list = (await call('GET', '/driver/orders?scope=active&limit=20', partner.token)).json().data as { id: string; my_role: string }[];
+    expect(list.find((row) => row.id === order.id)?.my_role).toBe('BONCENGAN');
+    const mainList = (await call('GET', '/driver/orders?scope=active&limit=20', main.token)).json().data as { id: string; my_role: string }[];
+    expect(mainList.find((row) => row.id === order.id)?.my_role).toBe('MAIN');
+
+    const view = (await call('GET', '/driver/orders/' + order.id, partner.token)).json().data as { my_role: string; customer_whatsapp: string; boncengan_driver: { code: string } | null; partner_share: { percent: number; delivery_fee: number; commission_amount: number } };
+    expect(view.my_role).toBe('BONCENGAN');
+    expect(view.customer_whatsapp).toBe('');
+    expect(view.partner_share.percent).toBe(40);
+    const full = (await call('GET', '/driver/orders/' + order.id, main.token)).json().data as { delivery_fee: number; commission_amount: number };
+    expect(view.partner_share.delivery_fee).toBe(full.delivery_fee - Math.round(full.delivery_fee * 0.6));
+    expect(view.partner_share.commission_amount).toBe(Math.round(full.commission_amount * 0.4));
+
+    expect((await call('POST', '/driver/orders/' + order.id + '/progress', partner.token, { progress_type: 'GOING_TO_PICKUP', expected_version: 1 })).statusCode).toBe(404);
+    expect((await call('GET', '/driver/orders/' + order.id, outsider.token)).statusCode).toBe(404);
+  });
 });

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
+import { merchantCategories, merchants, orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { LOYALTY_CODE } from '../src/modules/rewards/service.js';
 import { jakartaDayOfWeek } from '../src/shared/time.js';
@@ -74,6 +74,18 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(branchList.json().data.branches).toHaveLength(1);
     const products = await call('GET', '/marketplace/branches/' + branchId + '/products', null);
     expect(products.json().data.products).toMatchObject([{ name: 'Nasi Goreng Spesial', price: 20000 }]);
+  });
+
+  it('filters discovery by category_id', async () => {
+    const [category] = await resources.db.insert(merchantCategories).values({ merchantType: 'FOOD', name: 'Kategori Uji ' + Date.now(), sortOrder: 99 }).returning({ id: merchantCategories.id });
+    await resources.db.update(merchants).set({ categoryId: category!.id }).where(eq(merchants.name, shopName));
+
+    const inCategory = await call('GET', '/marketplace/merchants?merchant_type=FOOD&category_id=' + category!.id, null);
+    expect(inCategory.statusCode).toBe(200);
+    expect(inCategory.json().data.map((row: { name: string }) => row.name)).toEqual([shopName]);
+
+    const otherCategory = await call('GET', '/marketplace/merchants?merchant_type=FOOD&category_id=00000000-0000-4000-8000-000000000000', null);
+    expect(otherCategory.json().data).toEqual([]);
   });
 
   it('quotes ongkir purely from the destination region, refuses a branch with no region yet, and lets a Guest complete checkout at WAITING_ADMIN', async () => {
