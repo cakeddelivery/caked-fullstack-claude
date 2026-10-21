@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -62,6 +62,15 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.post('/api/v1/driver/orders/:order_id/pickup-details', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.updatePickupDetails(principal, id(request.params), pickupDetailsSchema.parse(request.body), request.id));
+  });
+  app.get('/api/v1/driver/boncengan/candidates', async (request) => {
+    const principal = await authenticate(request);
+    const { q } = z.object({ q: z.string().max(40).default('') }).parse(request.query);
+    return envelope(request, await service.boncenganCandidates(principal, q));
+  });
+  app.post('/api/v1/driver/orders/:order_id/boncengan', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.setBoncengan(principal, id(request.params), boncenganSchema.parse(request.body), request.id));
   });
   app.post('/api/v1/driver/orders/:order_id/pickups', async (request) => {
     const principal = await authenticate(request);

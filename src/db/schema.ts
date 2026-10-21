@@ -555,6 +555,9 @@ export const orders = pgTable('orders', {
   currency: text('currency').notNull().default('IDR'),
   commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }).notNull(),
   commissionAmount: integer('commission_amount').notNull(),
+  /** Boncengan (Owner, 21 Okt 2026): a second driver rides along. The ongkir is multiplied, split main/boncengan, and the commission follows each share. */
+  boncenganDriverId: uuid('boncengan_driver_id').references(() => drivers.id),
+  boncenganMainPercent: integer('boncengan_main_percent'),
   pricingSnapshot: jsonb('pricing_snapshot').notNull(),
   cancellationReasonCode: text('cancellation_reason_code'),
   cancellationNote: text('cancellation_note'),
@@ -586,6 +589,8 @@ export const orders = pgTable('orders', {
   index('orders_order_code_trgm_index').using('gin', t.orderCode.op('gin_trgm_ops')),
   index('orders_customer_name_trgm_index').using('gin', t.customerNameSnapshot.op('gin_trgm_ops')),
   index('orders_customer_whatsapp_trgm_index').using('gin', t.customerWhatsappSnapshot.op('gin_trgm_ops')),
+  index('orders_boncengan_driver_index').on(t.boncenganDriverId).where(sql`${t.boncenganDriverId} is not null`),
+  check('orders_boncengan_valid', sql`${t.boncenganDriverId} is null or (${t.boncenganMainPercent} between 1 and 99 and ${t.boncenganDriverId} <> ${t.assignedDriverId})`),
   check('orders_status_valid', sql`${t.status} in (${statusList})`),
   check('orders_merchant_prep_status_valid', sql`${t.merchantPrepStatus} is null or ${t.merchantPrepStatus} in ('NEW', 'PREPARING', 'READY')`),
   check('orders_source_valid', sql`${t.source} in ('CUSTOMER_PORTAL', 'ADMIN_INPUT', 'DRIVER_SELF_INPUT', 'WHATSAPP_DRAFT')`),
@@ -789,7 +794,7 @@ export const driverBalanceEntries = pgTable('driver_balance_entries', {
   // business_date BETWEEN ...' across ALL drivers (no driver_id predicate), which the driver-led index above
   // can't narrow at all — this scans the whole ever-growing table otherwise (perf audit, 13 Okt 2026).
   index('driver_balance_date_type_index').on(t.businessDate, t.entryType),
-  uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType).where(sql`${t.orderId} is not null`),
+  uniqueIndex('driver_balance_one_commission_per_order').on(t.orderId, t.entryType, t.driverId).where(sql`${t.orderId} is not null`),
   uniqueIndex('driver_balance_one_daily_entry').on(t.driverId, t.entryType, t.businessDate).where(sql`${t.entryType} in ('DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD')`),
   check('driver_balance_type_valid', sql`${t.entryType} in (${entryTypeList})`),
   check('driver_balance_amount_nonzero', sql`${t.amount} <> 0`),

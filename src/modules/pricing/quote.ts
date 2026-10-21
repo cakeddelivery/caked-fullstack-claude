@@ -19,6 +19,8 @@ export type QuoteInput = {
   parts?: QuotePart[] | undefined;
   /** Satuan of the order (Pcs, Porsi, Box, ...): picks the quantity tier of that satuan (Owner, 6 Okt 2026). */
   order_unit?: string | undefined;
+  /** Boncengan (Owner, 21 Okt 2026): the ongkir is this many times the regular ongkir (2,5). Charges stay based on the regular ongkir. */
+  ongkir_multiplier?: number | undefined;
   extra_stops: number;
   /** Sum of the charge for every extra place (LAMKOT: master fixed amount; NO LAMKOT: that region's ongkir). Falls back to count × fixed. */
   extra_stop_amount?: number | undefined;
@@ -111,8 +113,10 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     base = destination.isNoLamkot ? destinationRate : originRate;
   }
 
-  const deliveryFee = ceilToThousand(Math.max(rules.service.minimumFare, base * rules.service.fareRatio));
-  const lines: QuoteLine[] = [{ kind: 'DELIVERY_FEE', code: 'DELIVERY_FEE', label: 'Ongkos kirim', amount: deliveryFee }];
+  const regularFee = ceilToThousand(Math.max(rules.service.minimumFare, base * rules.service.fareRatio));
+  const multiplier = input.ongkir_multiplier && input.ongkir_multiplier > 1 ? input.ongkir_multiplier : 1;
+  const deliveryFee = multiplier > 1 ? ceilToThousand(regularFee * multiplier) : regularFee;
+  const lines: QuoteLine[] = [{ kind: 'DELIVERY_FEE', code: 'DELIVERY_FEE', label: multiplier > 1 ? 'Ongkos kirim Boncengan (' + String(multiplier).replace('.', ',') + 'x)' : 'Ongkos kirim', amount: deliveryFee }];
   const applied: { code: ChargeCode; amount: number; rule: Omit<ChargeRule, 'code' | 'name' | 'active'> }[] = [];
   const add = (code: ChargeCode, amount: number, extra = '') => {
     const rule = rules.charges[code];
@@ -126,7 +130,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   };
 
   const orderRule = usable('ORDER');
-  if (input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, deliveryFee), ' (' + input.order_count + ' order)');
+  // Boncengan (Owner, 21 Okt 2026): the 2,5x ongkir replaces the jumlah order and jumlah item charges.
+  const boncengan = multiplier > 1;
+  if (!boncengan && input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, regularFee), ' (' + input.order_count + ' order)');
   const stopRule = usable('EXTRA_STOP');
   if (input.extra_stops > 0 && stopRule) add('EXTRA_STOP', input.extra_stop_amount ?? input.extra_stops * (stopRule.fixedAmount ?? 0), ' (' + input.extra_stops + ' titik)');
   const waitingRule = usable('WAITING');
@@ -135,10 +141,10 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const waitingBlocks = Math.max(0, Math.floor(input.waiting_minutes / blockMinutes) - 1);
   if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)');
   const nightRule = usable('NIGHT');
-  if (input.night && nightRule && deliveryFee >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, deliveryFee));
+  if (input.night && nightRule && regularFee >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, regularFee));
   for (const [flag, code] of [[input.rain, 'RAIN'], [input.out_of_operation, 'OUT_OF_OPERATION'], [input.round_trip, 'ROUND_TRIP']] as const) {
     const rule = usable(code);
-    if (flag && rule) add(code, ratioCharge(rule, deliveryFee));
+    if (flag && rule) add(code, ratioCharge(rule, regularFee));
   }
 
   // Biaya jumlah order and jumlah item, per service part (Owner, 21 Okt 2026): an order that mixes services (Food + Shop) prices each service
@@ -149,7 +155,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const mixed = parts.length > 1;
   let quantityChargeAmount = 0;
   let itemChargeAmount = 0;
-  for (const part of parts) {
+  for (const part of boncengan ? [] : parts) {
     const tiers = input.parts?.length ? (rules.partTiers?.[part.service_code] ?? []) : rules.quantityTiers;
     const suffix = mixed ? ' — ' + part.service_name : '';
     // Biaya jumlah order: tingkatan per layanan berdasar order_count, rasio dikali ongkir dibulatkan ke atas kelipatan Rp1.000.
@@ -158,7 +164,7 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     const tier = orderTiers.find((row) => Boolean(row.unit) && row.unit === part.order_unit && inTierRange(row)) ?? orderTiers.find((row) => !row.unit && inTierRange(row));
     if (tier && tier.ratioPercent > 0) {
       // Rasio × ongkir, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 2.100 becomes 3.000.
-      const amount = ceilToThousand(ceilToThousand(deliveryFee) * (tier.ratioPercent / 100));
+      const amount = ceilToThousand(regularFee * (tier.ratioPercent / 100));
       if (amount > 0) { quantityChargeAmount += amount; lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order' + suffix + (mixed ? ' (' + part.order_count + ')' : ''), amount }); }
     }
     // Biaya jumlah item: Rp per item mulai item ke-minQty, mis. mulai item ke-6 Rp1.000, 8 item = 3 x Rp1.000.

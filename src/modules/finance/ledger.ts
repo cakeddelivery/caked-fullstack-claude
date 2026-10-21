@@ -32,7 +32,7 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
   const [driver] = await tx.select({ id: drivers.id, balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, post.driverId)).for('update');
   if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
   if (post.orderId && post.type === 'ORDER_COMMISSION') {
-    const [existing] = await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.orderId, post.orderId), eq(driverBalanceEntries.entryType, post.type)));
+    const [existing] = await tx.select({ id: driverBalanceEntries.id }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.orderId, post.orderId), eq(driverBalanceEntries.entryType, post.type), eq(driverBalanceEntries.driverId, post.driverId)));
     if (existing) return null;
   }
   if (DAILY.includes(post.type)) {
@@ -51,6 +51,14 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
     if (current?.bid === 'ON_BID') await applyBidStatus(tx, post.driverId, 'BREAK', { source: 'SYSTEM', actorId: null, requestId: 'ledger-low-balance', reason: 'Saldo Rp' + balanceAfter.toLocaleString('id-ID') + ' mencapai batas minimal' });
   }
   return entry!;
+}
+
+/** What one driver owes of an order's commission. A Boncengan order splits the ongkir main/boncengan (60:40), so each driver pays the commission of their own share (Owner, 21 Okt 2026). */
+export function commissionShares(order: { commissionAmount: number; assignedDriverId: string | null; boncenganDriverId: string | null; boncenganMainPercent: number | null }): { driverId: string; amount: number; role: 'MAIN' | 'BONCENGAN' }[] {
+  if (!order.assignedDriverId) return [];
+  if (!order.boncenganDriverId || !order.boncenganMainPercent) return [{ driverId: order.assignedDriverId, amount: order.commissionAmount, role: 'MAIN' }];
+  const boncengan = Math.round(order.commissionAmount * (100 - order.boncenganMainPercent) / 100);
+  return [{ driverId: order.assignedDriverId, amount: order.commissionAmount - boncengan, role: 'MAIN' }, { driverId: order.boncenganDriverId, amount: boncengan, role: 'BONCENGAN' }];
 }
 
 /** Owner decision, 28 Sep 2026: a warning at or below Rp10.000, and a hard stop (no ON BID, forced BREAK) at or below Rp7.000. */

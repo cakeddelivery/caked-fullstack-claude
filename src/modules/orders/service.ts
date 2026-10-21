@@ -1,6 +1,6 @@
 import { listRegionOptions } from '../pricing/regions.js';
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, ilike, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -22,7 +22,7 @@ import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
-import { postEntry } from '../finance/ledger.js';
+import { commissionShares, postEntry } from '../finance/ledger.js';
 import { businessName, PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
@@ -128,8 +128,13 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
   await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
   await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
   if (order.assignedDriverId) await syncDriverState(tx, order.assignedDriverId);
+  if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
   return updated!;
 }
+
+/** Boncengan (Owner, 21 Okt 2026): ongkir is 2,5x the regular ongkir and is split 60% main driver, 40% second driver. */
+export const BONCENGAN_MULTIPLIER = 2.5;
+export const BONCENGAN_MAIN_PERCENT = 60;
 
 export function createOrderService(db: Database, storage: FileStorage, config: Config) {
   /** Customer invoices always live on the customer host (app.), whichever portal the creator is signed in on — a link
@@ -316,6 +321,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined;
     purchases?: { name: string; amount: number; quantity?: number | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined; unit?: string | undefined }[] | undefined;
     parking_by_place?: number[] | undefined;
+    /** Boncengan: the ongkir multiplier to price with; null removes it. */
+    ongkir_multiplier?: number | null | undefined;
     order_unit?: string | undefined;
     purchases_replace?: boolean | undefined;
   };
@@ -405,6 +412,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       order_count: change.order_count ?? (serviceCode === 'ED_SEND' ? undefined : purchaseQty) ?? base.order_count ?? 0,
       item_count: change.item_count ?? base.item_count ?? 0,
       parts,
+      ongkir_multiplier: change.ongkir_multiplier === undefined ? base.ongkir_multiplier : (change.ongkir_multiplier ?? undefined),
       order_unit: unitNow ?? base.order_unit,
       extra_stops: extraCount,
       extra_stop_amount: extraAmount,
@@ -464,6 +472,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
     delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
+    boncengan: row.boncenganDriverId ? { driver_id: row.boncenganDriverId, main_percent: row.boncenganMainPercent } : null,
     scheduled_pickup_at: row.scheduledPickupAt, cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
     invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, auto_completed: row.autoCompletedAt !== null, cancelled_at: row.cancelledAt,
   });
@@ -872,7 +881,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const order = await ownOrder(db, orderId, driver.id);
       const [unread] = await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
-      return { ...(await orderDetail(db, order, true)), parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0 };
+      const [partner] = order.boncenganDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.boncenganDriverId)) : [];
+      return { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0 };
     },
 
     async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {
@@ -996,6 +1006,50 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       });
     },
 
+    /** Boncengan (Owner, 21 Okt 2026): who can ride along. ON BID drivers of the same area with no order of their own. */
+    async boncenganCandidates(principal: Principal, q: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const term = q.trim() ? '%' + q.trim().replace(/[%_]/g, '') + '%' : null;
+      const rows = await db.select({ id: drivers.id, name: users.displayName, code: drivers.driverCode, stay_name: drivers.username }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(eq(drivers.areaId, driver.areaId), ne(drivers.id, driver.id), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.currentActiveOrderCount, 0), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, ['ACTIVE', 'TRAINING']), isNull(drivers.deletedAt),
+          term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined))
+        .orderBy(users.displayName).limit(50);
+      return rows;
+    },
+
+    /** The main driver marks (or removes) the second driver. The ongkir becomes 2,5x and is split 60:40; each driver pays the commission of their share. */
+    async setBoncengan(principal: Principal, orderId: string, input: { driver_id: string | null }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Boncengan tidak dapat diubah setelah order selesai atau dibatalkan.', { current_status: order.status });
+        const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
+        if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
+        const now = new Date();
+        const previous = order.boncenganDriverId;
+        let partner: typeof drivers.$inferSelect | null = null;
+        if (input.driver_id) {
+          const [found] = await tx.select().from(drivers).where(and(eq(drivers.id, input.driver_id), isNull(drivers.deletedAt))).for('update');
+          partner = found ?? null;
+          if (!partner || partner.id === driver.id || partner.areaId !== driver.areaId || !isOperationalDriver(partner.status) || partner.verificationStatus !== 'VERIFIED') throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Driver boncengan harus aktif dan terverifikasi di area yang sama.');
+          if (partner.id !== previous && (partner.bidStatus !== 'ON_BID' || partner.currentActiveOrderCount > 0)) throw new AppError(422, 'DRIVER_NOT_AVAILABLE', 'Driver boncengan harus ON BID dan belum memegang order.');
+        }
+        const next = partner ? { boncenganDriverId: partner.id, boncenganMainPercent: BONCENGAN_MAIN_PERCENT } : { boncenganDriverId: null, boncenganMainPercent: null };
+        await tx.update(orders).set({ ...next, updatedAt: now }).where(eq(orders.id, order.id));
+        await settleOrderCharges(tx, { ...order, ...next }, requestId, now, { actorId: actor.user.id, ongkir_multiplier: partner ? BONCENGAN_MULTIPLIER : null }, null);
+        const [priced] = await tx.select().from(orders).where(eq(orders.id, order.id));
+        if (partner) {
+          const share = commissionShares(priced!).find((item) => item.role === 'BONCENGAN')!;
+          if (partner.balanceAmount < share.amount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver boncengan tidak cukup untuk komisi bagiannya.', { balance: partner.balanceAmount, required: share.amount });
+        }
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: partner ? 'order.boncengan_set' : 'order.boncengan_removed', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { boncengan_driver_id: partner?.id ?? null, previous_driver_id: previous } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: partner ? 'order.boncengan_set' : 'order.boncengan_removed', entityType: 'order', entityId: order.id, before: { boncengan_driver_id: previous }, after: { boncengan_driver_id: partner?.id ?? null, delivery_fee: priced!.deliveryFeeAmount } });
+        if (previous && previous !== partner?.id) await syncDriverState(tx, previous);
+        if (partner) await syncDriverState(tx, partner.id);
+        return summary(priced!, null);
+      });
+    },
+
     /** The driver edits the pickup charges after Pesanan Diambil: rain, PP, parking, jumlah, and the purchase per outlet. */
     async updatePickupDetails(principal: Principal, orderId: string, details: PickupDetails, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
@@ -1050,7 +1104,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.progressed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.progress_type } });
         if (completed) {
           await syncDriverState(tx, driver.id);
-          await postEntry(tx, { driverId: driver.id, type: 'ORDER_COMMISSION', amount: -order.commissionAmount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode, createdBy: actor.user.id, metadata: { commission_percent: Number(order.commissionPercent) } });
+          for (const share of commissionShares(order)) {
+            await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + (share.role === 'BONCENGAN' ? ' (boncengan)' : ''), createdBy: actor.user.id, metadata: { commission_percent: Number(order.commissionPercent), role: share.role } });
+          }
+          if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
           await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
           await queueInvoiceReady(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot, driverId: driver.id });
         }
