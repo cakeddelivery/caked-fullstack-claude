@@ -156,6 +156,13 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   const googleNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Gunakan akun Google dengan email yang didaftarkan ke Cak Ed.');
   googleNote.hidden = true;
 
+  const whatsappToggle = button('Masuk dengan kode WhatsApp', { variant: 'ghost', full: true, onClick: () => {
+    const open = whatsappFlow.requestForm.hidden && whatsappFlow.verifyForm.hidden;
+    whatsappFlow.requestForm.hidden = !open; whatsappFlow.verifyForm.hidden = true;
+    if (open) whatsappFlow.focus();
+  } });
+  const whatsappBlock = h('div', { class: 'ce-stack', hidden: true }, whatsappToggle);
+
   const password = passwordFlow(notice, options.onLoggedIn);
   password.form.hidden = true;
   const passwordToggle = button('Google bermasalah? Masuk dengan kata sandi', { variant: 'ghost', full: true, onClick: () => { password.form.hidden = !password.form.hidden; if (!password.form.hidden) password.focus(); } });
@@ -173,6 +180,8 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
     if (data.google_login && !data.staff_otp_login) {
       subtitle.textContent = 'Masuk dengan akun Google yang terdaftar di Cak Ed.';
       googleDivider.hidden = true; otpNote.hidden = true; googleNote.hidden = false;
+      // WhatsApp code is an extra option for registered accounts, kept behind a toggle so Google stays the main path.
+      whatsappBlock.hidden = data.whatsapp_otp === false;
       return;
     }
     googleButton.className = 'ce-btn ce-btn-ghost ce-btn-full ce-btn-lg';
@@ -192,7 +201,7 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
         head,
         h(
           'div', { class: 'ce-auth-body' },
-          notice, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm, googleBlock, passwordBlock,
+          notice, emailFlow.requestForm, emailFlow.verifyForm, googleBlock, whatsappBlock, whatsappFlow.requestForm, whatsappFlow.verifyForm, passwordBlock,
           kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => goRegister(kind) }))) : null,
         ),
       ),

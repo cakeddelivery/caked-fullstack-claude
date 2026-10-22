@@ -60,12 +60,30 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     const now = new Date();
     return db.select({ role: roles.code, scope: userRoles.scopeType, scope_id: userRoles.scopeId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(eq(userRoles.userId, userId), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.revokedAt), lte(userRoles.effectiveFrom, now), or(isNull(userRoles.effectiveUntil), gt(userRoles.effectiveUntil, now)), isNull(userRoles.deletedAt), eq(roles.status, 'ACTIVE'), isNull(roles.deletedAt)));
   }
+  /** The ACTIVE account on this number holding one of the portal's roles; a Driver must also be ACTIVE or in TRAINING. */
+  async function portalAccountFor(phone: string, allowedRoles: readonly string[]): Promise<string | null> {
+    const [user] = await db.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+    if (!user) return null;
+    const held = (await grants(user.id)).filter((grant) => allowedRoles.includes(grant.role));
+    if (!held.length) return null;
+    if (held.every((grant) => grant.role === 'DRIVER')) {
+      const [driver] = await db.select({ status: drivers.status }).from(drivers).where(and(eq(drivers.userId, user.id), isNull(drivers.deletedAt)));
+      if (!driver || !['ACTIVE', 'TRAINING'].includes(driver.status)) return null;
+    }
+    return user.id;
+  }
   return {
-    async requestOtp(phone: string, requestId: string) {
+    /**
+     * Sends a WhatsApp login code. On a dedicated portal host (`portalOnlyRoles` non-empty) only a registered, active account of that
+     * portal can receive one — admins, active/training drivers, merchants — never a stranger's number. Anyone else gets an
+     * identical-looking response without a message being sent, so the endpoint cannot enumerate accounts or spam numbers.
+     */
+    async requestOtp(phone: string, requestId: string, portalOnlyRoles?: readonly string[] | null) {
       const otp = await currentOtpConfig();
       if (!otpProviderReady(otp)) throw new ProviderError();
       const id = randomUUID(); const code = otpCode(); const codeHash = await hashSecret(`${id}:${code}:${config.tokenSecret}`);
       const expiresAt = new Date(Date.now() + config.otpTtlSeconds * 1000);
+      if (portalOnlyRoles?.length && !(await portalAccountFor(phone, portalOnlyRoles))) { await hashSecret('decoy:' + phone); return { challenge_id: randomUUID(), expires_at: expiresAt }; }
       await db.transaction(async tx => {
         await lockPhone(tx, phone);
         const recent = await tx.select({ issuedAt: otpChallenges.issuedAt }).from(otpChallenges).where(and(eq(otpChallenges.whatsappNumber, phone), gt(otpChallenges.issuedAt, new Date(Date.now() - 60 * 60_000)))).orderBy(desc(otpChallenges.issuedAt));
@@ -138,7 +156,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (result.error) throw result.error;
       return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
-    async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null) {
+    async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null, portalOnlyRoles?: readonly string[] | null) {
       const result = await db.transaction(async tx => {
         const [challenge] = await tx.select().from(otpChallenges).where(eq(otpChallenges.id, id)).for('update');
         if (!challenge || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
@@ -152,9 +170,9 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         if (guestCustomerId && customer?.id !== guestCustomerId) return { error: new AppError(403, 'FORBIDDEN', 'Verifikasi harus menggunakan identitas Guest yang sama.') };
         if (customer && customer.status !== 'ACTIVE') return { error: unauthorized() };
         if (user && user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
-        // Customer phone OTP stays open; a phone that belongs to a Driver/Admin account must use Google instead.
-        if (user && !staffOtpAllowed(config) && (await grants(user.id)).some((grant) => PORTAL_ROLES.includes(grant.role))) return { error: staffOtpDisabled() };
+        // WhatsApp code is an extra sign-in option for registered portal accounts. On a portal host it never creates an account and only admits that portal's own roles.
         if (user) assertPortalAccess(await grants(user.id), allowedRoles);
+        if (portalOnlyRoles?.length && (!user || !(await grants(user.id)).some((grant) => portalOnlyRoles.includes(grant.role)))) return { error: unauthorized() };
         if (!user) {
           [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: challenge.whatsappNumber }).returning();
           if (customer) {
