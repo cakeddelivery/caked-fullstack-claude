@@ -1,12 +1,11 @@
 import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
-import { renderMessage } from '../notifications/templates.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { drivers, orderMessages, orderPortalLinks, orders, users } from '../../db/schema.js';
 import { requireOwnDriver } from '../drivers/access.js';
-import { notify, PORTAL_TOKEN_PURPOSE } from '../notifications/triggers.js';
+import { notify } from '../notifications/triggers.js';
 import { AppError } from '../../shared/errors.js';
-import { hashToken, openValue } from '../../shared/security.js';
+import { hashToken } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { TERMINAL } from '../orders/service.js';
@@ -39,18 +38,8 @@ export function createChatService(db: Database, config: Config) {
   /** Nudges the other side (push first, WhatsApp fallback — see notify()), throttled to once per order per day per direction so a chat burst never spams either channel. */
   async function notifyOther(order: Order, to: 'DRIVER' | 'CUSTOMER'): Promise<void> {
     const dedupeKey = 'chat:' + to.toLowerCase() + ':' + order.id + ':' + businessDate();
-    if (to === 'CUSTOMER') {
-      const [link] = await db.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
-      const token = link?.tokenSealed ? openValue(link.tokenSealed, config.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
-      const url = token ? config.allowedOrigin.replace(/\/+$/, '') + '/portal/' + token : null;
-      await notify(db, { type: 'ORDER', id: order.id, phone: order.customerWhatsappSnapshot }, {
-        kind: 'CHAT_MESSAGE', dedupeKey,
-        whatsappBody: await renderMessage(db, 'CHAT_MESSAGE', { nama: order.customerNameSnapshot, kode_order: order.orderCode, link: url ?? '-' }),
-        pushTitle: 'Pesan Baru', pushBody: 'Ada pesan baru dari driver untuk pesanan ' + order.orderCode + '.', pushUrl: url,
-        entityType: 'order', entityId: order.id, ttlHours: 24,
-      });
-      return;
-    }
+    // Owner (22 Okt 2026): the bot no longer messages the customer about chat; they see it in their invoice page.
+    if (to === 'CUSTOMER') return;
     if (!order.assignedDriverId) return;
     const [row] = await db.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
     if (!row) return;

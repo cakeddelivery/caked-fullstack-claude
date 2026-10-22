@@ -10,7 +10,7 @@ import { notificationOutbox, pushSubscriptions, setupCharges } from '../src/db/s
 import { regionKey } from '../src/modules/master/region.js';
 import { disabledSender, MessageError } from '../src/adapters/messaging.js';
 import { enqueueMessage, runOutboxOnce } from '../src/modules/notifications/outbox.js';
-import { businessDate } from '../src/shared/time.js';
+import { notify } from '../src/modules/notifications/triggers.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -80,18 +80,18 @@ describe.skipIf(!databaseUrl)('Push notification: subscribe and push-first, What
     const [row] = await resources.db.select().from(pushSubscriptions).where(and(eq(pushSubscriptions.ownerType, 'ORDER'), eq(pushSubscriptions.ownerId, order.id)));
     expect(row).toMatchObject({ endpoint: 'https://push.example.test/cust' });
 
-    const sent = await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: 'Bisa bagikan lokasi Anda saat ini?' });
-    expect(sent.statusCode).toBe(200);
-    const outboxRow = await rowFor('chat:customer:' + order.id + ':' + businessDate());
+    // The customer is no longer messaged about chat (Owner, 22 Okt 2026), so route a notice through notify() directly.
+    await notify(resources.db, { type: 'ORDER', id: order.id, phone: '+628100000000' }, { kind: 'TEST', dedupeKey: 'push-test:' + order.id, whatsappBody: 'x', pushTitle: 'Pesanan Diproses', pushBody: 'y' });
+    const outboxRow = await rowFor('push-test:' + order.id);
     expect(outboxRow).toMatchObject({ channel: 'PUSH', recipient: 'order:' + order.id });
-    expect(JSON.parse(outboxRow.body)).toMatchObject({ title: 'Pesan Baru' });
+    expect(JSON.parse(outboxRow.body)).toMatchObject({ title: 'Pesanan Diproses' });
   });
 
   it('falls back to WhatsApp for a recipient with no active subscription', async () => {
     const order = await create(uniquePhone());
-    await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: 'Halo, pesanan Anda sedang diproses.' });
-    const row = await rowFor('chat:customer:' + order.id + ':' + businessDate());
-    expect(row).toMatchObject({ channel: 'WHATSAPP' });
+    // The driver took the order before any subscription existed, so the "pesanan diproses" notice went out as WhatsApp.
+    const row = await rowFor('assigned:' + order.id + ':' + driver.driverId);
+    expect(row).toMatchObject({ channel: 'WHATSAPP', kind: 'ORDER_ASSIGNED' });
   });
 
   it("fans a PUSH row out to every live subscription, revokes any that answer 'gone', and only fails when all of them do", async () => {

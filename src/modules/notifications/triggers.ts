@@ -1,7 +1,7 @@
-import { eq } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte, or } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { renderMessage, type TemplateCode } from './templates.js';
-import { appSettings, drivers, orderPortalLinks, users } from '../../db/schema.js';
+import { appSettings, drivers, orderPortalLinks, permissions, rolePermissions, roles, userRoles, users } from '../../db/schema.js';
 import { hasActivePush } from '../push/service.js';
 import { openValue, hashToken, sealValue } from '../../shared/security.js';
 import { randomBytes } from 'node:crypto';
@@ -44,10 +44,11 @@ export async function notify(store: Store, target: NotifyTarget, input: NotifyIn
 }
 
 /**
- * Customer invoice message, queued when an order completes. It re-sends the SAME portal link the driver already shared
- * (recovered from the sealed token), so nothing the customer holds stops working.
+ * Customer message sent the moment a driver takes the order (driver self-input, or Admin assigning a driver): it says who is
+ * handling the order and carries the invoice link. It re-sends the SAME portal link the driver already holds (recovered from
+ * the sealed token), so nothing the customer holds stops working.
  */
-export async function queueInvoiceReady(store: Store, context: { tokenSecret: string; baseUrl: string }, order: { id: string; orderCode: string; customerName: string; customerWhatsapp: string; driverId: string | null }): Promise<void> {
+export async function queueDriverAssigned(store: Store, context: { tokenSecret: string; baseUrl: string }, order: { id: string; orderCode: string; customerName: string; customerWhatsapp: string; driverId: string }): Promise<void> {
   const [link] = await store.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
   if (!link || link.revokedAt || link.expiresAt <= new Date()) return;
   let token = link.tokenSealed ? openValue(link.tokenSealed, context.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
@@ -56,24 +57,61 @@ export async function queueInvoiceReady(store: Store, context: { tokenSecret: st
     token = randomBytes(32).toString('base64url');
     await store.update(orderPortalLinks).set({ tokenHash: hashToken(token, context.tokenSecret), tokenSealed: sealValue(token, context.tokenSecret, PORTAL_TOKEN_PURPOSE) }).where(eq(orderPortalLinks.id, link.id));
   }
-  const [driver] = order.driverId ? await store.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.driverId)) : [];
+  const [driver] = await store.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.driverId));
   const name = await businessName(store);
   const url = context.baseUrl.replace(/\/+$/, '') + '/portal/' + token;
-  const body = await renderMessage(store, 'INVOICE_READY', { nama: order.customerName, kode_order: order.orderCode, driver: driver ? ' oleh ' + driver.name : '', link: url, usaha: name });
+  const body = await renderMessage(store, 'ORDER_ASSIGNED', { nama: order.customerName, kode_order: order.orderCode, driver: driver?.name ?? 'kami', link: url, usaha: name });
   await notify(store, { type: 'ORDER', id: order.id, phone: order.customerWhatsapp }, {
-    kind: 'INVOICE_READY', dedupeKey: 'invoice:' + order.id, whatsappBody: body,
-    pushTitle: 'Pesanan Selesai', pushBody: 'Pesanan ' + order.orderCode + ' sudah selesai. Ketuk untuk lihat invoice dan klaim gratis ongkir.', pushUrl: url,
+    kind: 'ORDER_ASSIGNED', dedupeKey: 'assigned:' + order.id + ':' + order.driverId, whatsappBody: body,
+    pushTitle: 'Pesanan Diproses', pushBody: 'Pesanan ' + order.orderCode + ' sedang diproses oleh ' + (driver?.name ?? 'driver') + '. Ketuk untuk lihat invoice.', pushUrl: url,
     entityType: 'order', entityId: order.id, ttlHours: 72,
   });
 }
 
+/** Admin-portal address for deep links in admin messages (same host the admin signs in on; falls back to the main origin). */
+function adminBase(): string {
+  return (process.env.ADMIN_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
+}
+
+/** Driver-portal address for deep links in driver messages. */
+function driverBase(): string {
+  return (process.env.DRIVER_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
+}
+
+/** Active staff accounts whose role carries `permission`, one WhatsApp number each. */
+async function staffWith(store: Store, permission: string): Promise<{ id: string; phone: string }[]> {
+  const now = new Date();
+  const rows = await store.select({ id: users.id, phone: users.whatsappNumber }).from(users)
+    .innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId))
+    .innerJoin(rolePermissions, eq(rolePermissions.roleId, roles.id)).innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId))
+    .where(and(eq(permissions.code, permission), eq(users.status, 'ACTIVE'), isNull(users.deletedAt), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(userRoles.revokedAt),
+      lte(userRoles.effectiveFrom, now), or(isNull(userRoles.effectiveUntil), gt(userRoles.effectiveUntil, now)), eq(roles.status, 'ACTIVE'), isNull(roles.deletedAt)));
+  return [...new Map(rows.map((row) => [row.id, row])).values()];
+}
+
+/**
+ * WhatsApp AND push to every admin who may act on a new request (permission decides who), with a link into the admin portal
+ * (Owner, 22 Okt 2026: both channels; push only for admins with an active subscription).
+ */
+export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; pushTitle: string; pushBody: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string }): Promise<void> {
+  const recipients = await staffWith(store, input.permission);
+  if (!recipients.length) return;
+  const body = await renderMessage(store, input.template, { usaha: await businessName(store), link: adminBase() + '/#' + input.path, ...input.values });
+  const base = { kind: input.template, entityType: input.entityType, entityId: input.entityId, ttlHours: 24 };
+  for (const person of recipients) {
+    await enqueueMessage(store, { ...base, recipient: person.phone, body, dedupeKey: input.dedupeKey + ':' + person.id });
+    if (await hasActivePush(store, 'USER', person.id)) {
+      await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: 'user:' + person.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: adminBase() + '/#' + input.path }), dedupeKey: input.dedupeKey + ':push:' + person.id });
+    }
+  }
+}
+
 /** The push title and a short, fixed push body for each driver-notice template; the WhatsApp text is the editable template itself. */
-const DRIVER_NOTICE_TITLE: Record<string, string> = { DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', REFUND_APPROVED: 'Refund Saldo', REFUND_REJECTED: 'Refund Saldo', CHANGE_APPROVED: 'Perubahan Data', CHANGE_REJECTED: 'Perubahan Data' };
+const DRIVER_NOTICE_TITLE: Record<string, string> = { DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', REFUND_APPROVED: 'Refund Saldo', REFUND_REJECTED: 'Refund Saldo' };
 const DRIVER_NOTICE_PUSH_BODY: Record<string, string> = {
   DEPOSIT_APPROVED: 'Top-up Anda sudah diverifikasi.', DEPOSIT_REJECTED: 'Top-up Anda ditolak admin.',
   CLAIM_PAID: 'Klaim transfer Anda sudah dibayarkan.', CLAIM_REJECTED: 'Klaim transfer Anda ditolak admin.',
   REFUND_APPROVED: 'Refund saldo resign Anda sudah ditransfer.', REFUND_REJECTED: 'Refund saldo resign Anda ditolak admin.',
-  CHANGE_APPROVED: 'Perubahan data Anda disetujui admin.', CHANGE_REJECTED: 'Perubahan data Anda ditolak admin.',
 };
 
 /** A notice to a driver about something an admin decided (top-up, klaim TF, perubahan data). The WhatsApp text comes
@@ -83,10 +121,11 @@ export async function queueDriverNotice(store: Store, input: { driverId: string;
   const [row] = await store.select({ id: users.id, phone: users.whatsappNumber, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, input.driverId));
   if (!row) return;
   const name = await businessName(store);
-  const body = await renderMessage(store, input.template, { nama: row.name, usaha: name, ...input.values });
+  const link = driverBase() + '/#/saldo';
+  const body = await renderMessage(store, input.template, { nama: row.name, usaha: name, link, ...input.values });
   await notify(store, { type: 'USER', id: row.id, phone: row.phone }, {
     kind: input.template, dedupeKey: input.dedupeKey, whatsappBody: body,
-    pushTitle: DRIVER_NOTICE_TITLE[input.template] ?? name, pushBody: DRIVER_NOTICE_PUSH_BODY[input.template] ?? body,
+    pushTitle: DRIVER_NOTICE_TITLE[input.template] ?? name, pushBody: DRIVER_NOTICE_PUSH_BODY[input.template] ?? body, pushUrl: link,
     ...(input.entityType ? { entityType: input.entityType } : {}), ...(input.entityId ? { entityId: input.entityId } : {}), ttlHours: 24,
   });
 }

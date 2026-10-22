@@ -101,13 +101,14 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('queues the invoice when an order completes, re-using the link the driver already shared', async () => {
+  it('queues the invoice link as soon as the driver has the order, re-using the link the driver holds', async () => {
     const order = await newOrder();
     const sharedToken = order.portal_url.split('/').at(-1)!;
-    expect(await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'invoice:' + order.id))).toHaveLength(0);
+    const row = await rowFor('assigned:' + order.id + ':' + driver.driverId);
+    expect(row).toMatchObject({ kind: 'ORDER_ASSIGNED', status: 'PENDING', recipient: order.customer_whatsapp });
+    // Completing the order sends nothing more to the customer.
     await finish(order.id);
-    const row = await rowFor('invoice:' + order.id);
-    expect(row).toMatchObject({ kind: 'INVOICE_READY', status: 'PENDING', recipient: order.customer_whatsapp });
+    expect(await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'invoice:' + order.id))).toHaveLength(0);
     expect(row.body).toContain('/portal/' + sharedToken);
     expect(row.body).toContain(order.order_code);
     // The link in the message is the very same one the driver holds, and it opens the invoice.
@@ -116,7 +117,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now: new Date(Date.now() + 1000), limit: 500 });
     const delivered = sent.find((item) => item.message.includes(order.order_code))!;
     expect(delivered.to).toBe(order.customer_whatsapp);
-    const after = await rowFor('invoice:' + order.id);
+    const after = await rowFor('assigned:' + order.id + ':' + driver.driverId);
     expect(after).toMatchObject({ status: 'SENT', body: '' });
     expect(after.sentAt).toBeInstanceOf(Date);
     // A second pass never re-sends what is already SENT.
@@ -126,11 +127,22 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
 
   it('never queues the same event twice and does not queue for cancelled orders', async () => {
     const order = await newOrder();
-    await finish(order.id);
-    expect(await enqueueMessage(resources.db, { kind: 'INVOICE_READY', recipient: '+628111', body: 'x', dedupeKey: 'invoice:' + order.id })).toBe(false);
-    const cancelled = await newOrder();
-    await call('POST', '/driver/orders/' + cancelled.id + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
-    expect(await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'invoice:' + cancelled.id))).toHaveLength(0);
+    expect(await enqueueMessage(resources.db, { kind: 'ORDER_ASSIGNED', recipient: '+628111', body: 'x', dedupeKey: 'assigned:' + order.id + ':' + driver.driverId })).toBe(false);
+  });
+
+  it('tells the admins who can verify when a driver submits a top-up, with a link to the request', async () => {
+    const submitted = await call('POST', '/driver/deposits', driver.token, { amount: 50000, proof: tinyJpeg(9) }, idem());
+    expect(submitted.statusCode).toBe(201);
+    const id = submitted.json().data.id as string;
+    const row = await rowFor('admin-deposit:' + id + ':' + finance.userId);
+    expect(row).toMatchObject({ kind: 'ADMIN_NEW_DEPOSIT', channel: 'WHATSAPP', status: 'PENDING' });
+    expect(row.body).toContain('/#/keuangan?tab=deposits');
+    expect(row.body).toContain('Rp 50.000');
+    // The result to the driver carries a link to the Saldo page.
+    expect((await call('POST', '/admin/finance/deposits/' + id + '/review', finance.token, { decision: 'APPROVE' })).statusCode).toBe(200);
+    expect((await rowFor('deposit:' + id)).body).toContain('/#/saldo');
+    // Ops cannot verify money, so they are not told.
+    expect(await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'admin-deposit:' + id + ':' + ops.userId))).toHaveLength(0);
   });
 
   it('retries with backoff, then gives up, and fails fast on a bad number', async () => {

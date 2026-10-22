@@ -17,10 +17,10 @@ type Authenticate = (request: FastifyRequest) => Promise<Principal>;
  * are refused on save, so a template can never be broken into sending something the code does not expect.
  */
 export const MESSAGE_TEMPLATES = {
-  INVOICE_READY: {
-    label: 'Invoice siap (ke pelanggan, order selesai)',
+  ORDER_ASSIGNED: {
+    label: 'Pesanan diproses driver (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'kode_order', 'driver', 'link', 'usaha'] as const,
-    body: 'Halo {nama}, pesanan {kode_order} sudah selesai diantar{driver}.\nLihat invoice dan klaim gratis ongkir Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
+    body: 'Halo {nama}, pesanan {kode_order} sedang diproses oleh driver {driver}.\nLihat invoice dan pantau pesanan Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
   },
   DRIVER_INTERVIEW_INVITE: {
     label: 'Undangan interview (ke pendaftar driver)',
@@ -32,50 +32,55 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'link', 'usaha'] as const,
     body: 'Halo {nama}, berikut invoice pesanan Anda di Cak Ed ({kode_order}): {link}',
   },
-  CHAT_MESSAGE: {
-    label: 'Pesan baru dari driver (ke pelanggan)',
-    placeholders: ['nama', 'kode_order', 'link'] as const,
-    body: 'Halo {nama}, ada pesan baru dari driver untuk pesanan {kode_order}. Buka link invoice Anda untuk membalas: {link}',
-  },
   DEPOSIT_APPROVED: {
     label: 'Top-up disetujui (ke driver)',
-    placeholders: ['nama', 'nomor', 'nominal', 'saldo', 'usaha'] as const,
-    body: 'Halo {nama}, top-up {nomor} sebesar {nominal} sudah diverifikasi. Saldo Anda sekarang {saldo}.\n— {usaha}',
+    placeholders: ['nama', 'nomor', 'nominal', 'saldo', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, top-up {nomor} sebesar {nominal} sudah diverifikasi. Saldo Anda sekarang {saldo}.\nLihat detail: {link}\n— {usaha}',
   },
   DEPOSIT_REJECTED: {
     label: 'Top-up ditolak (ke driver)',
-    placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
-    body: 'Halo {nama}, top-up {nomor} ditolak{catatan}. Ajukan ulang dengan bukti transfer yang jelas.\n— {usaha}',
+    placeholders: ['nama', 'nomor', 'catatan', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, top-up {nomor} ditolak{catatan}. Ajukan ulang dengan bukti transfer yang jelas.\nLihat detail: {link}\n— {usaha}',
   },
   CLAIM_PAID: {
     label: 'Klaim transfer dibayar (ke driver)',
-    placeholders: ['nama', 'nomor', 'nominal', 'usaha'] as const,
-    body: 'Halo {nama}, klaim transfer {nomor} sebesar {nominal} sudah dibayarkan ke rekening Anda. Cek bukti pembayaran di aplikasi.\n— {usaha}',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, klaim transfer {nomor} sebesar {nominal} sudah dibayarkan ke rekening Anda. Cek bukti pembayaran di aplikasi.\nLihat detail: {link}\n— {usaha}',
   },
   CLAIM_REJECTED: {
     label: 'Klaim transfer ditolak (ke driver)',
-    placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
-    body: 'Halo {nama}, klaim transfer {nomor} ditolak{catatan}. Ordernya kembali bisa diklaim setelah diperbaiki.\n— {usaha}',
+    placeholders: ['nama', 'nomor', 'catatan', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, klaim transfer {nomor} ditolak{catatan}. Ordernya kembali bisa diklaim setelah diperbaiki.\nLihat detail: {link}\n— {usaha}',
   },
   REFUND_APPROVED: {
     label: 'Refund saldo resign disetujui (ke driver)',
-    placeholders: ['nama', 'nomor', 'nominal', 'usaha'] as const,
-    body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} sebesar {nominal} sudah disetujui dan ditransfer ke rekening Anda. Akun Anda sekarang nonaktif. Terima kasih atas kerja sama Anda selama ini di {usaha}.',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} sebesar {nominal} sudah disetujui dan ditransfer ke rekening Anda. Akun Anda sekarang nonaktif. Terima kasih atas kerja sama Anda selama ini di {usaha}.\nLihat detail: {link}',
   },
   REFUND_REJECTED: {
     label: 'Refund saldo resign ditolak (ke driver)',
-    placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
-    body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} ditolak{catatan}. Akun Anda tetap aktif.\n— {usaha}',
+    placeholders: ['nama', 'nomor', 'catatan', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} ditolak{catatan}. Akun Anda tetap aktif.\nLihat detail: {link}\n— {usaha}',
   },
-  CHANGE_APPROVED: {
-    label: 'Perubahan data disetujui (ke driver)',
-    placeholders: ['nama', 'usaha'] as const,
-    body: 'Halo {nama}, perubahan data Anda sudah disetujui admin dan berlaku sekarang.\n— {usaha}',
+  ADMIN_NEW_DRIVER_APPLICATION: {
+    label: 'Pendaftaran driver baru (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'wilayah', 'link', 'usaha'] as const,
+    body: 'Pendaftaran driver baru dari {nama} ({wilayah}) menunggu diperiksa.\nBuka pengajuan: {link}\n— {usaha}',
   },
-  CHANGE_REJECTED: {
-    label: 'Perubahan data ditolak (ke driver)',
-    placeholders: ['nama', 'catatan', 'usaha'] as const,
-    body: 'Halo {nama}, perubahan data Anda ditolak admin{catatan}. Ajukan ulang bila perlu.\n— {usaha}',
+  ADMIN_NEW_DEPOSIT: {
+    label: 'Pengajuan top-up driver (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Pengajuan top-up {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
+  },
+  ADMIN_NEW_CLAIM: {
+    label: 'Pengajuan klaim TF driver (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Pengajuan klaim TF {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
+  },
+  ADMIN_NEW_REFUND: {
+    label: 'Pengajuan refund driver (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Pengajuan resign dan refund saldo {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
   },
 } as const;
 
