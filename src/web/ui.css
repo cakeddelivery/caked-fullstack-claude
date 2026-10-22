@@ -1513,3 +1513,56 @@ body.is-chat-open .ce-portal-head { display: none; }
 
 .ce-camera-frame.ce-camera-frame-compact { max-width: 200px; }
 .ce-dialog:has(.ce-camera-frame-compact) .ce-dialog-body { max-height: 70dvh; scroll-padding-block: 96px; padding-bottom: calc(var(--space-4) + 30vh); }
+
+/* ---- Admin, tampilan baru (Owner, 22 Okt 2026): desain "Admin" desktop + "Admin HP" -------------------------------
+   Flat white sidebar on the grey page (no floating frame), grouped menu with a rail for sub-menus, 14px cards, pill
+   filters, 40px controls. Presentation only: the same menus, pages and permissions as before. */
+.ce-shell-admin .ce-page-title, .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 24px; letter-spacing: -.01em; }
+.ce-shell-admin .ce-card, .ce-shell-admin .ce-fold-card, .ce-shell-admin .ce-kpi { border-radius: 14px; }
+.ce-shell-admin .ce-btn, .ce-shell-admin .ce-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .ce-shell-admin .ce-field select, .ce-shell-admin .ce-field textarea { border-radius: 10px; }
+.ce-shell-admin .ce-field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .ce-shell-admin .ce-field select, .ce-shell-admin .ce-field textarea { background: var(--surface-card); }
+.ce-shell-admin .ce-tab { min-height: 36px; border: 1px solid var(--border-default); background: var(--surface-card); color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.ce-shell-admin .ce-tab[aria-pressed="true"] { border-color: #d9c7ef; background: var(--brand-primary-soft); color: var(--brand-primary); box-shadow: none; }
+.ce-shell-admin .ce-search { height: 40px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--surface-card); }
+.ce-shell-admin .ce-topbar-order { min-height: 40px; border-radius: 10px; }
+.ce-shell-admin .ce-bell { width: 40px; height: 40px; border: 1px solid var(--border-default); border-radius: 10px; background: var(--surface-card); }
+.ce-shell-admin .ce-user-chip { border: 1px solid var(--border-default); background: var(--surface-card); }
+@media (min-width: 768px) {
+  .ce-shell-admin { padding: 0; background: var(--surface-page); }
+  .ce-shell-admin .ce-sidebar { top: 0; height: 100vh; padding: 24px 16px; border: 0; border-right: 1px solid var(--border-default); border-radius: 0; background: var(--surface-card); box-shadow: none; }
+  .ce-shell-admin .ce-admin-content { min-height: 100vh; padding: 28px 36px; border-radius: 0; background: transparent; box-shadow: none; }
+  .ce-shell-admin .ce-sidebar-nav { gap: 2px; }
+  .ce-shell-admin .ce-sidebar-item { min-height: 40px; border-radius: 10px; font-weight: 500; }
+  .ce-shell-admin .ce-sidebar-item:hover:not(.is-active) { background: var(--surface-section); }
+  .ce-shell-admin .ce-sidebar-item.is-active { background: var(--brand-primary-soft); color: var(--brand-primary); box-shadow: none; font-weight: 600; }
+  .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle { margin: 0; padding: 0 12px; min-height: 40px; border-radius: 10px; color: var(--text-primary); font-size: var(--text-body); font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle:hover { background: var(--surface-section); }
+  .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle.is-open { font-weight: 600; }
+  .ce-shell-admin .ce-sidebar-group-items { display: grid; gap: 1px; margin: 2px 0 6px 12px; padding-left: 12px; border-left: 1px solid var(--border-default); }
+  .ce-shell-admin .ce-sidebar-group-items[hidden] { display: none; }
+  .ce-shell-admin .ce-sidebar-group-items .ce-sidebar-item { min-height: 36px; padding: 0 12px; border-radius: 8px; font-size: var(--text-small); }
+  .ce-shell-admin .ce-sidebar:not(.is-collapsed) .ce-sidebar-group-items .ce-sidebar-item .ce-icon { display: none; }
+}
+@media (max-width: 767px) {
+  .ce-shell-admin { background: var(--surface-page); }
+  .ce-bottom-nav-admin { height: 64px; }
+  .ce-bottom-nav-admin .ce-nav-item { position: relative; align-content: end; min-height: 64px; padding-bottom: 14px; font-size: 11px; font-weight: 500; }
+  .ce-bottom-nav-admin .ce-nav-item .ce-icon { display: none; }
+  .ce-bottom-nav-admin .ce-nav-item::before { content: ''; position: absolute; top: 12px; left: 50%; width: 20px; height: 3px; border-radius: 2px; background: transparent; transform: translateX(-50%); }
+  .ce-bottom-nav-admin .ce-nav-item.is-active { font-weight: 700; }
+  .ce-bottom-nav-admin .ce-nav-item.is-active::before { background: var(--brand-primary); }
+  .ce-bottom-nav-admin .ce-nav-item span { overflow: visible; text-overflow: clip; }
+  .ce-shell-admin .ce-page-title, .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 22px; }
+}
+.ce-adm-menu-head { display: grid; gap: 2px; }
+.ce-adm-menu-head > span { color: var(--text-tertiary); font-size: var(--text-caption); }
+.ce-adm-chips { display: flex; gap: var(--space-2); overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.ce-adm-chip { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.ce-adm-chip[aria-pressed="true"] { border-color: #d9c7ef; background: var(--brand-primary-soft); color: var(--brand-primary); }
+.ce-adm-menu-list { display: grid; gap: 10px; }
+.ce-adm-menu-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 56px; padding: 12px 16px; border: 1px solid var(--border-default); border-radius: 14px; background: var(--surface-card); color: var(--brand-primary); font: inherit; text-align: left; cursor: pointer; }
+.ce-adm-menu-row > .ce-icon:last-child { margin-left: auto; color: var(--text-tertiary); flex: none; }
+.ce-adm-menu-text { display: grid; gap: 2px; min-width: 0; }
+.ce-adm-menu-text strong { color: var(--text-primary); font-size: var(--text-body); }
+.ce-adm-menu-text small { color: var(--text-tertiary); font-size: var(--text-caption); }
+.ce-adm-menu-row:hover { border-color: #d9c7ef; }
