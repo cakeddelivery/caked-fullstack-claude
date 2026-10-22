@@ -28,6 +28,7 @@
     "test:google-auth": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/google-auth.test.ts",
     "test:email-auth": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run tests/email-auth.test.ts",
     "test:local": "node --env-file=.env.auth-local node_modules/vitest/vitest.mjs run",
+    "smoke:admin": "tsx scripts/admin-smoke.mjs",
     "backup:local": "node scripts/backup-local.mjs",
     "icons": "node scripts/make-icons.mjs",
     "vendor:maplibre": "node scripts/vendor-maplibre.mjs",

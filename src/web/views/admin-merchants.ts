@@ -72,7 +72,7 @@ function outletsTab(panel: HTMLElement, canEdit: boolean): void {
     mount(list, skeleton(3));
     try {
       const q = search.value().trim();
-      const { data } = await get<Listing>('admin/merchant-outlets?limit=100&status=' + filter + (q ? '&q=' + encodeURIComponent(q) : ''));
+      const { data } = await get<Listing>('admin/merchant-outlets?limit=100' + (filter === 'ALL' ? '' : '&status=' + filter) + (q ? '&q=' + encodeURIComponent(q) : ''));
       mount(tabs, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(filter === item.value), onClick: () => { filter = item.value; void load(); } }, item.label + ' (' + data.counts[item.value] + ')')));
       mount(list, data.items.length
         ? h('div', { class: 'ce-outlet-grid' }, data.items.map((item) => outletCard(item, canEdit, () => { void load(); })))
