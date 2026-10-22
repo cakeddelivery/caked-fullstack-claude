@@ -19,7 +19,7 @@ import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { attachSearchSelect } from '../ui/search-select.js';
-import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone } from './order-meta.js';
+import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone, stopWord } from './order-meta.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
@@ -482,14 +482,14 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     }));
   }
 
-  /** Name of the outlet at this position (1-based): its own name, else "Outlet n". */
+  /** Name of the outlet at this position (1-based): its own name, else "Outlet/Toko/Tempat n". */
   function outletNameAt(order: Detail, position: number): string {
-    return order.pickup_stops?.names?.[position - 1] ?? 'Outlet ' + position;
+    return order.pickup_stops?.names?.[position - 1] ?? stopWord(order.service_code) + ' ' + position;
   }
 
   /** Progress can be folded away to save room (Owner, 6 Okt 2026). Open by default. */
   function progressCard(order: Detail): HTMLElement {
-    const count = order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, 'Outlet diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null;
+    const count = order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, stopWord(order.service_code) + ' diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null;
     return h('details', { class: 'ce-card ce-fold', open: true },
       h('summary', { class: 'ce-fold-summary' }, h('strong', null, 'Progress'), count),
       stepper(order));
