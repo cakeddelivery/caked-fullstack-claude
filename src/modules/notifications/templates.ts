@@ -17,10 +17,10 @@ type Authenticate = (request: FastifyRequest) => Promise<Principal>;
  * are refused on save, so a template can never be broken into sending something the code does not expect.
  */
 export const MESSAGE_TEMPLATES = {
-  INVOICE_READY: {
-    label: 'Invoice siap (ke pelanggan, order selesai)',
+  ORDER_ASSIGNED: {
+    label: 'Pesanan diproses driver (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'kode_order', 'driver', 'link', 'usaha'] as const,
-    body: 'Halo {nama}, pesanan {kode_order} sudah selesai diantar{driver}.\nLihat invoice dan klaim gratis ongkir Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
+    body: 'Halo {nama}, pesanan {kode_order} sedang diproses oleh driver {driver}.\nLihat invoice dan pantau pesanan Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
   },
   DRIVER_INTERVIEW_INVITE: {
     label: 'Undangan interview (ke pendaftar driver)',
@@ -31,11 +31,6 @@ export const MESSAGE_TEMPLATES = {
     label: 'Kirim invoice (dari driver atau admin lewat tombol WhatsApp, ke pelanggan)',
     placeholders: ['nama', 'kode_order', 'link', 'usaha'] as const,
     body: 'Halo {nama}, berikut invoice pesanan Anda di Cak Ed ({kode_order}): {link}',
-  },
-  CHAT_MESSAGE: {
-    label: 'Pesan baru dari driver (ke pelanggan)',
-    placeholders: ['nama', 'kode_order', 'link'] as const,
-    body: 'Halo {nama}, ada pesan baru dari driver untuk pesanan {kode_order}. Buka link invoice Anda untuk membalas: {link}',
   },
   DEPOSIT_APPROVED: {
     label: 'Top-up disetujui (ke driver)',
@@ -67,15 +62,25 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'nomor', 'catatan', 'usaha'] as const,
     body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} ditolak{catatan}. Akun Anda tetap aktif.\n— {usaha}',
   },
-  CHANGE_APPROVED: {
-    label: 'Perubahan data disetujui (ke driver)',
-    placeholders: ['nama', 'usaha'] as const,
-    body: 'Halo {nama}, perubahan data Anda sudah disetujui admin dan berlaku sekarang.\n— {usaha}',
+  ADMIN_NEW_DRIVER_APPLICATION: {
+    label: 'Pendaftaran driver baru (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'wilayah', 'link', 'usaha'] as const,
+    body: 'Pendaftaran driver baru dari {nama} ({wilayah}) menunggu diperiksa.\nBuka pengajuan: {link}\n— {usaha}',
   },
-  CHANGE_REJECTED: {
-    label: 'Perubahan data ditolak (ke driver)',
-    placeholders: ['nama', 'catatan', 'usaha'] as const,
-    body: 'Halo {nama}, perubahan data Anda ditolak admin{catatan}. Ajukan ulang bila perlu.\n— {usaha}',
+  ADMIN_NEW_DEPOSIT: {
+    label: 'Pengajuan top-up driver (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Pengajuan top-up {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
+  },
+  ADMIN_NEW_CLAIM: {
+    label: 'Pengajuan klaim TF driver (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Pengajuan klaim TF {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
+  },
+  ADMIN_NEW_REFUND: {
+    label: 'Pengajuan refund driver (ke admin, berisi link pengajuan)',
+    placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
+    body: 'Pengajuan resign dan refund saldo {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
   },
 } as const;
 

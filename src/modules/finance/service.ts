@@ -12,7 +12,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
-import { idr, queueDriverNotice } from '../notifications/triggers.js';
+import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { LOW_BALANCE_BLOCK, postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
@@ -117,6 +117,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: input.amount, depositDate: businessDate(), note: input.note ?? null }).returning();
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_DEPOSIT', ownerId: created!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
         const [updated] = await tx.update(driverDeposits).set({ proofAssetId: asset!.id }).where(eq(driverDeposits.id, created!.id)).returning();
+        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_DEPOSIT', path: '/keuangan?tab=deposits', dedupeKey: 'admin-deposit:' + created!.id, entityType: 'driver_deposit', entityId: created!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(input.amount) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.deposit.submitted', entityType: 'driver_deposit', entityId: created!.id, after: { deposit_number: number, amount: input.amount } });
         return depositView(updated!);
       });

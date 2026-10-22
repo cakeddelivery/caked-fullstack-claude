@@ -7,7 +7,7 @@ import { pageSize } from '../ui/paging.js';
 
 type Message = { id: string; kind: string; recipient: string; status: 'PENDING' | 'SENT' | 'FAILED' | 'EXPIRED'; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null; can_retry: boolean };
 
-const KIND_LABEL: Record<string, string> = { INVOICE_READY: 'Invoice ke pelanggan', DEPOSIT_REVIEWED: 'Hasil top-up ke driver', CLAIM_REVIEWED: 'Hasil klaim TF ke driver', CHANGE_REVIEWED: 'Hasil ubah data ke driver' };
+const KIND_LABEL: Record<string, string> = { ORDER_ASSIGNED: 'Link invoice ke pelanggan', DEPOSIT_APPROVED: 'Top-up diverifikasi ke driver', CLAIM_PAID: 'Klaim TF dibayar ke driver' };
 type TemplateItem = { code: string; label: string; placeholders: string[]; body: string; is_custom: boolean };
 const STATUS: Record<string, { label: string; tone: Tone }> = {
   FAILED: { label: 'Gagal', tone: 'danger' }, PENDING: { label: 'Menunggu kirim', tone: 'warning' }, SENT: { label: 'Terkirim', tone: 'success' }, EXPIRED: { label: 'Kedaluwarsa', tone: 'neutral' },

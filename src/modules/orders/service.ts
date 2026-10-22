@@ -23,7 +23,7 @@ import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { commissionShares, postEntry } from '../finance/ledger.js';
-import { businessName, PORTAL_TOKEN_PURPOSE, queueInvoiceReady } from '../notifications/triggers.js';
+import { businessName, PORTAL_TOKEN_PURPOSE, queueDriverAssigned } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
@@ -648,6 +648,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const link = await issuePortalLink(tx, order!.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'ASSIGNED', total_amount: totalAmount, delivery_fee: quote.deliveryFee } });
         await syncDriverState(tx, driver.id);
+        await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order!.id, orderCode, customerName: order!.customerNameSnapshot, customerWhatsapp: order!.customerWhatsappSnapshot, driverId: driver.id });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
     },
@@ -1120,7 +1121,6 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           }
           if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
           await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
-          await queueInvoiceReady(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot, driverId: driver.id });
         }
         return summary(updated!, null);
       });
@@ -1194,6 +1194,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.assigned', fromStatus: 'WAITING_ADMIN', toStatus: 'ASSIGNED', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { driver_id: driver.id } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.driver_assigned', entityType: 'order', entityId: order.id, before: { assigned_driver_id: null, status: 'WAITING_ADMIN' }, after: { assigned_driver_id: driver.id, status: 'ASSIGNED' } });
         await syncDriverState(tx, driver.id);
+        const [existingLink] = await tx.select({ id: orderPortalLinks.id }).from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
+        if (!existingLink) await issuePortalLink(tx, order.id);
+        await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot, driverId: driver.id });
         return summary(updated!, null);
       });
     },

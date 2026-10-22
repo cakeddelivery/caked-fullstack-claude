@@ -13,7 +13,6 @@ import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
 import { safeHash } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
-import { queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 import { requireOwnDriver } from './access.js';
 import { applyBidStatus } from './operations.js';
@@ -200,8 +199,6 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
           }
         }
         const [updated] = await tx.update(driverChangeRequests).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null }).where(eq(driverChangeRequests.id, row.id)).returning();
-        await queueDriverNotice(tx, { driverId: row.driverId, template: input.decision === 'APPROVE' ? 'CHANGE_APPROVED' : 'CHANGE_REJECTED', dedupeKey: 'change:' + row.id, entityType: 'driver_change_request', entityId: row.id,
-          values: input.decision === 'APPROVE' ? {} : { catatan: input.note ? ' (' + input.note + ')' : '' } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.decision === 'APPROVE' ? 'driver.change_approved' : 'driver.change_rejected', entityType: 'driver_change_request', entityId: row.id, before: { status: 'PENDING' }, after: { status: updated!.status, categories: row.categories } });
         return view(updated!);
       });

@@ -39,26 +39,26 @@ describe.skipIf(!databaseUrl)('Message templates: Owner edits the automatic cust
     expect(res.statusCode).toBe(200);
     const data = res.json().data as { code: string; body: string }[];
     expect(data.map((item) => item.code).sort()).toEqual([
-      'CHANGE_APPROVED', 'CHANGE_REJECTED', 'CHAT_MESSAGE', 'CLAIM_PAID', 'CLAIM_REJECTED', 'DEPOSIT_APPROVED', 'DEPOSIT_REJECTED', 'DRIVER_INTERVIEW_INVITE', 'INVOICE_READY', 'INVOICE_SHARE', 'REFUND_APPROVED', 'REFUND_REJECTED',
+      'ADMIN_NEW_CLAIM', 'ADMIN_NEW_DEPOSIT', 'ADMIN_NEW_DRIVER_APPLICATION', 'ADMIN_NEW_REFUND', 'CLAIM_PAID', 'CLAIM_REJECTED', 'DEPOSIT_APPROVED', 'DEPOSIT_REJECTED', 'DRIVER_INTERVIEW_INVITE', 'INVOICE_SHARE', 'ORDER_ASSIGNED', 'REFUND_APPROVED', 'REFUND_REJECTED',
     ]);
   });
 
   it('saves an edited text with allowed placeholders and returns it', async () => {
-    const body = 'Halo {nama}, pesanan {kode_order} sudah selesai. Lihat invoice Anda di {link}. Terima kasih, {usaha}.';
-    const res = await call('PUT', '/admin/message-templates/INVOICE_READY', owner.token, { body });
+    const body = 'Halo {nama}, pesanan {kode_order} sedang diproses. Lihat invoice Anda di {link}. Terima kasih, {usaha}.';
+    const res = await call('PUT', '/admin/message-templates/ORDER_ASSIGNED', owner.token, { body });
     expect(res.statusCode).toBe(200);
-    expect(res.json().data).toMatchObject({ code: 'INVOICE_READY', body, is_custom: true });
+    expect(res.json().data).toMatchObject({ code: 'ORDER_ASSIGNED', body, is_custom: true });
     const again = (await call('GET', '/admin/message-templates', owner.token)).json().data as { code: string; body: string }[];
-    expect(again.find((item) => item.code === 'INVOICE_READY')?.body).toBe(body);
+    expect(again.find((item) => item.code === 'ORDER_ASSIGNED')?.body).toBe(body);
   });
 
   it('refuses a placeholder that does not exist', async () => {
-    const res = await call('PUT', '/admin/message-templates/CHAT_MESSAGE', owner.token, { body: 'Halo {nama_pelanggan}, ada pesan untuk {kode_order}.' });
+    const res = await call('PUT', '/admin/message-templates/ORDER_ASSIGNED', owner.token, { body: 'Halo {nama_pelanggan}, ada pesan untuk {kode_order}.' });
     expect(res.statusCode).toBe(422);
   });
 
   it('is open to the Owner only', async () => {
-    const res = await call('PUT', '/admin/message-templates/CHAT_MESSAGE', ops.token, { body: 'Halo {nama}, pesan untuk {kode_order}.' });
+    const res = await call('PUT', '/admin/message-templates/ORDER_ASSIGNED', ops.token, { body: 'Halo {nama}, pesan untuk {kode_order}.' });
     expect(res.statusCode).toBe(403);
   });
 });

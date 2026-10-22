@@ -99,8 +99,8 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
       const order = await create(customer.whatsapp, { customer_name: customer.name, parties: { customer_role: 'OTHER', sender, service_recipient: recipient, other_customer: customer, delivery_fee_payer: 'SENDER' } });
       created.push(order);
       await complete(order.id);
-      const [message] = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'invoice:' + order.id));
-      expect(message).toMatchObject({ kind: 'INVOICE_READY', channel: 'WHATSAPP', recipient: customer.whatsapp });
+      const [message] = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'assigned:' + order.id + ':' + driver.driverId));
+      expect(message).toMatchObject({ kind: 'ORDER_ASSIGNED', channel: 'WHATSAPP', recipient: customer.whatsapp });
       expect(message!.recipient).not.toBe(sender.whatsapp);
       expect(message!.recipient).not.toBe(recipient.whatsapp);
     }

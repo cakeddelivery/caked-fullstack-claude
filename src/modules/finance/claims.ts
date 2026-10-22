@@ -12,7 +12,7 @@ import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
-import { idr, queueDriverNotice } from '../notifications/triggers.js';
+import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 import { postAccountEntry } from './accounts.js';
 
@@ -70,6 +70,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
         const number = await nextNumber(tx);
         const [claim] = await tx.insert(transferClaims).values({ claimNumber: number, driverId: driver.id, totalAmount: total, items }).returning();
         await tx.update(payments).set({ claimStatus: 'SUBMITTED', claimId: claim!.id, updatedAt: new Date() }).where(inArray(payments.id, rows.map((row) => row.paymentId)));
+        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_CLAIM', path: '/keuangan?tab=claims', dedupeKey: 'admin-claim:' + claim!.id, entityType: 'transfer_claim', entityId: claim!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(total) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.claim.submitted', entityType: 'transfer_claim', entityId: claim!.id, after: { claim_number: number, total, orders: items.length } });
         return view(claim!);
       });

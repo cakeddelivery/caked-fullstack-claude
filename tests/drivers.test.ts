@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { auditLogs, driverApplications, drivers, fileAssets, notificationOutbox, userRoles, users } from '../src/db/schema.js';
@@ -181,7 +181,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const invite = await post('/interview', { scheduled_at: when, location: 'Kantor Cak Ed' });
     expect(invite.statusCode).toBe(200);
     expect(invite.json().data.status).toBe('INTERVIEW');
-    const [sent] = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.entityId, id));
+    const [sent] = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, id), eq(notificationOutbox.kind, 'DRIVER_INTERVIEW_INVITE')));
     expect(sent!.recipient).toBe(body.whatsapp_number);
     expect(sent!.body).toContain('Kantor Cak Ed');
     expect(sent!.body).not.toContain('{');
