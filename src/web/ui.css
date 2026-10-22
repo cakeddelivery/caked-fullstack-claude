@@ -211,6 +211,9 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-auth-wide .ce-auth-card { width: min(100%, 560px); }
 .ce-auth-body .ce-card { box-shadow: none; }
 .ce-photo-preview { max-width: 100%; max-height: 180px; border: 1px solid var(--border-default); border-radius: var(--radius-control); object-fit: cover; }
+.ce-dialog:has(.ce-photo-viewer) { width: 80vw; max-width: 900px; max-height: 90vh; }
+.ce-dialog:has(.ce-photo-viewer) .ce-dialog-body { max-height: 80vh; }
+.ce-photo-viewer { width: 100%; max-height: calc(80vh - 24px); object-fit: contain; border-radius: var(--radius-control); background: var(--surface-section); }
 .ce-doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-3); }
 .ce-doc { display: grid; gap: var(--space-2); margin: 0; }
 .ce-doc figcaption { color: var(--text-secondary); font-size: var(--text-caption); font-weight: 600; }
@@ -1499,3 +1502,8 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mh-tile strong { font-size: 1.125rem; }
 .ce-mh-tile small { color: var(--text-secondary); }
 .ce-bottom-nav-merchant .ce-nav-item { font-size: 11px; }
+
+.ce-combo-clear { position: absolute; z-index: 2; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: var(--text-secondary); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
+.ce-combo-clear[hidden] { display: none; }
+.ce-combo-clear:hover, .ce-combo-clear:focus-visible { color: var(--text-primary); background: var(--surface-section); }
+.ce-combo-wrap.has-clear > input, .ce-combo-wrap.has-clear > textarea { padding-right: 44px; }

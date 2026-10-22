@@ -145,7 +145,7 @@ function phaseBar(status: string): HTMLElement {
 function openPhoto(title: string, url: string, alt: string): void {
   const dialog = openDialog({
     title, variant: 'modal',
-    body: [h('img', { class: 'ce-photo-preview', src: url, alt, loading: 'lazy' })],
+    body: [h('img', { class: 'ce-photo-viewer', src: url, alt, loading: 'lazy' })],
     footer: button('Tutup', { variant: 'ghost', onClick: () => dialog.close() }),
   });
 }

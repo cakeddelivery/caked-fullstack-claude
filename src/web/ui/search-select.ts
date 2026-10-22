@@ -1,5 +1,6 @@
 import type { Field } from './components.js';
 import { h, mount } from './dom.js';
+import { addClearButton } from './clear-button.js';
 
 export type SearchOption = { label: string; value: string };
 let counter = 0;
@@ -22,6 +23,7 @@ export function attachSearchSelect(fld: Field, getOptions: () => readonly Search
   const wrap = h('div', { class: 'ce-combo-wrap' });
   input.replaceWith(wrap);
   wrap.append(input, dropdown);
+  addClearButton(wrap, input);
 
   let items: SearchOption[] = [];
   let active = -1;

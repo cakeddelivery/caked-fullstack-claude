@@ -1,6 +1,7 @@
 import { get } from './api.js';
 import type { Field } from './components.js';
 import { h, mount } from './dom.js';
+import { addClearButton } from './clear-button.js';
 
 type Place = { label: string; latitude: number; longitude: number };
 
@@ -20,6 +21,7 @@ export function addressSuggestions(item: Field): Field {
   const wrap = h('div', { class: 'ce-combo-wrap' });
   input.replaceWith(wrap);
   wrap.append(input, dropdown);
+  addClearButton(wrap, input);
   input.setAttribute('autocomplete', 'off');
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');

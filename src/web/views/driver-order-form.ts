@@ -17,6 +17,7 @@ import { attachRegionCombobox, type RegionLoad } from '../ui/region-combobox.js'
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { switchOnBid } from './driver-bid.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
+import { addClearButton } from '../ui/clear-button.js';
 import { itemSizeHint, openItemCheckDialog, type ItemCheck, type ItemSizeHint, type SizeTier } from './item-check-dialog.js';
 import { shareLinkRow } from './order-share.js';
 
@@ -56,7 +57,13 @@ function stepperField(options: { name: string; label: string; value: number; ste
   const setValue = (value: number) => { base.input.value = String(clamp(value)); base.input.dispatchEvent(new Event('input', { bubbles: true })); base.input.dispatchEvent(new Event('change', { bubbles: true })); };
   const minus = button('−', { onClick: () => setValue((Number(base.input.value) || 0) - step) });
   const plus = button('+', { onClick: () => setValue((Number(base.input.value) || 0) + step) });
-  base.input.addEventListener('input', () => { const n = Number(base.input.value); if (Number.isFinite(n) && n < 0) base.input.value = '0'; });
+  base.input.addEventListener('input', () => {
+    const n = Number(base.input.value);
+    if (Number.isFinite(n) && n < 0) base.input.value = '0';
+    // The starting 0 must not stay in front of what the driver types ("055000"): strip leading zeros, keep a lone 0.
+    else if (/^0\d/.test(base.input.value)) base.input.value = base.input.value.replace(/^0+(?=\d)/, '');
+  });
+  base.input.addEventListener('focus', () => { if (base.input.value === '0') (base.input as HTMLInputElement).select(); });
   const prefix = options.money ? h('span', { class: 'ce-stepper-prefix' }, 'Rp') : null;
   const trailing = Array.from(base.root.children).slice(2);
   const root = h('div', { class: 'ce-field' }, base.root.children[0]!, h('div', { class: 'ce-stepper' }, minus, prefix, base.input, plus), ...trailing);
@@ -87,6 +94,7 @@ export function suggestField<T>(options: {
   const wrap = h('div', { class: 'ce-combo-wrap' });
   base.input.replaceWith(wrap);
   wrap.append(base.input, dropdown);
+  addClearButton(wrap, base.input as HTMLInputElement);
   const status = h('small', { class: 'ce-hint', role: 'status' });
   base.root.append(status);
   const measure = options.measure ?? ((typed: string) => typed.length);
@@ -225,6 +233,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const picked = parkingChoice.value() === 'custom';
       if (picked && customTab.isConnected) { customTab.replaceWith(parkingInput); parkingInput.focus(); }
       else if (!picked && parkingInput.isConnected) parkingInput.replaceWith(customTab);
+      scheduleQuote();
     });
     const recipientName = f.recipient_name;
     const recipientPhone = f.recipient_whatsapp;
@@ -315,8 +324,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const familyNow = (): Family => familyOf(f.service_code.value());
 
     function fillFromOutlet(stop: Stop, known: Outlet): void {
-      if (!draftGuard.protected(stop.address.name) && !stop.address.value()) stop.address.input.value = capitalizeWords(known.address);
-      if (!draftGuard.protected(stop.region.name) && !stop.region.value()) stop.region.input.value = known.region_name ?? '';
+      // Master data wins (Owner, 22 Okt 2026): address and region already typed or parsed are replaced; an empty master field never blanks them.
+      if (known.address) stop.address.input.value = capitalizeWords(known.address);
+      if (known.region_name) stop.region.input.value = known.region_name;
+      for (const item of [stop.address, stop.region]) item.input.dispatchEvent(new Event('input', { bubbles: true }));
       stop.resolvedOutletId = known.id;
       stop.regionUpdate(known.region_name ? true : undefined);
       scheduleQuote();
@@ -472,9 +483,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       scheduleQuote();
     };
     const fillCustomer = (hit: CustomerHit) => {
+      // Master data wins (Owner, 22 Okt 2026): what is stored for the customer replaces typed or parsed values; empty master fields keep them.
       f.customer_name.input.value = capitalizeWords(hit.name);
-      f.destination_address.input.value = hit.address ? capitalizeWords(hit.address) : '';
-      f.destination_region.input.value = hit.region_name ?? '';
+      if (hit.address) f.destination_address.input.value = capitalizeWords(hit.address);
+      if (hit.region_name) f.destination_region.input.value = hit.region_name;
       for (const item of [f.customer_name, f.destination_address, f.destination_region]) item.input.dispatchEvent(new Event('input', { bubbles: true }));
       destinationRegionStatus(hit.region_name ? true : undefined);
       scheduleQuote();
