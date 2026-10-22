@@ -125,6 +125,21 @@ function docIcon(ctx: Ctx, x: number, y: number): void {
   ctx.stroke();
 }
 
+/** Rubber-stamp style "LUNAS": green double border, tilted a little, centred on (cx, cy). */
+function lunasStamp(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.17);
+  ctx.scale(0.9, 0.9);
+  ctx.globalAlpha = 0.92;
+  ctx.strokeStyle = GREEN; ctx.fillStyle = GREEN;
+  ctx.lineWidth = 2.5; roundRect(ctx, -44, -19, 88, 38, 7); ctx.stroke();
+  ctx.lineWidth = 1; roundRect(ctx, -40, -15, 80, 30, 5); ctx.stroke();
+  ctx.font = '800 19px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('LUNAS', 0, 1);
+  ctx.restore();
+}
+
 /**
  * Draws the invoice as a JPG the customer or driver can save or share (DATABASE.md §12.2). Hand-drawn on a <canvas>,
  * no library — shared by the customer portal and the driver's order detail screen so both produce the exact same design,
@@ -196,10 +211,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.fillText('INVOICE', 24, y + 34);
   ctx.fillStyle = ORANGE;
   roundRect(ctx, 24, y + 44, 56, 5, 2.5); ctx.fill();
-  ctx.fillStyle = MUTED;
-  ctx.font = '13px sans-serif';
-  ctx.fillText(fit(ctx, 'Terima kasih telah menggunakan layanan ' + name, width - 48), 24, y + 72);
-  y += 96;
+  y += 66;
 
   // ---- Card -----------------------------------------------------------------------------------------------------
   const cardX = 18;
@@ -214,19 +226,22 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.fillStyle = PRIMARY;
   roundRect(ctx, x0, y, 52, 52, 14); ctx.fill();
   docIcon(ctx, x0, y);
-  const pillText = data.payment_verified ? 'Lunas' : data.payment_status_label;
+  // Paid invoices carry the Lunas stamp in the payment box; the pill only shows an open status.
+  const pillText = data.payment_status_label;
   ctx.font = '700 13px sans-serif';
-  const pillW = Math.min(innerW - 150, ctx.measureText(pillText).width + 50);
+  const pillW = data.payment_verified ? 0 : Math.min(innerW - 150, ctx.measureText(pillText).width + 50);
   const pillX = x0 + innerW - pillW;
-  ctx.fillStyle = data.payment_verified ? '#e4f4ec' : '#fff1e3';
-  roundRect(ctx, pillX, y + 8, pillW, 36, 18); ctx.fill();
-  check(ctx, pillX + 19, y + 26, 9, data.payment_verified ? '#247052' : ORANGE);
-  ctx.fillStyle = data.payment_verified ? GREEN : ORANGE_INK;
-  ctx.fillText(fit(ctx, pillText, pillW - 42), pillX + 34, y + 31);
+  if (!data.payment_verified) {
+    ctx.fillStyle = '#fff1e3';
+    roundRect(ctx, pillX, y + 8, pillW, 36, 18); ctx.fill();
+    check(ctx, pillX + 19, y + 26, 9, ORANGE);
+    ctx.fillStyle = ORANGE_INK;
+    ctx.fillText(fit(ctx, pillText, pillW - 42), pillX + 34, y + 31);
+  }
   ctx.fillStyle = MUTED; ctx.font = '12px sans-serif';
   ctx.fillText('Nomor invoice', x0 + 64, y + 14);
   ctx.fillStyle = INK; ctx.font = '800 21px sans-serif';
-  ctx.fillText(fit(ctx, data.invoice_number, pillX - x0 - 74), x0 + 64, y + 37);
+  ctx.fillText(fit(ctx, data.invoice_number, pillX - x0 - (data.payment_verified ? 64 : 74)), x0 + 64, y + 37);
   ctx.fillStyle = MUTED; ctx.font = '12px sans-serif';
   ctx.fillText(dateTime(data.issued_at), x0 + 64, y + 53);
   y += 52 + 14;
@@ -325,12 +340,14 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   const payLines = [data.payment_label + ' · ' + data.payment_status_label + (data.driver_name ? ' · Driver ' + data.driver_name : '')];
   if (data.delivery_fee_payer) payLines.push('Pembayar ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'));
   ctx.font = '13px sans-serif';
-  const payRows = payLines.flatMap((text) => wrap(ctx, text, innerW - 32, 2));
-  const payH = 22 + payRows.length * 19;
+  const stampW = data.payment_verified ? 104 : 0;
+  const payRows = payLines.flatMap((text) => wrap(ctx, text, innerW - 32 - stampW, 3));
+  const payH = Math.max(22 + payRows.length * 19, data.payment_verified ? 66 : 0);
   ctx.fillStyle = TINT;
   roundRect(ctx, x0, y, innerW, payH, 12); ctx.fill();
   ctx.fillStyle = MUTED;
   payRows.forEach((text, i) => ctx.fillText(text, x0 + 16, y + 26 + i * 19));
+  if (data.payment_verified) lunasStamp(ctx, x0 + innerW - 16 - 40, y + payH / 2);
   y += payH + 10;
 
   // Transfer proof.
@@ -371,16 +388,19 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.bezierCurveTo(cardX + 35, y + 14, cardX + 41, y + 24, cardX + 28, y + 33);
   ctx.fill();
   ctx.fillStyle = MUTED; ctx.font = '13px sans-serif';
-  ctx.fillText(fit(ctx, 'Terima kasih sudah memakai', cardW - 64), cardX + 54, y + 22);
+  const thanks = 'Terima kasih sudah memakai ';
+  const thanksW = ctx.measureText(thanks).width;
+  const brandText = fit(ctx, name.toUpperCase(), cardW - 64 - thanksW);
+  ctx.fillText(thanks, cardX + 54, y + 30);
   ctx.fillStyle = INK; ctx.font = '800 13px sans-serif';
-  ctx.fillText(fit(ctx, name.toUpperCase(), cardW - 64), cardX + 54, y + 39);
+  ctx.fillText(brandText, cardX + 54 + thanksW, y + 30);
   y += 50 + 22;
 
   // Footer bar.
   const footH = 56;
   ctx.fillStyle = PRIMARY;
   ctx.fillRect(0, y, width, footH);
-  const notes = ['Cepat', 'Aman', 'Terpercaya'];
+  const notes = ['Cakap', 'Amanah', 'Kilat'];
   notes.forEach((text, index) => {
     const cx = (width / 3) * index + width / 6;
     ctx.fillStyle = '#ffffff'; ctx.font = '700 13px sans-serif'; ctx.textAlign = 'center';

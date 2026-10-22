@@ -33,6 +33,13 @@ export function progressWord(serviceCode?: string | null, family?: Family | null
   return family ? PICKUP_WORD[family] : 'Jemput';
 }
 
+/** What a pickup stop is called per service: Food has outlets, Shop has toko, the rest just tempat. */
+export function stopWord(serviceCode?: string | null): string {
+  if (serviceCode === 'ED_FOOD') return 'Outlet';
+  if (serviceCode === 'ED_SHOP') return 'Toko';
+  return 'Tempat';
+}
+
 export function statusLabel(status: string, family?: Family | null, serviceCode?: string | null): string {
   if (family === 'RIDE' && status === 'GOING_TO_CUSTOMER') return 'Menuju alamat tujuan';
   if (family && status === 'GOING_TO_PICKUP') return 'Menuju Alamat ' + progressWord(serviceCode, family);
