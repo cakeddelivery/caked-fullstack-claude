@@ -44,19 +44,25 @@ const loadMore = (load: (append: boolean) => Promise<void>): HTMLButtonElement =
 const statusTabButtons = <T extends string>(values: readonly T[], labels: Record<T, string>, current: () => T, choose: (value: T) => void, redraw: () => void): HTMLElement[] =>
   values.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current() === value), onClick: () => { choose(value); redraw(); } }, labels[value]));
 
+/** Owner, 22 Okt 2026 (poin 6): a drawer stays open over whatever page loads behind it, so close every open dialog before sending the user to Profil Saya. */
+function openProfile(): void {
+  document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dialog) => { dialog.close(); });
+  window.location.hash = '/profil';
+}
+
 let appRef: AppContext | null = null;
 /** The page banner sits behind a drawer, so the drawer itself warns when this approval will be refused for lack of a fresh verification. */
 function elevationNotice(): HTMLElement | null {
   if (!appRef || isElevated(appRef)) return null;
   return h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }),
     h('span', null, 'Verifikasi tambahan belum aktif. Aktifkan dulu di Profil Saya, lalu kembali ke sini untuk menyetujui.'),
-    button('Buka Profil Saya', { icon: 'user', onClick: () => { window.location.hash = '/profil'; } }));
+    button('Buka Profil Saya', { icon: 'user', onClick: openProfile }));
 }
 
 /** A finance approval needs a fresh verification: a toast alone vanishes unseen, so explain it and offer the way to Profil Saya. */
 function reviewFailed(error: ApiError): void {
   if (error.code !== 'ELEVATION_REQUIRED') { toast(friendlyError(error), 'error'); return; }
-  void confirmDialog('Verifikasi tambahan diperlukan', 'Aksi ini mengubah saldo dan butuh verifikasi ulang. Buka Profil Saya, aktifkan Verifikasi tambahan, lalu ulangi aksinya.', 'Buka Profil Saya').then((open) => { if (open) window.location.hash = '/profil'; });
+  void confirmDialog('Verifikasi tambahan diperlukan', 'Aksi ini mengubah saldo dan butuh verifikasi ulang. Buka Profil Saya, aktifkan Verifikasi tambahan, lalu ulangi aksinya.', 'Buka Profil Saya').then((open) => { if (open) openProfile(); });
 }
 
 // ---- Top-up verification --------------------------------------------------------------------
@@ -682,7 +688,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
       ? h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }),
           h('span', null, 'Verifikasi tambahan belum aktif. Aktifkan dulu di Profil Saya agar bisa menyetujui top-up, klaim, refund, dan koreksi saldo.'),
-          button('Buka Profil Saya', { icon: 'user', onClick: () => { window.location.hash = '/profil'; } })),
+          button('Buka Profil Saya', { icon: 'user', onClick: openProfile })),
         grid)
       : grid;
   };
