@@ -2,12 +2,14 @@ import { AppError } from '../../shared/errors.js';
 
 /**
  * Address suggestions through a self-hosted Photon (OpenStreetMap based, free). The browser never talks to Photon
- * directly: this proxy keeps the Photon address private, limits results to Indonesia, and does not log the query text
+ * directly: this proxy keeps the Photon address private, limits results to Kabupaten Lamongan (Kecamatan Lamongan first), and does not log the query text
  * (customer addresses are personal data, AGENTS.md §8.4).
  */
 
-/** Bounding box of Indonesia (minLon, minLat, maxLon, maxLat). */
-export const INDONESIA_BBOX = '95,-11,141,6';
+/** Bounding box of Kabupaten Lamongan (minLon, minLat, maxLon, maxLat); Cak Ed Delivery only serves this area. */
+export const LAMONGAN_BBOX = '112.0,-7.4,112.6,-6.8';
+/** Centre of Kecamatan Lamongan: results are biased towards it when the caller sends no position. */
+const KECAMATAN_LAMONGAN = { lat: -7.1167, lon: 112.4167 };
 const TIMEOUT_MS = 4000;
 const UNAVAILABLE = 'Saran alamat sedang tidak tersedia. Ketik alamat secara manual.';
 
@@ -34,8 +36,8 @@ export function createPlacesService(photonUrl: string | undefined, fetcher: type
       if (!photonUrl) throw new AppError(503, 'PLACES_UNAVAILABLE', UNAVAILABLE);
       const url = new URL('/api', photonUrl);
       url.search = new URLSearchParams({
-        q, limit: String(limit), lang: 'default', bbox: INDONESIA_BBOX,
-        ...(lat !== undefined && lon !== undefined ? { lat: String(lat), lon: String(lon) } : {}),
+        q, limit: String(limit), lang: 'default', bbox: LAMONGAN_BBOX,
+        lat: String(lat ?? KECAMATAN_LAMONGAN.lat), lon: String(lon ?? KECAMATAN_LAMONGAN.lon),
       }).toString();
       let response: Response;
       try {
@@ -45,8 +47,14 @@ export function createPlacesService(photonUrl: string | undefined, fetcher: type
       }
       if (!response.ok) throw new AppError(503, 'PLACES_UNAVAILABLE', UNAVAILABLE);
       const body = (await response.json()) as { features?: { geometry: { coordinates: [number, number] }; properties: PhotonProperties }[] };
-      return (body.features ?? [])
-        .map((feature) => ({ label: placeLabel(feature.properties), latitude: feature.geometry.coordinates[1], longitude: feature.geometry.coordinates[0] }))
+      // Photon's bbox is a rectangle that also catches Gresik/Bojonegoro/Tuban edges: keep Lamongan only, Kecamatan Lamongan first.
+      const inLamongan = (properties: PhotonProperties) => [properties.county, properties.city].some((area) => area && /lamongan/i.test(area));
+      const features = (body.features ?? []).filter((feature) => inLamongan(feature.properties) || (!feature.properties.county && !feature.properties.city));
+      const rank = (properties: PhotonProperties) => (/^lamongan$/i.test(properties.district ?? '') ? 0 : 1);
+      return features
+        .map((feature, index) => ({ feature, index }))
+        .sort((a, b) => rank(a.feature.properties) - rank(b.feature.properties) || a.index - b.index)
+        .map(({ feature }) => ({ label: placeLabel(feature.properties), latitude: feature.geometry.coordinates[1], longitude: feature.geometry.coordinates[0] }))
         .filter((place) => place.label.length > 0);
     },
   };

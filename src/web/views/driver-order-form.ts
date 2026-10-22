@@ -56,7 +56,13 @@ function stepperField(options: { name: string; label: string; value: number; ste
   const setValue = (value: number) => { base.input.value = String(clamp(value)); base.input.dispatchEvent(new Event('input', { bubbles: true })); base.input.dispatchEvent(new Event('change', { bubbles: true })); };
   const minus = button('−', { onClick: () => setValue((Number(base.input.value) || 0) - step) });
   const plus = button('+', { onClick: () => setValue((Number(base.input.value) || 0) + step) });
-  base.input.addEventListener('input', () => { const n = Number(base.input.value); if (Number.isFinite(n) && n < 0) base.input.value = '0'; });
+  base.input.addEventListener('input', () => {
+    const n = Number(base.input.value);
+    if (Number.isFinite(n) && n < 0) base.input.value = '0';
+    // The starting 0 must not stay in front of what the driver types ("055000"): strip leading zeros, keep a lone 0.
+    else if (/^0\d/.test(base.input.value)) base.input.value = base.input.value.replace(/^0+(?=\d)/, '');
+  });
+  base.input.addEventListener('focus', () => { if (base.input.value === '0') (base.input as HTMLInputElement).select(); });
   const prefix = options.money ? h('span', { class: 'ce-stepper-prefix' }, 'Rp') : null;
   const trailing = Array.from(base.root.children).slice(2);
   const root = h('div', { class: 'ce-field' }, base.root.children[0]!, h('div', { class: 'ce-stepper' }, minus, prefix, base.input, plus), ...trailing);
@@ -225,6 +231,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const picked = parkingChoice.value() === 'custom';
       if (picked && customTab.isConnected) { customTab.replaceWith(parkingInput); parkingInput.focus(); }
       else if (!picked && parkingInput.isConnected) parkingInput.replaceWith(customTab);
+      scheduleQuote();
     });
     const recipientName = f.recipient_name;
     const recipientPhone = f.recipient_whatsapp;
