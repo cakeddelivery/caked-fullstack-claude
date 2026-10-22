@@ -1,5 +1,6 @@
 import type { Field } from './components.js';
 import { h, mount } from './dom.js';
+import { addClearButton } from './clear-button.js';
 
 export type RegionOption = { name: string; tariff_types: string[] };
 export type RegionLoad = { status: 'loading' | 'error' | 'ready'; retry: () => void; listeners: Set<() => void> };
@@ -48,6 +49,7 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
   const wrap = h('div', { class: 'ce-combo-wrap' });
   input.replaceWith(wrap);
   wrap.append(input, dropdown);
+  addClearButton(wrap, input);
   const status = h('small', { class: 'ce-hint', role: 'status', 'aria-live': 'polite' });
   fld.root.append(status);
   const refresh = () => {
