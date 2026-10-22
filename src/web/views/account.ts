@@ -166,6 +166,11 @@ export function isElevated(app: AppContext): boolean {
   return app.identity.verification_level === 'ELEVATED' && Date.parse(app.identity.elevated_until ?? '') > Date.now();
 }
 
+/** Owner, 22 Okt 2026 (poin 6): the same verification, embeddable in a drawer so an approval screen need not send the Admin to Profil Saya and back. */
+export function inlineStepUp(app: AppContext, onVerified: () => void): HTMLElement {
+  return selfStepUpForm(app, 'Verifikasi ulang sekali, lalu Anda kembali ke layar sebelumnya. Berlaku maksimal lima menit.', onVerified);
+}
+
 /** Self step-up (any non-guest account, not just Owner) — shared by the Google-account and email-login panels, both of which change something sensitive about how the account signs in. */
 function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): HTMLElement {
   let challengeId = '';

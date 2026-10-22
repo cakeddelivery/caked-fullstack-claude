@@ -9,7 +9,7 @@ import { CLAIM_STATUS, type Claim } from './driver-claims.js';
 import { DEPOSIT_STATUS, ENTRY_LABEL, entryRow, signed } from './driver-wallet.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
-import { isElevated } from './account.js';
+import { inlineStepUp, isElevated } from './account.js';
 import { renderAdminAccounts } from './admin-accounts.js';
 import { renderAdminExpenses } from './admin-expenses.js';
 import { renderHub, type HubSection } from './admin-hub.js';
@@ -44,25 +44,31 @@ const loadMore = (load: (append: boolean) => Promise<void>): HTMLButtonElement =
 const statusTabButtons = <T extends string>(values: readonly T[], labels: Record<T, string>, current: () => T, choose: (value: T) => void, redraw: () => void): HTMLElement[] =>
   values.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current() === value), onClick: () => { choose(value); redraw(); } }, labels[value]));
 
-/** Owner, 22 Okt 2026 (poin 6): a drawer stays open over whatever page loads behind it, so close every open dialog before sending the user to Profil Saya. */
-function openProfile(): void {
+/** Owner, 22 Okt 2026 (poin 6): the verification replaces the approval drawer in place; once it succeeds the same drawer opens again, so the Admin never leaves the screen. */
+function verifyThenReopen(reopen: () => void): void {
   document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((dialog) => { dialog.close(); });
-  window.location.hash = '/profil';
+  if (!appRef) return;
+  const verification = openDialog({
+    title: 'Verifikasi tambahan', variant: 'drawer',
+    body: card('Verifikasi tambahan', inlineStepUp(appRef, () => { verification.close(); reopen(); })),
+  });
 }
 
 let appRef: AppContext | null = null;
 /** The page banner sits behind a drawer, so the drawer itself warns when this approval will be refused for lack of a fresh verification. */
-function elevationNotice(): HTMLElement | null {
+function elevationNotice(reopen: () => void): HTMLElement | null {
   if (!appRef || isElevated(appRef)) return null;
   return h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }),
-    h('span', null, 'Verifikasi tambahan belum aktif. Aktifkan dulu di Profil Saya, lalu kembali ke sini untuk menyetujui.'),
-    button('Buka Profil Saya', { icon: 'user', onClick: openProfile }));
+    h('span', null, 'Verifikasi tambahan belum aktif. Verifikasi dulu di sini, lalu Anda kembali ke layar ini untuk menyetujui.'),
+    button('Verifikasi sekarang', { icon: 'key', onClick: () => verifyThenReopen(reopen) }));
 }
 
-/** A finance approval needs a fresh verification: a toast alone vanishes unseen, so explain it and offer the way to Profil Saya. */
-function reviewFailed(error: ApiError): void {
-  if (error.code !== 'ELEVATION_REQUIRED') { toast(friendlyError(error), 'error'); return; }
-  void confirmDialog('Verifikasi tambahan diperlukan', 'Aksi ini mengubah saldo dan butuh verifikasi ulang. Buka Profil Saya, aktifkan Verifikasi tambahan, lalu ulangi aksinya.', 'Buka Profil Saya').then((open) => { if (open) openProfile(); });
+/** A finance approval needs a fresh verification: a toast alone vanishes unseen, so offer the verification right there and return to the same drawer afterwards. */
+function reviewFailed(reopen: () => void): (error: ApiError) => void {
+  return (error) => {
+    if (error.code !== 'ELEVATION_REQUIRED') { toast(friendlyError(error), 'error'); return; }
+    void confirmDialog('Verifikasi tambahan diperlukan', 'Aksi ini mengubah saldo dan butuh verifikasi ulang. Verifikasi sekarang, lalu Anda kembali ke layar ini.', 'Verifikasi sekarang').then((open) => { if (open) verifyThenReopen(reopen); });
+  };
 }
 
 // ---- Top-up verification --------------------------------------------------------------------
@@ -82,7 +88,7 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
         toast(decision === 'APPROVE' ? 'Top-up terverifikasi. Saldo driver bertambah.' : 'Top-up ditolak.', 'success');
         dialog.close();
         onDecided();
-      }, reviewFailed);
+      }, reviewFailed(() => openDeposit(row, canVerify, onDecided)));
     })();
   };
   const dialog = openDialog({
@@ -91,7 +97,7 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
       h('div', null, badge(status.label, status.tone)),
       card('Rincian', keyValues([['Driver', row.driver_code + ' · ' + row.full_name], ['Nominal', rupiah(row.amount)], ['Diajukan', dateTime(row.submitted_at)], ['Catatan driver', row.note ?? '—'], ...(row.status === 'PENDING_REVIEW' ? [] : [['Diproses', dateTime(row.reviewed_at)] as const, ['Catatan verifikasi', row.review_note ?? '—'] as const])])),
       card('Bukti transfer', row.proof_file_id ? authImage(row.proof_file_id, 'Bukti transfer ' + row.deposit_number) : h('p', { class: 'ce-muted' }, 'Tidak ada bukti.')),
-      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, elevationNotice(), note.root, button('Verifikasi top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'PENDING_REVIEW' && canVerify ? card('Keputusan', h('div', { class: 'ce-form' }, elevationNotice(() => openDeposit(row, canVerify, onDecided)), note.root, button('Verifikasi top-up', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -166,7 +172,7 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
         toast(decision === 'PAY' ? 'Klaim ditandai sudah dibayar.' : 'Klaim ditolak.', 'success');
         dialog.close();
         onDecided();
-      }, reviewFailed);
+      }, reviewFailed(() => openClaim(row, canVerify, onDecided)));
     })();
   };
   const dialog = openDialog({
@@ -182,7 +188,7 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
         item.proof_asset_id ? authImage(item.proof_asset_id, 'Bukti transfer ' + item.order_code) : h('p', { class: 'ce-muted' }, item.order_code + ': bukti transfer tidak ditemukan.')))),
       row.pay_proof_file_id ? card('Bukti pembayaran ke driver', authImage(row.pay_proof_file_id, 'Bukti pembayaran ' + row.claim_number)) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
-      row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, elevationNotice(), account.root, proof.root, note.root, button('Tandai sudah dibayar', { variant: 'primary', icon: 'check', onClick: decide('PAY') }), button('Tolak klaim', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'SUBMITTED' && canVerify ? card('Pembayaran', h('div', { class: 'ce-form' }, elevationNotice(() => openClaim(row, canVerify, onDecided)), account.root, proof.root, note.root, button('Tandai sudah dibayar', { variant: 'primary', icon: 'check', onClick: decide('PAY') }), button('Tolak klaim', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -243,7 +249,7 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
         toast(decision === 'APPROVE' ? 'Refund disetujui, akun driver dinonaktifkan.' : 'Pengajuan ditolak.', 'success');
         dialog.close();
         onDecided();
-      }, reviewFailed);
+      }, reviewFailed(() => openRefund(row, canVerify, onDecided)));
     })();
   };
   const dialog = openDialog({
@@ -254,7 +260,7 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
       card('Driver', keyValues([['Nama', row.driver_code + ' · ' + row.full_name], ['Bank', row.bank_name ?? '—'], ['Nomor rekening', row.bank_account_number ?? '—'], ['Saldo saat diajukan', rupiah(row.amount)], ['Alasan', row.reason ?? '—'], ['Diajukan', dateTime(row.submitted_at)]])),
       row.pay_proof_file_id ? card('Bukti transfer ke driver', [authImage(row.pay_proof_file_id, 'Bukti transfer ' + row.request_number), row.paid_amount !== null ? h('p', null, 'Dibayarkan: ', h('strong', null, rupiah(row.paid_amount))) : null]) : null,
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Diproses', dateTime(row.reviewed_at)], ['Catatan', row.review_note ?? '—']])) : null,
-      row.status === 'SUBMITTED' && canVerify ? card('Verifikasi', h('div', { class: 'ce-form' }, elevationNotice(), proof.root, note.root, button('Setujui dan nonaktifkan akun', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
+      row.status === 'SUBMITTED' && canVerify ? card('Verifikasi', h('div', { class: 'ce-form' }, elevationNotice(() => openRefund(row, canVerify, onDecided)), proof.root, note.root, button('Setujui dan nonaktifkan akun', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
 }
 
@@ -688,7 +694,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
       ? h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }),
           h('span', null, 'Verifikasi tambahan belum aktif. Aktifkan dulu di Profil Saya agar bisa menyetujui top-up, klaim, refund, dan koreksi saldo.'),
-          button('Buka Profil Saya', { icon: 'user', onClick: openProfile })),
+          button('Buka Profil Saya', { icon: 'user', onClick: () => { window.location.hash = '/profil'; } })),
         grid)
       : grid;
   };
