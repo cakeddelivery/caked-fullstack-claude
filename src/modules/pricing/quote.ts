@@ -85,6 +85,29 @@ export function rateInfo(rates: readonly Rate[], region: string, hint: TariffTyp
   return { selected, noLamkot, lamkot, isNoLamkot: Boolean(selected && noLamkot && selected === noLamkot) };
 }
 
+/**
+ * The charge of one extra place on the route (Tambah Tempat). When the route has more than one NO LAMKOT address, the NO LAMKOT rule applies
+ * (Owner, 22 Okt 2026): this place is priced like an ongkir between it and the closest earlier NO LAMKOT address, with the order's route
+ * (Beda arah, Searah, Sejalan), not a flat amount. Otherwise a NO LAMKOT place pays its own region's ongkir (Owner, 6 Okt 2026) and a
+ * LAMKOT place the master's fixed Tambah Tempat amount. `previous_regions` are the addresses before this one, in route order.
+ */
+export function extraPlaceAmount(input: { tariff_type: TariffType; route: RouteType; previous_regions?: readonly (string | null | undefined)[] | undefined; region?: string | undefined }, rates: readonly Rate[], rules: PricingRules): number {
+  const fixed = rules.charges.EXTRA_STOP?.fixedAmount ?? 0;
+  if (!input.region) return fixed;
+  const hint = input.tariff_type === 'NO_LAMKOT' ? 'NO_LAMKOT' : undefined;
+  const here = rateInfo(rates, input.region, hint);
+  if (here.noLamkot && (input.tariff_type === 'NO_LAMKOT' || here.isNoLamkot)) {
+    const earlier = [...(input.previous_regions ?? [])].reverse().map((region) => (region ? rateInfo(rates, region, hint) : null)).find((info) => info?.noLamkot && (input.tariff_type === 'NO_LAMKOT' || info.isNoLamkot));
+    if (earlier?.noLamkot) {
+      const from = earlier.noLamkot.amount;
+      const to = here.noLamkot.amount;
+      const base = input.route === 'SEARAH' ? Math.min(from, to) * 0.5 + Math.max(from, to) : input.route === 'SEJALAN' ? Math.max(from, to) + rules.service.sameDirectionSurcharge : from + to;
+      return ceilToThousand(Math.max(rules.service.minimumFare, base * rules.service.fareRatio));
+    }
+  }
+  return here.isNoLamkot && here.selected ? here.selected.amount : fixed;
+}
+
 function ratioCharge(rule: ChargeRule, deliveryFee: number): number {
   return Math.max(rule.minimumAmount, ceilToThousand(deliveryFee * ((rule.ratioPercent ?? 0) / 100)));
 }

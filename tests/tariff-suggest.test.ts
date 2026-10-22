@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { suggestTariffType } from '../src/web/ui/tariff-suggest.js';
+import { suggestTariffType, suggestTariffTypeForAddresses } from '../src/web/ui/tariff-suggest.js';
 
 const regions = [
   { name: 'Lamongan Kota', tariff_types: ['LAMKOT'] },
@@ -21,5 +21,16 @@ describe('suggestTariffType', () => {
   it('keeps the current choice while the destination is unknown', () => {
     expect(suggestTariffType(regions, 'Sukodadi', 'Tidak Ada')).toBeNull();
     expect(suggestTariffType(regions, 'Sukodadi', '')).toBeNull();
+  });
+});
+
+describe('suggestTariffTypeForAddresses', () => {
+  it('is NO_LAMKOT when more than one address of any kind is a NO LAMKOT region', () => {
+    expect(suggestTariffTypeForAddresses(regions, ['Lamongan Kota'], ['Sukodadi', 'Babat'])).toBe('NO_LAMKOT');
+    expect(suggestTariffTypeForAddresses(regions, ['Sukodadi', 'Babat'], ['Lamongan Kota'])).toBe('NO_LAMKOT');
+  });
+  it('stays LAMKOT with a single NO LAMKOT address and waits for a known first destination', () => {
+    expect(suggestTariffTypeForAddresses(regions, ['Lamongan Kota'], ['Babat', 'Lamongan Kota'])).toBe('LAMKOT');
+    expect(suggestTariffTypeForAddresses(regions, ['Sukodadi'], ['Tidak Ada'])).toBeNull();
   });
 });

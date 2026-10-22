@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { normalizeWhatsapp } from '../../shared/security.js';
-import { partySchema, resolveDriverOrderParties } from './parties.js';
+import { partySchema, recipientPartySchema, resolveDriverOrderParties } from './parties.js';
 
 const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
@@ -35,16 +35,22 @@ export const itemCheckSchema = z.object({ photo, size_class: z.enum(['KECIL', 'S
 const itemCheckQuote = z.object(itemCheckNumbers).strict();
 const purchaseAmount = z.number().int().min(0).max(100_000_000);
 const stopService = z.enum(['ED_FOOD', 'ED_SHOP']);
-const pickupStop = z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional() }).strict();
+/** Porsi (Food), dus (Send) or order (Shop) at one place; the order's jumlah order is the total over all places (Owner, 22 Okt 2026). */
+const placeQuantity = z.number().int().min(0).max(10_000);
+const pickupStop = z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional(), quantity: placeQuantity.optional() }).strict();
+/** An Ed Send recipient after the first (Penerima 2...): address, region, how many items and its own Validasi Barang. */
+const extraDestination = z.object({ address: text(500, 5), region_name: text(120, 2), recipient_name: text(120).optional(), recipient_whatsapp: phone.optional(), quantity: placeQuantity.optional(), item_check: itemCheckSchema.optional() }).strict();
+const quoteExtraDestination = z.object({ region_name: text(120, 2).optional(), quantity: placeQuantity.optional(), item_check: itemCheckQuote.optional() }).strict();
+const quotePlace = z.object({ service_code: z.enum(SERVICE_CODES).optional(), region_name: text(120, 2).optional(), quantity: placeQuantity.optional() }).strict();
 const driverPartiesSchema = z.object({
   customer_role: z.enum(['SENDER', 'RECIPIENT', 'OTHER', 'CUSTOMER']),
-  sender: partySchema.optional(),
-  service_recipient: partySchema.optional(),
+  sender: recipientPartySchema.optional(),
+  service_recipient: recipientPartySchema.optional(),
   other_customer: partySchema.optional(),
   delivery_fee_payer: z.enum(['SENDER', 'RECIPIENT']).optional(),
 }).strict();
 
-export const quoteSchema = z.object({ ...pricingFields, order_unit: text(40).optional(), destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField, purchase_amount: purchaseAmount.optional(), item_check: itemCheckQuote.optional() }).strict();
+export const quoteSchema = z.object({ ...pricingFields, places: z.array(quotePlace).max(10).default([]), destination_quantity: placeQuantity.optional(), extra_destinations: z.array(quoteExtraDestination).max(9).default([]), order_unit: text(40).optional(), destination_region: text(120, 2), origin_region: text(120, 2).optional(), customer_whatsapp: phone.optional(), items: itemsField, purchase_amount: purchaseAmount.optional(), item_check: itemCheckQuote.optional() }).strict();
 export type QuoteRequest = z.infer<typeof quoteSchema>;
 
 export const orderSchema = z
@@ -53,11 +59,12 @@ export const orderSchema = z
     customer_name: text(120),
     customer_whatsapp: phone,
     parties: driverPartiesSchema,
-    pickup: z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional() }).strict(),
+    pickup: z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5).optional(), region_name: text(120, 2).optional(), notes: text(300).optional(), purchase_amount: purchaseAmount.optional(), quantity: placeQuantity.optional() }).strict(),
     extra_pickups: z.array(pickupStop).max(9).default([]),
     item_check: itemCheckSchema.optional(),
     items: itemsField,
-    destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
+    destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional(), quantity: placeQuantity.optional() }).strict(),
+    extra_destinations: z.array(extraDestination).max(9).default([]),
     order_unit: text(40).default('Pcs'),
     item_description: text(1000).optional(),
     notes: text(1000).optional(),
@@ -68,6 +75,7 @@ export const orderSchema = z
   .superRefine((value, context) => {
     if (value.payment_method === 'BANK_TRANSFER' && !value.payment_proof) context.addIssue({ code: 'custom', path: ['payment_proof'], message: 'Bukti transfer wajib untuk pembayaran transfer.' });
     if (value.item_check && value.service_code !== 'ED_SEND') context.addIssue({ code: 'custom', path: ['item_check'], message: 'Validasi barang hanya untuk Ed Send.' });
+    if (value.extra_destinations.length && value.service_code !== 'ED_SEND') context.addIssue({ code: 'custom', path: ['extra_destinations'], message: 'Penerima tambahan hanya untuk Ed Send.' });
     if (!value.pickup.address && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'address'], message: 'Alamat jemput atau outlet wajib diisi.' });
     if (value.tariff_type === 'NO_LAMKOT' && !value.pickup.region_name && !value.pickup.outlet_id) context.addIssue({ code: 'custom', path: ['pickup', 'region_name'], message: 'Region asal wajib untuk tarif NO LAMKOT.' });
     try {

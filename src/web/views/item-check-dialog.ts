@@ -52,6 +52,7 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   const height = field({ name: 'height_cm', label: 'Tinggi (cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.height_cm) } : {}) });
   const weight = field({ name: 'weight_kg', label: 'Berat (kg)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.weight_kg) } : {}) });
   const result = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi panjang, lebar, tinggi, dan berat untuk melihat charge.');
+  let body: HTMLElement | null = null;
   const save = button('Simpan validasi', { variant: 'primary', icon: 'check', full: true });
   save.disabled = true;
 
@@ -61,6 +62,12 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     sizeHint.textContent = SIZE_CLASSES.find((item) => item.value === sizeClass)?.hint ?? 'Pilih ukuran barang dibanding motor Anda.';
   }
   function refresh(): void {
+    // Rewriting the charge text changes the height under the cursor: keep the sheet where the person is typing.
+    const scrolled = body?.scrollTop ?? 0;
+    paint();
+    if (body) body.scrollTop = scrolled;
+  }
+  function paint(): void {
     const values = numbers();
     const complete = values.length_cm > 0 && values.width_cm > 0 && values.height_cm > 0 && values.weight_kg > 0;
     if (!complete) { mount(result, 'Isi panjang, lebar, tinggi, dan berat untuk melihat charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
@@ -99,13 +106,22 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   const dialog = openDialog({
     title: 'Validasi Barang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo) && !options.initial,
     body: [
-      h('div', { class: 'ce-camera-frame' }, video, preview), cameraNote, capture, retake,
+      h('div', { class: 'ce-camera-frame ce-camera-frame-compact' }, video, preview), cameraNote, capture, retake,
       h('div', { class: 'ce-field' }, h('label', null, 'Ukuran dibanding motor', h('span', { class: 'ce-required' }, ' *')), h('div', { class: 'ce-tabs', role: 'group' }, sizeButtons), sizeHint),
       h('div', { class: 'ce-three' }, length.root, width.root, height.root),
       weight.root, result,
     ],
     footer: save,
   });
+  body = dialog.root.querySelector<HTMLElement>('.ce-dialog-body');
+  // With the phone keyboard open, the box being typed in stays in view instead of the sheet jumping back to the photo (Owner, 22 Okt 2026).
+  const keepFocusVisible = (): void => {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement && dialog.root.contains(active)) active.scrollIntoView({ block: 'center' });
+  };
+  dialog.root.addEventListener('focusin', (event) => { if (event.target instanceof HTMLInputElement) window.setTimeout(keepFocusVisible, 300); });
+  window.visualViewport?.addEventListener('resize', keepFocusVisible);
+  dialog.root.addEventListener('close', () => window.visualViewport?.removeEventListener('resize', keepFocusVisible));
   void startCamera();
   save.addEventListener('click', () => {
     const values = numbers();

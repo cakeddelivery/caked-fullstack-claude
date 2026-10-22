@@ -11,10 +11,32 @@ type PartyFormInput = {
   delivery_fee_payer?: DeliveryFeePayer | undefined;
 };
 
-function requireContact(contact: PartyContact | undefined, label: string): PartyContact {
-  if (!contact?.name.trim()) throw new Error('Nama ' + label + ' wajib diisi.');
-  if (!contact.whatsapp.trim()) throw new Error('WhatsApp ' + label + ' wajib diisi.');
-  if (!draftWhatsapp(contact.whatsapp)) throw new Error('Nomor WhatsApp ' + label + ' tidak valid.');
+/** A form problem tied to one input, so the form can scroll to it and mark it red. `field` is the form field's name. */
+export class PartyFieldError extends Error {
+  constructor(message: string, readonly field: string) { super(message); }
+}
+
+function requireContact(contact: PartyContact | undefined, label: string, names: { name: string; whatsapp: string }): PartyContact {
+  if (!contact?.name.trim()) throw new PartyFieldError('Nama ' + label + ' wajib diisi.', names.name);
+  if (!contact.whatsapp.trim()) throw new PartyFieldError('WhatsApp ' + label + ' wajib diisi.', names.whatsapp);
+  if (!draftWhatsapp(contact.whatsapp)) throw new PartyFieldError('Nomor WhatsApp ' + label + ' tidak valid.', names.whatsapp);
+  return { name: contact.name.trim(), whatsapp: contact.whatsapp.trim() };
+}
+
+/** A party that is not the customer: the name is required, the WhatsApp only has to be valid when typed. */
+function optionalContact(contact: PartyContact | undefined, label: string, names: { name: string; whatsapp: string }): PartyContact {
+  if (!contact?.name.trim()) throw new PartyFieldError('Nama ' + label + ' wajib diisi.', names.name);
+  if (contact.whatsapp.trim() && !draftWhatsapp(contact.whatsapp)) throw new PartyFieldError('Nomor WhatsApp ' + label + ' tidak valid.', names.whatsapp);
+  return { name: contact.name.trim(), whatsapp: contact.whatsapp.trim() };
+}
+
+/** The recipient's WhatsApp is optional; a number that is typed must still be valid. Required only when the recipient is the customer. */
+function recipientContact(contact: PartyContact | undefined, whatsappRequired: boolean): { name: string; whatsapp: string } | undefined {
+  if (!contact || (!contact.name.trim() && !contact.whatsapp.trim())) return undefined;
+  const names = { name: 'recipient_name', whatsapp: 'recipient_whatsapp' };
+  if (whatsappRequired) return requireContact(contact, 'penerima', names);
+  if (!contact.name.trim()) throw new PartyFieldError('Nama penerima wajib diisi.', names.name);
+  if (contact.whatsapp.trim() && !draftWhatsapp(contact.whatsapp)) throw new PartyFieldError('Nomor WhatsApp penerima tidak valid.', names.whatsapp);
   return { name: contact.name.trim(), whatsapp: contact.whatsapp.trim() };
 }
 
@@ -22,11 +44,14 @@ export function driverOrderPartyPayload(input: PartyFormInput): { customer_name:
   const isSend = input.service_code === 'ED_SEND';
   if (isSend) {
     if (!['SENDER', 'RECIPIENT', 'OTHER'].includes(input.customer_role)) throw new Error('Pilihan Pelanggan tidak valid untuk Ed Send.');
-    if (!input.delivery_fee_payer) throw new Error('Pembayaran ongkir wajib dipilih.');
-    const sender = requireContact(input.sender, 'pengirim');
-    const recipient = input.service_recipient ? requireContact(input.service_recipient, 'penerima') : undefined;
-    if ((input.customer_role === 'RECIPIENT' || input.delivery_fee_payer === 'RECIPIENT') && !recipient) throw new Error('Nama dan WhatsApp penerima wajib diisi.');
-    const other = input.customer_role === 'OTHER' ? requireContact(input.other_customer, 'pelanggan lainnya') : undefined;
+    if (!input.delivery_fee_payer) throw new PartyFieldError('Pembayaran ongkir wajib dipilih.', 'delivery_fee_payer');
+    // Only the customer's number is required (Owner, 22 Okt 2026): the sender's is optional when the customer is the recipient or someone else.
+    const sender = input.customer_role === 'SENDER'
+      ? requireContact(input.sender, 'pengirim', { name: 'customer_name', whatsapp: 'customer_whatsapp' })
+      : optionalContact(input.sender, 'pengirim', { name: 'customer_name', whatsapp: 'customer_whatsapp' });
+    const recipient = recipientContact(input.service_recipient, input.customer_role === 'RECIPIENT');
+    if ((input.customer_role === 'RECIPIENT' || input.delivery_fee_payer === 'RECIPIENT') && !recipient) throw new PartyFieldError('Nama penerima wajib diisi.', 'recipient_name');
+    const other = input.customer_role === 'OTHER' ? requireContact(input.other_customer, 'pelanggan lainnya', { name: 'other_customer_name', whatsapp: 'other_customer_whatsapp' }) : undefined;
     const customer = input.customer_role === 'SENDER' ? sender : input.customer_role === 'RECIPIENT' ? recipient! : other!;
     return {
       customer_name: customer.name, customer_whatsapp: customer.whatsapp,
@@ -34,8 +59,8 @@ export function driverOrderPartyPayload(input: PartyFormInput): { customer_name:
     };
   }
   if (input.customer_role !== 'CUSTOMER' && input.customer_role !== 'OTHER') throw new Error('Pilihan Pelanggan tidak valid untuk layanan ini.');
-  const recipient = requireContact(input.service_recipient, 'pelanggan');
-  const other = input.customer_role === 'OTHER' ? requireContact(input.other_customer, 'pelanggan lainnya') : undefined;
+  const recipient = requireContact(input.service_recipient, 'pelanggan', { name: 'customer_name', whatsapp: 'customer_whatsapp' });
+  const other = input.customer_role === 'OTHER' ? requireContact(input.other_customer, 'pelanggan lainnya', { name: 'other_customer_name', whatsapp: 'other_customer_whatsapp' }) : undefined;
   const customer = other ?? recipient;
   return {
     customer_name: customer.name, customer_whatsapp: customer.whatsapp,

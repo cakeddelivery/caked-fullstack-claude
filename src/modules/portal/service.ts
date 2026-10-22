@@ -113,22 +113,24 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       // Driver's selfie, shown to the customer in the chat header. Served only through this invoice's token (driverPhoto).
       const [selfie] = order.assignedDriverId ? await db.select({ fileId: driverDocuments.fileAssetId }).from(driverDocuments).where(and(eq(driverDocuments.driverId, order.assignedDriverId), eq(driverDocuments.docType, 'SELFIE'))).limit(1) : [];
       // Ed Send "Validasi Barang" result: the photo and measurements the driver recorded, shown on the customer's own invoice.
-      const [check] = await db.select().from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
+      const checks = await db.select().from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id)).orderBy(orderItemChecks.recipientIndex);
+      const checkView = (check: (typeof checks)[number]) => ({ recipient_index: check.recipientIndex, photo_url: '/api/v1/public/orders/' + token + '/item-photo' + (check.recipientIndex > 0 ? '?recipient=' + check.recipientIndex : ''), size_class: check.sizeClass, length_cm: Number(check.lengthCm), width_cm: Number(check.widthCm), height_cm: Number(check.heightCm), weight_kg: Number(check.weightKg), volumetric_kg: Number(check.volumetricKg), charge_amount: check.chargeAmount });
+      const check = checks[0];
       // Lihat Nota: the photo the driver took at pickup, linked to the Pesanan Diambil step.
       const notaFileId = await pickupEvidenceId(db, order.id);
       const [service] = await db.select({ name: serviceTypes.name }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
       // Boncengan: the second driver is named on the invoice (name and plate only, never a phone number).
       const [partner] = order.boncenganDriverId ? await db.select({ name: users.displayName, plate: driverVehicles.plateNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(driverVehicles, eq(driverVehicles.driverId, drivers.id)).where(eq(drivers.id, order.boncenganDriverId)).limit(1) : [];
       const pickup = order.pickupSnapshot as { address: string; region_name: string | null };
-      const destination = order.destinationSnapshot as { address: string; region_name: string | null };
+      const destination = order.destinationSnapshot as { address: string; region_name: string | null; additional?: { address: string; region_name: string | null; recipient_name?: string | null; quantity?: number }[] };
       return {
         service_name: service?.name ?? null,
         boncengan_driver: partner ? { name: partner.name, plate_number: partner.plate ?? null } : null,
         order_code: order.orderCode, status: order.status, created_at: order.createdAt, completed_at: order.completedAt, customer_name: order.customerNameSnapshot,
         delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null,
         nota_url: notaFileId ? '/api/v1/public/orders/' + token + '/nota' : null,
-        item_check: check ? { photo_url: '/api/v1/public/orders/' + token + '/item-photo', size_class: check.sizeClass, length_cm: Number(check.lengthCm), width_cm: Number(check.widthCm), height_cm: Number(check.heightCm), weight_kg: Number(check.weightKg), volumetric_kg: Number(check.volumetricKg), charge_amount: check.chargeAmount } : null,
-        pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name }, item_description: order.itemDescription, scheduled_pickup_at: order.scheduledPickupAt,
+        item_check: check ? checkView(check) : null, item_checks: checks.map(checkView),
+        pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name, ...(destination.additional?.length ? { additional: destination.additional.map((place) => ({ address: place.address, region_name: place.region_name, recipient_name: place.recipient_name ?? null, quantity: place.quantity ?? 0 })) } : {}) }, item_description: order.itemDescription, scheduled_pickup_at: order.scheduledPickupAt,
         driver: driver ? { name: driver.name, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null, unread_messages: unread?.total ?? 0, photo_url: selfie?.fileId ? '/api/v1/public/orders/' + token + '/driver-photo' : null } : null,
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
@@ -160,9 +162,9 @@ export function createPortalService(db: Database, config: Config, storage: FileS
     },
 
     /** The item-check photo of this invoice's own order, served only through its token. */
-    async itemPhoto(token: string) {
+    async itemPhoto(token: string, recipient = 0) {
       const order = await resolve(token);
-      const [check] = await db.select({ photoAssetId: orderItemChecks.photoAssetId }).from(orderItemChecks).where(eq(orderItemChecks.orderId, order.id));
+      const [check] = await db.select({ photoAssetId: orderItemChecks.photoAssetId }).from(orderItemChecks).where(and(eq(orderItemChecks.orderId, order.id), eq(orderItemChecks.recipientIndex, recipient)));
       if (!check) throw new AppError(404, 'NOT_FOUND', 'Foto barang tidak ditemukan.');
       const [asset] = await db.select().from(fileAssets).where(and(eq(fileAssets.id, check.photoAssetId), isNull(fileAssets.deletedAt)));
       if (!asset) throw new AppError(404, 'NOT_FOUND', 'Foto barang tidak ditemukan.');

@@ -11,7 +11,7 @@ import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } fro
 import { readPosition, type Position } from './attendance-dialog.js';
 import { DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
-import { extraPlaceRows, itemCheckCard, pickupWord, stopLabel, type ExtraPlace, type ItemCheckView } from './order-extras.js';
+import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopLabel, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
@@ -24,7 +24,7 @@ import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
-  pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; destination: { address: string; region_name: string | null; notes: string | null };
+  pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
@@ -515,7 +515,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         keyValues([['Driver utama', order.boncengan_driver ? order.boncengan_driver.name + ' (' + order.boncengan_driver.code + ')' : '—'], ['Bagian Anda', share ? share.percent + '% dari ongkir = ' + rupiah(share.delivery_fee) : '—'], ['Komisi Anda', rupiah(share?.commission_amount ?? 0)]]),
         h('small', { class: 'ce-hint' }, 'Anda ikut membonceng. Driver utama yang memperbarui progress dan menyelesaikan order; pembagian tunai dilakukan antar driver.')]),
       progressCard(order),
-      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ['Barang', goodsText(order)]])),
+      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), ['Barang', goodsText(order)]])),
       card('Pelanggan', keyValues([['Nama', order.customer_name]]))));
   }
 
@@ -558,7 +558,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya pembatalan', rupiah(order.cancellation_fee)]])) : null,
       progressCard(order),
       card('Pelanggan', [
-        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')]]),
+        keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
         h('div', { class: 'ce-actions ce-actions-row' },
           chatButton(order),
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
@@ -571,7 +571,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026; per outlet 6 Okt 2026).
       purchaseCard(order),
       chargeCard(order),
-      itemCheckCard(order.item_check),
+      ...itemCheckCards(order.item_checks, order.item_check),
       card('Tagihan pelanggan', [
         keyValues([['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),
         h('small', { class: 'ce-hint' }, order.boncengan

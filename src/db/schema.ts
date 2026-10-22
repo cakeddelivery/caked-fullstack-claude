@@ -1227,9 +1227,11 @@ export const orderItemChecks = pgTable('order_item_checks', {
   dimensionCharge: integer('dimension_charge').notNull(),
   weightCharge: integer('weight_charge').notNull(),
   chargeAmount: integer('charge_amount').notNull(),
+  /** Ed Send with several recipients: the Validasi Barang of recipient N (0 is the first recipient). */
+  recipientIndex: integer('recipient_index').notNull().default(0),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
-  uniqueIndex('order_item_checks_order_unique').on(t.orderId),
+  uniqueIndex('order_item_checks_order_recipient_unique').on(t.orderId, t.recipientIndex),
   check('order_item_checks_size_valid', sql`${t.sizeClass} in ('KECIL', 'SEDANG', 'BESAR')`),
 ]);
 
