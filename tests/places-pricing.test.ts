@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { computeQuote, extraPlaceAmount, type PricingRules, type Rate } from '../src/modules/pricing/quote.js';
+import { placesPricing } from '../src/modules/orders/places-pricing.js';
+import { resolveDriverOrderParties } from '../src/modules/orders/parties.js';
+import { driverOrderPartyPayload } from '../src/web/ui/order-party-form.js';
+
+const rates: Rate[] = [
+  { id: 'a', regionKey: 'lamongan', regionName: 'Lamongan', tariffType: 'LAMKOT', amount: 7000 },
+  { id: 'b', regionKey: 'babat', regionName: 'Babat', tariffType: 'NO_LAMKOT', amount: 20000 },
+  { id: 'c', regionKey: 'paciran', regionName: 'Paciran', tariffType: 'NO_LAMKOT', amount: 30000 },
+];
+const rules = (tiers: PricingRules['quantityTiers'] = []): PricingRules => ({
+  service: { id: 's', code: 'ED_SEND', name: 'Ed Send', fareRatio: 0.5, minimumFare: 7000, sameDirectionSurcharge: 4000, active: true },
+  commission: { ruleId: 'c', percent: 15 },
+  charges: { EXTRA_STOP: { code: 'EXTRA_STOP', name: 'Tambah tempat', calculation: 'FIXED', ratioPercent: null, minimumAmount: 0, fixedAmount: 4000, thresholdAmount: null, active: true } },
+  quantityTiers: tiers,
+});
+
+describe('Tambah tempat NO LAMKOT (Owner, 22 Okt 2026)', () => {
+  it('two NO LAMKOT places in a row are priced between them by the route, not a flat 4.000', () => {
+    const base = { tariff_type: 'NO_LAMKOT' as const, previous_regions: ['Babat'], region: 'Paciran' };
+    expect(extraPlaceAmount({ ...base, route: 'BEDA_ARAH' }, rates, rules())).toBe(25000);
+    expect(extraPlaceAmount({ ...base, route: 'SEARAH' }, rates, rules())).toBe(20000);
+    expect(extraPlaceAmount({ ...base, route: 'SEJALAN' }, rates, rules())).toBe(17000);
+  });
+
+  it('a LAMKOT order with two NO LAMKOT addresses still pairs them (any number of addresses)', () => {
+    expect(extraPlaceAmount({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', previous_regions: ['Lamongan', 'Babat'], region: 'Paciran' }, rates, rules())).toBe(25000);
+  });
+
+  it('a LAMKOT place keeps the master fixed amount', () => {
+    expect(extraPlaceAmount({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', previous_regions: ['Lamongan'], region: 'Lamongan' }, rates, rules())).toBe(4000);
+  });
+
+  it('a NO LAMKOT place after a LAMKOT place pays its own region ongkir (6 Okt rule)', () => {
+    expect(extraPlaceAmount({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', previous_regions: ['Lamongan'], region: 'Babat' }, rates, rules())).toBe(20000);
+  });
+
+  it('adds every extra place by its own regions and the order total of porsi over all places', async () => {
+    const pricing = await placesPricing({} as never, {
+      service_code: 'ED_FOOD', tariff_type: 'NO_LAMKOT', route: 'BEDA_ARAH', order_count: 0, rates, rules: rules(),
+      stops: [{ region: 'Babat', extra: false }, { region: 'Paciran', extra: true }, { region: 'Babat', extra: false }],
+      quantities: [{ quantity: 5 }, { quantity: 7 }],
+    });
+    expect(pricing).toMatchObject({ order_count: 12, extra_stops: 1, extra_stop_amount: 25000, stop_amounts: [25000] });
+    expect(pricing.parts).toBeUndefined();
+  });
+
+  it('5 + 7 porsi reaches the jumlah order tier that starts at 10', () => {
+    const tiers = [{ minQty: 10, maxQty: null, ratioPercent: 50, unit: null }];
+    const quote = (order_count: number) => computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan', order_count, extra_stops: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, rates, rules(tiers));
+    expect(quote(7).lines.some((line) => line.code === 'QUANTITY_CHARGE')).toBe(false);
+    expect(quote(12).lines.some((line) => line.code === 'QUANTITY_CHARGE')).toBe(true);
+  });
+});
+
+describe('WhatsApp penerima opsional (Owner, 22 Okt 2026)', () => {
+  const sender = { name: 'Pengirim', whatsapp: '081234567890' };
+  it('the form accepts a recipient with a name only when the recipient is not the customer', () => {
+    const payload = driverOrderPartyPayload({ service_code: 'ED_SEND', customer_role: 'SENDER', sender, service_recipient: { name: 'Penerima', whatsapp: '' }, delivery_fee_payer: 'SENDER' });
+    expect(payload.parties.service_recipient).toEqual({ name: 'Penerima', whatsapp: '' });
+  });
+  it('but the recipient who owns the invoice needs a number, and a typed number must be valid', () => {
+    expect(() => driverOrderPartyPayload({ service_code: 'ED_SEND', customer_role: 'RECIPIENT', sender, service_recipient: { name: 'Penerima', whatsapp: '' }, delivery_fee_payer: 'SENDER' })).toThrow(/whatsapp/i);
+    expect(() => driverOrderPartyPayload({ service_code: 'ED_SEND', customer_role: 'SENDER', sender, service_recipient: { name: 'Penerima', whatsapp: '12' }, delivery_fee_payer: 'SENDER' })).toThrow(/tidak valid/i);
+  });
+  it('the server keeps a recipient without a number and still requires one for the customer', () => {
+    const ok = resolveDriverOrderParties({ service_code: 'ED_SEND', customer_role: 'SENDER', sender, service_recipient: { name: 'Penerima' }, delivery_fee_payer: 'SENDER' });
+    expect(ok.snapshot.service_recipient).toEqual({ name: 'Penerima', whatsapp: '' });
+    expect(() => resolveDriverOrderParties({ service_code: 'ED_SEND', customer_role: 'RECIPIENT', sender, service_recipient: { name: 'Penerima' }, delivery_fee_payer: 'SENDER' })).toThrow();
+  });
+});

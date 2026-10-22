@@ -1507,3 +1507,9 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-combo-clear[hidden] { display: none; }
 .ce-combo-clear:hover, .ce-combo-clear:focus-visible { color: var(--text-primary); background: var(--surface-section); }
 .ce-combo-wrap.has-clear > input, .ce-combo-wrap.has-clear > textarea { padding-right: 44px; }
+
+.ce-field:has(.ce-field-error:not(:empty)) :is(input, textarea, select:not([hidden]), .ce-tabs, .ce-stepper) { border-color: var(--status-danger); box-shadow: 0 0 0 2px var(--status-danger-soft); }
+.ce-field:has(.ce-field-error:not(:empty)) > label { color: var(--status-danger); }
+
+.ce-camera-frame.ce-camera-frame-compact { max-width: 200px; }
+.ce-dialog:has(.ce-camera-frame-compact) .ce-dialog-body { max-height: 70dvh; scroll-padding-block: 96px; padding-bottom: calc(var(--space-4) + 30vh); }

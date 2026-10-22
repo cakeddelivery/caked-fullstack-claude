@@ -35,6 +35,9 @@ export const partySchema = z.object({
   whatsapp: z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/)),
 }).strict();
 
+/** A party of an Ed Send order other than the customer: the WhatsApp number is optional (Owner, 22 Okt 2026); only the customer's number is required. */
+export const recipientPartySchema = z.object({ name: partySchema.shape.name, whatsapp: z.union([z.literal(''), partySchema.shape.whatsapp]).optional() }).strict();
+
 export type PartyContact = { name: string; whatsapp: string };
 export type CustomerRole = 'SENDER' | 'RECIPIENT' | 'OTHER' | 'CUSTOMER';
 export type DeliveryFeePayer = 'SENDER' | 'RECIPIENT';
@@ -48,8 +51,8 @@ export type OrderPartiesSnapshot = {
 export function resolveDriverOrderParties(input: {
   service_code: string;
   customer_role: CustomerRole;
-  sender?: PartyContact | undefined;
-  service_recipient?: PartyContact | undefined;
+  sender?: { name: string; whatsapp?: string | undefined } | undefined;
+  service_recipient?: { name: string; whatsapp?: string | undefined } | undefined;
   other_customer?: PartyContact | undefined;
   delivery_fee_payer?: DeliveryFeePayer | undefined;
 }): { customer: PartyContact; snapshot: OrderPartiesSnapshot } {
@@ -69,8 +72,11 @@ export function resolveDriverOrderParties(input: {
   if (input.customer_role === 'OTHER' && !input.other_customer) throw new Error('Data pelanggan lainnya wajib diisi.');
   if (input.customer_role !== 'OTHER' && input.other_customer) throw new Error('Data pelanggan lainnya hanya untuk pilihan Lainnya.');
 
-  const sender = input.sender ? partySchema.parse(input.sender) : null;
-  const serviceRecipient = input.service_recipient ? partySchema.parse(input.service_recipient) : null;
+  const loose = (party: { name: string; whatsapp?: string | undefined }) => ({ name: party.name.trim(), whatsapp: party.whatsapp ? partySchema.shape.whatsapp.parse(party.whatsapp) : '' });
+  const sender = input.sender ? (input.customer_role === 'SENDER' || !isSend ? partySchema.parse({ name: input.sender.name, whatsapp: input.sender.whatsapp ?? '' }) : loose(input.sender)) : null;
+  const serviceRecipient = input.service_recipient
+    ? input.customer_role === 'RECIPIENT' || !isSend ? partySchema.parse({ name: input.service_recipient.name, whatsapp: input.service_recipient.whatsapp ?? '' }) : loose(input.service_recipient)
+    : null;
   const otherCustomer = input.other_customer ? partySchema.parse(input.other_customer) : null;
   const customer = input.customer_role === 'SENDER' ? sender
     : input.customer_role === 'OTHER' ? otherCustomer : serviceRecipient;

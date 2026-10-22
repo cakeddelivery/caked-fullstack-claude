@@ -115,7 +115,8 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
     active = -1;
   }
 
-  input.addEventListener('input', open);
+  // Only a field the person is typing in shows suggestions: values filled by master data (events fired from code) must not pop the list open.
+  input.addEventListener('input', () => { if (document.activeElement === input) open(); });
   input.addEventListener('focus', open);
   input.addEventListener('click', () => { if (dropdown.hidden) open(); });
   input.addEventListener('blur', () => close());

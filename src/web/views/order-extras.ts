@@ -4,7 +4,8 @@ import { authImage } from '../ui/files.js';
 import { rupiah } from '../ui/format.js';
 
 export type ExtraPlace = { outlet_name: string | null; address: string; region_name: string | null; purchase_amount: number };
-export type ItemCheckView = { photo_file_id?: string; photo_url?: string | null; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number; volumetric_kg: number; charge_amount: number };
+export type ExtraDestination = { address: string; region_name: string | null; recipient_name?: string | null; quantity?: number };
+export type ItemCheckView = { recipient_index?: number; photo_file_id?: string; photo_url?: string | null; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number; volumetric_kg: number; charge_amount: number };
 
 /** What the first pickup place is called on an order: Food says Outlet, Shop says Toko (Owner, 5 Okt 2026). */
 export function pickupWord(serviceCode: string | null | undefined, family?: string | null): string {
@@ -23,10 +24,10 @@ export function extraPlaceRows(pickup: { additional?: ExtraPlace[] | undefined }
 }
 
 /** Ed Send "Validasi Barang" record: the driver's camera photo plus what was measured and charged. Staff load the photo with their session; a customer's invoice passes a token-scoped photo_url instead. */
-export function itemCheckCard(check: ItemCheckView | null | undefined): HTMLElement | null {
+export function itemCheckCard(check: ItemCheckView | null | undefined, title = 'Validasi barang'): HTMLElement | null {
   if (!check) return null;
   const photo = check.photo_url ? publicPhoto(check.photo_url) : authImage(check.photo_file_id ?? '', 'Foto barang di atas motor');
-  return card('Validasi barang', h('div', { class: 'ce-stack' }, photo, keyValues([
+  return card(title, h('div', { class: 'ce-stack' }, photo, keyValues([
     ['Ukuran dibanding motor', check.size_class.charAt(0) + check.size_class.slice(1).toLowerCase()],
     ['Dimensi', check.length_cm + ' × ' + check.width_cm + ' × ' + check.height_cm + ' cm (' + check.volumetric_kg + ' kg volumetrik)'],
     ['Berat', check.weight_kg + ' kg'], ['Charge ukuran/berat', rupiah(check.charge_amount)],
@@ -36,4 +37,15 @@ export function itemCheckCard(check: ItemCheckView | null | undefined): HTMLElem
 /** Photo from a public invoice link, opened in a new tab on click like the transfer proof. */
 function publicPhoto(url: string): HTMLElement {
   return h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: url, alt: 'Foto barang di atas motor', loading: 'lazy' }))), h('figcaption', null, 'Foto barang di atas motor'));
+}
+
+/** Every recipient's Validasi Barang of an Ed Send order, one card each; a single check keeps the plain title (Owner, 22 Okt 2026). */
+export function itemCheckCards(checks: readonly ItemCheckView[] | null | undefined, single?: ItemCheckView | null): (HTMLElement | null)[] {
+  const list = checks?.length ? checks : single ? [single] : [];
+  return list.map((check, index) => itemCheckCard(check, list.length > 1 ? 'Validasi barang — Penerima ' + ((check.recipient_index ?? index) + 1) : 'Validasi barang'));
+}
+
+/** Rows for the recipients after the first on an Ed Send order (Penerima 2...), e.g. "Tujuan 2: Budi - Jalan Mawar (Babat)". */
+export function extraDestinationRows(destination: { additional?: ExtraDestination[] | undefined } | null | undefined, word = 'Tujuan'): (readonly [string, string])[] {
+  return (destination?.additional ?? []).map((place, index) => [word + ' ' + (index + 2), (place.recipient_name ? place.recipient_name + ' - ' : '') + place.address + (place.region_name ? ' (' + place.region_name + ')' : '')] as const);
 }

@@ -491,6 +491,13 @@
       "when": 1792558847140,
       "tag": "0069_merchant_outlets",
       "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "7",
+      "when": 1792637479040,
+      "tag": "0070_order_item_checks_per_recipient",
+      "breakpoints": true
     }
   ]
 }

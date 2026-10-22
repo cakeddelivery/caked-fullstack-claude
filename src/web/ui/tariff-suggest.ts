@@ -18,3 +18,13 @@ export function suggestTariffType(regions: readonly RegionTariffs[], origin: str
   const from = find(regions, origin);
   return from && isNoLamkotRegion(from) && isNoLamkotRegion(to) ? 'NO_LAMKOT' : 'LAMKOT';
 }
+
+/**
+ * Owner, 22 Okt 2026: whatever the number of addresses (pickups and destinations together), when more than one of them is a NO LAMKOT region the
+ * NO LAMKOT rule applies to the order. Returns null while the first destination is unknown so the form keeps what the user chose.
+ */
+export function suggestTariffTypeForAddresses(regions: readonly RegionTariffs[], origins: readonly string[], destinations: readonly string[]): 'LAMKOT' | 'NO_LAMKOT' | null {
+  if (!destinations[0] || !find(regions, destinations[0])) return null;
+  const noLamkot = [...origins, ...destinations].filter((name) => isNoLamkotRegion(find(regions, name))).length;
+  return noLamkot > 1 ? 'NO_LAMKOT' : 'LAMKOT';
+}

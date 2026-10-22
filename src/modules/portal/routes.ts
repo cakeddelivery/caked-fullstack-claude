@@ -36,7 +36,7 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
     return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
   });
   app.get('/api/v1/public/orders/:token/item-photo', limit, async (request, reply) => {
-    const file = await service.itemPhoto(token.parse(request.params).token);
+    const file = await service.itemPhoto(token.parse(request.params).token, z.object({ recipient: z.coerce.number().int().min(0).max(9).default(0) }).parse(request.query).recipient);
     return reply.header('cache-control', 'private, no-store').header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('content-security-policy', "default-src 'none'; sandbox").type(file.mimeType).send(file.bytes);
   });
   app.get('/api/v1/public/orders/:token/payment-proof', limit, async (request, reply) => {

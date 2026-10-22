@@ -7,17 +7,18 @@ import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushPermission } from './ui/push.js';
 import { locationRequested } from './views/chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
-import { itemCheckCard, type ItemCheckView } from './views/order-extras.js';
+import { extraDestinationRows, itemCheckCards, type ExtraDestination, type ItemCheckView } from './views/order-extras.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
 
 type Line = { kind: string; label: string; amount: number };
 type View = {
   service_name: string | null; boncengan_driver: { name: string; plate_number: string | null } | null;
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null;
-  pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null }; item_description: string | null; scheduled_pickup_at: string | null;
+  pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; item_description: string | null; scheduled_pickup_at: string | null;
   driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
   item_check: (ItemCheckView & { photo_url: string }) | null;
+  item_checks?: (ItemCheckView & { photo_url: string })[];
   nota_url: string | null;
   events: { status: string | null; occurred_at: string; stop?: string | null }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
@@ -443,7 +444,7 @@ function render(view: View): void {
       cancelled ? null : phaseBar(view.status),
       invoice ? h('div', { class: 'ce-badges' }, badge(invoice.status === 'FINAL' ? 'Invoice final' : invoice.status === 'VOID' ? 'Invoice dibatalkan' : 'Invoice sementara', 'brand', 'file')) : null,
       h('details', { class: 'ce-fold ce-fold-hint' }, h('summary', null, 'Rincian pengiriman'),
-        keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ['Barang', view.item_description ?? '—'], ...(view.scheduled_pickup_at ? [['Jadwal jemput', dateTime(view.scheduled_pickup_at)] as const] : [])])))),
+        keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ...extraDestinationRows(view.destination), ['Barang', view.item_description ?? '—'], ...(view.scheduled_pickup_at ? [['Jadwal jemput', dateTime(view.scheduled_pickup_at)] as const] : [])])))),
     card('Status pengiriman', [
       cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
       timeline(view),
@@ -455,7 +456,7 @@ function render(view: View): void {
       view.delivery_fee_payer ? h('small', { class: 'ce-hint' }, 'Pembayar Ongkir: ' + (view.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima')) : null,
       // The image URL needs the full /api/v1 path: api() alone is relative to the page and loaded as a broken image.
       view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('button', { type: 'button', class: 'ce-doc-open', onClick: () => openPhoto('Bukti transfer', '/api/v1/' + api('/payment-proof'), 'Bukti transfer') }, h('img', { src: '/api/v1/' + api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
-      view.item_check ? itemCheckCard(view.item_check) : null,
+      ...itemCheckCards(view.item_checks, view.item_check),
       view.status === 'COMPLETED' ? button('Unduh invoice (JPG)', { icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     ], { collapsible: true, open: true }) : null,
     transferCard(view),
