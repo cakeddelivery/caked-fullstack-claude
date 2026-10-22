@@ -1,7 +1,7 @@
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials } from '../ui/api.js';
-import { button, emptyState } from '../ui/components.js';
+import { emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createRouter } from '../ui/router.js';
@@ -28,7 +28,7 @@ import { renderAdminReports } from '../views/admin-reports.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
 
-type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[] };
+type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[]; hint?: string; short?: string };
 type NavGroup = { label: string; items: NavItem[] };
 /** A group holding a single item of the same name (Dashboard) is a plain link, not an accordion with one row inside. */
 const isDirectLink = (group: NavGroup): boolean => group.items.length === 1 && group.items[0]!.label === group.label;
@@ -42,34 +42,34 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     // Owner, 20 Okt 2026: one Dashboard entry; Dashboard Operasional and Live Tracking are sections of its Ringkasan group.
     { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
     { label: 'Operasi', items: [
-      { path: '/order', label: 'Order dan Invoice', icon: 'package', permission: 'orders.read.all' },
-      { path: '/pelanggan', label: 'Pelanggan', icon: 'users', permission: 'orders.read.all' },
-      { path: '/cek-ongkir', label: 'Cek Ongkir', icon: 'search', permission: 'orders.read.all' },
-      { path: '/pesan', label: 'Pesan WhatsApp', icon: 'whatsapp', permission: 'notifications.manage' },
-      { path: '/informasi', label: 'Informasi Driver', icon: 'bell', permission: 'notifications.manage' },
-      { path: '/absensi', label: 'Absensi', icon: 'history', permission: 'staff.attendance.submit.own' },
+      { path: '/order', label: 'Order dan Invoice', hint: 'Order, invoice, dan penugasan driver', icon: 'package', permission: 'orders.read.all' },
+      { path: '/pelanggan', label: 'Pelanggan', hint: 'Daftar dan riwayat pelanggan', icon: 'users', permission: 'orders.read.all' },
+      { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung ongkir cepat', icon: 'search', permission: 'orders.read.all' },
+      { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan terkirim dan gagal', icon: 'whatsapp', permission: 'notifications.manage' },
+      { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
+      { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
     ] },
     { label: 'Driver', items: [
-      { path: '/driver', label: 'Data Driver', icon: 'users', permission: 'drivers.read.all' },
-      { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', icon: 'shield', permission: 'drivers.applications.review' },
-      { path: '/driver/perubahan', label: 'Verifikasi Perubahan', icon: 'file', permission: 'drivers.changes.review' },
-      { path: '/driver/rating', label: 'Rating Driver', icon: 'star', permission: 'drivers.read.all' },
-      { path: '/driver/absensi', label: 'Riwayat Absensi', icon: 'history', permission: 'drivers.attendance.read.all' },
-      { path: '/driver/collector', label: 'Collector Outlet', icon: 'pin', permission: 'catalog.manage' },
+      { path: '/driver', label: 'Data Driver', hint: 'Daftar, saldo, dan status driver', icon: 'users', permission: 'drivers.read.all' },
+      { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran driver baru', icon: 'shield', permission: 'drivers.applications.review' },
+      { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan ubah data driver', icon: 'file', permission: 'drivers.changes.review' },
+      { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian driver dari pelanggan', icon: 'star', permission: 'drivers.read.all' },
+      { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen dan jaket driver', icon: 'history', permission: 'drivers.attendance.read.all' },
+      { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector dan outlet', icon: 'pin', permission: 'catalog.manage' },
     ] },
     // Owner, 21 Okt 2026: outlet directory by claim status + merchant registrations; seed of the later Merchant portal.
-    { label: 'Merchant', items: [{ path: '/merchant', label: 'Merchant', icon: 'shop', permission: 'catalog.manage' }] },
+    { label: 'Merchant', items: [{ path: '/merchant', label: 'Merchant', hint: 'Outlet dan pendaftaran merchant', icon: 'shop', permission: 'catalog.manage' }] },
     { label: 'Keuangan', items: [
-      { path: '/keuangan', label: 'Verifikasi & Saldo', icon: 'wallet', permission: 'settlements.read.all' },
-      { path: '/laporan', label: 'Laporan', icon: 'chart', permission: 'settlements.read.all' },
-      { path: '/absensi-gaji', label: 'Absensi & Gaji', icon: 'users', permission: 'staff.attendance.read.all' },
+      { path: '/keuangan', label: 'Verifikasi & Saldo', hint: 'Top-up, klaim, refund, saldo, tutup hari', icon: 'wallet', permission: 'settlements.read.all' },
+      { path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' },
+      { path: '/absensi-gaji', label: 'Absensi & Gaji', hint: 'Absensi dan gaji staf', icon: 'users', permission: 'staff.attendance.read.all' },
     ] },
     { label: 'Pengaturan', items: [
-      { path: '/master', label: 'Master Data', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
-      { path: '/akses-owner', label: 'Data Pengguna', icon: 'shield', permission: 'owner.users.manage' },
-      { path: '/akses-api', label: 'Akses API Hermes', icon: 'key', permission: 'owner.users.manage' },
-      { path: '/aksi-ai', label: 'Aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
-      { path: '/profil', label: 'Profil Saya', icon: 'user' },
+      { path: '/master', label: 'Master Data', hint: 'Tarif, katalog, banner, impor, reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
+      { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, peran, dan persetujuan akses', icon: 'shield', permission: 'owner.users.manage' },
+      { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci akses API', icon: 'key', permission: 'owner.users.manage' },
+      { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
+      { path: '/profil', label: 'Profil Saya', hint: 'Akun dan verifikasi tambahan', icon: 'user' },
     ] },
   ];
 
@@ -147,31 +147,45 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     .map((candidates) => candidates.find((candidate) => !candidate.gate || can(candidate.gate)))
     .filter((candidate): candidate is { path: string; gate?: string } => Boolean(candidate))
     .map((candidate) => [...allItems, ...extraItems.filter((item) => can(item.permission))].find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
-  // A real full page, not a dialog over whatever screen was showing — the old sheet let the page behind it show
-  // through oddly on mobile ("double menu"). Group headings show first, like the sidebar, then each group's own
-  // items as tappable cards.
+  // Owner, 22 Okt 2026 (desain Admin HP): the bottom bar carries short labels so none is cut off, and "Menu" is a full page
+  // listing EVERY menu of every group (nothing is left out on a phone): one chip per group, one row per menu with a hint.
+  const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Keuangan', '/live': 'Live' };
+  // Only Dashboard has its own bottom-bar tab; every other group (a single-item one such as Merchant included) is a chip here.
+  const menuGroups = groups.filter((group) => !group.items.every((item) => item.path === '/dashboard'));
+  let menuGroup = '';
+  let menuNode: HTMLButtonElement | null = null;
   const showMore = () => {
-    mount(body, h('div', { class: 'ce-stack' },
-      h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => router.refresh() }), h('strong', null, 'Menu')),
-      groups.map((group) => {
-        const visible = group.items.filter((item) => can(item.permission) && !primaryItems.includes(item));
-        if (!visible.length) return null;
-        return h('div', { class: 'ce-stack' },
-          h('span', { class: 'ce-sidebar-label' }, group.label),
-          h('div', { class: 'ce-menu-grid' }, visible.map((item) =>
-            h('button', { type: 'button', class: 'ce-menu-card', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 24 }), h('span', null, item.label)))));
-      })));
+    for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
+    menuNode?.classList.add('is-active');
+    crumb.replaceChildren();
+    const available = menuGroups.filter((group) => group.items.some((item) => can(item.permission)));
+    if (!available.some((group) => group.label === menuGroup)) menuGroup = available[0]?.label ?? '';
+    const paint = () => {
+      const shown = available.find((group) => group.label === menuGroup);
+      mount(body, h('div', { class: 'ce-stack ce-adm-menu' },
+        h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, 'Menu')),
+        h('div', { class: 'ce-adm-chips', role: 'group', 'aria-label': 'Kelompok menu' }, available.map((group) =>
+          h('button', { type: 'button', class: 'ce-adm-chip', 'aria-pressed': String(group.label === menuGroup), onClick: () => { menuGroup = group.label; paint(); } }, group.label))),
+        h('div', { class: 'ce-adm-menu-list' }, (shown?.items ?? []).filter((item) => can(item.permission)).map((item) =>
+          h('button', { type: 'button', class: 'ce-adm-menu-row', onClick: () => router.navigate(item.path) },
+            icon(item.icon, { size: 20 }),
+            h('span', { class: 'ce-adm-menu-text' }, h('strong', null, item.label), item.hint ? h('small', null, item.hint) : null),
+            icon('chevron', { size: 16 }))))));
+    };
+    paint();
+    window.scrollTo(0, 0);
   };
   const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi utama' },
     ...primaryItems.map((item) => {
-      const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, item.label));
+      const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
       navNodes.push({ item, node, size: 20 });
       return node;
     }),
-    allItems.length > primaryItems.length ? h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Menu')) : null);
+    menuGroups.some((group) => group.items.some((item) => can(item.permission))) ? (menuNode = h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Menu'))) : null);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {
+    menuNode?.classList.remove('is-active');
     for (const { item, node, size } of navNodes) {
       const active = item.path === path;
       node.classList.toggle('is-active', active);

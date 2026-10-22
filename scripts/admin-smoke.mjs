@@ -71,6 +71,7 @@ async function checkPage(page, name, mobile) {
   if (state.errorState.length) fail(name, 'halaman menampilkan error: ' + state.errorState.join(' | '));
   if (state.blank) fail(name, 'halaman kosong');
   if (mobile && state.overflow > 1) fail(name, 'layar HP bergeser ke samping (' + state.overflow + 'px)');
+  if (shots) await page.waitForTimeout(450);
   if (shots) await page.screenshot({ path: join(shots, (mobile ? 'hp-' : 'desktop-') + name.replace(/\W+/g, '_') + '.png'), fullPage: true });
 }
 
@@ -120,6 +121,39 @@ try {
     phone.at('HP ' + path);
     await phone.page.goto(base + '/#' + path);
     await checkPage(phone.page, 'HP ' + path, true);
+  }
+  // Phone "Menu" page: every menu the sidebar has must be reachable from here (nothing hidden on a phone), and open.
+  phone.at('HP menu');
+  await phone.page.goto(base + '/#/dashboard');
+  await settle(phone.page);
+  const reachable = new Set();
+  const chipNames = [];
+  await phone.page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await phone.page.waitForSelector('.ce-adm-chip', { timeout: 5_000 }).catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
+  for (const name of await phone.page.$$eval('.ce-adm-chip', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))) chipNames.push(name);
+  for (const chip of chipNames) {
+    await phone.page.locator('.ce-adm-chip', { hasText: chip }).first().click();
+    for (const row of await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))) reachable.add(row);
+  }
+  if (shots) { await phone.page.locator('.ce-adm-chip').first().click(); await phone.page.screenshot({ path: join(shots, 'hp-menu.png') }); }
+  const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
+  for (const label of menuLabels) if (!reachable.has(label)) fail('HP menu', 'menu "' + label + '" tidak bisa dibuka dari halaman Menu di HP');
+  for (const label of menuLabels) {
+    phone.at('HP ' + label);
+    await phone.page.goto(base + '/#/dashboard');
+    await settle(phone.page);
+    await phone.page.getByRole('button', { name: 'Menu', exact: true }).click();
+    const group = await phone.page.evaluate((target) => {
+      const chips = Array.from(document.querySelectorAll('.ce-adm-chip'));
+      for (const chip of chips) {
+        chip.click();
+        if (Array.from(document.querySelectorAll('.ce-adm-menu-row strong')).some((node) => node.textContent?.trim() === target)) return true;
+      }
+      return false;
+    }, label);
+    if (!group) continue;
+    await phone.page.locator('.ce-adm-menu-row', { has: phone.page.locator('strong', { hasText: new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) }).first().click({ timeout: 5_000 }).catch((error) => fail('HP ' + label, 'tidak bisa dibuka: ' + String(error.message).split('\n')[0]));
+    await checkPage(phone.page, 'HP ' + label, true);
   }
   await phone.context.close();
 } finally {
