@@ -138,6 +138,9 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     expect(row).toMatchObject({ kind: 'ADMIN_NEW_DEPOSIT', channel: 'WHATSAPP', status: 'PENDING' });
     expect(row.body).toContain('/#/keuangan?tab=deposits');
     expect(row.body).toContain('Rp 50.000');
+    // The result to the driver carries a link to the Saldo page.
+    expect((await call('POST', '/admin/finance/deposits/' + id + '/review', finance.token, { decision: 'APPROVE' })).statusCode).toBe(200);
+    expect((await rowFor('deposit:' + id)).body).toContain('/#/saldo');
     // Ops cannot verify money, so they are not told.
     expect(await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'admin-deposit:' + id + ':' + ops.userId))).toHaveLength(0);
   });

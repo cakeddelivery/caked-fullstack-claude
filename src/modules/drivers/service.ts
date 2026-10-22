@@ -82,7 +82,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
           selfieAssetId: selfie, simAssetId: sim, stnkAssetId: stnk, vehiclePhotoAssetId: vehicle, ktpAssetId: ktp,
           consentAcceptedAt: new Date(),
         }).returning({ id: driverApplications.id, status: driverApplications.status, submittedAt: driverApplications.submittedAt });
-        await queueAdminNotice(tx, { permission: 'drivers.applications.review', template: 'ADMIN_NEW_DRIVER_APPLICATION', path: '/driver/verifikasi', dedupeKey: 'admin-application:' + applicationId, entityType: 'driver_application', entityId: applicationId, values: { nama: input.full_name, wilayah: input.region_name } });
+        await queueAdminNotice(tx, { permission: 'drivers.applications.review', template: 'ADMIN_NEW_DRIVER_APPLICATION', pushTitle: 'Pendaftaran Driver Baru', pushBody: 'Pendaftaran baru dari ' + input.full_name + '.', path: '/driver/verifikasi', dedupeKey: 'admin-application:' + applicationId, entityType: 'driver_application', entityId: applicationId, values: { nama: input.full_name, wilayah: input.region_name } });
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'driver_application.submitted', entityType: 'driver_application', entityId: applicationId, after: { status: 'PENDING', region: input.region_name } });
         return { id: created!.id, status: created!.status, submitted_at: created!.submittedAt };
       });

@@ -73,6 +73,11 @@ function adminBase(): string {
   return (process.env.ADMIN_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
 }
 
+/** Driver-portal address for deep links in driver messages. */
+function driverBase(): string {
+  return (process.env.DRIVER_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
+}
+
 /** Active staff accounts whose role carries `permission`, one WhatsApp number each. */
 async function staffWith(store: Store, permission: string): Promise<{ id: string; phone: string }[]> {
   const now = new Date();
@@ -85,15 +90,19 @@ async function staffWith(store: Store, permission: string): Promise<{ id: string
 }
 
 /**
- * WhatsApp to every admin who may act on a new request (permission decides who), with a link into the admin portal. Always
- * WhatsApp, not push: this is the admin's "something is waiting" bot, and the link is the point.
+ * WhatsApp AND push to every admin who may act on a new request (permission decides who), with a link into the admin portal
+ * (Owner, 22 Okt 2026: both channels; push only for admins with an active subscription).
  */
-export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string }): Promise<void> {
+export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; pushTitle: string; pushBody: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string }): Promise<void> {
   const recipients = await staffWith(store, input.permission);
   if (!recipients.length) return;
   const body = await renderMessage(store, input.template, { usaha: await businessName(store), link: adminBase() + '/#' + input.path, ...input.values });
+  const base = { kind: input.template, entityType: input.entityType, entityId: input.entityId, ttlHours: 24 };
   for (const person of recipients) {
-    await enqueueMessage(store, { kind: input.template, recipient: person.phone, body, dedupeKey: input.dedupeKey + ':' + person.id, entityType: input.entityType, entityId: input.entityId, ttlHours: 24 });
+    await enqueueMessage(store, { ...base, recipient: person.phone, body, dedupeKey: input.dedupeKey + ':' + person.id });
+    if (await hasActivePush(store, 'USER', person.id)) {
+      await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: 'user:' + person.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: adminBase() + '/#' + input.path }), dedupeKey: input.dedupeKey + ':push:' + person.id });
+    }
   }
 }
 
@@ -112,10 +121,11 @@ export async function queueDriverNotice(store: Store, input: { driverId: string;
   const [row] = await store.select({ id: users.id, phone: users.whatsappNumber, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, input.driverId));
   if (!row) return;
   const name = await businessName(store);
-  const body = await renderMessage(store, input.template, { nama: row.name, usaha: name, ...input.values });
+  const link = driverBase() + '/#/saldo';
+  const body = await renderMessage(store, input.template, { nama: row.name, usaha: name, link, ...input.values });
   await notify(store, { type: 'USER', id: row.id, phone: row.phone }, {
     kind: input.template, dedupeKey: input.dedupeKey, whatsappBody: body,
-    pushTitle: DRIVER_NOTICE_TITLE[input.template] ?? name, pushBody: DRIVER_NOTICE_PUSH_BODY[input.template] ?? body,
+    pushTitle: DRIVER_NOTICE_TITLE[input.template] ?? name, pushBody: DRIVER_NOTICE_PUSH_BODY[input.template] ?? body, pushUrl: link,
     ...(input.entityType ? { entityType: input.entityType } : {}), ...(input.entityId ? { entityId: input.entityId } : {}), ttlHours: 24,
   });
 }
