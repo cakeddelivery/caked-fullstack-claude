@@ -1,6 +1,6 @@
-import { and, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, operatingExpenses, orders } from '../../db/schema.js';
+import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, drivers, operatingExpenses, orders, users } from '../../db/schema.js';
 import { findActiveSaldoAccount } from '../finance/accounts.js';
 import { dayRange } from '../finance/daily-close.js';
 
@@ -50,6 +50,58 @@ export type NetIncome = { revenue: number; merchant_revenue: number; reward_expe
 export async function netIncomeOf(db: Database, since: string, until: string): Promise<NetIncome> {
   const [revenue, merchantRevenue, rewardExpense, opex] = await Promise.all([revenueOf(db, since, until), merchantRevenueOf(db, since, until), rewardExpenseOf(db, since, until), operatingExpenseOf(db, since, until)]);
   return { revenue, merchant_revenue: merchantRevenue, reward_expense: rewardExpense, operating_expense: opex.total, net: revenue + merchantRevenue - rewardExpense - opex.total };
+}
+
+/** Laba Rugi broken down into the individual money sources the Owner wants to click into (Owner, 21 Okt 2026). The
+ * entry types are the same ones `revenueOf` / `rewardExpenseOf` add up, so the components always sum to those totals. */
+export const LABA_RUGI_COMPONENTS = [
+  { key: 'KOMISI', label: 'Komisi order', kind: 'income', entryTypes: ['ORDER_COMMISSION'] },
+  { key: 'IURAN', label: 'Iuran harian', kind: 'income', entryTypes: ['DAILY_DUES'] },
+  { key: 'DENDA', label: 'Denda harian', kind: 'income', entryTypes: ['DAILY_PENALTY'] },
+  { key: 'DENDA_BOLOS', label: 'Denda bolos mingguan', kind: 'income', entryTypes: ['WEEKLY_ABSENCE_PENALTY'] },
+  { key: 'BIAYA_ADMIN_MERCHANT', label: 'Biaya admin Merchant', kind: 'income', entryTypes: [] },
+  { key: 'REWARD', label: 'Reward driver', kind: 'expense', entryTypes: ['DAILY_REWARD'] },
+  { key: 'BIAYA_COLLECTOR', label: 'Biaya collector', kind: 'expense', entryTypes: ['COLLECTOR_FEE'] },
+  { key: 'BIAYA_OPERASIONAL', label: 'Biaya operasional', kind: 'expense', entryTypes: [] },
+] as const;
+export type LabaRugiComponentKey = (typeof LABA_RUGI_COMPONENTS)[number]['key'];
+export type LabaRugiComponent = { key: LabaRugiComponentKey; label: string; kind: 'income' | 'expense'; amount: number };
+
+export async function labaRugiComponentsOf(db: Database, since: string, until: string): Promise<LabaRugiComponent[]> {
+  return Promise.all(LABA_RUGI_COMPONENTS.map(async (component) => {
+    const amount = component.key === 'BIAYA_ADMIN_MERCHANT' ? await merchantRevenueOf(db, since, until)
+      : component.key === 'BIAYA_OPERASIONAL' ? (await operatingExpenseOf(db, since, until)).total
+      : await sumEntryMagnitude(db, component.entryTypes, since, until);
+    return { key: component.key, label: component.label, kind: component.kind, amount };
+  }));
+}
+
+export type LabaRugiDetailRow = { date: string; reference: string; party: string; description: string; amount: number };
+export const LABA_RUGI_DETAIL_LIMIT = 200;
+
+/** The individual rows behind one Laba Rugi line, newest first, capped at LABA_RUGI_DETAIL_LIMIT (`total_rows` says how many exist). */
+export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, since: string, until: string): Promise<{ rows: LabaRugiDetailRow[]; total_rows: number; total_amount: number }> {
+  if (key === 'BIAYA_ADMIN_MERCHANT') {
+    const where = and(eq(orders.status, 'COMPLETED'), sql`${orders.merchantBranchId} is not null`, gte(orders.completedAt, dayRange(since).start), lt(orders.completedAt, dayRange(until).end));
+    const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${orders.merchantFeeAmount}), 0)::bigint` }).from(orders).where(where);
+    const rows = await db.select({ code: orders.orderCode, completedAt: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, amount: orders.merchantFeeAmount })
+      .from(orders).where(where).orderBy(desc(orders.completedAt)).limit(LABA_RUGI_DETAIL_LIMIT);
+    return { rows: rows.map((row) => ({ date: row.completedAt, reference: row.code, party: 'Merchant', description: 'Biaya admin order Marketplace', amount: row.amount ?? 0 })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
+  }
+  if (key === 'BIAYA_OPERASIONAL') {
+    const where = and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until));
+    const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(where);
+    const rows = await db.select({ date: operatingExpenses.expenseDate, category: operatingExpenses.category, description: operatingExpenses.description, amount: operatingExpenses.amount })
+      .from(operatingExpenses).where(where).orderBy(desc(operatingExpenses.expenseDate), desc(operatingExpenses.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
+    return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.category, description: row.description ?? '-', amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
+  }
+  const component = LABA_RUGI_COMPONENTS.find((item) => item.key === key)!;
+  const where = and(sql`${driverBalanceEntries.entryType} in ${component.entryTypes}`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
+  const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::bigint` }).from(driverBalanceEntries).where(where);
+  const rows = await db.select({ date: driverBalanceEntries.businessDate, orderCode: orders.orderCode, driverCode: drivers.driverCode, driverName: users.displayName, description: driverBalanceEntries.description, amount: driverBalanceEntries.amount })
+    .from(driverBalanceEntries).innerJoin(drivers, eq(drivers.id, driverBalanceEntries.driverId)).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(orders, eq(orders.id, driverBalanceEntries.orderId))
+    .where(where).orderBy(desc(driverBalanceEntries.businessDate), desc(driverBalanceEntries.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
+  return { rows: rows.map((row) => ({ date: row.date, reference: row.orderCode ?? '-', party: row.driverName + ' (' + row.driverCode + ')', description: row.description, amount: Math.abs(row.amount) })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
 }
 
 /** No transaction predates this; a safe lower bound for "since the beginning" cumulative figures (Neraca). */

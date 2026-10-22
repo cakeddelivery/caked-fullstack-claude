@@ -8,7 +8,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
 import { accessContext, authorize } from '../rbac/policy.js';
-import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
+import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
@@ -18,6 +18,7 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas', 'neraca']), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional() }).strict()
   .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] })
   .refine((value) => !value.date_from || !value.date_to || (new Date(value.date_to).getTime() - new Date(value.date_from).getTime()) / (24 * 60 * 60 * 1000) <= 366, { message: 'Rentang tanggal maksimal 366 hari.', path: ['date_to'] });
+const detailQuery = z.object({ component: z.enum(LABA_RUGI_COMPONENTS.map((item) => item.key) as [LabaRugiComponentKey, ...LabaRugiComponentKey[]]), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
@@ -158,7 +159,15 @@ export function createReportService(db: Database) {
       const { sinceDate, today } = windowOf(days);
       const income = await netIncomeOf(db, sinceDate, today);
       const opex = await operatingExpenseOf(db, sinceDate, today);
-      return { days, ...income, operating_expense_by_category: opex.by_category };
+      const components = await labaRugiComponentsOf(db, sinceDate, today);
+      return { days, ...income, operating_expense_by_category: opex.by_category, components };
+    },
+
+    async labaRugiDetail(principal: Principal, component: LabaRugiComponentKey, days: number) {
+      await requireAccess(principal);
+      const { sinceDate, today } = windowOf(days);
+      const meta = LABA_RUGI_COMPONENTS.find((item) => item.key === component)!;
+      return { days, component, label: meta.label, kind: meta.kind, ...(await labaRugiDetailOf(db, component, sinceDate, today)) };
     },
 
     async arusKas(principal: Principal, days: number) {
@@ -264,6 +273,12 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
       : query.type === 'arus-kas' ? await service.arusKas(principal, query.days)
       : await service.neraca(principal);
     return { data, meta: { request_id: request.id } };
+  });
+
+  app.get('/api/v1/admin/reports/laba-rugi/detail', async (request) => {
+    const principal = await authenticate(request);
+    const query = detailQuery.parse(request.query);
+    return { data: await service.labaRugiDetail(principal, query.component, query.days), meta: { request_id: request.id } };
   });
 
   // Printable report: the letterhead comes from Branding (the same kop as the invoice); Excel and JPG both read this.

@@ -4,6 +4,7 @@ import { badge, button, card, errorState, field, formDialog, keyValues, openDial
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { compressImage } from '../ui/files.js';
+import { icon } from '../ui/icons.js';
 
 type Area = { id: string; name: string; status: string };
 type Profile = {
@@ -64,16 +65,6 @@ function openPhotoDialog(profile: Profile, onSaved: () => void): void {
   });
 }
 
-function photoCard(profile: Profile, reload: () => void): HTMLElement {
-  const logo = profile.logo_url ? h('img', { class: 'ce-store-logo-img', src: profile.logo_url, alt: 'Logo usaha' }) : h('span', { class: 'ce-store-logo-initials' }, profile.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join(''));
-  const cover = profile.cover_url ? h('img', { class: 'ce-photo-cover', src: profile.cover_url, alt: 'Foto depan outlet' }) : h('div', { class: 'ce-photo-cover ce-photo-cover-fallback' }, 'Belum ada foto depan');
-  return card('Foto Usaha', [
-    h('div', { class: 'ce-photo-row' }, h('div', { class: 'ce-store-logo ce-store-logo-lg' }, logo), h('div', { class: 'ce-stack' }, h('small', null, 'Logo usaha'), h('small', { class: 'ce-muted' }, 'Avatar di Marketplace'))),
-    cover,
-    button('Unggah logo / foto depan', { icon: 'camera', onClick: () => openPhotoDialog(profile, reload) }),
-  ]);
-}
-
 /** Sales report only (AC-MER-007) — no payout/settlement engine yet, so this never claims money has actually
  * moved. "Biaya admin" is what Cak Ed keeps from every completed order; "Pendapatan bersih" is an estimate. */
 function financeSummaryCard(): HTMLElement {
@@ -107,22 +98,36 @@ function settlementCard(): HTMLElement {
   return card('Tagihan Mingguan', body);
 }
 
-function drawProfile(host: HTMLElement, app: AppContext, profile: Profile, reload: () => void): void {
+const initials = (name: string): string => name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
+
+function menuRow(label: string, onClick: () => void): HTMLElement {
+  return h('button', { type: 'button', class: 'ce-mh-row', onClick }, h('span', null, label), icon('chevron', { size: 18 }));
+}
+
+function menuGroup(title: string, rows: HTMLElement[]): HTMLElement {
+  return h('section', { class: 'ce-mh-group' }, h('h2', null, title), ...rows);
+}
+
+/** "Saya": profil usaha, performa (rating + saldo berjalan), keuangan, dan pintu ke Toko (profil, foto, cabang, banner). */
+function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: () => void): void {
+  const logo = profile.logo_url ? h('img', { class: 'ce-store-logo-img', src: profile.logo_url, alt: 'Logo usaha' }) : h('span', { class: 'ce-store-logo-initials' }, initials(profile.name));
+  const rating = profile.rating_summary;
   mount(host, h('div', { class: 'ce-stack' },
-    h('h1', { class: 'ce-page-title' }, 'Profil Usaha'),
-    card('Profil Usaha', [
-      keyValues([
-        ['Nama usaha', profile.name],
-        ['Jenis', TYPE_LABEL[profile.merchant_type]],
-        ['Kontak', profile.contact_reference || '—'],
-        ['Rating', profile.rating_summary.count > 0 ? stars(profile.rating_summary.average) + ' (' + profile.rating_summary.average.toFixed(1) + ' dari ' + profile.rating_summary.count + ' penilaian)' : 'Belum ada penilaian'],
-      ]),
-      h('div', { class: 'ce-row' }, badge(profile.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', profile.status === 'ACTIVE' ? 'success' : 'neutral'), badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
-      button('Ubah profil', { icon: 'sliders', onClick: () => openEditProfile(profile, reload) }),
+    h('section', { class: 'ce-mh-profile' },
+      h('div', { class: 'ce-store-logo ce-store-logo-lg' }, logo),
+      h('div', null, h('strong', null, profile.name), h('small', null, TYPE_LABEL[profile.merchant_type])),
+      badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
+    h('section', { class: 'ce-mh-group' }, h('h2', null, 'Data Performa Toko'),
+      h('div', { class: 'ce-mh-tiles' },
+        h('div', { class: 'ce-mh-tile' }, h('small', null, 'Rating'), h('strong', null, rating.count > 0 ? rating.average.toFixed(1).replace('.', ',') + ' / 5,0' : 'Belum ada'), h('small', null, rating.count > 0 ? stars(rating.average) + ' · ' + rating.count + ' penilaian' : 'Menunggu penilaian pertama')),
+        h('div', { class: 'ce-mh-tile' }, h('small', null, 'Saldo berjalan'), h('strong', null, rupiah(profile.balance_amount)), h('small', null, profile.status === 'ACTIVE' ? 'Usaha aktif' : 'Usaha nonaktif')))),
+    menuGroup('Keuangan', [menuRow('Ringkasan Penjualan', () => { window.location.hash = '/ringkasan'; }), menuRow('Tagihan Mingguan', () => { window.location.hash = '/tagihan'; })]),
+    menuGroup('Toko', [
+      menuRow('Profil Usaha', () => openEditProfile(profile, reload)),
+      menuRow('Foto Usaha', () => openPhotoDialog(profile, reload)),
+      menuRow('Cabang dan jadwal', () => { window.location.hash = '/cabang'; }),
+      menuRow('Banner Iklan', () => { window.location.hash = '/banner'; }),
     ]),
-    photoCard(profile, reload),
-    financeSummaryCard(),
-    settlementCard(),
     button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void app.logout(); } }),
   ));
 }
@@ -155,23 +160,34 @@ function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): v
   ));
 }
 
-export function renderMerchantProfile(host: HTMLElement, app: AppContext): void {
+async function loadProfile(host: HTMLElement, draw: (profile: Profile, reload: () => void) => void): Promise<void> {
   mount(host, h('div', { class: 'ce-stack' }, skeleton(4)));
-  void load();
-
-  async function load(): Promise<void> {
+  const load = async (): Promise<void> => {
     try {
       const { data } = await get<Profile>('merchant/profile');
-      drawProfile(host, app, data, load);
+      draw(data, () => { void load(); });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'FORBIDDEN' && error.message.includes('belum terdaftar')) {
         try {
           const { data: areas } = await get<Area[]>('admin/areas');
-          drawCreateForm(host, areas.filter((area) => area.status === 'ACTIVE'), load);
-        } catch (areaError) { mount(host, errorState(areaError instanceof Error ? areaError.message : 'Data area tidak dapat dimuat.', load)); }
+          drawCreateForm(host, areas.filter((area) => area.status === 'ACTIVE'), () => { void load(); });
+        } catch (areaError) { mount(host, errorState(areaError instanceof Error ? areaError.message : 'Data area tidak dapat dimuat.', () => { void load(); })); }
         return;
       }
-      mount(host, errorState(error instanceof Error ? error.message : 'Profil tidak dapat dimuat.', load));
+      mount(host, errorState(error instanceof Error ? error.message : 'Profil tidak dapat dimuat.', () => { void load(); }));
     }
-  }
+  };
+  await load();
+}
+
+export function renderMerchantMe(host: HTMLElement, app: AppContext): void {
+  void loadProfile(host, (profile, reload) => drawMe(host, app, profile, reload));
+}
+
+export function renderMerchantSales(host: HTMLElement): void {
+  mount(host, h('div', { class: 'ce-stack' }, financeSummaryCard()));
+}
+
+export function renderMerchantBills(host: HTMLElement): void {
+  mount(host, h('div', { class: 'ce-stack' }, settlementCard()));
 }

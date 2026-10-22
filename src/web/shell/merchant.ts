@@ -2,55 +2,68 @@ import type { AppContext } from '../session.js';
 import { createRouter } from '../ui/router.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
-import { renderMerchantProfile } from '../views/merchant-profile.js';
+import { renderMerchantBills, renderMerchantMe, renderMerchantSales } from '../views/merchant-profile.js';
 import { renderMerchantBranches } from '../views/merchant-branches.js';
 import { renderMerchantProducts } from '../views/merchant-products.js';
 import { renderMerchantOrders } from '../views/merchant-orders.js';
-import { renderMerchantPromos } from '../views/merchant-promos.js';
-import { renderMerchantBanners } from '../views/merchant-banners.js';
+import { renderMerchantHome } from '../views/merchant-home.js';
+import { renderMerchantPromotions } from '../views/merchant-promotions.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
-// "Cabang" is back on the nav (27 Sep 2026): it now also holds jam operasional, not just multi-location management,
-// so a Merchant needs a real way to reach it — not just a URL only the backend/tests know about.
+// Merchant HP design (Owner, 21 Okt 2026): Promo + Banner share "Promosi"; Cabang dan jadwal moved under "Saya".
 const ITEMS: NavItem[] = [
+  { path: '/beranda', label: 'Beranda', icon: 'home' },
   { path: '/order', label: 'Order', icon: 'bell' },
   { path: '/produk', label: 'Produk', icon: 'package' },
-  { path: '/promo', label: 'Promo', icon: 'star' },
-  { path: '/banner', label: 'Banner', icon: 'camera' },
-  { path: '/cabang', label: 'Cabang', icon: 'pin' },
-  { path: '/profil', label: 'Profil', icon: 'user' },
+  { path: '/promosi', label: 'Promosi', icon: 'star' },
+  { path: '/saya', label: 'Saya', icon: 'user' },
 ];
 
-/** Mobile-first shell for the Merchant portal, matching the Driver shell's bottom-navigation pattern. Performance/
- * Finance from SITEMAP_FINAL.md follow once their own backend exists. */
+/** Mobile-first shell for the Merchant portal: a coloured header band with the page title (Beranda draws its own
+ * larger hero), the page body, and a five-item bottom navigation. */
 export function mountMerchantShell(root: HTMLElement, app: AppContext): () => void {
-  const content = h('div', { class: 'ce-driver-content', id: 'main', tabindex: -1 });
-  const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });
+  const title = h('h1', { class: 'ce-mh-bar-title' });
+  const back = h('button', { type: 'button', class: 'ce-mh-back', 'aria-label': 'Kembali ke Saya', onClick: () => router.navigate('/saya') }, icon('back', { size: 20 }));
+  const bar = h('header', { class: 'ce-mh-hero ce-mh-bar' }, back, title);
+  const body = h('div', { class: 'ce-mh-body' });
+  const content = h('div', { class: 'ce-driver-content ce-mh', id: 'main', tabindex: -1 }, bar, body);
+  const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-merchant', 'aria-label': 'Navigasi utama' });
   const buttons = new Map<string, HTMLButtonElement>();
 
-  function setActive(path: string): void {
+  /** `tab` is the bottom-nav item to highlight; `heading` null means the page draws its own hero (Beranda). */
+  function page(host: HTMLElement, tab: string, heading: string | null, sub = false): HTMLElement {
     for (const item of ITEMS) {
       const node = buttons.get(item.path)!;
-      const active = item.path === path;
+      const active = item.path === tab;
       node.classList.toggle('is-active', active);
       node.setAttribute('aria-current', active ? 'page' : 'false');
       mount(node, icon(item.icon, { filled: active, size: 22 }), h('span', null, item.label));
     }
+    bar.hidden = heading === null;
+    back.hidden = !sub;
+    title.textContent = heading ?? '';
+    content.classList.toggle('is-home', heading === null);
+    return host;
   }
 
   for (const item of ITEMS) { const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }); buttons.set(item.path, node); nav.append(node); }
 
   const router = createRouter(
-    content,
+    body,
     {
-      '/order': (_route, host) => { setActive('/order'); renderMerchantOrders(host, app); },
-      '/profil': (_route, host) => { setActive('/profil'); renderMerchantProfile(host, app); },
-      '/cabang': (_route, host) => { setActive('/cabang'); renderMerchantBranches(host, app); },
-      '/produk': (_route, host) => { setActive('/produk'); renderMerchantProducts(host, app); },
-      '/promo': (_route, host) => { setActive('/promo'); renderMerchantPromos(host, app); },
-      '/banner': (_route, host) => { setActive('/banner'); renderMerchantBanners(host, app); },
+      '/beranda': (_route, host) => { renderMerchantHome(page(host, '/beranda', null), app); },
+      '/order': (_route, host) => { renderMerchantOrders(page(host, '/order', 'Order Masuk'), app); },
+      '/produk': (_route, host) => { renderMerchantProducts(page(host, '/produk', 'Produk'), app); },
+      '/promosi': (_route, host) => { renderMerchantPromotions(page(host, '/promosi', 'Promosi'), app, 'promo'); },
+      '/promo': (_route, host) => { renderMerchantPromotions(page(host, '/promosi', 'Promosi'), app, 'promo'); },
+      '/banner': (_route, host) => { renderMerchantPromotions(page(host, '/promosi', 'Promosi'), app, 'banner'); },
+      '/saya': (_route, host) => { renderMerchantMe(page(host, '/saya', 'Saya'), app); },
+      '/profil': (_route, host) => { renderMerchantMe(page(host, '/saya', 'Saya'), app); },
+      '/cabang': (_route, host) => { renderMerchantBranches(page(host, '/saya', 'Cabang dan Jadwal', true), app); },
+      '/ringkasan': (_route, host) => { renderMerchantSales(page(host, '/saya', 'Ringkasan Penjualan', true)); },
+      '/tagihan': (_route, host) => { renderMerchantBills(page(host, '/saya', 'Tagihan Mingguan', true)); },
     },
-    '/profil',
+    '/beranda',
   );
 
   mount(root, h('div', { class: 'ce-shell ce-shell-driver' }, content, nav));
