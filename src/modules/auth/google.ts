@@ -229,7 +229,7 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
 export type GoogleAuthService = ReturnType<typeof createGoogleAuthService>;
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
-export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAuthService, config: Config, authenticate: Authenticate): void {
+export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAuthService, config: Config, authenticate: Authenticate, whatsappOtpOn: () => Promise<boolean> = async () => whatsappOtpAllowed(config)): void {
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const limit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   const secureCookie = config.nodeEnv === 'production';
@@ -253,13 +253,13 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, service: GoogleAu
   const customerCompleteSchema = z.object({ ticket: z.string().min(10), whatsapp_number: phone, name: z.string().trim().min(1).max(120), challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/) }).strict();
   const customerOtpRequestSchema = z.object({ ticket: z.string().min(10), whatsapp_number: phone }).strict();
 
-  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config), whatsapp_otp: whatsappOtpAllowed(config), portal: portalInfo(request) }));
+  app.get('/api/v1/auth/capabilities', async (request) => envelope(request, { google_login: service.enabled, email_login: Boolean(config.email), staff_otp_login: service.staffOtpAllowed, password_login: passwordEnabled(config), whatsapp_otp: await whatsappOtpOn(), portal: portalInfo(request) }));
 
   app.get('/api/v1/auth/google/login/start', limit, async (request, reply) => reply.redirect(service.loginStart(originOf(request)).url));
   app.get('/api/v1/auth/google/customer/login/start', limit, async (request, reply) => reply.redirect(service.customerLoginStart(originOf(request)).url));
 
   app.post('/api/v1/auth/google/customer/otp/request', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
-    if (!whatsappOtpAllowed(config)) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Verifikasi kode WhatsApp sedang dinonaktifkan sementara.');
+    if (!(await whatsappOtpOn())) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Verifikasi kode WhatsApp sedang dinonaktifkan sementara.');
     const input = customerOtpRequestSchema.parse(request.body);
     return reply.code(202).send(envelope(request, await service.requestCustomerOtp(input.ticket, input.whatsapp_number, request.id)));
   });
