@@ -7,6 +7,7 @@ type Messaging = {
   source: 'database' | 'environment' | 'none'; provider: string | null; ready: boolean; token_saved: boolean; environment_token: boolean;
   device: { at: string; connected: boolean; name: string | null; number: string | null } | null; last_test: { at: string; ok: boolean; message: string } | null;
   phone_number_id: string | null;
+  whatsapp_otp: { enabled: boolean; source: 'database' | 'environment' };
 };
 type LiveStatus = { state: 'CONNECTED' | 'DISCONNECTED' | 'TOKEN_REJECTED' | 'UNREACHABLE' | 'NOT_CONFIGURED'; source: Messaging['source']; device_name: string | null; device_number: string | null; message: string; checked_at: string };
 type TestResult = { valid: boolean; connected: boolean; device_name: string | null; message: string; sent: { ok: boolean; message: string } | null };
@@ -114,6 +115,22 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
       })();
     } });
 
+    const otpOn = state.whatsapp_otp.enabled;
+    const otpToggle = button(otpOn ? 'Matikan kode OTP WhatsApp' : 'Nyalakan kode OTP WhatsApp', { variant: otpOn ? 'danger' : 'primary', icon: otpOn ? 'cross' : 'check', onClick: (_event, self) => {
+      void (async () => {
+        const title = otpOn ? 'Matikan kode OTP WhatsApp?' : 'Nyalakan kode OTP WhatsApp?';
+        const body = otpOn
+          ? 'Pelanggan baru tidak bisa menyelesaikan pendaftaran marketplace, dan Admin/Driver/Merchant tidak bisa masuk dengan kode WhatsApp, sampai dinyalakan lagi.'
+          : 'Kode dikirim lewat perangkat Fonnte. Pastikan status Fonnte di atas "Terhubung" supaya kode sampai ke penerima.';
+        if (!(await confirmDialog(title, body, otpOn ? 'Matikan' : 'Nyalakan', otpOn))) return;
+        await withBusy(self, async () => {
+          await put('admin/settings/messaging/whatsapp-otp', { enabled: !otpOn });
+          toast(otpOn ? 'Kode OTP WhatsApp dimatikan.' : 'Kode OTP WhatsApp dinyalakan.', 'success');
+          await reload();
+        }, (error) => say(friendlyError(error), true));
+      })();
+    } });
+
     const device = state.device;
     mount(host, h('div', { class: 'ce-stack' },
       card('Koneksi WhatsApp (notifikasi)', h('div', { class: 'ce-stack' },
@@ -129,6 +146,13 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
         state.source === 'environment' ? h('p', { class: 'ce-muted' }, 'Saat ini memakai token Fonnte dari file konfigurasi server. Menyimpan pengaturan di sini akan menggantikannya tanpa perlu restart.') : null,
         providerField.root, fonnteFields, cloudFields, target.root, notice,
         h('div', { class: 'ce-import-actions' }, save, check, state.token_saved ? remove : null))),
+      card('Kode OTP WhatsApp (daftar marketplace dan login portal)', h('div', { class: 'ce-stack' },
+        keyValues([
+          ['Status', otpOn ? badge('Menyala', 'success') : badge('Mati', 'warning')],
+          ['Diatur dari', state.whatsapp_otp.source === 'database' ? 'Pengaturan ini' : 'File konfigurasi server (bawaan mati)'],
+        ]),
+        h('p', { class: 'ce-muted' }, 'Saat menyala: pelanggan marketplace memverifikasi nomor dengan kode saat daftar, dan Admin, Driver aktif, serta Merchant terdaftar bisa masuk dengan kode WhatsApp. Saat mati, semua kode WhatsApp berhenti dikirim dan diperiksa.'),
+        h('div', { class: 'ce-import-actions' }, otpToggle))),
       card('Panduan singkat', h('div', { class: 'ce-stack' },
         h('h3', null, 'Fonnte'),
         h('p', { class: 'ce-muted' }, '1. Masuk ke dasbor Fonnte, tambahkan perangkat, lalu pindai kode QR dengan WhatsApp nomor Cak Ed. 2. Salin token perangkat dan tempel di atas. 3. Kirim pesan tes ke nomor Anda sendiri.'),

@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { checkFonnteDevice, createFonnteSender, disabledSender, MessageError, type DeviceCheck, type MessageSender } from '../../adapters/messaging.js';
 import { checkWhatsAppCloudNumber, createWhatsAppCloudSender, type CloudNumberCheck } from '../../adapters/whatsapp-cloud.js';
 import { otpProviderReady } from '../../adapters/otp-provider.js';
-import type { Config } from '../../config/env.js';
+import { whatsappOtpAllowed, type Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { appSettings } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -14,6 +14,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 
 const KEY = 'messaging';
+const OTP_SWITCH_KEY = 'whatsapp_otp';
 const PURPOSE = 'fonnte-token';
 const PURPOSE_CLOUD = 'whatsapp-cloud-token';
 const CACHE_MS = 10_000;
@@ -54,7 +55,21 @@ export function createMessagingSettings(db: Database, config: Config, options: {
     return cache.stored;
   }
   let liveCache: { at: number; value: LiveStatus } | null = null;
-  const forget = () => { cache = null; liveCache = null; };
+  let switchCache: { at: number; enabled: boolean | null } | null = null;
+  const forget = () => { cache = null; liveCache = null; switchCache = null; };
+
+  /** The Owner's on/off choice for WhatsApp codes, saved in Settings; null = never chosen, so the environment flag decides. */
+  async function savedOtpSwitch(): Promise<boolean | null> {
+    if (switchCache && Date.now() - switchCache.at < CACHE_MS) return switchCache.enabled;
+    const [row] = await db.select().from(appSettings).where(eq(appSettings.key, OTP_SWITCH_KEY));
+    const value = row?.value as { enabled?: unknown } | undefined;
+    switchCache = { at: Date.now(), enabled: typeof value?.enabled === 'boolean' ? value.enabled : null };
+    return switchCache.enabled;
+  }
+  async function otpSwitchState(): Promise<{ enabled: boolean; source: 'database' | 'environment' }> {
+    const saved = await savedOtpSwitch();
+    return saved === null ? { enabled: whatsappOtpAllowed(config), source: 'environment' } : { enabled: saved, source: 'database' };
+  }
 
   /** OTP delivery to customers stays Fonnte/environment-only — a stored WHATSAPP_CLOUD row (notifications only) never affects this. */
   async function effectiveOtp(): Promise<{ source: 'database' | 'environment' | 'none'; token: string | undefined }> {
@@ -103,6 +118,7 @@ export function createMessagingSettings(db: Database, config: Config, options: {
       device: stored?.checked ?? null,
       last_test: stored?.last_test ?? null,
       phone_number_id: stored?.provider === 'WHATSAPP_CLOUD' ? stored.phone_number_id : null,
+      whatsapp_otp: await otpSwitchState(),
     };
   }
   async function keep(stored: Stored, actorId: string) {
@@ -139,6 +155,20 @@ export function createMessagingSettings(db: Database, config: Config, options: {
       }
       liveCache = { at: Date.now(), value };
       return value;
+    },
+
+    /** Whether WhatsApp codes may be requested/verified right now: the Owner's saved choice wins over the environment flag. */
+    async whatsappOtpAllowed(): Promise<boolean> {
+      return (await otpSwitchState()).enabled;
+    },
+    /** Turns WhatsApp codes (customer sign-up, portal login) on or off from Settings, no restart or server file edit needed. */
+    async setWhatsappOtp(principal: Principal, enabled: boolean, requestId: string) {
+      const actor = await admin(principal, true);
+      const before = await otpSwitchState();
+      await db.insert(appSettings).values({ key: OTP_SWITCH_KEY, value: { enabled }, updatedBy: actor.user.id }).onConflictDoUpdate({ target: appSettings.key, set: { value: { enabled }, updatedBy: actor.user.id, updatedAt: new Date() } });
+      forget();
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'settings.whatsapp_otp.updated', entityType: 'app_setting', entityId: null, before: { enabled: before.enabled, source: before.source }, after: { enabled } });
+      return otpSwitchState();
     },
 
     async status(principal: Principal) {
@@ -223,6 +253,7 @@ export function registerMessagingRoutes(app: FastifyInstance, settings: Messagin
   const limit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   app.get('/api/v1/admin/settings/messaging', async (request) => envelope(request, await settings.status(await authenticate(request))));
   app.get('/api/v1/admin/settings/messaging/live', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => envelope(request, await settings.live(await authenticate(request))));
+  app.put('/api/v1/admin/settings/messaging/whatsapp-otp', limit, async (request) => envelope(request, await settings.setWhatsappOtp(await authenticate(request), z.object({ enabled: z.boolean() }).strict().parse(request.body).enabled, request.id)));
   app.put('/api/v1/admin/settings/messaging', limit, async (request) => envelope(request, await settings.save(await authenticate(request), tokenSchema.parse(request.body), request.id)));
   app.delete('/api/v1/admin/settings/messaging', limit, async (request) => envelope(request, await settings.remove(await authenticate(request), request.id)));
   app.post('/api/v1/admin/settings/messaging/test', limit, async (request) => {

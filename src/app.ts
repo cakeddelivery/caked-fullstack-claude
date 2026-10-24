@@ -13,7 +13,6 @@ import { createStepUpService, createSelfStepUpService } from './modules/auth/ste
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
-import { whatsappOtpAllowed } from './config/env.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCollectorRoutes } from './modules/catalog/collector.js';
 import { registerMerchantOutletRoutes } from './modules/catalog/merchant-outlets.js';
@@ -144,11 +143,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   /** Roles of the dedicated portal host (admin/driver/merchant) a request came in on; null on the customer host or anywhere else. */
   const portalOnlyRolesFor = (request: FastifyRequest) => { const kind = portalKindOf(config, request.headers.host); return kind === 'admin' || kind === 'driver' || kind === 'merchant' ? signInRoles(config, kind) : null; };
   app.post('/api/v1/auth/guest', authLimit, async (request, reply) => { const input = guestSchema.parse(request.body); return reply.code(201).send(result(request, await service.guest(input.whatsapp_number, input.name, request.id))); });
-  const assertWhatsappOtp = () => { if (!whatsappOtpAllowed(config)) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'); };
-  app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { assertWhatsappOtp(); const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id, portalOnlyRolesFor(request)))); });
+  const assertWhatsappOtp = async () => { if (!(await messaging.whatsappOtpAllowed())) throw new AppError(503, 'WHATSAPP_OTP_FROZEN', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'); };
+  app.post('/api/v1/auth/otp/request', authLimit, async (request, reply) => { await assertWhatsappOtp(); const input = otpRequestSchema.parse(request.body); return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id, portalOnlyRolesFor(request)))); });
   const secureCookie = config.nodeEnv === 'production';
   app.post('/api/v1/auth/otp/verify', authLimit, async (request, reply) => {
-    assertWhatsappOtp();
+    await assertWhatsappOtp();
     const input = otpVerifySchema.parse(request.body);
     const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request), portalOnlyRolesFor(request));
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
@@ -178,7 +177,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     }
   });
   app.post('/api/v1/auth/guest/convert', authLimit, async request => {
-    assertWhatsappOtp();
+    await assertWhatsappOtp();
     const principal = await authenticate(request);
     if (!principal.guest || !principal.customerId) throw new AppError(409, 'INVALID_STATE', 'Sesi Guest diperlukan.');
     const input = guestConvertSchema.parse(request.body);
@@ -218,7 +217,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     const input = z.object({ challenge_id: z.string().uuid(), code: z.string().regex(/^\d{6}$/) }).strict().parse(request.body);
     return result(request, await selfStepUp.verify(principal, input.challenge_id, input.code, request.id));
   });
-  registerGoogleAuthRoutes(app, googleAuth, config, authenticate);
+  registerGoogleAuthRoutes(app, googleAuth, config, authenticate, () => messaging.whatsappOtpAllowed());
   registerPasswordRoutes(app, createPasswordAuthService(resources.db, config, service), config, authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   registerStaffAccountRoutes(app, resources.db, authenticate);

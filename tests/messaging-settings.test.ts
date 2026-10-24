@@ -183,4 +183,28 @@ describe.skipIf(!databaseUrl)('Messaging settings and system status', () => {
     deviceReply = () => json({ status: true, device: '6281200000009', name: 'Cak Ed', device_status: 'connect' });
     expect((await call('GET', '/admin/settings/messaging/live', ops.token)).statusCode).toBe(403);
   });
+
+  it('lets the Owner switch WhatsApp codes on and off from Settings, overriding the environment flag', async () => {
+    await db.delete(appSettings).where(eq(appSettings.key, 'whatsapp_otp'));
+    try {
+      const start = await call('GET', '/admin/settings/messaging', plainOwner.token);
+      expect(start.json().data.whatsapp_otp).toEqual({ enabled: true, source: 'environment' });
+
+      expect((await call('PUT', '/admin/settings/messaging/whatsapp-otp', plainOwner.token, { enabled: false })).statusCode).toBe(403); // needs the elevated session
+      expect((await call('PUT', '/admin/settings/messaging/whatsapp-otp', ops.token, { enabled: false })).statusCode).toBe(403);
+      const off = await call('PUT', '/admin/settings/messaging/whatsapp-otp', owner.token, { enabled: false });
+      expect(off.statusCode).toBe(200);
+      expect(off.json().data).toEqual({ enabled: false, source: 'database' });
+      expect((await app.inject({ url: '/api/v1/auth/capabilities' })).json().data.whatsapp_otp).toBe(false);
+      const frozen = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ whatsapp_number: uniquePhone(), purpose: 'LOGIN' }) });
+      expect(frozen.statusCode).toBe(503);
+      expect(frozen.json().error.code).toBe('WHATSAPP_OTP_FROZEN');
+
+      expect((await call('PUT', '/admin/settings/messaging/whatsapp-otp', owner.token, { enabled: true })).json().data).toEqual({ enabled: true, source: 'database' });
+      expect((await app.inject({ url: '/api/v1/auth/capabilities' })).json().data.whatsapp_otp).toBe(true);
+      expect((await call('PUT', '/admin/settings/messaging/whatsapp-otp', owner.token, { enabled: 'yes' })).statusCode).toBe(400);
+    } finally {
+      await db.delete(appSettings).where(eq(appSettings.key, 'whatsapp_otp'));
+    }
+  });
 });
