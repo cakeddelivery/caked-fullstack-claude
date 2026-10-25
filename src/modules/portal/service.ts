@@ -17,7 +17,23 @@ async function pickupEvidenceId(db: Database, orderId: string): Promise<string |
   return (event?.metadata as { evidence_file_id?: string | null } | null)?.evidence_file_id ?? null;
 }
 
+/** A visit is counted when the previous one is 10+ minutes old, so the page's own refreshes do not inflate it. Failure must never break the invoice. */
+async function recordInvoiceView(db: Database, orderId: string): Promise<void> {
+  try {
+    await db.update(orderPortalLinks).set({ firstViewedAt: sql`coalesce(${orderPortalLinks.firstViewedAt}, now())`, lastViewedAt: sql`now()`, viewCount: sql`${orderPortalLinks.viewCount} + 1` })
+      .where(and(eq(orderPortalLinks.orderId, orderId), or(isNull(orderPortalLinks.lastViewedAt), lt(orderPortalLinks.lastViewedAt, sql`now() - interval '10 minutes'`))));
+  } catch { /* statistics only */ }
+}
+
 const invalidLink = () => new AppError(404, 'PORTAL_LINK_INVALID', 'Link invoice tidak ditemukan atau sudah kedaluwarsa.');
+
+/** The order an invoice link belongs to; a revoked, expired or unknown link is a 404. */
+export async function resolvePortalOrder(db: Database, config: Pick<Config, 'tokenSecret'>, token: string) {
+  const [row] = await db.select({ order: orders }).from(orderPortalLinks).innerJoin(orders, eq(orders.id, orderPortalLinks.orderId))
+    .where(and(eq(orderPortalLinks.tokenHash, hashToken(token, config.tokenSecret)), isNull(orderPortalLinks.revokedAt), gt(orderPortalLinks.expiresAt, new Date()), isNull(orders.deletedAt)));
+  if (!row) throw invalidLink();
+  return row.order;
+}
 
 /**
  * Customer portal: the link is the credential, scoped to one order. It never exposes a driver phone number
@@ -25,12 +41,7 @@ const invalidLink = () => new AppError(404, 'PORTAL_LINK_INVALID', 'Link invoice
  * free-text progress notes (AGENTS.md §8.4).
  */
 export function createPortalService(db: Database, config: Config, storage: FileStorage) {
-  async function resolve(token: string) {
-    const [row] = await db.select({ order: orders }).from(orderPortalLinks).innerJoin(orders, eq(orders.id, orderPortalLinks.orderId))
-      .where(and(eq(orderPortalLinks.tokenHash, hashToken(token, config.tokenSecret)), isNull(orderPortalLinks.revokedAt), gt(orderPortalLinks.expiresAt, new Date()), isNull(orders.deletedAt)));
-    if (!row) throw invalidLink();
-    return row.order;
-  }
+  const resolve = (token: string) => resolvePortalOrder(db, config, token);
 
   const notFound = () => new AppError(404, 'NOT_FOUND', 'Pesanan tidak ditemukan.');
 
@@ -87,6 +98,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
 
     async view(token: string) {
       const order = await resolve(token);
+      void recordInvoiceView(db, order.id);
       // Independent reads, run together instead of one after another — this page is on the customer's critical
       // path (opened straight from a WhatsApp link) and had ~10 round trips chained sequentially.
       const [[invoice], events, [payment], [driver], [vehicle], [rated], [merchant], reward, [unread]] = await Promise.all([

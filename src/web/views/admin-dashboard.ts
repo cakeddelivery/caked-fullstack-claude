@@ -34,6 +34,7 @@ const QUEUES: { key: string; label: string; icon: IconName; path: string }[] = [
   { key: 'deposits', label: 'Top-up saldo menunggu verifikasi', icon: 'wallet', path: '/keuangan' },
   { key: 'claims', label: 'Klaim transfer menunggu', icon: 'file', path: '/keuangan' },
   { key: 'refunds', label: 'Resign driver menunggu refund', icon: 'wallet', path: '/keuangan' },
+  { key: 'support_open', label: 'Keluhan pelanggan belum selesai', icon: 'chat', path: '/bantuan' },
   { key: 'messages_failed', label: 'Pesan WhatsApp gagal terkirim', icon: 'bell', path: '/pesan' },
 ];
 // Monokrom: satu keluarga ungu dari gelap ke terang, dibedakan lewat legenda bertulisan.

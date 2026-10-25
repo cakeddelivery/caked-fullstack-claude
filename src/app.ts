@@ -54,6 +54,9 @@ import { registerPayrollRoutes } from './modules/hr/payroll.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
+import { registerInsightReportRoutes } from './modules/reports/insights.js';
+import { registerDriverRiskRoutes } from './modules/insights/driver-risk.js';
+import { registerSupportRoutes } from './modules/support/service.js';
 import { registerChatRoutes } from './modules/chat/routes.js';
 import { registerPushRoutes } from './modules/push/routes.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
@@ -257,11 +260,13 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerMerchantOutletRoutes(app, resources.db, authenticate);
   registerImportRoutes(app, resources.db, storage, authenticate);
   registerInsightRoutes(app, resources.db, authenticate);
+  registerDriverRiskRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
   registerMessagingRoutes(app, messaging, authenticate);
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);
   registerDashboardRoutes(app, resources.db, authenticate);
   registerReportRoutes(app, resources.db, authenticate);
+  registerInsightReportRoutes(app, resources.db, authenticate);
   registerExpenseRoutes(app, resources.db, authenticate);
   registerPlacesRoutes(app, config);
   registerAccountRoutes(app, resources.db, authenticate);
@@ -299,6 +304,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerRefundRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
   registerPortalRoutes(app, resources.db, config, storage, authenticate);
+  registerSupportRoutes(app, resources.db, config, authenticate);
   registerChatRoutes(app, resources.db, config, authenticate);
   registerPushRoutes(app, resources.db, config, authenticate);
   // Each host shows only its own face: the customer host (app.) has the marketplace and the registration forms, every

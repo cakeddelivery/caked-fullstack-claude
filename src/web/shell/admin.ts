@@ -26,6 +26,8 @@ import { renderAdminOrders } from '../views/admin-orders.js';
 import { renderLoyaltyPage } from '../views/admin-settings.js';
 import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports } from '../views/admin-reports.js';
+import { renderAdminDriverRisk } from '../views/admin-driver-risk.js';
+import { renderAdminSupport } from '../views/admin-support.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
 
@@ -45,6 +47,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Operasi', items: [
       { path: '/order', label: 'Order dan Invoice', hint: 'Order, invoice, dan penugasan driver', icon: 'package', permission: 'orders.read.all' },
       { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung ongkir cepat', icon: 'search', permission: 'orders.read.all' },
+      { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan dari halaman invoice', icon: 'chat', permission: 'orders.read.all' },
       { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan terkirim dan gagal', icon: 'whatsapp', permission: 'notifications.manage' },
       { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
       { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
@@ -58,6 +61,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, saldo, dan status driver', icon: 'users', permission: 'drivers.read.all' },
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran driver baru', icon: 'shield', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan ubah data driver', icon: 'file', permission: 'drivers.changes.review' },
+      { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver yang perlu perhatian', icon: 'alert', permission: 'drivers.read.all' },
       { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian driver dari pelanggan', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen dan jaket driver', icon: 'history', permission: 'drivers.attendance.read.all' },
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector dan outlet', icon: 'pin', permission: 'catalog.manage' },
@@ -241,6 +245,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
+      '/driver/risiko': guarded('/driver/risiko', 'drivers.read.all', (host) => renderAdminDriverRisk(host, app, (path) => router.navigate(path))),
+      '/bantuan': guarded('/bantuan', 'orders.read.all', (host) => renderAdminSupport(host, app, (path) => router.navigate(path))),
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
       '/pelanggan': guarded('/pelanggan', 'orders.read.all', (host) => renderAdminCustomers(host, app)),
       '/pelanggan/loyalty': guarded('/pelanggan/loyalty', 'masterdata.read', (host) => renderLoyaltyPage(host, app)),

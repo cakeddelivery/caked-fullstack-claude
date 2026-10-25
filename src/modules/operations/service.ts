@@ -20,6 +20,18 @@ const MIN_REPORT_GAP_MS = 8_000;
 const MAX_ACCURACY_M = 1_500;
 /** Active orders with no progress for this long are surfaced to the operations admin. */
 export const SLOW_ORDER_MINUTES = 30;
+/**
+ * How long an active order may stay in one step before the operations admin should look at it (first proposal, minutes). The
+ * existing 30-minute "slow order" list keeps its single threshold; this table adds a tighter, per-step view next to it. A step over
+ * its limit is a warning; over twice its limit is urgent.
+ */
+export const STAGE_SLA_MINUTES: Record<string, number> = {
+  WAITING_ADMIN: 10, WAITING_DRIVER: 10, ACCEPTED: 10, ASSIGNED: 10, GOING_TO_PICKUP: 30, ARRIVED_PICKUP: 20, PICKED_UP: 15, GOING_TO_CUSTOMER: 45, ARRIVED_CUSTOMER: 15,
+};
+const SLA_REASON: Record<string, string> = {
+  WAITING_ADMIN: 'Belum ada driver', WAITING_DRIVER: 'Belum ada driver', ACCEPTED: 'Belum mulai jalan', ASSIGNED: 'Driver belum mulai menuju pickup', GOING_TO_PICKUP: 'Lama menuju pickup',
+  ARRIVED_PICKUP: 'Lama menunggu di pickup', PICKED_UP: 'Belum berangkat ke tujuan', GOING_TO_CUSTOMER: 'Lama menuju tujuan', ARRIVED_CUSTOMER: 'Lama di lokasi tujuan',
+};
 
 export const locationSchema = z.object({
   latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy_m: z.number().min(0).max(100_000).optional(),
@@ -149,9 +161,39 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const activeOutlets = total(await db.select({ total: sql<number>`count(*)::int` }).from(outlets).where(and(isNull(outlets.deletedAt), eq(outlets.status, 'ACTIVE'))));
       const activeProducts = total(await db.select({ total: sql<number>`count(*)::int` }).from(products).where(and(isNull(products.deletedAt), eq(products.status, 'ACTIVE'))));
 
+      // ---- SLA per step: which active orders have sat in their step longer than that step should take, and how long each step took today.
+      const slaRows = await db.select({
+        id: orders.id, code: orders.orderCode, status: orders.status, customer: orders.customerNameSnapshot, driver: users.displayName, driverCode: drivers.driverCode, driverWhatsapp: users.whatsappNumber, updatedAt: orders.updatedAt, createdAt: orders.createdAt,
+      }).from(orders).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
+        .where(and(inArray(orders.status, Object.keys(STAGE_SLA_MINUTES)), isNull(orders.deletedAt)));
+      const slaStages = Object.entries(STAGE_SLA_MINUTES).map(([status, threshold]) => {
+        const inStage = slaRows.filter((row) => row.status === status);
+        const late = inStage.filter((row) => minutesSince(row.updatedAt, now) >= threshold);
+        return { status, threshold_minutes: threshold, active: inStage.length, late: late.length, urgent: late.filter((row) => minutesSince(row.updatedAt, now) >= threshold * 2).length, longest_minutes: inStage.length ? Math.max(...inStage.map((row) => minutesSince(row.updatedAt, now))) : 0 };
+      });
+      const slaBreaches = slaRows.map((row) => ({ row, minutes: minutesSince(row.updatedAt, now), threshold: STAGE_SLA_MINUTES[row.status]! })).filter((item) => item.minutes >= item.threshold)
+        .sort((a, b) => b.minutes / b.threshold - a.minutes / a.threshold).slice(0, 20).map(({ row, minutes, threshold }) => ({
+          order_id: row.id, order_code: row.code, status: row.status, reason: SLA_REASON[row.status] ?? 'Tanpa progres', customer_name: row.customer, driver_name: row.driver, driver_code: row.driverCode, driver_whatsapp: row.driverWhatsapp,
+          minutes_in_status: minutes, threshold_minutes: threshold, severity: minutes >= threshold * 2 ? 'urgent' : 'warning', age_minutes: minutesSince(row.createdAt, now),
+        }));
+      // Time spent in each step today = the gap to the order's next step event (steps still open are not counted yet).
+      const timingRows = (await db.execute(sql`
+        with ev as (
+          select to_status, occurred_at, lead(occurred_at) over (partition by order_id order by occurred_at) as next_at
+          from order_events where event_type in ('order.created', 'order.assigned', 'order.progress') and to_status is not null and occurred_at >= ${start.toISOString()}::timestamptz and occurred_at < ${end.toISOString()}::timestamptz
+        )
+        select to_status as status, count(*)::int as samples, round(avg(extract(epoch from (next_at - occurred_at)) / 60)::numeric, 1)::float as average_minutes,
+          round((percentile_cont(0.9) within group (order by extract(epoch from (next_at - occurred_at)) / 60))::numeric, 1)::float as p90_minutes
+        from ev where next_at is not null and to_status not in ('COMPLETED', 'CANCELLED', 'FAILED') group by to_status`)) as unknown as { status: string; samples: number; average_minutes: number; p90_minutes: number }[];
+      const timingByStatus = new Map(timingRows.map((row) => [row.status, row]));
+
       const byStatus = (rows: { status: string; total: number }[]) => Object.fromEntries(rows.map((row) => [row.status, row.total]));
       return {
         generated_at: now, business_date: today, slow_order_minutes: SLOW_ORDER_MINUTES,
+        sla: {
+          stages: slaStages.map((stage) => ({ ...stage, average_minutes_today: timingByStatus.get(stage.status)?.average_minutes ?? null, p90_minutes_today: timingByStatus.get(stage.status)?.p90_minutes ?? null, samples_today: timingByStatus.get(stage.status)?.samples ?? 0 })),
+          breaches: slaBreaches, total_late: slaStages.reduce((sum, stage) => sum + stage.late, 0), total_urgent: slaStages.reduce((sum, stage) => sum + stage.urgent, 0),
+        },
         orders: { created_today: createdToday.reduce((acc, row) => acc + row.total, 0), completed_today: completed, cancelled_today: cancelled, active_now: activeNow.reduce((acc, row) => acc + row.total, 0), active_by_status: byStatus(activeNow), created_by_status: byStatus(createdToday) },
         slow_orders: slow.map((row) => ({ order_code: row.code, status: row.status, customer_name: row.customer, driver_name: row.driver, driver_code: row.driverCode, minutes_in_status: minutesSince(row.updatedAt, now),
           pickup_address: (row.pickup as { address?: string } | null)?.address ?? null, destination_address: (row.destination as { address?: string } | null)?.address ?? null })),

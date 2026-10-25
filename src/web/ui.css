@@ -1567,6 +1567,10 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-adm-menu-text small { color: var(--text-tertiary); font-size: var(--text-caption); }
 .ce-adm-menu-row:hover { border-color: #d9c7ef; }
 
+/* Papan Risiko: reason badges wrap inside their cell instead of pushing a phone-width card wider than the screen. */
+.ce-risk-flags { min-width: 0; }
+.ce-risk-flags .ce-badge { white-space: normal; max-width: 100%; text-align: left; }
+
 /* ---- Admin: kartu ringkas (Owner, 25 Okt 2026) ----------------------------------------------------------------------
    Cards in the admin show only the information that matters and stay small: tighter padding, smaller radius and
    icons, and the outlet card keeps a small thumbnail with one line per fact. */

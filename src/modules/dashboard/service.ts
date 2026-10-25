@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { notificationOutbox, dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, driverDocuments, driverRefundRequests, drivers, orders, serviceTypes, transferClaims, users } from '../../db/schema.js';
+import { notificationOutbox, dailyCloseRuns, driverApplications, driverChangeRequests, driverDeposits, driverDocuments, driverRefundRequests, drivers, orders, serviceTypes, supportRequests, transferClaims, users } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -96,6 +96,7 @@ export function createDashboardService(db: Database) {
         const [run] = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(1);
         result.last_close = run ? { business_date: run.businessDate, status: run.status, trigger: run.trigger, finished_at: run.finishedAt } : null;
       }
+      if (has('orders.read.all')) queues.support_open = await count(db.select({ total: sql<number>`count(*)::int` }).from(supportRequests).where(and(isNull(supportRequests.deletedAt), sql`${supportRequests.status} <> 'RESOLVED'`)));
       if (has('notifications.manage')) queues.messages_failed = await count(db.select({ total: sql<number>`count(*)::int` }).from(notificationOutbox).where(and(eq(notificationOutbox.status, 'FAILED'), sql`${notificationOutbox.createdAt} > now() - interval '7 days'`)));
       result.queues = queues;
       return result;

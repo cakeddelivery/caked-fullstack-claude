@@ -44,22 +44,33 @@ export async function notify(store: Store, target: NotifyTarget, input: NotifyIn
 }
 
 /**
+ * The invoice link of an order, recovered from its sealed token. Links issued before sealing existed cannot be recovered: with
+ * `replaceUnrecoverable` they are replaced by a new one (right for a message that carries the new link to the customer), otherwise
+ * the result is null and the link the customer already holds keeps working. Null as well when there is no usable link.
+ */
+export async function portalUrlFor(store: Store, context: { tokenSecret: string; baseUrl: string }, orderId: string, replaceUnrecoverable = true): Promise<string | null> {
+  const [link] = await store.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, orderId));
+  if (!link || link.revokedAt || link.expiresAt <= new Date()) return null;
+  let token = link.tokenSealed ? openValue(link.tokenSealed, context.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
+  if (!token) {
+    if (!replaceUnrecoverable) return null;
+    // Links issued before sealing existed cannot be recovered; replace them so the customer still gets a working invoice.
+    token = randomBytes(32).toString('base64url');
+    await store.update(orderPortalLinks).set({ tokenHash: hashToken(token, context.tokenSecret), tokenSealed: sealValue(token, context.tokenSecret, PORTAL_TOKEN_PURPOSE) }).where(eq(orderPortalLinks.id, link.id));
+  }
+  return context.baseUrl.replace(/\/+$/, '') + '/portal/' + token;
+}
+
+/**
  * Customer message sent the moment a driver takes the order (driver self-input, or Admin assigning a driver): it says who is
  * handling the order and carries the invoice link. It re-sends the SAME portal link the driver already holds (recovered from
  * the sealed token), so nothing the customer holds stops working.
  */
 export async function queueDriverAssigned(store: Store, context: { tokenSecret: string; baseUrl: string }, order: { id: string; orderCode: string; customerName: string; customerWhatsapp: string; driverId: string }): Promise<void> {
-  const [link] = await store.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
-  if (!link || link.revokedAt || link.expiresAt <= new Date()) return;
-  let token = link.tokenSealed ? openValue(link.tokenSealed, context.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
-  if (!token) {
-    // Links issued before sealing existed cannot be recovered; replace them so the customer still gets a working invoice.
-    token = randomBytes(32).toString('base64url');
-    await store.update(orderPortalLinks).set({ tokenHash: hashToken(token, context.tokenSecret), tokenSealed: sealValue(token, context.tokenSecret, PORTAL_TOKEN_PURPOSE) }).where(eq(orderPortalLinks.id, link.id));
-  }
+  const url = await portalUrlFor(store, context, order.id);
+  if (!url) return;
   const [driver] = await store.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.driverId));
   const name = await businessName(store);
-  const url = context.baseUrl.replace(/\/+$/, '') + '/portal/' + token;
   const body = await renderMessage(store, 'ORDER_ASSIGNED', { nama: order.customerName, kode_order: order.orderCode, driver: driver?.name ?? 'kami', link: url, usaha: name });
   await notify(store, { type: 'ORDER', id: order.id, phone: order.customerWhatsapp }, {
     kind: 'ORDER_ASSIGNED', dedupeKey: 'assigned:' + order.id + ':' + order.driverId, whatsappBody: body,
