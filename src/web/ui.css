@@ -1760,3 +1760,13 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp .ce-customer-login .ce-btn-primary { min-height: 52px; border-radius: 14px; font-weight: 700; }
 .ce-mp .ce-customer-login .ce-btn-ghost { min-height: 44px; }
 .ce-mp .ce-mp-more { padding: 0; }
+/* Chat (M-Chat): white header, light page, 14px bubbles with a hairline shadow, pill composer. */
+.ce-chat-head { color: #262237; border-bottom: 1px solid #e7e3ed; background: #fff; box-shadow: none; }
+.ce-chat-head .ce-btn, .ce-chat-head .ce-btn .ce-icon, .ce-chat-head strong { color: #262237; }
+.ce-chat-head small { color: #247052; }
+.ce-chat-head-avatar { color: #6834a6; background: #f2ebfa; font-weight: 700; }
+.ce-chat-bubble { padding: 10px 12px; border-radius: 14px; box-shadow: 0 1px 0 rgb(38 34 55 / 6%); }
+.ce-chat-bubble.is-theirs { background: #fff; }
+.ce-chat-bubble.is-mine { background: #e9dcf8; }
+.ce-chat-composer { border-top: 1px solid #e7e3ed; box-shadow: none; }
+.ce-chat-composer input, .ce-chat-composer textarea { min-height: 48px; border: 1px solid #e7e3ed; border-radius: 24px; padding: 0 16px; }
