@@ -1489,7 +1489,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mh-group > h2 { margin: 0 0 var(--space-1); font-size: 1rem; }
 .ce-mh-group .ce-kv { margin-top: var(--space-1); }
 .ce-mh-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 48px; padding: 0; color: inherit; border: 0; border-top: 1px solid var(--border-default); background: transparent; font: inherit; text-align: left; cursor: pointer; }
-.ce-mh-group > h2 + .ce-mh-row { border-top: 0; }
+.ce-mh-group > h2 + .ce-mh-row, .ce-mh-menu > .ce-mh-row:first-child { border-top: 0; }
 .ce-mh-row svg { color: var(--text-tertiary); }
 .ce-mh-profile { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card) var(--mp-flower-purple) no-repeat right -24px top -24px / 96px 96px; }
 .ce-mh-profile small { color: var(--text-secondary); }
