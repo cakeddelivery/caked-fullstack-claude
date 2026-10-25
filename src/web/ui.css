@@ -1413,6 +1413,13 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; color: var(--text-secondary); text-decoration: none; }
 .ce-mp .ce-bottom-nav { border-top-color: var(--border-default); }
 .ce-mp .ce-nav-item.is-active { color: var(--brand-primary); }
+.ce-mp .ce-nav-item { position: relative; }
+/* Opacity-only entrance here: a transform on the page root would also nudge the fixed bottom nav 6px on every tab switch. */
+.ce-mp.ce-route-enter { animation-name: ce-mp-fade-in; animation-duration: 160ms; }
+@keyframes ce-mp-fade-in { from { opacity: 0; } to { opacity: 1; } }
+.ce-mp .ce-nav-item .ce-icon { box-sizing: content-box; padding: 4px 16px; border-radius: 999px; transition: background-color 120ms ease; }
+.ce-mp .ce-nav-item:hover .ce-icon { background: var(--brand-primary-soft); }
+.ce-mp .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
 
 /* Owner, 21 Okt 2026: a folded block on the invoice reads as tappable — tinted bar with a chevron that turns when open. */
 .ce-fold-hint > summary { justify-content: space-between; padding: 0 var(--space-3); border-radius: var(--radius-control); background: var(--brand-primary-soft); }
@@ -1489,7 +1496,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mh-group > h2 { margin: 0 0 var(--space-1); font-size: 1rem; }
 .ce-mh-group .ce-kv { margin-top: var(--space-1); }
 .ce-mh-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 48px; padding: 0; color: inherit; border: 0; border-top: 1px solid var(--border-default); background: transparent; font: inherit; text-align: left; cursor: pointer; }
-.ce-mh-group > h2 + .ce-mh-row { border-top: 0; }
+.ce-mh-group > h2 + .ce-mh-row, .ce-mh-menu > .ce-mh-row:first-child { border-top: 0; }
 .ce-mh-row svg { color: var(--text-tertiary); }
 .ce-mh-profile { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card) var(--mp-flower-purple) no-repeat right -24px top -24px / 96px 96px; }
 .ce-mh-profile small { color: var(--text-secondary); }
@@ -1501,7 +1508,11 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mh-tile:first-child { border-color: var(--brand-primary-soft); background: var(--tint-purple); }
 .ce-mh-tile strong { font-size: 1.125rem; }
 .ce-mh-tile small { color: var(--text-secondary); }
-.ce-bottom-nav-merchant .ce-nav-item { font-size: 11px; }
+.ce-bottom-nav-merchant .ce-nav-item { gap: 2px; font-size: 11px; }
+.ce-bottom-nav-merchant .ce-nav-item svg { box-sizing: content-box; padding: 4px 16px; border-radius: 999px; transition: background-color .15s; }
+.ce-bottom-nav-merchant .ce-nav-item:hover svg { background: var(--brand-primary-soft); }
+.ce-bottom-nav-merchant .ce-nav-item.is-active svg { background: var(--tint-purple); }
+.ce-bottom-nav-merchant .ce-nav-item:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; border-radius: var(--radius-control); }
 
 .ce-combo-clear { position: absolute; z-index: 2; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: var(--text-secondary); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .ce-combo-clear[hidden] { display: none; }
@@ -1628,3 +1639,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 @keyframes ce-screen-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .ce-driver-content > * { animation: ce-screen-in .16s ease-out; }
 @media (prefers-reduced-motion: reduce) { .ce-driver-content > * { animation: none; } }
+/* Halus saat pindah menu: tiap halaman merchant muncul dengan fade pendek, tanpa penundaan. */
+@keyframes ce-mh-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.ce-mh-body > * { animation: ce-mh-in .16s ease-out; }
+@media (prefers-reduced-motion: reduce) { .ce-mh-body > *, .ce-bottom-nav-merchant .ce-nav-item svg { animation: none; transition: none; } }
