@@ -152,10 +152,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
   // form the full screen instead.
   host.dispatchEvent(new CustomEvent('ce:nav-visibility', { bubbles: true, detail: { visible: false } }));
   mount(host, h('div', { class: 'ce-stack' }, skeleton(5)));
-  void Promise.all([
-    get<FormData>('driver/order-form'),
-    get<Outlet[]>('driver/outlets').then((result) => result.data, () => [] as Outlet[]),
-  ]).then(([{ data }, outlets]) => draw(data, { outlets }), (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form tidak dapat dimuat.', () => renderDriverOrderForm(host, app, navigate))));
+  // Outlets are only a suggestion extra, used when the driver types or picks one, so the form no longer waits for them:
+  // the list is filled in place once it arrives.
+  const extras: Extras = { outlets: [] };
+  void get<Outlet[]>('driver/outlets').then((result) => { extras.outlets.push(...result.data); }, () => undefined);
+  void get<FormData>('driver/order-form').then(({ data }) => draw(data, extras), (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form tidak dapat dimuat.', () => renderDriverOrderForm(host, app, navigate))));
 
   function draw(form: FormData, extras: Extras): void {
     const regionNames = new Set(form.regions.map((region) => region.name.trim().toLowerCase()));
