@@ -8,6 +8,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
 import { hashToken } from '../../shared/security.js';
 import { TERMINAL } from '../orders/service.js';
+import type { Principal } from '../auth/service.js';
 import { claimReward, customerRewardSummary } from '../rewards/service.js';
 
 /** Photo id the driver attached when the order reached PICKED_UP, or null when there is none. */
@@ -181,8 +182,9 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };
     },
 
-    async claim(token: string, requestId: string) {
+    async claim(token: string, principal: Principal, requestId: string) {
       const order = await resolve(token);
+      if (principal.guest || !principal.userId || principal.customerId !== order.customerId) throw new AppError(403, 'CUSTOMER_MISMATCH', 'Nomor WhatsApp yang masuk bukan pemilik invoice ini. Masuk dengan nomor pelanggan invoice ini.');
       return db.transaction(async (tx) => {
         const claimed = await claimReward(tx, order.customerId, requestId);
         return { ...claimed, summary: await customerRewardSummary(tx, order.customerId) };

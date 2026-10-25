@@ -3,6 +3,7 @@ import { badge, button, emptyState, errorState, field, formDialog, pageHead, ske
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
+import { halfHourOptions } from '../ui/time-options.js';
 import { merchantApplicationsTab } from './admin-merchant-applications.js';
 
 type ClaimStatus = 'UNCLAIMED' | 'CLAIM_PENDING' | 'CLAIMED' | 'INACTIVE';
@@ -22,8 +23,8 @@ const CLAIM: Record<ClaimStatus, { label: string; tone: Tone }> = {
 const FAMILY: Record<string, string> = { FOOD: 'Ed Food', SHOP: 'Ed Shop' };
 
 function editOutlet(outlet: MerchantOutlet, onSaved: () => void): void {
-  const open = field({ name: 'open_time', label: 'Jam buka (WIB)', maxlength: 5, inputmode: 'numeric', placeholder: '08:00', value: outlet.open_time ?? '', hint: 'Format 24 jam. Kosongkan kedua jam bila belum diketahui.' });
-  const close = field({ name: 'close_time', label: 'Jam tutup (WIB)', maxlength: 5, inputmode: 'numeric', placeholder: '22:00', value: outlet.close_time ?? '', hint: 'Contoh 22:00 atau 24:00.' });
+  const open = field({ name: 'open_time', label: 'Jam buka (WIB)', options: halfHourOptions(outlet.open_time ?? ''), placeholder: 'Belum diisi', value: outlet.open_time ?? '', hint: 'Pilih jam dan menit (per 30 menit). Kosongkan kedua jam bila belum diketahui.' });
+  const close = field({ name: 'close_time', label: 'Jam tutup (WIB)', options: halfHourOptions(outlet.close_time ?? ''), placeholder: 'Belum diisi', value: outlet.close_time ?? '', hint: 'Pilih jam dan menit; 24:00 untuk tengah malam.' });
   const wa = field({ name: 'whatsapp_number', label: 'WhatsApp outlet (menerima pesanan driver)', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.whatsapp_number ?? '' });
   const owner = field({ name: 'owner_whatsapp', label: 'WhatsApp penanggung jawab / pemilik', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.owner_whatsapp ?? '' });
   const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: outlet.status });
@@ -46,15 +47,16 @@ function outletCard(outlet: MerchantOutlet, canEdit: boolean, onSaved: () => voi
   const hours = outlet.open_time && outlet.close_time
     ? h('p', { class: 'ce-outlet-hours' + (outlet.open_now ? ' is-open' : '') }, icon('history', { size: 14 }), h('span', null, 'Buka ' + outlet.open_time + ' – ' + outlet.close_time + ' WIB'))
     : h('p', { class: 'ce-outlet-hours' }, icon('history', { size: 14 }), h('span', null, 'Jam operasional belum diisi'));
+  // Only the numbers that exist are shown, on one line, instead of two lines of dashes.
+  const contacts = [outlet.whatsapp_number ? 'WA outlet ' + outlet.whatsapp_number : '', outlet.owner_whatsapp ? 'WA pemilik ' + outlet.owner_whatsapp : ''].filter(Boolean);
   return h('article', { class: 'ce-outlet' },
     media,
     h('div', { class: 'ce-outlet-body' },
       h('strong', { class: 'ce-outlet-name' }, outlet.name),
       h('div', { class: 'ce-badges' }, outlet.service_family ? badge(FAMILY[outlet.service_family] ?? outlet.service_family, 'info') : null, badge(claim.label, claim.tone)),
-      h('p', { class: 'ce-outlet-meta' }, outlet.address + (outlet.region_name ? ' · ' + outlet.region_name : '')),
+      h('p', { class: 'ce-outlet-meta ce-clamp-2' }, outlet.address + (outlet.region_name ? ' · ' + outlet.region_name : '')),
       hours,
-      h('p', { class: 'ce-outlet-meta' }, 'WhatsApp outlet: ' + (outlet.whatsapp_number ?? '—')),
-      h('p', { class: 'ce-outlet-meta' }, 'WhatsApp pemilik: ' + (outlet.owner_whatsapp ?? '—')),
+      contacts.length ? h('p', { class: 'ce-outlet-meta' }, contacts.join(' · ')) : null,
       outlet.merchant_name ? h('p', { class: 'ce-outlet-meta' }, 'Merchant: ' + outlet.merchant_name) : null,
       outlet.collector_name ? h('small', { class: 'ce-hint' }, 'Dikumpulkan oleh ' + outlet.collector_name) : null,
       h('div', { class: 'ce-outlet-actions' },
@@ -84,16 +86,10 @@ function outletsTab(panel: HTMLElement, canEdit: boolean): void {
   void load();
 }
 
-/** Owner, 21 Okt 2026: Merchant menu = outlet directory by claim status + merchant registrations (foundation for the later Merchant portal). */
-export function renderAdminMerchants(host: HTMLElement, canEdit: boolean): void {
-  let tab: 'outlet' | 'pendaftaran' = 'outlet';
+/** Owner, 21 Okt 2026: Merchant menu = outlet directory by claim status + merchant registrations (foundation for the later Merchant portal).
+ * Owner, 25 Okt 2026: each is its own sub menu in the sidebar, so the page shows only the chosen one. */
+export function renderAdminMerchants(host: HTMLElement, canEdit: boolean, tab: 'outlet' | 'pendaftaran'): void {
   const panel = h('div', { class: 'ce-stack' });
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Bagian Merchant' });
-  function draw(): void {
-    mount(tabs, ([['outlet', 'Daftar Outlet'], ['pendaftaran', 'Pendaftaran Merchant']] as const).map(([value, label]) =>
-      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; draw(); } }, label)));
-    if (tab === 'outlet') outletsTab(panel, canEdit); else merchantApplicationsTab(panel, canEdit);
-  }
-  mount(host, h('div', { class: 'ce-stack' }, tabs, panel));
-  draw();
+  mount(host, panel);
+  if (tab === 'outlet') outletsTab(panel, canEdit); else merchantApplicationsTab(panel, canEdit);
 }

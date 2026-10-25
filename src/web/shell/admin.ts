@@ -23,6 +23,7 @@ import { renderAdminStaff } from '../views/admin-staff.js';
 import { renderStaffAttendance } from '../views/staff-attendance.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
+import { renderLoyaltyPage } from '../views/admin-settings.js';
 import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports } from '../views/admin-reports.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
@@ -43,11 +44,15 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
     { label: 'Operasi', items: [
       { path: '/order', label: 'Order dan Invoice', hint: 'Order, invoice, dan penugasan driver', icon: 'package', permission: 'orders.read.all' },
-      { path: '/pelanggan', label: 'Pelanggan', hint: 'Daftar dan riwayat pelanggan', icon: 'users', permission: 'orders.read.all' },
       { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung ongkir cepat', icon: 'search', permission: 'orders.read.all' },
       { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan terkirim dan gagal', icon: 'whatsapp', permission: 'notifications.manage' },
       { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
       { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+    ] },
+    // Owner, 25 Okt 2026: customers get their own group (list with filters, plus Loyalty), like Driver.
+    { label: 'Pelanggan', items: [
+      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, akun, dan riwayat order', icon: 'users', permission: 'orders.read.all' },
+      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan gratis ongkir pelanggan', icon: 'star', permission: 'masterdata.read' },
     ] },
     { label: 'Driver', items: [
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, saldo, dan status driver', icon: 'users', permission: 'drivers.read.all' },
@@ -58,7 +63,11 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector dan outlet', icon: 'pin', permission: 'catalog.manage' },
     ] },
     // Owner, 21 Okt 2026: outlet directory by claim status + merchant registrations; seed of the later Merchant portal.
-    { label: 'Merchant', items: [{ path: '/merchant', label: 'Merchant', hint: 'Outlet dan pendaftaran merchant', icon: 'shop', permission: 'catalog.manage' }] },
+    // Owner, 25 Okt 2026: Merchant is an accordion like the other groups (it was a lone link with an icon), one sub menu per tab.
+    { label: 'Merchant', items: [
+      { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet hasil collect data dan status klaim', icon: 'shop', permission: 'catalog.manage' },
+      { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran merchant baru', icon: 'file', permission: 'catalog.manage' },
+    ] },
     { label: 'Keuangan', items: [
       { path: '/keuangan', label: 'Verifikasi & Saldo', hint: 'Top-up, klaim, refund, saldo, tutup hari', icon: 'wallet', permission: 'settlements.read.all' },
       { path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' },
@@ -234,6 +243,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
       '/pelanggan': guarded('/pelanggan', 'orders.read.all', (host) => renderAdminCustomers(host, app)),
+      '/pelanggan/loyalty': guarded('/pelanggan/loyalty', 'masterdata.read', (host) => renderLoyaltyPage(host, app)),
       '/cek-ongkir': guarded('/cek-ongkir', 'orders.read.all', (host) => renderAdminShippingCheck(host, app)),
       '/master': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app)),
       '/master/ongkir': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'ongkir')),
@@ -243,7 +253,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/pengaturan': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'loyalty')),
       '/pesan': guarded('/pesan', 'notifications.manage', (host) => renderAdminMessages(host, app)),
       '/informasi': guarded('/informasi', 'notifications.manage', (host) => renderAdminAnnouncements(host, app)),
-      '/merchant': guarded('/merchant', 'catalog.manage', (host) => renderAdminMerchants(host, can('catalog.manage'))),
+      '/merchant': guarded('/merchant', 'catalog.manage', (host) => renderAdminMerchants(host, can('catalog.manage'), 'outlet')),
+      '/merchant/pendaftaran': guarded('/merchant/pendaftaran', 'catalog.manage', (host) => renderAdminMerchants(host, can('catalog.manage'), 'pendaftaran')),
       '/driver/collector': guarded('/driver/collector', 'catalog.manage', (host) => renderAdminCollector(host, app)),
       '/driver/absensi': guarded('/driver/absensi', 'drivers.attendance.read.all', (host) => renderAdminAttendance(host, app)),
       '/absensi': guarded('/absensi', 'staff.attendance.submit.own', (host) => renderStaffAttendance(host, app)),

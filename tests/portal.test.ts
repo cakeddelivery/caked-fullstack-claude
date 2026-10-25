@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { drivers, notificationOutbox, orderPortalLinks, orders, rewardRedemptions, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const CHAIN = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'];
@@ -136,9 +136,10 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
   });
 
   it('earns a reward after a full cycle of completed orders and lets the customer claim it once', async () => {
-    const customer = uniquePhone();
+    const account = await createCustomer(resources.db);
+    const customer = account.whatsappNumber;
     const orders = [await create(customer), await create(customer), await create(customer)];
-    expect((await call('POST', '/public/orders/' + tokenOf(orders[0]!.portal_url) + '/reward-claim', null, {})).json().error.code).toBe('REWARD_NOT_AVAILABLE');
+    expect((await call('POST', '/public/orders/' + tokenOf(orders[0]!.portal_url) + '/reward-claim', account.token, {})).json().error.code).toBe('REWARD_NOT_AVAILABLE');
     await complete(orders[0]!.id);
     await complete(orders[1]!.id);
     expect((await view(orders[1]!.portal_url)).json().data.reward).toMatchObject({ available: null, progress: { orders_in_cycle: 2, min_orders: 3 } });
@@ -146,10 +147,18 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
 
     const earned = (await view(orders[2]!.portal_url)).json().data.reward;
     expect(earned.available.amount).toBe(3000);
-    const claim = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', null, {});
+    // Claiming needs a signed-in customer (Owner, 25 Okt 2026): the link alone, a guest, or another customer's session is refused.
+    const anonymous = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', null, {});
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json().error.code).toBe('CUSTOMER_LOGIN_REQUIRED');
+    const stranger = await createCustomer(resources.db);
+    const wrongOwner = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', stranger.token, {});
+    expect(wrongOwner.statusCode).toBe(403);
+    expect(wrongOwner.json().error.code).toBe('CUSTOMER_MISMATCH');
+    const claim = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', account.token, {});
     expect(claim.statusCode).toBe(200);
     expect(claim.json().data.summary).toMatchObject({ available: null, claimed: { amount: 3000 } });
-    const again = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', null, {});
+    const again = await call('POST', '/public/orders/' + tokenOf(orders[2]!.portal_url) + '/reward-claim', account.token, {});
     expect(again.statusCode).toBe(409);
     expect(again.json().error.code).toBe('REWARD_ALREADY_CLAIMED');
 
@@ -158,10 +167,11 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
   });
 
   it('spends a claimed reward on the next order, shows it on the invoice and gives it back on cancellation', async () => {
-    const customer = uniquePhone();
+    const account = await createCustomer(resources.db);
+    const customer = account.whatsappNumber;
     const seed = [await create(customer), await create(customer), await create(customer)];
     for (const order of seed) await complete(order.id);
-    await call('POST', '/public/orders/' + tokenOf(seed[0]!.portal_url) + '/reward-claim', null, {});
+    await call('POST', '/public/orders/' + tokenOf(seed[0]!.portal_url) + '/reward-claim', account.token, {});
 
     const quote = await call('POST', '/driver/orders/quote', driver.token, { service_code: 'ED_SEND', tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan Kota', order_count: 1, customer_whatsapp: customer });
     expect(quote.json().data).toMatchObject({ reward_discount: 3000, total_amount: 11000 });

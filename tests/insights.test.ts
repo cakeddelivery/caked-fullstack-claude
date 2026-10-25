@@ -6,7 +6,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { driverAttendance, driverStatusEvents, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -148,5 +148,25 @@ describe.skipIf(!databaseUrl)('Insights: composite driver rating, customers and 
     expect(byLocal.map((row: { whatsapp_number: string }) => row.whatsapp_number)).toContain(whatsapp);
     const byFull = (await call('GET', '/admin/customers?q=' + encodeURIComponent(whatsapp), ops.token)).json().data;
     expect(byFull.map((row: { whatsapp_number: string }) => row.whatsapp_number)).toContain(whatsapp);
+  });
+
+  it('filters the customer list by account type, orders and region, and returns the sign-up address', async () => {
+    const registered = await createCustomer(resources.db, { name: 'Pelanggan Filter Akun', address: 'Jl. Contoh No 1', regionName: 'Wilayah Filter Uji' });
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const guestPhone = uniquePhone();
+    await call('POST', '/driver/orders', driver.token, withDriverParties({
+      service_code: 'ED_SEND', customer_name: 'Tamu Filter', customer_whatsapp: guestPhone, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+      destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
+    }), idem());
+    const list = async (query: string) => (await call('GET', '/admin/customers?limit=100&' + query, ops.token)).json().data as { whatsapp_number: string; has_account: boolean; address: string | null; region_name: string | null }[];
+    const accounts = await list('account=REGISTERED&region=' + encodeURIComponent('Wilayah Filter Uji'));
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ whatsapp_number: registered.whatsappNumber, has_account: true, address: 'Jl. Contoh No 1', region_name: 'Wilayah Filter Uji' });
+    expect((await list('account=GUEST&q=' + encodeURIComponent(guestPhone))).map((row) => row.whatsapp_number)).toEqual([guestPhone]);
+    expect((await list('account=REGISTERED&q=' + encodeURIComponent(guestPhone)))).toHaveLength(0);
+    expect((await list('orders=HAS&q=' + encodeURIComponent(guestPhone)))).toHaveLength(1);
+    expect((await list('orders=NONE&q=' + encodeURIComponent(guestPhone)))).toHaveLength(0);
+    expect((await list('orders=NONE&q=' + encodeURIComponent(registered.whatsappNumber)))).toHaveLength(1);
+    expect((await call('GET', '/admin/customers?reward=NOPE', ops.token)).statusCode).toBe(400);
   });
 });

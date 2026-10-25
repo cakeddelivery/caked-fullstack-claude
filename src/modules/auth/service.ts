@@ -245,7 +245,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     },
     /** Customer Google sign-in (Owner decision, 4 Okt 2026): the one active account with this email that already has
      * a linked Customer profile; null when there is none, the match is ambiguous, or the account exists but has
-     * never completed the phone-number step (see `completeGoogleCustomerSignup`). */
+     * never completed the phone-number step (see `completeCustomerSignup`). */
     async findCustomerAccountByEmail(email: string): Promise<{ userId: string; customerId: string } | null> {
       const normalized = email.trim().toLowerCase();
       const matches = await db.select({ id: users.id }).from(users).where(and(sql`lower(${users.email}) = ${normalized}`, isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
@@ -284,7 +284,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
      * linked to the Google account (history kept); a number already tied to a full account is refused. Reuses an
      * existing `users` row with this email (e.g. the same person already has a Driver account).
      */
-    async completeGoogleCustomerSignup(identity: { sub: string; email: string }, phone: string, name: string, otp: { challengeId: string; code: string }, device: { name: string; platform: string }, requestId: string) {
+    async completeCustomerSignup(identity: { sub: string; email: string } | null, phone: string, name: string, otp: { challengeId: string; code: string }, device: { name: string; platform: string }, requestId: string, profile?: { address: string; regionName: string }) {
       const result = await db.transaction(async tx => {
         const [challenge] = await tx.select().from(otpChallenges).where(eq(otpChallenges.id, otp.challengeId)).for('update');
         if (!challenge || challenge.whatsappNumber !== phone || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
@@ -297,25 +297,25 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         const [existingUserByPhone] = await tx.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, phone), isNull(users.deletedAt)));
         if (existingUserByPhone || existingCustomer?.userId) return { error: new AppError(409, 'IDENTITY_VERIFICATION_REQUIRED', 'Nomor WhatsApp ini sudah terdaftar. Masuk dengan kode WhatsApp ke nomor itu, bukan Google.') };
         if (existingCustomer && existingCustomer.status !== 'ACTIVE') return { error: unauthorized() };
-        const normalizedEmail = identity.email.trim().toLowerCase();
-        let [user] = await tx.select().from(users).where(and(sql`lower(${users.email}) = ${normalizedEmail}`, isNull(users.deletedAt))).for('update');
+        const normalizedEmail = identity?.email.trim().toLowerCase() ?? null;
+        let [user] = normalizedEmail ? await tx.select().from(users).where(and(sql`lower(${users.email}) = ${normalizedEmail}`, isNull(users.deletedAt))).for('update') : [];
         if (user) {
           if (user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
         } else {
-          [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: name, whatsappNumber: phone, email: normalizedEmail }).returning();
-          await audit(tx, requestId, 'user.created', 'user', user!.id, user!.id, { user_type: 'CUSTOMER', via: 'google' });
+          [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: name, whatsappNumber: phone, ...(normalizedEmail ? { email: normalizedEmail } : {}) }).returning();
+          await audit(tx, requestId, 'user.created', 'user', user!.id, user!.id, { user_type: 'CUSTOMER', via: identity ? 'google' : 'whatsapp' });
         }
         let customer;
         if (existingCustomer) {
           // Guest checkouts on this number now belong to the verified owner: keep the history, retire the Guest sessions.
           const guestId = existingCustomer.id;
-          [customer] = await tx.update(customers).set({ userId: user!.id, accountConvertedAt: new Date(), updatedAt: new Date() }).where(eq(customers.id, guestId)).returning();
+          [customer] = await tx.update(customers).set({ userId: user!.id, accountConvertedAt: new Date(), updatedAt: new Date(), ...(profile ? { name, address: profile.address, regionName: profile.regionName } : {}) }).where(eq(customers.id, guestId)).returning();
           await tx.update(sessions).set({ revokedAt: new Date() }).where(and(eq(sessions.customerId, guestId), eq(sessions.kind, 'GUEST'), isNull(sessions.revokedAt)));
           await tx.update(devices).set({ revokedAt: new Date() }).where(and(eq(devices.customerId, guestId), isNull(devices.userId), isNull(devices.revokedAt)));
-          await audit(tx, requestId, 'guest.converted', 'customer', guestId, user!.id, { user_id: user!.id, via: 'google_otp' }, { user_id: null });
+          await audit(tx, requestId, 'guest.converted', 'customer', guestId, user!.id, { user_id: user!.id, via: identity ? 'google_otp' : 'whatsapp_otp' }, { user_id: null });
         } else {
-          [customer] = await tx.insert(customers).values({ userId: user!.id, whatsappNumber: phone, name, accountConvertedAt: new Date() }).returning();
-          await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user!.id, { via: 'google' });
+          [customer] = await tx.insert(customers).values({ userId: user!.id, whatsappNumber: phone, name, accountConvertedAt: new Date(), ...(profile ? { address: profile.address, regionName: profile.regionName } : {}) }).returning();
+          await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user!.id, { via: identity ? 'google' : 'whatsapp' });
         }
         await audit(tx, requestId, 'otp.verified', 'otp_challenge', otp.challengeId, user!.id);
         const existingGrants = await grants(user!.id);
@@ -325,8 +325,8 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'SELF', scopeId: customer!.id });
           await audit(tx, requestId, 'role.assigned', 'user', user!.id, user!.id, { role: 'CUSTOMER', scope: 'SELF', scope_id: customer!.id });
         }
-        const [currentGoogle] = await tx.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.userId, user!.id), isNull(accountGoogleIdentities.revokedAt)));
-        if (currentGoogle?.googleSub !== identity.sub) {
+        const [currentGoogle] = identity ? await tx.select().from(accountGoogleIdentities).where(and(eq(accountGoogleIdentities.userId, user!.id), isNull(accountGoogleIdentities.revokedAt))) : [];
+        if (identity && currentGoogle?.googleSub !== identity.sub) {
           if (currentGoogle) await tx.update(accountGoogleIdentities).set({ revokedAt: new Date() }).where(eq(accountGoogleIdentities.id, currentGoogle.id));
           await tx.insert(accountGoogleIdentities).values({ userId: user!.id, googleSub: identity.sub, email: identity.email });
           await audit(tx, requestId, 'auth.google.linked', 'user', user!.id, user!.id, { email: identity.email });
