@@ -24,8 +24,12 @@
 /* Every page/menu change — Admin/Driver/Merchant's router.ts and Marketplace's mountPage() both apply this to the
    freshly mounted page root, so every portal's navigation (and whatever a form submit leads to) gets the same
    soft entrance instead of the old instant, jarring swap. prefers-reduced-motion above collapses it to ~0ms. */
-.ce-route-enter { animation: ce-route-fade-in var(--motion-page) ease-out; }
-@keyframes ce-route-fade-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.ce-route-enter { animation: ce-route-fade-in var(--motion-fast) ease-out; }
+@keyframes ce-route-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+/* Owner, 25 Okt 2026: moving between menus stays soft but quick (160ms, 4px) so it never reads as loading; menu rows and the
+   sections inside a page ease their colour and fade in the same way. */
+.ce-sidebar-item, .ce-hub-item, .ce-hub-row, .ce-adm-menu-row, .ce-tab { transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+.ce-hub-panel > .ce-stack { animation: ce-route-fade-in var(--motion-fast) ease-out; }
 
 /* Buttons */
 .ce-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-4); color: var(--brand-primary); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; text-decoration: none; transition: background var(--motion-fast), border-color var(--motion-fast), transform var(--motion-fast), color var(--motion-fast); }
@@ -166,6 +170,9 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-sidebar-label { margin: var(--space-3) 0 var(--space-1); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .ce-sidebar-item { display: flex; align-items: center; gap: var(--space-3); min-height: var(--control-height); padding: 0 var(--space-3); color: var(--text-secondary); border: 0; border-radius: var(--radius-control); background: transparent; font-size: var(--text-body); font-weight: 600; text-align: left; }
 .ce-sidebar-item span { overflow: hidden; min-width: 0; white-space: nowrap; text-overflow: ellipsis; }
+.ce-sidebar-search { width: 100%; min-height: 40px; margin-bottom: var(--space-1); padding: 0 var(--space-3); border: 1px solid var(--border-default); border-radius: 10px; background: var(--surface-card); color: var(--text-primary); font: inherit; font-size: var(--text-small); }
+.ce-sidebar-item[hidden], .ce-sidebar-label[hidden], .ce-sidebar-empty[hidden] { display: none; }
+.ce-sidebar.is-collapsed .ce-sidebar-search, .ce-sidebar.is-collapsed .ce-sidebar-empty { display: none; }
 .ce-sidebar-group-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; border: 0; background: transparent; cursor: pointer; }
 .ce-sidebar-group-toggle .ce-icon { transition: transform var(--motion-fast); }
 .ce-sidebar-group-toggle.is-open .ce-icon { transform: rotate(180deg); }
@@ -1535,6 +1542,7 @@ body.is-chat-open .ce-portal-head { display: none; }
   .ce-shell-admin .ce-sidebar-item { min-height: 40px; border-radius: 10px; font-weight: 500; }
   .ce-shell-admin .ce-sidebar-item:hover:not(.is-active) { background: var(--surface-section); }
   .ce-shell-admin .ce-sidebar-item.is-active { background: var(--brand-primary-soft); color: var(--brand-primary); box-shadow: none; font-weight: 600; }
+  .ce-shell-admin .ce-sidebar-label { margin: var(--space-3) 0 2px; padding: 0 12px; }
   .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle { margin: 0; padding: 0 12px; min-height: 40px; border-radius: 10px; color: var(--text-primary); font-size: var(--text-body); font-weight: 500; letter-spacing: 0; text-transform: none; }
   .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle:hover { background: var(--surface-section); }
   .ce-shell-admin .ce-sidebar-label.ce-sidebar-group-toggle.is-open { font-weight: 600; }
@@ -1545,17 +1553,23 @@ body.is-chat-open .ce-portal-head { display: none; }
 }
 @media (max-width: 767px) {
   .ce-shell-admin { background: var(--surface-page); }
+  /* Owner, 25 Okt 2026: the bottom bar shows its icons again (filled when active); the active tab also gets a soft purple
+     pill behind the icon, a top bar, and bold purple text, and a pressed tab dims, so the current page is clear at a glance. */
   .ce-bottom-nav-admin { height: 64px; }
-  .ce-bottom-nav-admin .ce-nav-item { position: relative; align-content: end; min-height: 64px; padding-bottom: 14px; font-size: 11px; font-weight: 500; }
-  .ce-bottom-nav-admin .ce-nav-item .ce-icon { display: none; }
-  .ce-bottom-nav-admin .ce-nav-item::before { content: ''; position: absolute; top: 12px; left: 50%; width: 20px; height: 3px; border-radius: 2px; background: transparent; transform: translateX(-50%); }
-  .ce-bottom-nav-admin .ce-nav-item.is-active { font-weight: 700; }
+  .ce-bottom-nav-admin .ce-nav-item { position: relative; display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 64px; padding: 6px 0 4px; color: var(--text-tertiary); font-size: 11px; font-weight: 500; }
+  .ce-bottom-nav-admin .ce-nav-item .ce-icon { display: block; width: 44px; height: 28px; padding: 4px 12px; box-sizing: border-box; border-radius: 14px; transition: background var(--motion-fast), color var(--motion-fast); }
+  .ce-bottom-nav-admin .ce-nav-item::before { content: ''; position: absolute; top: 0; left: 50%; width: 24px; height: 3px; border-radius: 0 0 3px 3px; background: transparent; transform: translateX(-50%); }
+  .ce-bottom-nav-admin .ce-nav-item:active .ce-icon { background: var(--surface-section); }
+  .ce-bottom-nav-admin .ce-nav-item.is-active { color: var(--brand-primary); font-weight: 700; }
+  .ce-bottom-nav-admin .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
   .ce-bottom-nav-admin .ce-nav-item.is-active::before { background: var(--brand-primary); }
   .ce-bottom-nav-admin .ce-nav-item span { overflow: visible; text-overflow: clip; }
   .ce-shell-admin .ce-page-title, .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 22px; }
 }
 .ce-adm-menu-head { display: grid; gap: 2px; }
 .ce-adm-menu-head > span { color: var(--text-tertiary); font-size: var(--text-caption); }
+.ce-adm-menu-section { display: grid; gap: var(--space-2); }
+.ce-adm-menu-heading { margin: 0; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 .ce-adm-chips { display: flex; gap: var(--space-2); overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
 .ce-adm-chip { flex: none; min-height: 36px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .ce-adm-chip[aria-pressed="true"] { border-color: #d9c7ef; background: var(--brand-primary-soft); color: var(--brand-primary); }

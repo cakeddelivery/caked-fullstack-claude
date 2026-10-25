@@ -39,25 +39,23 @@ const isDirectLink = (group: NavGroup): boolean => group.items.length === 1 && g
 /** Desktop collapsible sidebar; DESIGN_SYSTEM.md §8.4 collapses to bottom nav + More under 768px via CSS. */
 export function mountAdminShell(root: HTMLElement, app: AppContext): () => void {
   const can = (permission?: string | readonly string[]) => !permission || (typeof permission === 'string' ? app.identity.permissions.includes(permission) : permission.some((key) => app.identity.permissions.includes(key)));
-  // Five groups by what the admin is doing: watch the business, run the day's orders, handle drivers,
-  // handle money, and configure the system. Owner decision (4 Okt 2026 redesign review): fewer, clearer groups.
+  // Owner, 25 Okt 2026 (Redesain semua role): few groups, and every menu always visible. The sidebar lists every group
+  // open (no accordion) with a "Cari menu" box, and the phone "Menu" page lists every group on one page with the same box.
   const groups: NavGroup[] = [
-    // Owner, 20 Okt 2026: one Dashboard entry; Dashboard Operasional and Live Tracking are sections of its Ringkasan group.
     { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
     { label: 'Operasi', items: [
+      { path: '/live', label: 'Live Tracking', hint: 'Peta posisi driver di lapangan', icon: 'radar', permission: 'operations.read' },
       { path: '/order', label: 'Order dan Invoice', hint: 'Order, invoice, dan penugasan driver', icon: 'package', permission: 'orders.read.all' },
+      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, akun, dan riwayat order', icon: 'users', permission: 'orders.read.all' },
+      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan gratis ongkir pelanggan', icon: 'star', permission: 'masterdata.read' },
       { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung ongkir cepat', icon: 'search', permission: 'orders.read.all' },
       { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan dari halaman invoice', icon: 'chat', permission: 'orders.read.all' },
       { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan terkirim dan gagal', icon: 'whatsapp', permission: 'notifications.manage' },
       { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
       { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
     ] },
-    // Owner, 25 Okt 2026: customers get their own group (list with filters, plus Loyalty), like Driver.
-    { label: 'Pelanggan', items: [
-      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, akun, dan riwayat order', icon: 'users', permission: 'orders.read.all' },
-      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan gratis ongkir pelanggan', icon: 'star', permission: 'masterdata.read' },
-    ] },
-    { label: 'Driver', items: [
+    // Driver and Merchant share one group: both are the people who work with Cak Ed.
+    { label: 'Driver dan Merchant', items: [
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, saldo, dan status driver', icon: 'users', permission: 'drivers.read.all' },
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran driver baru', icon: 'shield', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan ubah data driver', icon: 'file', permission: 'drivers.changes.review' },
@@ -65,10 +63,6 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian driver dari pelanggan', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen dan jaket driver', icon: 'history', permission: 'drivers.attendance.read.all' },
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector dan outlet', icon: 'pin', permission: 'catalog.manage' },
-    ] },
-    // Owner, 21 Okt 2026: outlet directory by claim status + merchant registrations; seed of the later Merchant portal.
-    // Owner, 25 Okt 2026: Merchant is an accordion like the other groups (it was a lone link with an icon), one sub menu per tab.
-    { label: 'Merchant', items: [
       { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet hasil collect data dan status klaim', icon: 'shop', permission: 'catalog.manage' },
       { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran merchant baru', icon: 'file', permission: 'catalog.manage' },
     ] },
@@ -107,17 +101,24 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     asideList,
   );
 
-  // Accordion, not a flat always-open list: only one group's submenu is ever expanded at a time, so opening
-  // another one collapses whichever was open before it — the whole sidebar never dumps every submenu at once.
-  const groupSections: { label: string; toggle: HTMLButtonElement; items: HTMLElement }[] = [];
-  function setOpenGroup(label: string | null): void {
-    for (const section of groupSections) {
-      const open = section.label === label;
-      section.items.hidden = !open;
-      section.toggle.setAttribute('aria-expanded', String(open));
-      section.toggle.classList.toggle('is-open', open);
+  // Owner, 25 Okt 2026: no accordion. Every group is open under its heading so no menu is hidden behind a tap, and
+  // "Cari menu" narrows the list by name or description.
+  const sections: { heading: HTMLElement; items: { item: NavItem; node: HTMLButtonElement }[] }[] = [];
+  const menuSearch = h('input', { type: 'search', class: 'ce-sidebar-search', placeholder: 'Cari menu…', 'aria-label': 'Cari menu' }) as HTMLInputElement;
+  const noMenu = h('p', { class: 'ce-muted ce-sidebar-empty', hidden: true }, 'Menu tidak ditemukan.');
+  const matches = (item: NavItem, query: string): boolean => !query || (item.label + ' ' + (item.hint ?? '')).toLowerCase().includes(query);
+  function filterSidebar(): void {
+    const query = menuSearch.value.trim().toLowerCase();
+    let shown = 0;
+    for (const section of sections) {
+      let any = false;
+      for (const { item, node } of section.items) { const show = matches(item, query); node.hidden = !show; any = any || show; if (show) shown += 1; }
+      section.heading.hidden = !any;
     }
+    noMenu.hidden = shown > 0;
   }
+  menuSearch.addEventListener('input', filterSidebar);
+  asideList.append(menuSearch);
   for (const group of groups) {
     const visible = group.items.filter((item) => can(item.permission));
     if (!visible.length) continue;
@@ -125,23 +126,23 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       const direct = visible[0]!;
       const directButton = h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
       navNodes.push({ item: direct, node: directButton, size: 18 });
+      sections.push({ heading: directButton, items: [{ item: direct, node: directButton }] });
       asideList.append(directButton);
       continue;
     }
-    const items = h('div', { class: 'ce-sidebar-group-items', hidden: true });
-    const toggle = h('button', { type: 'button', class: 'ce-sidebar-label ce-sidebar-group-toggle', 'aria-expanded': 'false', onClick: () => setOpenGroup(toggle.classList.contains('is-open') ? null : group.label) },
-      h('span', null, group.label), icon('chevron', { size: 14 }));
-    groupSections.push({ label: group.label, toggle, items });
-    asideList.append(toggle, items);
+    const heading = h('div', { class: 'ce-sidebar-label' }, group.label);
+    const section: (typeof sections)[number] = { heading, items: [] };
+    sections.push(section);
+    asideList.append(heading);
     for (const item of visible) {
       const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
       navNodes.push({ item, node: navButton, size: 18 });
-      items.append(navButton);
+      section.items.push({ item, node: navButton });
+      asideList.append(navButton);
     }
   }
+  asideList.append(noMenu);
 
-  // Live Tracking has no sidebar entry of its own any more (it is a Dashboard section) but stays a bottom-nav candidate.
-  const extraItems: NavItem[] = [{ path: '/live', label: 'Live Tracking', icon: 'radar', permission: 'operations.read' }];
   const allItems = groups.flatMap((group) => group.items).filter((item) => can(item.permission));
   // Owner decision, 4 Okt 2026 (revisi 11 Okt 2026): 4 bottom-nav priorities plus "Lainnya" — each role sees only
   // what it actually runs day to day. The gate here is stricter than the page's own access permission on purpose:
@@ -159,32 +160,36 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const primaryItems = PRIMARY_SLOTS
     .map((candidates) => candidates.find((candidate) => !candidate.gate || can(candidate.gate)))
     .filter((candidate): candidate is { path: string; gate?: string } => Boolean(candidate))
-    .map((candidate) => [...allItems, ...extraItems.filter((item) => can(item.permission))].find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
+    .map((candidate) => allItems.find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
   // Owner, 22 Okt 2026 (desain Admin HP): the bottom bar carries short labels so none is cut off, and "Menu" is a full page
   // listing EVERY menu of every group (nothing is left out on a phone): one chip per group, one row per menu with a hint.
   const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Keuangan', '/live': 'Live' };
   // Only Dashboard has its own bottom-bar tab; every other group (a single-item one such as Merchant included) is a chip here.
   const menuGroups = groups.filter((group) => !group.items.every((item) => item.path === '/dashboard'));
-  let menuGroup = '';
   let menuNode: HTMLButtonElement | null = null;
+  let menuQuery = '';
   const showMore = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
     menuNode?.classList.add('is-active');
     crumb.replaceChildren();
-    const available = menuGroups.filter((group) => group.items.some((item) => can(item.permission)));
-    if (!available.some((group) => group.label === menuGroup)) menuGroup = available[0]?.label ?? '';
+    const list = h('div', { class: 'ce-stack' });
     const paint = () => {
-      const shown = available.find((group) => group.label === menuGroup);
-      mount(body, h('div', { class: 'ce-stack ce-adm-menu' },
-        h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, 'Menu')),
-        h('div', { class: 'ce-adm-chips', role: 'group', 'aria-label': 'Kelompok menu' }, available.map((group) =>
-          h('button', { type: 'button', class: 'ce-adm-chip', 'aria-pressed': String(group.label === menuGroup), onClick: () => { menuGroup = group.label; paint(); } }, group.label))),
-        h('div', { class: 'ce-adm-menu-list' }, (shown?.items ?? []).filter((item) => can(item.permission)).map((item) =>
-          h('button', { type: 'button', class: 'ce-adm-menu-row', onClick: () => router.navigate(item.path) },
-            icon(item.icon, { size: 20 }),
-            h('span', { class: 'ce-adm-menu-text' }, h('strong', null, item.label), item.hint ? h('small', null, item.hint) : null),
-            icon('chevron', { size: 16 }))))));
+      const query = menuQuery.trim().toLowerCase();
+      const blocks = menuGroups.map((group) => ({ group, items: group.items.filter((item) => can(item.permission) && matches(item, query)) })).filter((block) => block.items.length);
+      mount(list, blocks.length
+        ? blocks.map((block) => h('section', { class: 'ce-adm-menu-section' },
+          h('h2', { class: 'ce-adm-menu-heading' }, block.group.label),
+          h('div', { class: 'ce-adm-menu-list' }, block.items.map((item) =>
+            h('button', { type: 'button', class: 'ce-adm-menu-row', onClick: () => router.navigate(item.path) },
+              icon(item.icon, { size: 20 }),
+              h('span', { class: 'ce-adm-menu-text' }, h('strong', null, item.label), item.hint ? h('small', null, item.hint) : null),
+              icon('chevron', { size: 16 }))))))
+        : h('p', { class: 'ce-muted' }, 'Menu tidak ditemukan.'));
     };
+    const search = h('input', { type: 'search', class: 'ce-sidebar-search ce-adm-menu-search', placeholder: 'Cari menu…', 'aria-label': 'Cari menu', value: menuQuery }) as HTMLInputElement;
+    search.addEventListener('input', () => { menuQuery = search.value; paint(); });
+    mount(body, h('div', { class: 'ce-stack ce-adm-menu' },
+      h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, 'Menu')), search, list));
     paint();
     window.scrollTo(0, 0);
   };
@@ -207,7 +212,6 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     }
     crumb.replaceChildren();
     const group = groups.find((entry) => entry.items.some((item) => item.path === path));
-    setOpenGroup(group?.label ?? null);
     const current = group?.items.find((item) => item.path === path);
     if (!group || !current) return;
     const sep = () => h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/');
@@ -228,9 +232,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const ownerAccess = createOwnerAccess(ownerAccessHost, () => credentials.token, () => { void app.logout(); });
   const setOwnerAccessIdentity = () => ownerAccess.setIdentity({ guest: false, ...(app.identity.id ? { id: app.identity.id } : {}), roles: app.identity.roles, permissions: app.identity.permissions, ...(app.identity.verification_level ? { verification_level: app.identity.verification_level } : {}), elevated_until: app.identity.elevated_until ?? null });
 
-  const openDashboardSection = (host: HTMLElement, tab: string): void => {
+  const openDashboardSection = (host: HTMLElement, tab: string, active = '/dashboard'): void => {
     window.history.replaceState(null, '', '#/dashboard?tab=' + tab);
-    setActive('/dashboard');
+    setActive(active);
     renderAdminDashboard(host, app, (path) => router.navigate(path));
   };
 
@@ -240,7 +244,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/dashboard': guarded('/dashboard', undefined, (host) => renderAdminDashboard(host, app, (path) => router.navigate(path))),
       // Old links (bookmarks, the bell, the bottom bar) open the Dashboard on the matching Ringkasan section.
       '/operasional': (_route, host) => openDashboardSection(host, 'ops'),
-      '/live': (_route, host) => openDashboardSection(host, 'tracking'),
+      '/live': (_route, host) => openDashboardSection(host, 'tracking', can('operations.read') ? '/live' : '/dashboard'),
       '/order': guarded('/order', 'orders.read.all', (host) => renderAdminOrders(host, app)),
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
