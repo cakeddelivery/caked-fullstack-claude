@@ -88,15 +88,18 @@ try {
   if (labels.length < 10) fail('masuk', 'menu terlalu sedikit (' + labels.length + ')');
   for (const label of labels) {
     desktop.at(label);
-    // Sidebar groups are an accordion: make sure the group holding this item is open (only one opens at a time).
+    // Every sidebar group is open, so each menu is visible without expanding anything.
     const item = desktop.page.locator('.ce-sidebar-item').filter({ has: desktop.page.getByText(label, { exact: true }) }).first();
-    if (!(await item.isVisible())) {
-      await item.evaluate((node) => node.closest('.ce-sidebar-group-items')?.previousElementSibling?.click());
-      await desktop.page.waitForTimeout(250);
-    }
+    if (!(await item.isVisible())) fail(label, 'menu tersembunyi di sidebar');
     await item.click({ timeout: 5_000 }).catch((error) => fail(label, 'menu tidak bisa diklik: ' + String(error.message).split('\n')[0]));
     await checkPage(desktop.page, label, false);
   }
+
+  // Live Tracking: the map is shown on desktop too.
+  desktop.at('Live Tracking');
+  await desktop.page.goto(base + '/#/live');
+  await checkPage(desktop.page, 'Live Tracking', false);
+  if (!(await desktop.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('Live Tracking', 'peta tidak tampil');
 
   // Laba Rugi: every component opens its transaction drawer.
   desktop.at('Laba Rugi');
@@ -122,39 +125,38 @@ try {
     await phone.page.goto(base + '/#' + path);
     await checkPage(phone.page, 'HP ' + path, true);
   }
-  // Phone "Menu" page: every menu the sidebar has must be reachable from here (nothing hidden on a phone), and open.
+  // Phone "Menu" page: every menu the sidebar has is listed on this one page (nothing hidden on a phone), and each opens.
   phone.at('HP menu');
   await phone.page.goto(base + '/#/dashboard');
   await settle(phone.page);
-  const reachable = new Set();
-  const chipNames = [];
   await phone.page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await phone.page.waitForSelector('.ce-adm-chip', { timeout: 5_000 }).catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
-  for (const name of await phone.page.$$eval('.ce-adm-chip', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))) chipNames.push(name);
-  for (const chip of chipNames) {
-    await phone.page.locator('.ce-adm-chip', { hasText: chip }).first().click();
-    for (const row of await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''))) reachable.add(row);
-  }
-  if (shots) { await phone.page.locator('.ce-adm-chip').first().click(); await phone.page.screenshot({ path: join(shots, 'hp-menu.png') }); }
+  await phone.page.waitForSelector('.ce-adm-menu-row', { timeout: 5_000 }).catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
+  const reachable = new Set(await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? '')));
+  if (shots) await phone.page.screenshot({ path: join(shots, 'hp-menu.png'), fullPage: true });
   const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
-  for (const label of menuLabels) if (!reachable.has(label)) fail('HP menu', 'menu "' + label + '" tidak bisa dibuka dari halaman Menu di HP');
+  for (const label of menuLabels) if (!reachable.has(label)) fail('HP menu', 'menu "' + label + '" tidak ada di halaman Menu HP');
   for (const label of menuLabels) {
     phone.at('HP ' + label);
     await phone.page.goto(base + '/#/dashboard');
     await settle(phone.page);
     await phone.page.getByRole('button', { name: 'Menu', exact: true }).click();
-    const group = await phone.page.evaluate((target) => {
-      const chips = Array.from(document.querySelectorAll('.ce-adm-chip'));
-      for (const chip of chips) {
-        chip.click();
-        if (Array.from(document.querySelectorAll('.ce-adm-menu-row strong')).some((node) => node.textContent?.trim() === target)) return true;
-      }
-      return false;
-    }, label);
-    if (!group) continue;
-    await phone.page.locator('.ce-adm-menu-row', { has: phone.page.locator('strong', { hasText: new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) }).first().click({ timeout: 5_000 }).catch((error) => fail('HP ' + label, 'tidak bisa dibuka: ' + String(error.message).split('\n')[0]));
+    await phone.page.locator('.ce-adm-menu-row').filter({ has: phone.page.locator('strong', { hasText: new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) }).first().click({ timeout: 5_000 }).catch((error) => fail('HP ' + label, 'tidak bisa dibuka: ' + String(error.message).split('\n')[0]));
     await checkPage(phone.page, 'HP ' + label, true);
   }
+  // Phone: the Menu page lists every menu on one page and the bottom bar keeps its icons.
+  phone.at('HP Menu');
+  await phone.page.goto(base + '/#/dashboard');
+  await settle(phone.page);
+  const bar = await phone.page.evaluate(() => ({ tabs: document.querySelectorAll('.ce-bottom-nav-admin .ce-nav-item').length, icons: Array.from(document.querySelectorAll('.ce-bottom-nav-admin .ce-nav-item')).filter((node) => node.querySelector('svg') && node.querySelector('svg').getBoundingClientRect().height > 0).length }));
+  if (bar.tabs < 5 || bar.icons !== bar.tabs) fail('HP Menu', 'ikon bottom navigation tidak tampil (' + bar.icons + '/' + bar.tabs + ')');
+  await phone.page.locator('.ce-bottom-nav-admin .ce-nav-item').last().click();
+  await checkPage(phone.page, 'HP Menu', true);
+  const rows = await phone.page.locator('.ce-adm-menu-row').count();
+  if (rows < 20) fail('HP Menu', 'daftar menu HP hanya ' + rows + ' baris');
+  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di daftar menu'));
+  phone.at('HP Live Tracking');
+  await checkPage(phone.page, 'HP Live Tracking', true);
+  if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
   await phone.context.close();
 } finally {
   await browser.close();

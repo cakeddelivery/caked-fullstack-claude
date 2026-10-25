@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -124,8 +124,11 @@ describe.skipIf(!databaseUrl)('Insight features: risk board, SLA, reward statist
     expect(data.invoices.open_rate).toBeGreaterThan(0);
     expect(data).toMatchObject({ days: 30, rewards: { earned: expect.any(Number) }, outstanding: { available: { total: expect.any(Number) } }, weekly: expect.any(Array) });
     // The second open came seconds after the first, so it is the same visit.
-    const [link] = (await db.execute(`select view_count from order_portal_links where order_id = '${order.id}'`)) as unknown as { view_count: number }[];
-    expect(Number(link!.view_count)).toBe(1);
+    // The visit is recorded after the response is sent, so wait for it to land before reading the count.
+    await vi.waitFor(async () => {
+      const [link] = (await db.execute(`select view_count from order_portal_links where order_id = '${order.id}'`)) as unknown as { view_count: number }[];
+      expect(Number(link!.view_count)).toBe(1);
+    }, { timeout: 3000, interval: 50 });
     expect((await call('GET', '/admin/reports/reward-stats', ops.token)).statusCode).toBe(403);
     expect((await call('GET', '/admin/reports/reward-stats?days=3', owner.token)).statusCode).toBe(400);
   });
