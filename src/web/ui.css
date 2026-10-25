@@ -1413,6 +1413,10 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; color: var(--text-secondary); text-decoration: none; }
 .ce-mp .ce-bottom-nav { border-top-color: var(--border-default); }
 .ce-mp .ce-nav-item.is-active { color: var(--brand-primary); }
+.ce-mp .ce-nav-item { position: relative; }
+.ce-mp .ce-nav-item .ce-icon { box-sizing: content-box; padding: 4px 16px; border-radius: 999px; transition: background-color 120ms ease; }
+.ce-mp .ce-nav-item:hover .ce-icon { background: var(--brand-primary-soft); }
+.ce-mp .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
 
 /* Owner, 21 Okt 2026: a folded block on the invoice reads as tappable — tinted bar with a chevron that turns when open. */
 .ce-fold-hint > summary { justify-content: space-between; padding: 0 var(--space-3); border-radius: var(--radius-control); background: var(--brand-primary-soft); }
