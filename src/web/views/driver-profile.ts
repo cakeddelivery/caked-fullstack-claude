@@ -1,8 +1,8 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
-import { badge, button, card, errorState, keyValues, openDialog, progressBar, skeleton } from '../ui/components.js';
+import { button, card, errorState, keyValues, openDialog, progressBar, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { authImage, avatarImage } from '../ui/files.js';
+import { authImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { logoutButton, renderAccount, renderAccountSettings } from './account.js';
@@ -32,16 +32,6 @@ function ratingBody(): HTMLElement {
       row('Profesionalitas', data.professional!, (data.counts.dresscode_measured_days >= 7 ? 'Jaket: ' + data.counts.dresscode_jacket_days + ' dari ' + data.counts.dresscode_measured_days + ' hari terakhir' : 'Jaket: data belum cukup (' + data.counts.dresscode_measured_days + ' dari 7 hari foto absen)') + ', absensi lengkap, dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
   }, (error: unknown) => mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Rating tidak dapat dimuat.')));
   return body;
-}
-
-/** Rating shown on the same row as the driver's name (far right); tapping it opens the breakdown popup. */
-function ratingChip(): HTMLElement {
-  const slot = h('span', { class: 'ce-profile-rating' });
-  void get<Rating>('driver/rating').then(({ data }) => {
-    mount(slot, h('button', { type: 'button', class: 'ce-profile-rating-btn', 'aria-label': 'Rating saya', onClick: () => openRatingDialog() },
-      icon('star', { size: 16 }), h('strong', null, data.score === null ? 'Belum dinilai' : data.score.toFixed(1))));
-  }, () => undefined);
-  return slot;
 }
 
 /** Same breakdown as the profile card, opened as a popup — used by Beranda's compact "x/5 rating" link so tapping it doesn't need a full page navigation. */
@@ -93,13 +83,14 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   }
 
   function drawMain(data: Profile): void {
-    const initials = data.full_name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
-    const selfie = data.documents.find((doc) => doc.type === 'SELFIE');
     mount(details,
-      h('section', { class: 'ce-profile-head' },
-        avatarImage(selfie?.file_id, initials),
-        h('div', { class: 'ce-profile-text' }, h('h1', { class: 'ce-page-title' }, data.full_name), h('small', null, data.driver_code + ' · ' + data.area_name),
-          h('div', { class: 'ce-badges' }, badge(data.status === 'ACTIVE' ? 'Akun aktif' : data.status === 'TRAINING' ? 'Training' : data.status, data.status === 'ACTIVE' ? 'success' : data.status === 'TRAINING' ? 'info' : 'warning'), badge(data.verification_status === 'VERIFIED' ? 'Terverifikasi' : data.verification_status, data.verification_status === 'VERIFIED' ? 'success' : 'warning', 'shield'))), ratingChip()),
+      h('h1', { class: 'ce-page-title' }, 'Profil'),
+      h('section', { class: 'ce-hero ce-dp-hero' },
+        h('div', null, h('small', null, data.full_name), h('strong', null, data.driver_code), h('small', null, data.area_name)),
+        h('div', { class: 'ce-dp-side' }, h('span', { class: 'ce-dp-status' }, data.status === 'ACTIVE' ? 'Aktif' : data.status === 'TRAINING' ? 'Training' : data.status),
+          data.verification_status === 'VERIFIED' ? h('small', null, 'Terverifikasi') : h('small', null, data.verification_status))),
+      h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => openRatingDialog() },
+        h('div', null, h('strong', null, 'Rating saya'), h('small', null, 'Penilaian pelanggan, performa, dan profesionalitas')), icon('chevron', { size: 18 })),
     );
     mount(dataTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },
       h('div', null, h('strong', null, 'Data Driver'), h('small', null, 'Data pribadi, kendaraan, dan dokumen')),
