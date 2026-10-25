@@ -134,7 +134,7 @@ export function createGoogleAuthService(db: Database, config: Config, authServic
     /** Verifies the ticket and the WhatsApp code, then finishes creating/linking the Customer identity. */
     async completeCustomerSignup(ticket: string, phone: string, name: string, otp: { challengeId: string; code: string }, requestId: string) {
       const identity = this.openCustomerTicket(ticket);
-      return authService.completeGoogleCustomerSignup(identity, phone, name, otp, { name: 'Google sign-in', platform: 'web' }, requestId);
+      return authService.completeCustomerSignup(identity, phone, name, otp, { name: 'Google sign-in', platform: 'web' }, requestId);
     },
 
     /** Requires an elevated session (self step-up): starts the "link my Google account" flow from Profil. */

@@ -3,6 +3,8 @@ import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
+import type { Principal } from '../auth/service.js';
+import { AppError } from '../../shared/errors.js';
 import { createPortalService } from './service.js';
 
 const token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
@@ -11,7 +13,7 @@ const locationSchema = z.object({ latitude: z.number().min(-90).max(90), longitu
 // Public endpoints hold no session, so they get their own tight rate limit on top of the global one.
 const limit = { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } };
 
-export function registerPortalRoutes(app: FastifyInstance, db: Database, config: Config, storage: FileStorage) {
+export function registerPortalRoutes(app: FastifyInstance, db: Database, config: Config, storage: FileStorage, authenticate: (request: FastifyRequest) => Promise<Principal>) {
   const service = createPortalService(db, config, storage);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
 
@@ -45,7 +47,10 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
   });
   app.post('/api/v1/public/orders/:token/reward-claim', limit, async (request) => {
     z.object({}).strict().parse(request.body ?? {});
-    return envelope(request, await service.claim(token.parse(request.params).token, request.id));
+    // Owner, 25 Okt 2026: claiming needs a signed-in Customer (WhatsApp code), not just possession of the invoice link.
+    let principal: Principal;
+    try { principal = await authenticate(request); } catch { throw new AppError(401, 'CUSTOMER_LOGIN_REQUIRED', 'Masuk dengan kode WhatsApp dulu untuk mengklaim gratis ongkir.'); }
+    return envelope(request, await service.claim(token.parse(request.params).token, principal, request.id));
   });
   app.post('/api/v1/public/orders/:token/rating', limit, async (request) => envelope(request, await service.rate(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));
   app.post('/api/v1/public/orders/:token/rating/merchant', limit, async (request) => envelope(request, await service.rateMerchant(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));

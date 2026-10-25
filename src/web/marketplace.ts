@@ -8,6 +8,7 @@ import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js
 import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
+import { customerLoginPanel } from './ui/customer-login.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
@@ -768,7 +769,7 @@ async function showPesanan(): Promise<void> {
   await restoreSession();
   if (!credentials.token) {
     mount(list,
-      emptyState('history', 'Masuk untuk melihat riwayat', 'Masuk dengan Google di tab Profil untuk menyimpan dan melihat riwayat pesanan Anda di sini.'),
+      emptyState('history', 'Masuk untuk melihat riwayat', 'Masuk dengan WhatsApp di tab Profil untuk menyimpan dan melihat riwayat pesanan Anda di sini.'),
       button('Ke Profil', { variant: 'primary', icon: 'user', full: true, onClick: () => { void showProfil(); } }),
       h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: '/riwayat' }, 'Punya link invoice? Buka Riwayat'));
     return;
@@ -787,7 +788,7 @@ async function showPesanan(): Promise<void> {
   } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void showPesanan(); })); }
 }
 
-// ---- Profil: Google sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
+// ---- Profil: WhatsApp sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
 
 function benefitsList(): HTMLElement {
   const row = (text: string) => h('div', { class: 'ce-list-item ce-mp-benefit' }, icon('check', { size: 18 }), h('span', null, text));
@@ -812,61 +813,9 @@ function drawLoggedOut(body: HTMLElement): void {
   mount(body,
     profileHead('Belum masuk', 'Masuk untuk melihat riwayat pesanan'),
     card('Keuntungan jadi Pelanggan', benefitsList()),
-    h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/api/v1/auth/google/customer/login/start' }, 'Masuk dengan Google'),
+    card('Masuk dengan WhatsApp', customerLoginPanel({ intro: 'Masukkan nomor WhatsApp Anda. Kami kirim kode 6 digit untuk memastikan nomor ini milik Anda.', onSignedIn: () => { void showProfil(); } })),
     h('p', { class: 'ce-muted' }, 'Belanja tanpa masuk tetap bisa — ini hanya untuk menyimpan riwayat dan reward Anda.'),
     moreLinks());
-}
-
-/** One step after Google: the Customer identity model is phone-first and Google never supplies a number. The number is proven with a WhatsApp code before anything is linked to it. */
-function drawCompleteSignup(body: HTMLElement, ticket: string): void {
-  const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
-  const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
-  const code = field({ name: 'otp', label: 'Kode dari WhatsApp', required: true, inputmode: 'numeric', maxlength: 6, placeholder: '6 digit', autocomplete: 'one-time-code' });
-  const notice = h('p', { class: 'ce-muted', role: 'status' });
-  let challengeId: string | null = null;
-  let sentTo = '';
-  const request = button('Kirim Kode ke WhatsApp', { variant: 'primary', icon: 'check', full: true });
-  const verify = button('Verifikasi & Selesaikan', { variant: 'primary', icon: 'check', full: true });
-  const resend = button('Kirim ulang kode', { variant: 'ghost', full: true });
-  const change = button('Ganti nomor', { variant: 'ghost', full: true });
-  const codeBlock = h('div', { class: 'ce-stack' }, code.root, verify, resend, change);
-  codeBlock.hidden = true;
-  const showStep = (step: 'phone' | 'code') => {
-    codeBlock.hidden = step !== 'code';
-    request.hidden = step !== 'phone';
-    name.root.hidden = step !== 'phone';
-    phone.root.hidden = step !== 'phone';
-    if (step === 'code') code.input.focus();
-  };
-  const send = async () => {
-    const { data } = await post<{ challenge_id: string }>('auth/google/customer/otp/request', { ticket, whatsapp_number: phone.value() }, { anonymous: true });
-    challengeId = data.challenge_id;
-    sentTo = phone.value();
-    code.input.value = '';
-    notice.textContent = 'Kode 6 digit sudah dikirim ke WhatsApp ' + sentTo + '. Berlaku beberapa menit — jangan bagikan kepada siapa pun.';
-    showStep('code');
-  };
-  request.addEventListener('click', () => {
-    if (!name.value()) { name.setError('Nama wajib diisi.'); name.input.focus(); return; }
-    if (!phone.value()) { phone.setError('Nomor WhatsApp wajib diisi.'); phone.input.focus(); return; }
-    name.setError(null); phone.setError(null);
-    void withBusy(request, send, (error) => { toast(error.message, 'error'); });
-  });
-  resend.addEventListener('click', () => { void withBusy(resend, send, (error) => { toast(error.message, 'error'); }); });
-  change.addEventListener('click', () => { challengeId = null; notice.textContent = ''; showStep('phone'); phone.input.focus(); });
-  verify.addEventListener('click', () => {
-    if (!/^\d{6}$/.test(code.value())) { code.setError('Masukkan 6 digit kode.'); code.input.focus(); return; }
-    code.setError(null);
-    void withBusy(verify, async () => {
-      const { data } = await post<{ session: { access_token: string; expires_at: string } }>('auth/google/customer/complete', { ticket, whatsapp_number: sentTo, name: name.value(), challenge_id: challengeId, otp: code.value() }, { anonymous: true });
-      credentials.set(data.session.access_token, data.session.expires_at);
-      toast('Berhasil masuk sebagai pelanggan.', 'success');
-      void showProfil();
-    }, (error) => { code.setError(error.message); });
-  });
-  mount(body, card('Lengkapi Profil', h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-muted' }, 'Satu langkah lagi — kami kirim kode ke WhatsApp Anda untuk memastikan nomor ini milik Anda. Nomor ini juga dipakai driver untuk menghubungi Anda saat pesanan diantar.'),
-    h('form', { class: 'ce-form', novalidate: true, onsubmit: (event: Event) => event.preventDefault() }, name.root, phone.root, request, notice, codeBlock))));
 }
 
 function drawProfile(body: HTMLElement, me: { display_name: string }): void {
@@ -880,10 +829,9 @@ function drawProfile(body: HTMLElement, me: { display_name: string }): void {
   mount(body, profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'), card('Keuntungan jadi Pelanggan', benefitsList()), moreLinks(), logoutBtn);
 }
 
-async function showProfil(pendingTicket?: string): Promise<void> {
+async function showProfil(): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, header('Profil', () => { void showBeranda(); }), padded(body), marketplaceBottomNav('profil')));
-  if (pendingTicket) { drawCompleteSignup(body, pendingTicket); return; }
   await restoreSession();
   if (!credentials.token) { drawLoggedOut(body); return; }
   try {
@@ -893,31 +841,6 @@ async function showProfil(pendingTicket?: string): Promise<void> {
   } catch { drawLoggedOut(body); }
 }
 
-// ---- Bootstrap: a Google customer-login redirect carries its outcome as a one-shot query param ------
+// ---- Bootstrap -------------------------------------------------------------------------------
 
-function consumeQueryParam(name: string): string | null {
-  const params = new URLSearchParams(window.location.search);
-  const value = params.get(name);
-  if (value !== null) {
-    params.delete(name);
-    const query = params.toString();
-    window.history.replaceState(null, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
-  }
-  return value;
-}
-
-const CUSTOMER_GOOGLE_ERRORS: Record<string, string> = {
-  google_denied: 'Masuk dengan Google dibatalkan.',
-  PROVIDER_ERROR: 'Google tidak dapat dihubungi. Coba lagi.',
-  INVALID_STATE: 'Tautan masuk Google tidak valid. Coba lagi.',
-  STATE_EXPIRED: 'Tautan masuk Google sudah kedaluwarsa. Coba lagi.',
-  GOOGLE_DISABLED: 'Masuk dengan Google belum diaktifkan di server ini.',
-};
-
-const pendingSignupTicket = consumeQueryParam('customer_signup');
-const googleErrorCode = consumeQueryParam('error');
-if (pendingSignupTicket) void showProfil(pendingSignupTicket);
-else {
-  if (googleErrorCode) toast(CUSTOMER_GOOGLE_ERRORS[googleErrorCode] ?? 'Masuk dengan Google gagal. Coba lagi.', 'error');
-  void showBeranda();
-}
+void showBeranda();

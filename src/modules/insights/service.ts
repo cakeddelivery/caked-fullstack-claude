@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { customers, driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, ratingConfigs, ratings, rewardRules, users } from '../../db/schema.js';
@@ -38,7 +38,10 @@ export const loyaltySchema = z.object({
 }).strict();
 const reviewsQuery = pageQuery.extend({ driver_id: z.string().uuid().optional() });
 const driversQuery = pageQuery.extend({ q: z.string().trim().max(80).optional() });
-const customersQuery = pageQuery.extend({ q: z.string().trim().max(80).optional() });
+const customersQuery = pageQuery.extend({
+  q: z.string().trim().max(80).optional(),
+  account: z.enum(['REGISTERED', 'GUEST']).optional(), orders: z.enum(['HAS', 'NONE']).optional(), reward: z.enum(['AVAILABLE', 'CLAIMED']).optional(), region: z.string().trim().max(120).optional(),
+});
 
 type Config = typeof ratingConfigs.$inferSelect;
 
@@ -258,15 +261,20 @@ export function createInsightService(db: Database) {
     },
 
     // ---- Customers and loyalty program ------------------------------------------------------------
-    async customers(principal: Principal, query: { q?: string | undefined; limit: number; cursor?: string | undefined }) {
+    async customers(principal: Principal, query: { q?: string | undefined; account?: 'REGISTERED' | 'GUEST' | undefined; orders?: 'HAS' | 'NONE' | undefined; reward?: 'AVAILABLE' | 'CLAIMED' | undefined; region?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const cursor = decodeCursor(query.cursor);
       const phoneNeedle = query.q ? phoneSearchDigits(query.q) : null;
       const rows = await db.select({
         id: customers.id, name: customers.name, whatsapp_number: customers.whatsappNumber, created_at: customers.createdAt,
+        address: customers.address, region_name: customers.regionName, has_account: sql<boolean>`${customers.userId} is not null`,
         completed_orders: sql<number>`(select count(*)::int from orders o where o.customer_id = "customers"."id" and o.status = 'COMPLETED')`,
         last_order_at: sql<Date | null>`(select max(o.created_at) from orders o where o.customer_id = "customers"."id")`,
       }).from(customers).where(and(isNull(customers.deletedAt),
+        query.account === 'REGISTERED' ? isNotNull(customers.userId) : query.account === 'GUEST' ? isNull(customers.userId) : undefined,
+        query.orders === 'HAS' ? sql`exists (select 1 from orders o where o.customer_id = "customers"."id")` : query.orders === 'NONE' ? sql`not exists (select 1 from orders o where o.customer_id = "customers"."id")` : undefined,
+        query.reward ? sql`exists (select 1 from rewards r where r.customer_id = "customers"."id" and r.status = ${query.reward} and (r.expires_at is null or r.expires_at > now()))` : undefined,
+        query.region ? ilike(customers.regionName, like(query.region)) : undefined,
         query.q ? or(ilike(customers.name, like(query.q)), ilike(customers.whatsappNumber, like(query.q)), phoneNeedle ? ilike(customers.whatsappNumber, like(phoneNeedle)) : undefined) : undefined,
         cursor ? or(lt(customers.createdAt, new Date(cursor.t)), and(eq(customers.createdAt, new Date(cursor.t)), lt(customers.id, cursor.id))) : undefined))
         .orderBy(desc(customers.createdAt), desc(customers.id)).limit(query.limit + 1);

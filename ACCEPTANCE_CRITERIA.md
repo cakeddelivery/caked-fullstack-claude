@@ -1795,7 +1795,7 @@ Command: `npm run typecheck`, `npm run lint`, `npm run build` bersih; `npm run t
 
 ### Lima fitur dari data yang sudah ada (batch 48) — 25 Okt 2026
 
-Usulan Claude yang disetujui Owner ("kerjakan kelima poin itu"). Semua angka dihitung dari tabel yang sudah ada; satu migrasi (`0071`) menambah tiga tabel bantuan dan tiga kolom pencatatan buka invoice. Ambang batas di bawah adalah usulan pertama dan belum ditetapkan Owner; semuanya hanya penanda dan tidak mengubah saldo, status, atau tarif.
+Usulan Claude yang disetujui Owner ("kerjakan kelima poin itu"). Semua angka dihitung dari tabel yang sudah ada; satu migrasi (`0072`) menambah tiga tabel bantuan dan tiga kolom pencatatan buka invoice. Ambang batas di bawah adalah usulan pertama dan belum ditetapkan Owner; semuanya hanya penanda dan tidak mengubah saldo, status, atau tarif.
 
 | Fitur | Status | Bukti |
 |---|---|---|

@@ -1,8 +1,9 @@
-import { get, post, type ApiError, type PageInfo } from './ui/api.js';
+import { credentials, get, post, restoreSession, type ApiError, type PageInfo } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
+import { openCustomerLogin } from './ui/customer-login.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushPermission } from './ui/push.js';
 import { locationRequested } from './views/chat-rules.js';
@@ -179,10 +180,24 @@ function rewardCard(view: View): HTMLElement | null {
   const { reward } = view;
   if (!reward.program) return null;
   const progress = reward.progress;
+  // Owner, 25 Okt 2026: the invoice link alone is not enough to claim — the customer signs in with a WhatsApp code first.
+  const claimNow = async (target: HTMLButtonElement): Promise<void> => {
+    await withBusy(target, async () => {
+      if (!credentials.token) await restoreSession();
+      try { await post(api('/reward-claim'), {}); } catch (error) {
+        if ((error as ApiError).code === 'CUSTOMER_LOGIN_REQUIRED' || (error as ApiError).status === 401) { askLogin(target); return; }
+        throw error;
+      }
+      toast('Reward diklaim. Dipakai otomatis pada pesanan berikutnya.', 'success'); await load();
+    }, (error: ApiError) => toast(error.message, 'error'));
+  };
+  const askLogin = (target: HTMLButtonElement): void => {
+    openCustomerLogin({ title: 'Masuk untuk klaim', intro: 'Untuk klaim gratis ongkir, masuk dulu dengan kode WhatsApp ke nomor pelanggan invoice ini.', onSignedIn: () => { void claimNow(target); } });
+  };
   const claim = reward.available ? button('KLAIM GRATIS ONGKIR ' + rupiah(reward.available.amount), { variant: 'primary', icon: 'star', full: true, onClick: (_event, target) => {
     void (async () => {
       if (!(await confirmDialog('Klaim gratis ongkir', 'Reward ' + rupiah(reward.available!.amount) + ' akan dipotong otomatis dari ongkos kirim pada pesanan Anda berikutnya.', 'Ya, klaim'))) return;
-      await withBusy(target, async () => { await post(api('/reward-claim'), {}, { anonymous: true }); toast('Reward diklaim. Dipakai otomatis pada pesanan berikutnya.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
+      await claimNow(target);
     })();
   } }) : null;
   return h('section', { class: 'ce-card ce-reward-promo' },
@@ -192,6 +207,7 @@ function rewardCard(view: View): HTMLElement | null {
       progress ? progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Kemajuan reward') : null,
       progress ? h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' pesanan selesai') : null,
       claim,
+      claim ? h('small', { class: 'ce-hint' }, 'Klaim memerlukan masuk dengan kode WhatsApp.') : null,
       reward.claimed ? h('div', { class: 'ce-inline-notice' }, 'Reward ' + rupiah(reward.claimed.amount) + ' sudah diklaim dan dipakai otomatis pada pesanan Anda berikutnya.') : null,
     ));
 }
