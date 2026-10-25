@@ -17,7 +17,9 @@ export const users = pgTable('users', {
 ]);
 export const customers = pgTable('customers', {
   id: uuid('id').primaryKey().defaultRandom(), userId: uuid('user_id').references(() => users.id), whatsappNumber: text('whatsapp_number').notNull(),
-  name: text('name').notNull(), status: text('status').notNull().default('ACTIVE'), guestSince: time('guest_since'), accountConvertedAt: time('account_converted_at'), ...timestamps(),
+  name: text('name').notNull(), status: text('status').notNull().default('ACTIVE'), guestSince: time('guest_since'), accountConvertedAt: time('account_converted_at'),
+  // Filled by the WhatsApp sign-up form (Owner, 25 Okt 2026); null for guests created by driver orders.
+  address: text('address'), regionName: text('region_name'), ...timestamps(),
 }, (t) => [
   uniqueIndex('customers_whatsapp_active_unique').on(t.whatsappNumber).where(sql`${t.deletedAt} is null`),
   uniqueIndex('customers_user_unique').on(t.userId),

@@ -1566,3 +1566,37 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-adm-menu-text strong { color: var(--text-primary); font-size: var(--text-body); }
 .ce-adm-menu-text small { color: var(--text-tertiary); font-size: var(--text-caption); }
 .ce-adm-menu-row:hover { border-color: #d9c7ef; }
+
+/* ---- Admin: kartu ringkas (Owner, 25 Okt 2026) ----------------------------------------------------------------------
+   Cards in the admin show only the information that matters and stay small: tighter padding, smaller radius and
+   icons, and the outlet card keeps a small thumbnail with one line per fact. */
+.ce-shell-admin .ce-card { border-radius: 16px; }
+.ce-shell-admin .ce-card-head { padding: var(--space-3) var(--space-3) 0; }
+.ce-shell-admin .ce-card-head h3 { font-size: var(--text-large); }
+.ce-shell-admin .ce-card-body { gap: var(--space-2); padding: var(--space-3); }
+.ce-shell-admin .ce-stat-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-3); }
+.ce-shell-admin .ce-stat-grid > .ce-stat { padding: var(--space-2) var(--space-3); border-radius: 12px; }
+.ce-shell-admin .ce-stat-value { font-size: var(--text-large); }
+.ce-shell-admin .ce-queue-grid { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-2); }
+.ce-shell-admin .ce-queue-grid > .ce-queue { padding: var(--space-2) var(--space-3); border-radius: 12px; }
+.ce-shell-admin .ce-queue strong { font-size: var(--text-large); }
+.ce-shell-admin .ce-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: var(--space-3); }
+.ce-shell-admin .ce-kpi { padding: var(--space-3); border-radius: 16px; }
+.ce-shell-admin .ce-kpi-icon { width: 36px; height: 36px; border-radius: 12px; }
+.ce-shell-admin .ce-kpi-value { font-size: clamp(15px, calc((100cqi - 84px) / (var(--kpi-chars, 4) * .58)), 22px); }
+.ce-shell-admin .ce-list-item { padding: var(--space-2) var(--space-3); border-radius: 12px; }
+.ce-shell-admin .ce-outlet-grid { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: var(--space-2); }
+.ce-shell-admin .ce-outlet { grid-template-columns: 56px minmax(0, 1fr); gap: var(--space-2); padding: var(--space-2) var(--space-3); border-radius: 14px; }
+.ce-shell-admin .ce-outlet-media { border-radius: 10px; }
+.ce-shell-admin .ce-outlet-name { font-size: var(--text-small); }
+.ce-shell-admin .ce-outlet-body { gap: 2px; }
+.ce-shell-admin .ce-outlet-meta, .ce-shell-admin .ce-outlet-hours { font-size: var(--text-caption); }
+.ce-shell-admin .ce-outlet-actions { margin-top: var(--space-1); }
+.ce-clamp-1 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+.ce-clamp-2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ce-filter-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); }
+.ce-filter-bar > .ce-field { flex: 0 1 170px; min-width: 0; }
+.ce-filter-bar > .ce-toolbar-search { flex: 1 1 240px; }
+.ce-customer-login .ce-form { display: grid; gap: var(--space-3); }
+.ce-shell-admin .ce-outlet-body { align-content: start; }
+.ce-shell-admin .ce-outlet-body .ce-badges { align-self: start; }

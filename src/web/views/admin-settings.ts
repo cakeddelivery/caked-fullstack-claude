@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { button, card, field, friendlyError, keyValues, openDialog, toast, withBusy, type Field } from '../ui/components.js';
+import { button, card, errorState, field, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
 import { orderParserTab } from './admin-order-parser-settings.js';
@@ -138,6 +138,14 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
         toast('Pengaturan invoice disimpan.', 'success');
       }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan hanya oleh Owner.')), { className: 'ce-settings' }));
   async function show(): Promise<void> { await brandingTab(host, canWrite); }
+}
+
+/** Loyalty as its own page under the Pelanggan menu (Owner, 25 Okt 2026); the same program is also reachable from Master Data. */
+export function renderLoyaltyPage(host: HTMLElement, app: AppContext): void {
+  const canWrite = app.identity.permissions.includes('masterdata.manage');
+  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Loyalty Pelanggan', 'Aturan gratis ongkir untuk pelanggan setia.'), canWrite ? null : h('p', { class: 'ce-inline-notice' }, 'Anda dapat melihat pengaturan. Perubahan hanya oleh Owner.'), body));
+  void loyaltyTab(body, canWrite).catch((error: unknown) => { mount(body, errorState(error instanceof Error ? error.message : 'Program loyalty tidak dapat dimuat.', () => { renderLoyaltyPage(host, app); })); });
 }
 
 // ---- Sections of the Master Data hub --------------------------------------------------------------

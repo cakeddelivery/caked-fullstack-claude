@@ -69,6 +69,9 @@ const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.stri
 const guestSchema = z.object({ whatsapp_number: phone, name: z.string().trim().min(1).max(120) }).strict();
 const otpRequestSchema = z.object({ whatsapp_number: phone, purpose: z.literal('LOGIN') }).strict();
 const otpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
+const customerLoginRequestSchema = z.object({ whatsapp_number: phone }).strict();
+const customerRegisterRequestSchema = z.object({ whatsapp_number: phone, name: z.string().trim().min(2).max(120), address: z.string().trim().min(5).max(300), region_name: z.string().trim().min(2).max(120) }).strict();
+const customerRegisterCompleteSchema = customerRegisterRequestSchema.extend({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const emailOtpRequestSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200) }).strict();
 const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
@@ -150,6 +153,27 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     await assertWhatsappOtp();
     const input = otpVerifySchema.parse(request.body);
     const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request), portalOnlyRolesFor(request));
+    if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
+    return result(request, data);
+  });
+  // Customer sign-in is WhatsApp only (Owner, 25 Okt 2026): a registered number gets a login code; an unknown number is told to register first (name, number, address, region) and only then receives a code.
+  const customerOnly = (request: FastifyRequest) => { if (portalOnlyRolesFor(request)) throw new AppError(403, 'PORTAL_NOT_ALLOWED', 'Masuk pelanggan hanya tersedia di halaman pelanggan.'); };
+  app.post('/api/v1/auth/customer/otp/request', authLimit, async (request, reply) => {
+    customerOnly(request); await assertWhatsappOtp();
+    const input = customerLoginRequestSchema.parse(request.body);
+    if (!(await service.phoneHasAccount(input.whatsapp_number))) return reply.code(200).send(result(request, { registered: false }));
+    return reply.code(202).send(result(request, { registered: true, ...(await service.requestOtp(input.whatsapp_number, request.id)) }));
+  });
+  app.post('/api/v1/auth/customer/register/otp', authLimit, async (request, reply) => {
+    customerOnly(request); await assertWhatsappOtp();
+    const input = customerRegisterRequestSchema.parse(request.body);
+    if (await service.phoneHasAccount(input.whatsapp_number)) throw new AppError(409, 'IDENTITY_VERIFICATION_REQUIRED', 'Nomor WhatsApp ini sudah terdaftar. Silakan masuk dengan kode WhatsApp.');
+    return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id)));
+  });
+  app.post('/api/v1/auth/customer/register/complete', authLimit, async (request, reply) => {
+    customerOnly(request); await assertWhatsappOtp();
+    const input = customerRegisterCompleteSchema.parse(request.body);
+    const { refresh, ...data } = await service.completeCustomerSignup(null, input.whatsapp_number, input.name, { challengeId: input.challenge_id, code: input.otp }, input.device, request.id, { address: input.address, regionName: input.region_name });
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
     return result(request, data);
   });
@@ -274,7 +298,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerClaimRoutes(app, resources.db, storage, authenticate);
   registerRefundRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
-  registerPortalRoutes(app, resources.db, config, storage);
+  registerPortalRoutes(app, resources.db, config, storage, authenticate);
   registerChatRoutes(app, resources.db, config, authenticate);
   registerPushRoutes(app, resources.db, config, authenticate);
   // Each host shows only its own face: the customer host (app.) has the marketplace and the registration forms, every

@@ -6,6 +6,7 @@ import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
+import { halfHourOptions } from '../ui/time-options.js';
 import { readPosition } from './attendance-dialog.js';
 import { photoField } from './register.js';
 
@@ -51,8 +52,8 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
       region_name: field({ name: 'region_name', label: 'Region ongkir', required: true, maxlength: 120, capitalize: true, hint: 'Ketik atau pilih dari daftar region ongkir.' }),
       whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp outlet / toko (opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Untuk menerima pesanan dari driver.' }),
       owner_whatsapp: field({ name: 'owner_whatsapp', label: 'Nomor WhatsApp penanggung jawab / pemilik (opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Data cadangan bila pemilik nanti ingin bergabung.' }),
-      open_time: field({ name: 'open_time', label: 'Jam buka (WIB)', required: true, maxlength: 5, inputmode: 'numeric', placeholder: '08:00', hint: 'Format 24 jam, contoh 08:00.' }),
-      close_time: field({ name: 'close_time', label: 'Jam tutup (WIB)', required: true, maxlength: 5, inputmode: 'numeric', placeholder: '22:00', hint: 'Format 24 jam, contoh 22:00 atau 24:00.' }),
+      open_time: field({ name: 'open_time', label: 'Jam buka (WIB)', required: true, options: halfHourOptions(), placeholder: 'Pilih jam buka', hint: 'Pilih jam dan menit (per 30 menit).' }),
+      close_time: field({ name: 'close_time', label: 'Jam tutup (WIB)', required: true, options: halfHourOptions(), placeholder: 'Pilih jam tutup', hint: 'Pilih jam dan menit; 24:00 untuk tengah malam.' }),
     };
     attachRegionCombobox(f.region_name, () => regions);
     const front = photoField('front_photo', 'Foto tampak depan', { required: true, hint: 'Foto bagian depan outlet / toko, jelas dan tidak buram.' });
