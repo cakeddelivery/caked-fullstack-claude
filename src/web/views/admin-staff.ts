@@ -13,6 +13,10 @@ type Complaint = { id: string; reason: string; customer_id: string | null; custo
 type ShiftReport = { id: string; user_id: string; display_name: string | null; business_date: string; rejected_order_count: number; pending_order_count: number; submitted_at: string; complaints: Complaint[] };
 type PayrollSlip = { id: string; slip_number: string; user_id: string; display_name: string | null; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; note: string | null; pay_proof_file_id: string | null; paid_at: string | null; void_reason: string | null; created_at: string };
 
+type RecapRow = { user_id: string; display_name: string; status: string; kind: 'ATTENDANCE' | 'QUOTA'; role: string; total: number; paid: number; due: number; quota: number | null; taken: number | null; remaining: number | null; attendance_days: number | null; daily_rate: number | null; incentive_amount: number | null; slip_status: string | null };
+type Recap = { period_month: string; pay_date: string; rows: RecapRow[]; totals: { total: number; paid: number; due: number } };
+type Withdrawal = { id: string; user_id: string; display_name: string; period_month: string; amount: number; withdrawn_on: string; note: string | null; voided: boolean; void_reason: string | null };
+
 const COMPLAINT_STATUS: Record<string, { label: string; tone: Tone }> = { PROSES: { label: 'Diproses', tone: 'warning' }, CLEAR: { label: 'Selesai', tone: 'success' } };
 const SLIP_STATUS: Record<string, { label: string; tone: Tone }> = { DRAFT: { label: 'Draf', tone: 'neutral' }, PAID: { label: 'Dibayar', tone: 'success' }, VOID: { label: 'Dibatalkan', tone: 'danger' } };
 const thisMonth = () => new Date().toISOString().slice(0, 7);
@@ -106,6 +110,82 @@ function openVoidSlip(slip: PayrollSlip, onVoided: () => void): void {
   })();
 }
 
+function openQuotaDialog(row: RecapRow, onSaved: () => void): void {
+  const quota = field({ name: 'monthly_quota', label: 'Kuota gaji per bulan (Rp)', type: 'number', required: true, min: 0, value: String(row.quota ?? 0) });
+  formDialog({
+    title: 'Atur kuota gaji — ' + row.display_name, fields: [quota], submitLabel: 'Simpan', successMessage: 'Kuota gaji diperbarui.',
+    intro: 'Kuota bisa diambil bertahap dalam sebulan. Sisa kuota yang tidak diambil tidak dibawa ke bulan depan dan harus dibayarkan.',
+    onSubmit: async () => { await put('admin/staff/' + row.user_id + '/quota', { monthly_quota: Number(quota.value()) || 0 }); onSaved(); },
+  });
+}
+
+function openWithdrawDialog(row: RecapRow, period: string, onSaved: () => void): void {
+  const amount = field({ name: 'amount', label: 'Jumlah diambil (Rp)', type: 'number', required: true, min: 1, ...(row.remaining ? { max: row.remaining } : {}), hint: 'Sisa kuota bulan ini: ' + rupiah(row.remaining ?? 0) });
+  const note = field({ name: 'note', label: 'Catatan (opsional)', multiline: true, maxlength: 300 });
+  formDialog({
+    title: 'Catat pengambilan gaji — ' + row.display_name, fields: [amount, note], submitLabel: 'Simpan', successMessage: 'Pengambilan gaji dicatat.',
+    intro: 'Dicatat sebagai biaya "Gaji" dan mengurangi Saldo perusahaan. Tidak boleh melebihi sisa kuota bulan ' + period + '.',
+    onSubmit: async () => { await post('admin/payroll/withdrawals', { user_id: row.user_id, period_month: period, amount: Number(amount.value()), note: note.value() || undefined }); onSaved(); },
+  });
+}
+
+async function openWithdrawalHistory(row: RecapRow, period: string, onChanged: () => void): Promise<void> {
+  const body = h('div', { class: 'ce-stack' }, skeleton(2));
+  openDialog({ title: 'Pengambilan gaji — ' + row.display_name, body, variant: 'drawer' });
+  const load = async (): Promise<void> => {
+    try {
+      const { data } = await get<Withdrawal[]>('admin/payroll/withdrawals?user_id=' + row.user_id + '&period_month=' + period);
+      if (!data.length) { mount(body, emptyState('history', 'Belum ada pengambilan', 'Pengambilan kuota bulan ini akan muncul di sini.')); return; }
+      mount(body, dataTable([{ label: 'Tanggal' }, { label: 'Jumlah', num: true }, { label: 'Catatan', title: true }, { label: 'Aksi', action: true }],
+        data.map((item) => [
+          item.withdrawn_on,
+          item.voided ? h('s', null, rupiah(item.amount)) : rupiah(item.amount),
+          item.voided ? 'Dibatalkan: ' + (item.void_reason ?? '') : (item.note ?? '—'),
+          item.voided ? h('span', { class: 'ce-muted' }, '—') : button('Batalkan', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => {
+            void (async () => {
+              if (!await confirmDialog('Batalkan pengambilan', 'Pengambilan dibatalkan dan jumlahnya kembali ke Saldo perusahaan serta ke sisa kuota.', 'Batalkan', true)) return;
+              try { await post('admin/payroll/withdrawals/' + item.id + '/void', { reason: 'Dibatalkan dari Rekap Gaji' }); toast('Pengambilan dibatalkan.', 'success'); onChanged(); await load(); }
+              catch (error) { toast(error instanceof Error ? error.message : 'Gagal membatalkan.', 'error'); }
+            })();
+          } }),
+        ])));
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void load(); })); }
+  };
+  await load();
+}
+
+/** Everyone's pay for one month in one place, up to payday (the 2nd of the next month — Owner, 25 Okt 2026). */
+async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thisMonth()): Promise<void> {
+  mount(host, skeleton(3));
+  try {
+    const { data } = await get<Recap>('admin/payroll/summary?period_month=' + period);
+    const refresh = () => { void recapTab(host, canManageQuota, period); };
+    const month = field({ name: 'period_month', label: 'Periode (bulan)', type: 'month', value: period });
+    month.input.addEventListener('change', () => { if (month.value()) void recapTab(host, canManageQuota, month.value()); });
+    mount(host, h('div', { class: 'ce-stack' },
+      month.root,
+      kpiGrid([
+        kpiCard('purple', 'wallet', 'Total gaji ' + data.period_month, rupiah(data.totals.total), 'Semua admin'),
+        kpiCard('mint', 'check', 'Sudah dibayar / diambil', rupiah(data.totals.paid)),
+        kpiCard('orange', 'alert', 'Harus dibayar sampai ' + dateOnly(data.pay_date), rupiah(data.totals.due), 'Tanggal gajian: tanggal 2'),
+      ]),
+      data.rows.length ? dataTable([{ label: 'Nama', title: true }, { label: 'Dasar gaji' }, { label: 'Total', num: true }, { label: 'Sudah dibayar', num: true }, { label: 'Harus dibayar', num: true }, { label: 'Aksi', action: true }],
+        data.rows.map((row) => [
+          h('div', null, h('strong', null, row.display_name), h('small', { class: 'ce-hint ce-block' }, row.role)),
+          row.kind === 'QUOTA'
+            ? 'Kuota ' + rupiah(row.quota ?? 0) + ' · diambil ' + rupiah(row.taken ?? 0) + ' · sisa ' + rupiah(row.remaining ?? 0)
+            : (row.attendance_days ?? 0) + ' hari × ' + rupiah(row.daily_rate ?? 0) + (row.incentive_amount ? ' + insentif ' + rupiah(row.incentive_amount) : '') + (row.slip_status ? ' · slip ' + (SLIP_STATUS[row.slip_status]?.label ?? row.slip_status) : ' · perkiraan, slip belum dibuat'),
+          rupiah(row.total), rupiah(row.paid), h('strong', null, rupiah(row.due)),
+          row.kind === 'QUOTA' ? h('div', { class: 'ce-actions' },
+            (row.remaining ?? 0) > 0 ? button('Catat pengambilan', { size: 'sm', variant: 'primary', icon: 'plus', onClick: () => openWithdrawDialog(row, data.period_month, refresh) }) : null,
+            button('Riwayat', { size: 'sm', icon: 'history', onClick: () => { void openWithdrawalHistory(row, data.period_month, refresh); } }),
+            canManageQuota ? button('Atur kuota', { size: 'sm', icon: 'sliders', onClick: () => openQuotaDialog(row, refresh) }) : null)
+            : h('span', { class: 'ce-muted' }, 'Lewat tab Slip Gaji'),
+        ])) : emptyState('users', 'Belum ada karyawan', 'Akun Admin Ops, Admin Finance, dan Owner akan muncul di sini.'),
+      h('p', { class: 'ce-muted' }, 'Admin Ops dihitung dari hari absen × gaji per hari ditambah insentif di slip. Admin Finance dan Owner memakai kuota bulanan yang bisa diambil bertahap; sisa kuota tidak dibawa ke bulan depan dan harus dibayarkan.')));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Rekap gaji tidak dapat dimuat.', () => { void recapTab(host, canManageQuota, period); })); }
+}
+
 async function payrollTab(host: HTMLElement): Promise<void> {
   mount(host, skeleton(3));
   try {
@@ -135,6 +215,7 @@ export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: s
   const sections: HubSection[] = [
     { id: 'staff', label: 'Karyawan', group: 'Absensi & Gaji', icon: 'users', render: (panel) => { void staffTab(panel, can('payroll.rates.manage')); } },
     { id: 'shift-reports', label: 'Laporan Shift', group: 'Absensi & Gaji', icon: 'file', render: (panel) => { void shiftReportsTab(panel); } },
+    ...(can('payroll.manage') ? [{ id: 'recap', label: 'Rekap Gaji', group: 'Absensi & Gaji', icon: 'wallet' as const, render: (panel: HTMLElement) => { void recapTab(panel, can('payroll.rates.manage')); } }] : []),
     ...(can('payroll.manage') ? [{ id: 'payroll', label: 'Slip Gaji', group: 'Absensi & Gaji', icon: 'wallet' as const, render: (panel: HTMLElement) => { void payrollTab(panel); } }] : []),
   ];
   let hub: { select: (id: string) => void } | null = null;

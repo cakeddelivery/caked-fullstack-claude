@@ -17,7 +17,7 @@ export type ReportDocument = {
 };
 
 export type LabaRugiData = { revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
-export type ArusKasData = { operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number } }; net_cash_flow: number };
+export type ArusKasData = { operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number } }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 export type NeracaData = {
   as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
   equity: { retained_earnings: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
@@ -56,6 +56,10 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
         { cells: ['Kas masuk (top-up driver)', d.operating.cash_in.driver_topup] },
         { cells: ['Kas keluar (biaya operasional)', -d.operating.cash_out.operating_expense] },
         { cells: ['Arus kas bersih', d.net_cash_flow], strong: true },
+        ...(d.reallocation ? [
+          { cells: ['Pindah ke saldo driver (uang tetap di rekening): reward harian', d.reallocation.reward_to_driver_balance] },
+          { cells: ['Pindah ke saldo driver (uang tetap di rekening): biaya collector', d.reallocation.collector_fee_to_driver_balance] },
+        ] : []),
       ],
     }] };
   }

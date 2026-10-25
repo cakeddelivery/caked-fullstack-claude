@@ -1,12 +1,20 @@
 import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
+import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type Account = { id: string; name: string; type: 'SALDO' | 'PASS_THROUGH'; bank_name: string | null; account_number: string | null; opening_balance: number; status: 'ACTIVE' | 'INACTIVE'; balance: number };
 type AccountTx = { id: string; direction: 'IN' | 'OUT'; amount: number; source: string; business_date: string; description: string | null; created_by: string | null; created_at: string };
 type Reconciliation = { id: string; business_date: string; ledger_balance: number; actual_balance: number; difference: number; note: string | null; created_by: string | null; created_at: string };
+
+type MoneyMap = {
+  account_id: string | null; ledger_balance: number; reference_balance: number; reference_source: 'ACTUAL' | 'LEDGER'; plotted_total: number; company_free_money: number; shortfall: boolean;
+  last_check: { business_date: string; actual_balance: number; difference: number; checked_today: boolean } | null;
+  components: { key: string; label: string; amount: number; note: string }[];
+  separate_accounts: { transfer_claims: { name: string; balance: number }[] };
+};
 
 const TYPE_LABEL: Record<string, string> = { SALDO: 'Saldo (kas perusahaan)', PASS_THROUGH: 'Klaim TF (pass-through)' };
 const SOURCE_LABEL: Record<string, string> = {
@@ -126,15 +134,39 @@ function openHistory(account: Account): void {
   void load();
 }
 
+/** Owner, 25 Okt 2026: the real bank money split into what already belongs to drivers, Merchants, BPJS and salary quotas, and what is left for the company. */
+async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: boolean, reload: () => void): Promise<void> {
+  mount(host, skeleton(2));
+  try {
+    const { data } = await get<MoneyMap>('admin/accounts/money-map');
+    const saldo = accounts.find((account) => account.type === 'SALDO' && account.status === 'ACTIVE');
+    const check = data.last_check;
+    mount(host, card('Peta uang di rekening', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Uang di rekening Saldo dibagi menurut pemiliknya. Angka acuan memakai saldo riil bank bila sudah dicek hari ini, kalau belum memakai saldo catatan aplikasi.'),
+      kpiGrid([
+        kpiCard('purple', 'wallet', data.reference_source === 'ACTUAL' ? 'Saldo riil rekening (dicek hari ini)' : 'Saldo catatan aplikasi', rupiah(data.reference_balance), data.reference_source === 'ACTUAL' ? 'Dari mutasi bank' : 'Belum dicek dengan bank hari ini'),
+        kpiCard('orange', 'file', 'Sudah ada pemiliknya', rupiah(data.plotted_total), 'Driver, Merchant, BPJS, kuota gaji'),
+        kpiCard(data.shortfall ? 'skin' : 'mint', data.shortfall ? 'alert' : 'shield', data.shortfall ? 'Uang rekening KURANG' : 'Uang bebas milik perusahaan', rupiah(Math.abs(data.company_free_money)), data.shortfall ? 'Kewajiban lebih besar dari saldo rekening' : 'Sisa setelah kewajiban')]),
+      dataTable([{ label: 'Bagian', title: true }, { label: 'Jumlah', num: true }],
+        [...data.components.map((part) => [h('div', null, h('strong', null, part.label), h('small', { class: 'ce-hint ce-block' }, part.note)), rupiah(part.amount)]),
+          [h('strong', null, 'Uang bebas milik perusahaan'), h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money)))]]),
+      data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana titipan Klaim TF ada di rekening terpisah dan tidak termasuk hitungan di atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
+      check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan terakhir ' + check.business_date + ': saldo riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', cocok dengan catatan aplikasi.' : ', selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' dari catatan aplikasi. Periksa mutasi, lalu gunakan Koreksi bila perlu.')) : h('p', { class: 'ce-muted' }, 'Belum pernah dicek dengan saldo bank.'),
+      saldo && canManage ? button('Catat saldo riil bank', { variant: 'primary', icon: 'check', onClick: () => openReconcile(saldo, reload) }) : null)));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Peta uang tidak dapat dimuat.', () => { void loadMoneyMap(host, accounts, canManage, reload); })); }
+}
+
 /** Owner/Finance view of the real company bank accounts — the Saldo account (driver top-ups, opex) and Klaim TF pass-through accounts, kept separate per the Owner's actual business model. */
 export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded = false): void {
   const canManage = app.identity.permissions.includes('settlements.adjust');
   const list = h('div', { class: 'ce-stack' });
+  const moneyMap = h('div', { class: 'ce-stack' });
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
       const { data } = await get<Account[]>('admin/accounts');
+      void loadMoneyMap(moneyMap, data, canManage, () => { void load(); });
       if (!data.length) { mount(list, emptyState('wallet', 'Belum ada rekening', 'Tambah rekening Saldo dan/atau rekening Klaim TF untuk mulai mencatat mutasi.')); return; }
       mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank dan nomor' }, { label: 'Saldo berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         data.map((account) => [
@@ -156,6 +188,6 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
     pageHead('Rekening', 'Rekening Saldo adalah kas riil perusahaan (top-up driver masuk, biaya operasional keluar). Rekening Klaim TF hanya tempat lewat uang pelanggan sebelum diteruskan ke driver — bukan uang perusahaan.',
       canManage ? button('Tambah rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
-    list));
+    moneyMap, list));
   void load();
 }

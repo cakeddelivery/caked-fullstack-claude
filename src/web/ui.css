@@ -952,21 +952,13 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-hub-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); min-width: 0; }
 .ce-hub-group { display: contents; }
 .ce-hub-group-label { display: none; }
-.ce-hub-item { display: inline-flex; align-items: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-3); color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; }
+.ce-hub-item { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 38px; padding: 0 14px; color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; }
 .ce-hub-item:hover { color: var(--brand-primary); border-color: var(--brand-primary); }
-.ce-hub-item.is-active { color: var(--brand-primary); border-color: var(--brand-primary); background: var(--brand-primary-soft); }
+.ce-hub-item.is-active { color: var(--brand-primary); border-color: #d9c7ef; background: var(--brand-primary-soft); }
 .ce-hub-item-label { min-width: 0; text-align: left; }
 .ce-hub-panel { min-width: 0; }
-@media (min-width: 900px) {
-  .ce-hub-body { grid-template-columns: 220px minmax(0, 1fr); }
-  .ce-hub-nav { position: sticky; top: var(--space-4); max-height: calc(100vh - var(--space-8)); overflow-y: auto; flex-direction: column; flex-wrap: nowrap; gap: var(--space-4); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: 18px; background: var(--surface-card); }
-  .ce-hub-group { display: flex; flex-direction: column; gap: var(--space-1); }
-  .ce-hub-group-label { display: block; padding: 0 var(--space-3); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-  .ce-hub-item { width: 100%; border: 0; border-radius: var(--radius-control); background: transparent; }
-  .ce-hub-item .ce-badge { margin-left: auto; }
-  .ce-hub-item:hover { background: var(--surface-section); }
-  .ce-hub-item.is-active { background: var(--brand-primary-soft); }
-}
+/* Phone: compact pills without icons so a long row of sections stays short and wraps, with nothing off screen. */
+@media (max-width: 767px) { .ce-hub-nav { gap: 6px; } .ce-hub-item { min-height: 36px; padding: 0 12px; font-size: 13px; } .ce-hub-item > .ce-icon { display: none; } }
 
 /* Desa/Kelurahan combobox: the list opens flush under the input so the two read as one control */
 .ce-combo-wrap.is-open > input { border-color: var(--brand-primary); border-bottom-right-radius: 0; border-bottom-left-radius: 0; }
@@ -1045,23 +1037,6 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 .ce-block { display: block; }
 
-/* Hub on a phone: sections as a grouped list of rows (not a wrapping run of pills). Tapping one opens it, with a
-   back button to the list. Desktop keeps the side list and the open section side by side. */
-.ce-hub-mobile, .ce-hub-back { display: none; }
-@media (max-width: 767px) {
-  .ce-hub-nav { display: none; }
-  .ce-hub-mobile { display: grid; gap: var(--space-4); }
-  .ce-hub-mobile-group { display: grid; overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
-  .ce-hub-mobile-label { padding: var(--space-3) var(--space-4) var(--space-1); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-  .ce-hub-row { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 52px; padding: 0 var(--space-4); border: 0; border-top: 1px solid var(--border-default); background: transparent; color: var(--text-primary); font: inherit; font-weight: 600; text-align: left; }
-  .ce-hub-row:first-of-type { border-top: 0; }
-  .ce-hub-row-label { flex: 1 1 auto; min-width: 0; }
-  .ce-hub-row .ce-icon:last-child { color: var(--text-tertiary); }
-  .ce-hub:not(.is-detail) .ce-hub-panel { display: none; }
-  .ce-hub.is-detail .ce-hub-mobile { display: none; }
-  .ce-hub.is-detail .ce-hub-back { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 40px; padding: 0; border: 0; background: transparent; color: var(--brand-primary); font: inherit; font-weight: 700; }
-  .ce-hub-back .ce-icon { transform: rotate(90deg); }
-}
 
 /* Driver portal: inputs at 16px so iOS does not zoom in on focus; touch-action stops double-tap zoom. */
 .ce-shell-driver { touch-action: manipulation; }
