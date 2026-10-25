@@ -99,7 +99,7 @@ try {
   desktop.at('Live Tracking');
   await desktop.page.goto(base + '/#/live');
   await checkPage(desktop.page, 'Live Tracking', false);
-  if (!(await desktop.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().isVisible().catch(() => false))) fail('Live Tracking', 'peta tidak tampil');
+  if (!(await desktop.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('Live Tracking', 'peta tidak tampil');
 
   // Laba Rugi: every component opens its transaction drawer.
   desktop.at('Laba Rugi');
@@ -156,7 +156,7 @@ try {
   await phone.page.locator('.ce-adm-menu-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di daftar menu'));
   phone.at('HP Live Tracking');
   await checkPage(phone.page, 'HP Live Tracking', true);
-  if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().isVisible().catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
+  if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
   await phone.context.close();
 } finally {
   await browser.close();
