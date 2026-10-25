@@ -5,6 +5,7 @@ import { badge, button, dataTable, emptyState, errorState, field, formDialog, pa
 import { h, mount, type Child } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import type { HubSection } from './admin-hub.js';
 import { merchantApplicationsTab } from './admin-merchant-applications.js';
 
@@ -25,13 +26,22 @@ const activeBadge = (active: boolean): HTMLElement => badge(active ? 'Aktif' : '
 
 // ---- Outlets ----------------------------------------------------------------------------------
 
+/** Region ongkir is always one of the Master Data regions: the field searches that list as the Admin types (Owner, 25 Okt 2026). */
+function withRegionList(region: Field): () => RegionOption[] {
+  let options: RegionOption[] = [];
+  attachRegionCombobox(region, () => options);
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { options = data; }, () => undefined);
+  return () => options;
+}
+
 async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<void> {
   const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
   const area = withValue(field({ name: 'area_id', label: 'Area', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) }), outlet?.area_id ?? areas[0]?.id ?? '');
   const name = field({ name: 'name', label: 'Nama outlet / toko', required: true, maxlength: 120, value: outlet?.name ?? '', capitalize: true });
   const family = field({ name: 'service_family', label: 'Jenis usaha', maxlength: 40, value: outlet?.service_family ?? '', placeholder: 'Mis. FOOD, TOKO' });
   const address = field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, value: outlet?.address ?? '', capitalize: true });
-  const region = field({ name: 'region_name', label: 'Region ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai sebagai region asal saat driver memilih outlet ini.', capitalize: true });
+  const region = field({ name: 'region_name', label: 'Region ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai sebagai region asal saat driver memilih outlet ini.', capitalize: true, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar' });
+  withRegionList(region);
   const latitude = field({ name: 'latitude', label: 'Latitude', type: 'number', value: outlet?.latitude === null || outlet?.latitude === undefined ? '' : String(outlet.latitude) });
   const longitude = field({ name: 'longitude', label: 'Longitude', type: 'number', value: outlet?.longitude === null || outlet?.longitude === undefined ? '' : String(outlet.longitude) });
   const maps = field({ name: 'maps_url', label: 'Link Google Maps', type: 'url', maxlength: 500, value: outlet?.maps_url ?? '' });
@@ -167,12 +177,17 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
 // their customers' ongkir) — only an Admin, from Master Ongkir, exactly like an outlet's region_name.
 
 function openBranchRegion(branch: MerchantBranch, onSaved: () => void): void {
-  const region = field({ name: 'region_name', label: 'Region ongkir', required: true, maxlength: 120, value: branch.region_name ?? '', hint: 'Dipakai sebagai region asal saat menghitung ongkir order Marketplace dari cabang ini.', capitalize: true });
+  const region = field({ name: 'region_name', label: 'Region ongkir', required: true, maxlength: 120, value: branch.region_name ?? '', hint: 'Dipakai sebagai region asal saat menghitung ongkir order Marketplace dari cabang ini.', capitalize: true, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar' });
+  const regions = withRegionList(region);
   const tariff = withValue(field({ name: 'tariff_type', label: 'Jenis tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT (dalam kota)' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT (luar kota)' }] }), branch.tariff_type ?? 'LAMKOT');
   drawerForm({
     title: 'Region ongkir · ' + branch.name, fields: [region, tariff], submitLabel: 'Simpan', successMessage: 'Region cabang tersimpan.',
     intro: 'Cabang ini milik ' + branch.merchant_name + '. Region dan tarif menentukan ongkir order Marketplace yang berasal dari sini.',
-    onSubmit: async () => { await patch('admin/merchant-branches/' + branch.id + '/region', { region_name: region.value(), tariff_type: tariff.value() }); onSaved(); },
+    onSubmit: async () => {
+      const known = regions().length ? findRegion(regions(), region.value()) : undefined;
+      if (regions().length && !known) { region.setError('Pilih region dari daftar.'); throw new Error('Pilih region ongkir dari daftar.'); }
+      await patch('admin/merchant-branches/' + branch.id + '/region', { region_name: known?.name ?? region.value(), tariff_type: tariff.value() }); onSaved();
+    },
   });
 }
 
