@@ -1501,7 +1501,11 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mh-tile:first-child { border-color: var(--brand-primary-soft); background: var(--tint-purple); }
 .ce-mh-tile strong { font-size: 1.125rem; }
 .ce-mh-tile small { color: var(--text-secondary); }
-.ce-bottom-nav-merchant .ce-nav-item { font-size: 11px; }
+.ce-bottom-nav-merchant .ce-nav-item { gap: 2px; font-size: 11px; }
+.ce-bottom-nav-merchant .ce-nav-item svg { box-sizing: content-box; padding: 4px 16px; border-radius: 999px; transition: background-color .15s; }
+.ce-bottom-nav-merchant .ce-nav-item:hover svg { background: var(--brand-primary-soft); }
+.ce-bottom-nav-merchant .ce-nav-item.is-active svg { background: var(--tint-purple); }
+.ce-bottom-nav-merchant .ce-nav-item:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; border-radius: var(--radius-control); }
 
 .ce-combo-clear { position: absolute; z-index: 2; top: 8px; right: 8px; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; color: var(--text-secondary); border: 0; border-radius: 50%; background: transparent; cursor: pointer; }
 .ce-combo-clear[hidden] { display: none; }
