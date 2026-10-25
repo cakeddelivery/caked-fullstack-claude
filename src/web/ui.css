@@ -1409,8 +1409,9 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp-profile-head { display: flex; align-items: center; gap: 14px; }
 .ce-mp-profile-head > div { display: grid; }
 .ce-mp-avatar { display: grid; place-items: center; width: 56px; height: 56px; color: var(--text-secondary); border-radius: 50%; background: var(--surface-section); font-weight: 700; }
-.ce-mp-more { display: grid; }
-.ce-mp-more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; color: var(--text-secondary); text-decoration: none; }
+.ce-mp-more { display: grid; padding: 0 4px; }
+.ce-mp-more-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 44px; color: var(--text-secondary); border-top: 1px solid var(--border-default); font-size: var(--text-small); text-decoration: none; }
+.ce-mp-more-row:first-child { border-top: 0; }
 .ce-mp .ce-bottom-nav { border-top-color: var(--border-default); }
 .ce-mp .ce-nav-item.is-active { color: var(--brand-primary); }
 .ce-mp .ce-nav-item { position: relative; }
@@ -1435,9 +1436,6 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-chat-head > .ce-btn { width: 36px; min-width: 36px; min-height: 40px; height: 40px; }
 .ce-chat-head-avatar { width: 36px; height: 36px; font-size: 13px; }
 .ce-chat-head .ce-icon-action-icon { width: 36px; height: 36px; }
-.ce-mp-benefit { flex-wrap: nowrap; align-items: flex-start; gap: var(--space-3); }
-.ce-mp-benefit .ce-icon { margin-top: 2px; color: var(--status-success); }
-.ce-mp-benefit span { min-width: 0; flex: 1; }
 
 /* Product category grid of a store (Kategori screen): three tiles per row, tinted mark, name and product count. */
 .ce-mp-cat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -1643,3 +1641,25 @@ body.is-chat-open .ce-portal-head { display: none; }
 @keyframes ce-mh-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .ce-mh-body > * { animation: ce-mh-in .16s ease-out; }
 @media (prefers-reduced-motion: reduce) { .ce-mh-body > *, .ce-bottom-nav-merchant .ce-nav-item svg { animation: none; transition: none; } }
+
+/* Profil: benefits as a quiet checklist, not a card of bordered rows. */
+.ce-mp-perks { display: grid; gap: 8px; margin: 0; padding: 0 4px; list-style: none; color: var(--text-secondary); font-size: var(--text-small); }
+.ce-mp-perks li { display: flex; align-items: flex-start; gap: 8px; }
+.ce-mp-perks .ce-icon { flex: none; margin-top: 1px; color: var(--status-success); }
+
+/* Order forms: the signed-in Customer's name and number, read-only, where the two fields would be. */
+.ce-mp-identity { grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 12px 16px; background: var(--brand-primary-soft); border-color: transparent; }
+.ce-mp-identity .ce-mp-avatar { width: 44px; height: 44px; color: var(--brand-primary); background: var(--surface-card); }
+.ce-mp-identity > div { display: grid; min-width: 0; }
+.ce-mp-identity small { color: var(--text-tertiary); }
+.ce-mp-identity span { color: var(--text-secondary); font-size: var(--text-small); }
+
+/* Duotone service icons and category pictures. */
+.ce-mp .ce-service-icon { width: 60px; height: 60px; border-radius: 20px; box-shadow: inset 0 -3px 0 rgb(0 0 0 / 5%); }
+.ce-mp .ce-service-icon[data-service='food'] { background: linear-gradient(160deg, #ffe9d0, var(--tint-orange)); }
+.ce-mp .ce-service-icon[data-service='bike'] { background: linear-gradient(160deg, #f1e8fb, var(--brand-primary-soft)); }
+.ce-mp .ce-service-icon[data-service='send'] { background: linear-gradient(160deg, #daf3e7, var(--tint-mint)); }
+.ce-mp .ce-service-icon[data-service='shop'] { background: linear-gradient(160deg, #fbf0c4, var(--tint-skin)); }
+.ce-mp .ce-service-icon[data-service='car'] { background: linear-gradient(160deg, #ffe0dc, var(--tint-red)); }
+.ce-mp .ce-service-tile:active .ce-service-icon { transform: scale(.96); }
+.ce-mp-cat-mark svg { width: 56px; height: 56px; }
