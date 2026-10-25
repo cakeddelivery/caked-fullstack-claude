@@ -687,6 +687,10 @@ export const orderPortalLinks = pgTable('order_portal_links', {
   expiresAt: time('expires_at').notNull(),
   revokedAt: time('revoked_at'),
   createdAt: time('created_at').notNull().defaultNow(),
+  /** First and latest time the customer opened this invoice link, and how many separate visits (a visit = 10+ minutes since the previous one). Feeds the reward statistics. */
+  firstViewedAt: time('first_viewed_at'),
+  lastViewedAt: time('last_viewed_at'),
+  viewCount: integer('view_count').notNull().default(0),
 }, (t) => [index('order_portal_links_expiry_index').on(t.expiresAt)]);
 
 /** In-app chat between the assigned driver and the customer, scoped to one order. Not a general inbox — each order has its own thread. */
@@ -1688,3 +1692,52 @@ export const userPasswords = pgTable('user_passwords', {
   updatedAt: time('updated_at').notNull().defaultNow(),
   createdAt: time('created_at').notNull().defaultNow(),
 });
+
+// ---- Customer support from the invoice page (AC-CUS-012; Owner, 25 Okt 2026) ---------------------------------
+export const SUPPORT_CATEGORIES = ['KETERLAMBATAN', 'BARANG', 'DRIVER', 'PEMBAYARAN', 'LAINNYA'] as const;
+export const SUPPORT_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED'] as const;
+/** One request per problem, always tied to an order (the invoice link is the customer's proof) and to the driver who held it, so complaints can be counted per driver. */
+export const supportRequests = pgTable('support_requests', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  requestCode: text('request_code').notNull().unique(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  customerId: uuid('customer_id').notNull().references(() => customers.id),
+  driverId: uuid('driver_id').references(() => drivers.id),
+  category: text('category').notNull(),
+  status: text('status').notNull().default('OPEN'),
+  assignedTo: uuid('assigned_to').references(() => users.id),
+  resolutionNote: text('resolution_note'),
+  resolvedAt: time('resolved_at'),
+  resolvedBy: uuid('resolved_by').references(() => users.id),
+  /** Set by the customer's latest message and cleared by the next admin reply: "waiting for us". */
+  awaitingAdminSince: time('awaiting_admin_since'),
+  ...timestamps(),
+}, (t) => [
+  index('support_requests_status_created_index').on(t.status, t.createdAt),
+  index('support_requests_order_index').on(t.orderId),
+  index('support_requests_driver_index').on(t.driverId, t.createdAt),
+  index('support_requests_customer_index').on(t.customerId, t.createdAt),
+  check('support_requests_category_valid', sql`${t.category} in ('KETERLAMBATAN', 'BARANG', 'DRIVER', 'PEMBAYARAN', 'LAINNYA')`),
+  check('support_requests_status_valid', sql`${t.status} in ('OPEN', 'IN_PROGRESS', 'RESOLVED')`),
+]);
+export const supportMessages = pgTable('support_messages', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  requestId: uuid('request_id').notNull().references(() => supportRequests.id),
+  senderType: text('sender_type').notNull(),
+  senderUserId: uuid('sender_user_id').references(() => users.id),
+  body: text('body').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('support_messages_request_index').on(t.requestId, t.createdAt),
+  check('support_messages_sender_valid', sql`${t.senderType} in ('CUSTOMER', 'ADMIN')`),
+]);
+export const supportStatusEvents = pgTable('support_status_events', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  requestId: uuid('request_id').notNull().references(() => supportRequests.id),
+  fromStatus: text('from_status'),
+  toStatus: text('to_status').notNull(),
+  actorType: text('actor_type').notNull(),
+  actorUserId: uuid('actor_user_id').references(() => users.id),
+  note: text('note'),
+  occurredAt: time('occurred_at').notNull().defaultNow(),
+}, (t) => [index('support_status_events_request_index').on(t.requestId, t.occurredAt)]);

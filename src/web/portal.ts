@@ -405,6 +405,60 @@ function toggleHistory(): void {
   if (!historyLoaded) { historyLoaded = true; void loadHistory(false); }
 }
 
+// ---- Bantuan (AC-CUS-012): the customer writes to Cak Ed from the invoice; replies show here and arrive on WhatsApp. ----
+type SupportRequest = {
+  id: string; request_code: string; category_label: string; status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED'; created_at: string; resolution_note: string | null; can_reply: boolean;
+  messages: { from: 'CUSTOMER' | 'ADMIN'; body: string; at: string }[];
+};
+const SUPPORT_CATEGORIES: [string, string][] = [['KETERLAMBATAN', 'Pesanan terlambat'], ['BARANG', 'Barang bermasalah'], ['DRIVER', 'Masalah dengan driver'], ['PEMBAYARAN', 'Pembayaran atau tagihan'], ['LAINNYA', 'Lainnya']];
+const SUPPORT_STATUS = { OPEN: { label: 'Menunggu balasan', tone: 'warning' }, IN_PROGRESS: { label: 'Sedang ditangani', tone: 'info' }, RESOLVED: { label: 'Selesai', tone: 'success' } } as const;
+let supportLoaded = false;
+const supportCategory = h('select', { class: 'ce-review', 'aria-label': 'Jenis masalah' }, SUPPORT_CATEGORIES.map(([value, label]) => h('option', { value }, label)));
+const supportText = h('textarea', { class: 'ce-review', rows: 4, maxlength: 1000, placeholder: 'Ceritakan masalahnya (minimal 5 karakter)', 'aria-label': 'Isi keluhan' });
+const supportSend = button('Kirim ke Cak Ed', { variant: 'primary', full: true, icon: 'chat' });
+const supportList = h('div', { class: 'ce-stack' });
+const supportBody = h('div', { class: 'ce-stack', hidden: true },
+  h('div', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' }, h('strong', null, 'Tulis keluhan atau pertanyaan'), supportCategory, supportText, supportSend)),
+  supportList);
+supportSend.addEventListener('click', () => {
+  const message = supportText.value.trim();
+  if (message.length < 5) { toast('Tulis keluhan minimal 5 karakter.', 'error'); return; }
+  void withBusy(supportSend, async () => {
+    await post(api('/support'), { category: supportCategory.value, message }, { anonymous: true });
+    supportText.value = '';
+    toast('Keluhan terkirim. Kami akan membalas di sini dan lewat WhatsApp.', 'success');
+    await loadSupport();
+  }, (error: ApiError) => toast(error.message, 'error'));
+});
+
+async function loadSupport(): Promise<void> {
+  try {
+    const { data } = await get<{ requests: SupportRequest[] }>(api('/support'), { anonymous: true });
+    mount(supportList, data.requests.length ? data.requests.map((request) => {
+      const status = SUPPORT_STATUS[request.status];
+      const reply = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: request.status === 'RESOLVED' ? 'Masih ada masalah? Balas di sini untuk membukanya lagi' : 'Tulis balasan', 'aria-label': 'Balasan untuk ' + request.request_code });
+      const send = button('Kirim balasan', { size: 'sm', icon: 'chat' });
+      send.addEventListener('click', () => {
+        if (reply.value.trim().length < 5) { toast('Tulis balasan minimal 5 karakter.', 'error'); return; }
+        void withBusy(send, async () => { await post(api('/support/' + request.id + '/messages'), { body: reply.value.trim() }, { anonymous: true }); reply.value = ''; toast('Balasan terkirim.', 'success'); await loadSupport(); }, (error: ApiError) => toast(error.message, 'error'));
+      });
+      return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' },
+        h('div', { class: 'ce-row-between' }, h('strong', null, request.request_code + ' · ' + request.category_label), badge(status.label, status.tone)),
+        h('div', { class: 'ce-stack' }, request.messages.map((entry) => h('div', { class: 'ce-list-item' }, h('div', null, h('strong', null, entry.from === 'CUSTOMER' ? 'Anda' : 'Tim Cak Ed'), h('small', { class: 'ce-hint ce-block' }, dateTime(entry.at)), h('p', null, entry.body))))),
+        request.status === 'RESOLVED' && request.resolution_note ? h('div', { class: 'ce-inline-notice' }, 'Penyelesaian: ' + request.resolution_note) : null,
+        request.can_reply ? h('div', { class: 'ce-stack' }, reply, send) : h('small', { class: 'ce-hint' }, 'Keluhan ini sudah lama selesai. Silakan tulis keluhan baru bila perlu.')));
+    }) : []);
+  } catch (error) { mount(supportList, errorState(error instanceof Error ? error.message : 'Keluhan tidak dapat dimuat.', () => { void loadSupport(); })); }
+}
+
+function toggleSupport(): void {
+  supportBody.hidden = !supportBody.hidden;
+  if (!supportBody.hidden && !supportLoaded) { supportLoaded = true; void loadSupport(); }
+}
+
+/** Kept as one persistent element, like the history card, so the invoice's own refresh never clears a message being typed. */
+const supportCard = h('div', { class: 'ce-stack' }, button('Butuh bantuan? Hubungi kami', { icon: 'chat', full: true, onClick: toggleSupport }), supportBody);
+
 /** Kept as one persistent element so the 30-second refresh of the invoice does not close or reset an open history. */
 const historyCard = h('div', { class: 'ce-stack' },
   button('Lihat riwayat pesanan saya', { icon: 'history', full: true, onClick: toggleHistory }),
@@ -424,6 +478,7 @@ function renderCompleted(view: View): void {
     rewardCard(view),
     ratingCard(view),
     merchantRatingCard(view),
+    supportCard,
     view.invoice ? button('Unduh invoice (JPG)', { variant: 'ghost', icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     button('Kembali ke riwayat pesanan saya', { icon: 'history', full: true, onClick: toggleHistory }),
     historyBody,
@@ -463,6 +518,7 @@ function render(view: View): void {
     rewardCard(view),
     ratingCard(view),
     merchantRatingCard(view),
+    supportCard,
     historyCard,
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);

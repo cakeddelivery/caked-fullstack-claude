@@ -272,6 +272,100 @@ async function bulananTab(host: HTMLElement): Promise<void> {
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Ringkasan bulanan tidak dapat dimuat.', () => { void bulananTab(host); })); }
 }
 
+type Delta = { current: number; previous: number; change: number; change_percent: number | null };
+type Ringkasan = {
+  period: 'harian' | 'mingguan'; anchor: string; from: string; to: string; previous_from: string; previous_to: string;
+  comparison: Record<'orders_created' | 'completed' | 'cancelled' | 'omset' | 'commission' | 'average_per_order' | 'active_drivers' | 'new_customers' | 'complaints' | 'reward_discount', Delta>;
+  cancel_rate: { current: number | null; previous: number | null }; rating: { current: number | null; previous: number | null; count: number };
+  services: { name: string; total: number; omset: number }[]; top_drivers: { code: string; name: string; total: number; omset: number }[]; series: { from: string; to: string; completed: number; omset: number }[];
+};
+type RewardStats = {
+  days: number; program: { name: string; min_orders: number; window_days: number; reward_percent: number; validity_days: number | null } | null;
+  invoices: { sent: number; opened: number; open_rate: number | null; visits: number };
+  rewards: { earned: number; earned_amount: number; claimed: number; claimed_amount: number; redeemed: number; redeemed_amount: number; expired: number; expired_amount: number; claim_rate: number | null; average_hours_to_claim: number | null };
+  outstanding: { available: { total: number; amount: number }; claimed_waiting_order: { total: number; amount: number } };
+  progress: { orders: number; customers: number }[]; weekly: { from: string; to: string; earned: number; claimed: number; redeemed: number; discount: number }[];
+};
+
+/** "naik 12%" / "turun 3%" next to a figure, against the period before; `goodWhenDown` flips the colour for things like cancellations. */
+function changeNote(delta: Delta, format: (value: number) => string = String): string {
+  if (delta.change === 0) return 'Sama dengan periode sebelumnya (' + format(delta.previous) + ')';
+  return (delta.change > 0 ? 'Naik ' : 'Turun ') + format(Math.abs(delta.change)) + (delta.change_percent !== null ? ' (' + Math.abs(delta.change_percent) + '%)' : '') + ' dari ' + format(delta.previous);
+}
+const percentText = (value: number | null): string => (value === null ? '—' : String(value).replace('.', ',') + '%');
+
+/** Owner, 25 Okt 2026: one place to read yesterday or last week against the period before, instead of adding up several reports by hand. */
+async function ringkasanTab(host: HTMLElement): Promise<void> {
+  let mode: 'harian' | 'mingguan' = 'harian';
+  let date = '';
+  const picker = field({ name: 'date', label: 'Berakhir pada tanggal', type: 'date' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Jenis ringkasan' });
+  const body = h('div', { class: 'ce-stack' });
+
+  async function load(): Promise<void> {
+    mount(tabs, (['harian', 'mingguan'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(mode === value), onClick: () => { mode = value; void load(); } }, value === 'harian' ? 'Harian' : 'Mingguan (7 hari)')));
+    mount(body, skeleton(3));
+    try {
+      const { data } = await get<Ringkasan>('admin/reports/ringkasan?period=' + mode + (date ? '&date=' + date : ''));
+      const c = data.comparison;
+      const label = data.from === data.to ? dateOnly(data.from) : dateOnly(data.from) + ' – ' + dateOnly(data.to);
+      mount(body,
+        card('Periode ' + label, h('div', { class: 'ce-stack' },
+          kpiGrid([
+            kpiCard('purple', 'package', 'Order selesai', String(c.completed.current), changeNote(c.completed)),
+            kpiCard('mint', 'chart', 'Omset', rupiah(c.omset.current), changeNote(c.omset, rupiah)),
+            kpiCard('skin', 'wallet', 'Komisi', rupiah(c.commission.current), changeNote(c.commission, rupiah)),
+            kpiCard('orange', 'alert', 'Dibatalkan', String(c.cancelled.current), 'Tingkat batal ' + percentText(data.cancel_rate.current) + ' (sebelumnya ' + percentText(data.cancel_rate.previous) + ')'),
+          ]),
+          h('p', { class: 'ce-muted' }, 'Dibandingkan dengan ' + (data.previous_from === data.previous_to ? dateOnly(data.previous_from) : dateOnly(data.previous_from) + ' – ' + dateOnly(data.previous_to)) + '.'))),
+        card('Rincian', dataTable([{ label: 'Ukuran', title: true }, { label: 'Periode ini', num: true }, { label: 'Sebelumnya', num: true }, { label: 'Perubahan', num: true }], [
+          ['Order masuk', c.orders_created, String], ['Order selesai', c.completed, String], ['Rata-rata omset per order', c.average_per_order, rupiah], ['Driver yang menyelesaikan order', c.active_drivers, String],
+          ['Pelanggan baru', c.new_customers, String], ['Keluhan pelanggan', c.complaints, String], ['Potongan reward gratis ongkir', c.reward_discount, rupiah],
+        ].map(([name, delta, format]) => {
+          const d = delta as Delta; const f = format as (value: number) => string;
+          return [String(name), f(d.current), f(d.previous), d.change === 0 ? '—' : (d.change > 0 ? '+' : '−') + f(Math.abs(d.change)) + (d.change_percent !== null ? ' (' + Math.abs(d.change_percent) + '%)' : '')];
+        }).concat([['Rating driver (rata-rata)', data.rating.current === null ? '—' : data.rating.current.toFixed(1) + ' dari ' + data.rating.count + ' ulasan', data.rating.previous === null ? '—' : data.rating.previous.toFixed(1), '—']]))),
+        card(mode === 'harian' ? 'Order selesai 7 hari terakhir' : 'Order selesai 8 minggu terakhir', h('div', { class: 'ce-stack' }, (() => {
+          const peak = Math.max(1, ...data.series.map((point) => point.completed));
+          return data.series.map((point) => { const text = (mode === 'harian' ? dateOnly(point.from) : dateOnly(point.from) + ' – ' + dateOnly(point.to)) + ' · ' + point.completed + ' order · ' + rupiah(point.omset); return h('div', null, h('small', null, text), progressBar(Math.round((point.completed / peak) * 100), text)); });
+        })())),
+        card('Layanan', data.services.length ? dataTable([{ label: 'Layanan', title: true }, { label: 'Order', num: true }, { label: 'Omset', num: true }], data.services.map((row) => [row.name, String(row.total), rupiah(row.omset)])) : h('p', { class: 'ce-muted' }, 'Belum ada order selesai pada periode ini.')),
+        card('Driver teratas', data.top_drivers.length ? dataTable([{ label: 'Driver', title: true }, { label: 'Order', num: true }, { label: 'Omset', num: true }], data.top_drivers.map((row) => [row.name + ' (' + row.code + ')', String(row.total), rupiah(row.omset)])) : h('p', { class: 'ce-muted' }, 'Belum ada order selesai pada periode ini.')));
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Ringkasan tidak dapat dimuat.', () => { void load(); })); }
+  }
+  picker.input.addEventListener('change', () => { date = picker.value(); void load(); });
+  mount(host, h('div', { class: 'ce-stack' }, h('div', { class: 'ce-toolbar' }, tabs, picker.root), body));
+  await load();
+}
+
+/** How the free-shipping programme performs: invoices opened, rewards earned, claimed and spent, and what is still owed to customers. */
+async function rewardTab(host: HTMLElement, days: number): Promise<void> {
+  mount(host, skeleton(3));
+  try {
+    const { data } = await get<RewardStats>('admin/reports/reward-stats?days=' + Math.max(7, days));
+    const r = data.rewards;
+    const nearest = data.program ? data.progress.filter((row) => row.orders >= data.program!.min_orders - 2) : [];
+    mount(host, h('div', { class: 'ce-stack' },
+      data.program ? h('p', { class: 'ce-muted' }, data.program.name + ': ' + data.program.min_orders + ' order dalam ' + data.program.window_days + ' hari memberi potongan ' + data.program.reward_percent + '% dari ongkir' + (data.program.validity_days ? ', berlaku ' + data.program.validity_days + ' hari' : '') + '. Periode ' + data.days + ' hari terakhir.') : h('p', { class: 'ce-muted' }, 'Program reward gratis ongkir sedang tidak aktif.'),
+      kpiGrid([
+        kpiCard('purple', 'file', 'Invoice dibuka', percentText(data.invoices.open_rate), data.invoices.opened + ' dari ' + data.invoices.sent + ' invoice · ' + data.invoices.visits + ' kunjungan'),
+        kpiCard('mint', 'star', 'Reward didapat', String(r.earned), rupiah(r.earned_amount)),
+        kpiCard('skin', 'check', 'Reward diklaim', percentText(r.claim_rate), r.claimed + ' diklaim' + (r.average_hours_to_claim === null ? '' : ' · rata-rata ' + r.average_hours_to_claim + ' jam setelah didapat')),
+        kpiCard('orange', 'wallet', 'Potongan terpakai', rupiah(r.redeemed_amount), r.redeemed + ' order memakai reward'),
+      ]),
+      card('Kewajiban saat ini', h('dl', { class: 'ce-kv' },
+        h('div', null, h('dt', null, 'Reward belum diklaim pelanggan'), h('dd', null, data.outstanding.available.total + ' reward · ' + rupiah(data.outstanding.available.amount))),
+        h('div', null, h('dt', null, 'Sudah diklaim, menunggu dipakai di order berikutnya'), h('dd', null, data.outstanding.claimed_waiting_order.total + ' reward · ' + rupiah(data.outstanding.claimed_waiting_order.amount))),
+        h('div', null, h('dt', null, 'Kedaluwarsa pada periode ini'), h('dd', null, r.expired + ' reward · ' + rupiah(r.expired_amount))))),
+      card('Per minggu', dataTable([{ label: 'Minggu', title: true }, { label: 'Didapat', num: true }, { label: 'Diklaim', num: true }, { label: 'Dipakai', num: true }, { label: 'Potongan', num: true }],
+        data.weekly.map((week) => [dateOnly(week.from) + ' – ' + dateOnly(week.to), String(week.earned), String(week.claimed), String(week.redeemed), rupiah(week.discount)]))),
+      data.program ? card('Pelanggan menuju reward', nearest.length
+        ? h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Pelanggan yang tinggal 2 order lagi atau kurang dari reward. Cocok untuk diingatkan lewat promo atau kabar dari admin.'),
+          dataTable([{ label: 'Order siklus ini', title: true }, { label: 'Pelanggan', num: true }, { label: 'Kurang', num: true }], nearest.map((row) => [row.orders + ' dari ' + data.program!.min_orders, String(row.customers), row.orders >= data.program!.min_orders ? '0' : String(data.program!.min_orders - row.orders) + ' order'])))
+        : h('p', { class: 'ce-muted' }, 'Belum ada pelanggan yang mendekati reward.')) : null));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Statistik reward tidak dapat dimuat.', () => { void rewardTab(host, days); })); }
+}
+
 async function advisorTab(host: HTMLElement): Promise<void> {
   const question = h('textarea', { class: 'ce-input', rows: 3, placeholder: 'mis. Kenapa laba bulan ini turun dibanding bulan lalu?' }) as HTMLTextAreaElement;
   const answer = h('div', { class: 'ce-stack' });
@@ -308,6 +402,8 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     // laporan akuntansi formal, sisanya (ringkasan operasional) gabung ke Bisnis bersama Omset/Performa/Bulanan.
     { id: 'omset', label: 'Omset dan pendapatan', group: 'Bisnis', icon: 'chart', render: period(omsetTab) },
     { id: 'performa', label: 'Performa driver', group: 'Bisnis', icon: 'star', render: period(performaTab) },
+    { id: 'ringkasan', label: 'Ringkasan harian dan mingguan', group: 'Bisnis', icon: 'gauge', render: (panel) => ringkasanTab(panel) },
+    { id: 'reward', label: 'Statistik reward gratis ongkir', group: 'Bisnis', icon: 'star', render: period(rewardTab) },
     { id: 'bulanan', label: 'Ringkasan bulanan', group: 'Bisnis', icon: 'gauge', render: (panel) => bulananTab(panel) },
     { id: 'setoran', label: 'Setoran dan saldo driver', group: 'Bisnis', icon: 'bike', render: period(setoranTab) },
     { id: 'topup-klaim', label: 'Top-up dan klaim transfer', group: 'Bisnis', icon: 'upload', render: period(topupKlaimTab) },

@@ -82,6 +82,16 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
     body: 'Pengajuan resign dan refund saldo {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
   },
+  ADMIN_NEW_SUPPORT: {
+    label: 'Keluhan pelanggan baru dari invoice (ke admin, berisi link bantuan)',
+    placeholders: ['nama', 'nomor', 'kode_order', 'kategori', 'link', 'usaha'] as const,
+    body: 'Keluhan baru {nomor} dari {nama} untuk order {kode_order} ({kategori}) menunggu dibalas.\nBuka keluhan: {link}\n— {usaha}',
+  },
+  SUPPORT_REPLY: {
+    label: 'Balasan keluhan (ke pelanggan, berisi link invoice)',
+    placeholders: ['nama', 'nomor', 'kode_order', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, tim {usaha} sudah membalas keluhan {nomor} untuk order {kode_order}.\nBaca balasan di:\n{link}',
+  },
 } as const;
 
 export type TemplateCode = keyof typeof MESSAGE_TEMPLATES;
