@@ -496,13 +496,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // ---- Form data and quote ---------------------------------------------------------------------
     async formData(principal: Principal) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
-      const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name, service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
-      const units = await db.select({ service_family: serviceUnits.serviceFamily, name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(serviceUnits.serviceFamily, serviceUnits.sortOrder, serviceUnits.name);
-      const regions = await listRegionOptions(db, driver.areaId);
-      const reasons = await db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder);
-      const [hours] = await db.select().from(operatingHours).where(eq(operatingHours.areaId, driver.areaId));
+      const [services, units, regions, reasons, [hours], rawTiers] = await Promise.all([
+        db.select({ code: serviceTypes.code, name: serviceTypes.name, service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder),
+        db.select({ service_family: serviceUnits.serviceFamily, name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(serviceUnits.serviceFamily, serviceUnits.sortOrder, serviceUnits.name),
+        listRegionOptions(db, driver.areaId),
+        db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder),
+        db.select().from(operatingHours).where(eq(operatingHours.areaId, driver.areaId)),
+        loadItemSizeTiers(db),
+      ]);
       const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
-      const sizeTiers = (await loadItemSizeTiers(db)).map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
+      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
       return {
         item_size_tiers: sizeTiers,
         services, regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
