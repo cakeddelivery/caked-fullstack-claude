@@ -104,8 +104,9 @@ function menuRow(label: string, onClick: () => void): HTMLElement {
   return h('button', { type: 'button', class: 'ce-mh-row', onClick }, h('span', null, label), icon('chevron', { size: 18 }));
 }
 
-function menuGroup(title: string, rows: HTMLElement[]): HTMLElement {
-  return h('section', { class: 'ce-mh-group' }, h('h2', null, title), ...rows);
+/** One flat list: every merchant menu is one tap from "Saya", with no group headings to hunt through. */
+function menuList(rows: HTMLElement[]): HTMLElement {
+  return h('section', { class: 'ce-mh-group ce-mh-menu' }, ...rows);
 }
 
 /** "Saya": profil usaha, performa (rating + saldo berjalan), keuangan, dan pintu ke Toko (profil, foto, cabang, banner). */
@@ -117,12 +118,12 @@ function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: ()
       h('div', { class: 'ce-store-logo ce-store-logo-lg' }, logo),
       h('div', null, h('strong', null, profile.name), h('small', null, TYPE_LABEL[profile.merchant_type])),
       badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
-    h('section', { class: 'ce-mh-group' }, h('h2', null, 'Data Performa Toko'),
-      h('div', { class: 'ce-mh-tiles' },
-        h('div', { class: 'ce-mh-tile' }, h('small', null, 'Rating'), h('strong', null, rating.count > 0 ? rating.average.toFixed(1).replace('.', ',') + ' / 5,0' : 'Belum ada'), h('small', null, rating.count > 0 ? stars(rating.average) + ' · ' + rating.count + ' penilaian' : 'Menunggu penilaian pertama')),
-        h('div', { class: 'ce-mh-tile' }, h('small', null, 'Saldo berjalan'), h('strong', null, rupiah(profile.balance_amount)), h('small', null, profile.status === 'ACTIVE' ? 'Usaha aktif' : 'Usaha nonaktif')))),
-    menuGroup('Keuangan', [menuRow('Ringkasan Penjualan', () => { window.location.hash = '/ringkasan'; }), menuRow('Tagihan Mingguan', () => { window.location.hash = '/tagihan'; })]),
-    menuGroup('Toko', [
+    h('div', { class: 'ce-mh-tiles' },
+      h('div', { class: 'ce-mh-tile' }, h('small', null, 'Rating'), h('strong', null, rating.count > 0 ? rating.average.toFixed(1).replace('.', ',') + ' / 5,0' : 'Belum ada'), h('small', null, rating.count > 0 ? stars(rating.average) + ' · ' + rating.count + ' penilaian' : 'Menunggu penilaian pertama')),
+      h('div', { class: 'ce-mh-tile' }, h('small', null, 'Saldo berjalan'), h('strong', null, rupiah(profile.balance_amount)), h('small', null, profile.status === 'ACTIVE' ? 'Usaha aktif' : 'Usaha nonaktif'))),
+    menuList([
+      menuRow('Ringkasan Penjualan', () => { window.location.hash = '/ringkasan'; }),
+      menuRow('Tagihan Mingguan', () => { window.location.hash = '/tagihan'; }),
       menuRow('Profil Usaha', () => openEditProfile(profile, reload)),
       menuRow('Foto Usaha', () => openPhotoDialog(profile, reload)),
       menuRow('Cabang dan jadwal', () => { window.location.hash = '/cabang'; }),

@@ -186,7 +186,25 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const collect = driver.data_collector
       ? card('Collect data outlet', [h('p', { class: 'ce-muted' }, 'Catat outlet Food dan Shop baru. Fee masuk ke saldo setelah data disetujui Admin.'), button('Buka Collect data', { icon: 'pin', variant: 'primary', full: true, onClick: () => navigate('/collect') })])
       : null;
-    mount(host, h('div', { class: 'ce-stack' }, hero, lowBalanceWarning, summary, collect, informationCard(announcements), stayQueueCard(queue)));
+    const firstName = driver.full_name.split(/\s+/)[0] ?? driver.full_name;
+    const greeting = h('header', { class: 'ce-greeting' }, h('small', null, 'Halo,'), h('strong', null, firstName));
+    const stats = h('div', { class: 'ce-stat-grid' },
+      h('button', { type: 'button', class: 'ce-stat-tile', onClick: () => navigate('/riwayat') }, h('small', null, 'Order selesai'), h('strong', null, String(driver.completed_order_count))),
+      h('button', { type: 'button', class: 'ce-stat-tile', onClick: () => openRatingDialog() }, h('small', null, 'Rating'), h('strong', null, score === null ? '—' : score.toFixed(1))),
+      h('button', { type: 'button', class: 'ce-stat-tile', onClick: () => navigate('/saldo') }, h('small', null, 'Saldo'), h('strong', null, rupiah(driver.balance))));
+    // Every driver feature is one tap from Beranda (Owner, 25 Okt 2026): a flat list, no groups, nothing tucked away.
+    const entries: { label: string; hint: string; icon: IconName; go: () => void }[] = [
+      { label: 'Order baru', hint: 'Buat order Food, Shop, Send, dan lainnya', icon: 'plus', go: () => navigate('/order-baru') },
+      { label: 'Riwayat order', hint: 'Order aktif dan yang sudah selesai', icon: 'history', go: () => navigate('/riwayat') },
+      { label: 'Saldo, klaim, dan refund', hint: 'Top-up, klaim TF, refund, mutasi', icon: 'wallet', go: () => navigate('/saldo') },
+      { label: 'Rating saya', hint: 'Penilaian pelanggan dan performa', icon: 'star', go: () => openRatingDialog() },
+      ...(driver.data_collector ? [{ label: 'Collect data outlet', hint: 'Catat outlet Food dan Shop baru', icon: 'pin' as IconName, go: () => navigate('/collect') }] : []),
+      { label: 'Profil dan pengaturan', hint: 'Data driver, keamanan, dan keluar', icon: 'user', go: () => navigate('/profil') },
+    ];
+    const menu = h('nav', { class: 'ce-menu-list', 'aria-label': 'Semua menu' }, entries.map((entry) =>
+      h('button', { type: 'button', class: 'ce-menu-row', onClick: entry.go }, icon(entry.icon, { size: 20 }), h('span', null, h('strong', null, entry.label), h('small', null, entry.hint)), icon('chevron', { size: 18 }))));
+    void collect;
+    mount(host, h('div', { class: 'ce-stack' }, greeting, hero, lowBalanceWarning, summary, stats, menu, informationCard(announcements), stayQueueCard(queue)));
   }
 
   void load();
