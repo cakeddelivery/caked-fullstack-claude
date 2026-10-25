@@ -52,7 +52,7 @@ try {
     if (state.error.length) fail('error state: ' + state.error.join(' | '));
     if (state.overflow > 1) fail('layar bergeser ke samping (' + state.overflow + 'px)');
     if (state.navItems !== 4) fail('menu bawah ' + state.navItems + ' item, seharusnya 4');
-    if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, path.slice(1) + '.png') }); }
+    if (shots) { await page.waitForTimeout(400); await page.screenshot({ path: join(shots, path.slice(1) + '.png'), fullPage: true }); }
   }
 } finally {
   await browser.close();

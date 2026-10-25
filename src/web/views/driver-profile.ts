@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
-import { button, card, errorState, keyValues, openDialog, progressBar, skeleton } from '../ui/components.js';
+import { button, card, errorState, keyValues, openDialog, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
@@ -24,12 +24,14 @@ function ratingBody(): HTMLElement {
   void get<Rating>('driver/rating').then(({ data }) => {
     if (!data.active) { mount(body, h('p', { class: 'ce-muted' }, 'Penilaian sedang dinonaktifkan oleh admin.')); return; }
     if (data.score === null) { mount(body, h('p', { class: 'ce-muted' }, 'Belum ada rating. Rating mulai dihitung setelah Anda punya riwayat ON BID, order, atau absensi.')); return; }
-    const row = (label: string, value: number, note: string) => h('div', { class: 'ce-stack' }, h('div', { class: 'ce-row-between' }, h('span', null, label), h('strong', null, value.toFixed(1) + ' / 5')), progressBar((value / 5) * 100, label), h('small', { class: 'ce-hint' }, note));
+    const row = (label: string, value: number, note: string, pill: string) => h('article', { class: 'ce-list-item ce-dw-row' },
+      h('div', null, h('strong', null, label), h('small', null, note)),
+      h('div', { class: 'ce-dw-row-side' }, h('strong', null, value.toFixed(1)), h('span', { class: 'ce-badge ce-tone-success' }, pill)));
     mount(body,
-      h('div', { class: 'ce-row-between' }, h('strong', { class: 'ce-stat-value' }, data.score.toFixed(1) + ' / 5'), h('small', null, 'Periode ' + data.period_days + ' hari terakhir')),
-      row('Penilaian pelanggan', data.customer!, data.counts.rating_count ? data.counts.rating_count + ' penilaian' : 'Belum ada penilaian (netral 3.0)'),
-      row('Performa', data.performance!, data.counts.on_bid_days + ' hari ON BID · ' + data.counts.completed_orders + ' order selesai · ' + data.counts.reward_days + ' hari reward'),
-      row('Profesionalitas', data.professional!, (data.counts.dresscode_measured_days >= 7 ? 'Jaket: ' + data.counts.dresscode_jacket_days + ' dari ' + data.counts.dresscode_measured_days + ' hari terakhir' : 'Jaket: data belum cukup (' + data.counts.dresscode_measured_days + ' dari 7 hari foto absen)') + ', absensi lengkap, dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)'));
+      h('div', { class: 'ce-hero ce-dw-hero' }, h('div', null, h('small', null, 'Skor gabungan ' + data.period_days + ' hari terakhir'), h('strong', { class: 'ce-balance-value' }, data.score.toFixed(1) + ' / 5'))),
+      row('Penilaian pelanggan', data.customer!, data.counts.rating_count ? data.counts.rating_count + ' penilaian' : 'Belum ada penilaian (netral 3.0)', 'Pelanggan'),
+      row('Performa', data.performance!, data.counts.on_bid_days + ' hari ON BID · ' + data.counts.completed_orders + ' order selesai · ' + data.counts.reward_days + ' hari reward', 'Performa'),
+      row('Profesionalitas', data.professional!, (data.counts.dresscode_measured_days >= 7 ? 'Jaket: ' + data.counts.dresscode_jacket_days + ' dari ' + data.counts.dresscode_measured_days + ' hari terakhir' : 'Jaket: data belum cukup (' + data.counts.dresscode_measured_days + ' dari 7 hari foto absen)') + ', absensi lengkap, dan order tidak dibatalkan driver (' + data.counts.driver_cancelled + ' dibatalkan)', 'Profesional'));
   }, (error: unknown) => mount(body, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Rating tidak dapat dimuat.')));
   return body;
 }

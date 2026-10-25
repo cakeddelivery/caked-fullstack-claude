@@ -26,6 +26,12 @@ export const ENTRY_LABEL: Record<string, string> = {
 };
 export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
+function closeRow(title: string, sub: string, value: string, label: string, tone: Tone): HTMLElement {
+  return h('article', { class: 'ce-list-item ce-dw-row' },
+    h('div', null, h('strong', null, title), h('small', null, sub)),
+    h('div', { class: 'ce-dw-row-side' }, h('strong', { class: 'ce-money' }, value), h('span', { class: 'ce-badge ce-tone-' + tone }, label)));
+}
+
 export const signed = (value: number): string => (value > 0 ? '+' : value < 0 ? '−' : '') + rupiah(Math.abs(value));
 
 /** One thin line per mutation (Owner decision, 4 Okt 2026: the three-line card felt too tall for a list that can
@@ -147,15 +153,17 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
           h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (ongkir + charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
           keyValues([['Komisi hari ini', rupiah(data.today.commission)]]),
         ]),
-        card('Perkiraan potongan pukul 23:59 WIB', [
+        h('section', { class: 'ce-dw-close' },
+          h('h2', { class: 'ce-dw-close-title' }, 'Reward dan penutupan hari'),
+          h('div', { class: 'ce-hero ce-dw-hero' },
+            h('div', null, h('small', null, 'Perkiraan perubahan saldo pukul 23:59 WIB'), h('strong', { class: 'ce-balance-value' }, signed(preview.net)))),
           h('p', { class: 'ce-muted' }, 'Hanya dipotong jika Anda ON BID hari ini. Angka ini berubah mengikuti order Anda.'),
-          keyValues([
-            ['Iuran operasional', preview.dues ? '−' + rupiah(preview.dues) : '—'], ['BPJS Ketenagakerjaan', preview.bpjstk ? '−' + rupiah(preview.bpjstk) : '—'],
-            ['Denda target', preview.penalty ? '−' + rupiah(preview.penalty) : '—'], ['Reward', preview.reward ? '+' + rupiah(preview.reward) : '—'], ['Perkiraan perubahan saldo', signed(preview.net)],
-          ]),
+          closeRow('Iuran operasional', 'Dipotong pukul 23:59', preview.dues ? '−' + rupiah(preview.dues) : '—', 'Iuran', 'neutral'),
+          closeRow('BPJS Ketenagakerjaan', 'Per hari', preview.bpjstk ? '−' + rupiah(preview.bpjstk) : '—', 'BPJSTK', 'neutral'),
+          closeRow('Denda target', preview.penalty ? 'Target belum tercapai' : 'Tidak ada', preview.penalty ? '−' + rupiah(preview.penalty) : rupiah(0), preview.penalty ? 'Denda' : 'Aman', preview.penalty ? 'danger' : 'success'),
+          closeRow('Reward', 'Dari omset ongkir hari ini', preview.reward ? '+' + rupiah(preview.reward) : '—', 'Reward', 'info'),
           penaltyNote ? h('div', { class: 'ce-inline-notice' }, icon('alert', { size: 18 }), h('span', null, penaltyNote)) : null,
-          data.reward_levels.length ? h('small', { class: 'ce-hint' }, 'Reward: ' + data.reward_levels.map((level) => level.name + ' ' + [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '%').join(' · ')) : null,
-        ]));
+          data.reward_levels.length ? h('small', { class: 'ce-hint' }, 'Reward: ' + data.reward_levels.map((level) => level.name + ' ' + [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '%').join(' · ')) : null));
     } catch (error) { mount(summary, errorState(error instanceof Error ? error.message : 'Saldo tidak dapat dimuat.', () => { void loadSummary(); })); }
   }
 
