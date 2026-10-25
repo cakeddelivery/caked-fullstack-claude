@@ -9,6 +9,7 @@ import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
+import { categoryArt, serviceArt } from './marketplace-art.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
@@ -135,20 +136,20 @@ function bannerStrip(): HTMLElement {
 }
 
 const SERVICES = [
-  { code: 'FOOD' as const, label: 'Ed Food', icon: 'coffee' as const },
-  { code: 'BIKE' as const, label: 'Ed Bike', icon: 'bike' as const },
-  { code: 'SEND' as const, label: 'Ed Send', icon: 'package' as const },
-  { code: 'SHOP' as const, label: 'Ed Shop', icon: 'shop' as const },
-  { code: 'CAR' as const, label: 'Ed Car', icon: 'car' as const },
+  { code: 'FOOD' as const, label: 'Ed Food' },
+  { code: 'BIKE' as const, label: 'Ed Bike' },
+  { code: 'SEND' as const, label: 'Ed Send' },
+  { code: 'SHOP' as const, label: 'Ed Shop' },
+  { code: 'CAR' as const, label: 'Ed Car' },
 ];
 
 function serviceGrid(): HTMLElement {
   return h('section', { class: 'ce-service-grid', 'aria-label': 'Layanan' }, SERVICES.map((service) => h('button', {
     type: 'button', class: 'ce-service-tile', onClick: () => {
       if (service.code === 'FOOD' || service.code === 'SHOP') void showBrowse(service.code);
-      else showServiceOrder(service.code);
+      else void showServiceOrder(service.code);
     },
-  }, h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, icon(service.icon, { size: 26 })), h('span', null, service.label))));
+  }, h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceArt(service.code, 34)), h('span', null, service.label))));
 }
 
 function topRatedSection(): HTMLElement {
@@ -244,9 +245,9 @@ async function showKategori(): Promise<void> {
   mount(grid, skeleton(3));
   try {
     const { data } = await get<MerchantCategory[]>('public/merchant-categories?merchant_type=FOOD', { anonymous: true });
-    const tile = (label: string, index: number, onOpen: () => void) => h('button', { type: 'button', class: 'ce-mp-cat', 'data-tone': String(index % 5), onClick: onOpen },
-      h('span', { class: 'ce-mp-cat-mark', 'aria-hidden': 'true' }, label.slice(0, 1).toUpperCase()), h('strong', null, label));
-    mount(grid, [tile('Semua', 0, () => { void showBrowse('FOOD'); }), ...data.map((category, index) => tile(category.name, index + 1, () => { void showBrowse('FOOD', category); }))]);
+    const tile = (label: string, index: number, art: SVGElement | null, onOpen: () => void) => h('button', { type: 'button', class: 'ce-mp-cat', 'data-tone': String(index % 5), onClick: onOpen },
+      h('span', { class: 'ce-mp-cat-mark', 'aria-hidden': 'true' }, (art ?? label.slice(0, 1).toUpperCase())), h('strong', null, label));
+    mount(grid, [tile('Semua', 0, categoryArt(null), () => { void showBrowse('FOOD'); }), ...data.map((category, index) => tile(category.name, index + 1, categoryArt(category.name), () => { void showBrowse('FOOD', category); }))]);
   } catch (error) { mount(grid, errorState(error instanceof Error ? error.message : 'Kategori tidak dapat dimuat.', () => { void showKategori(); })); }
 }
 
@@ -480,6 +481,21 @@ function openCustomize(product: Product, onAdded: () => void): void {
 
 // ---- Checkout --------------------------------------------------------------------------------
 
+/** Signed-in Customer: a read-only card with the name and WhatsApp number the order is placed under, in place of
+ * the two identity fields. Stays empty for a guest session or when the profile cannot be read (the order still
+ * goes through on the session). */
+function identityCard(): HTMLElement {
+  const slot = h('div', { class: 'ce-mp-identity-slot' });
+  if (!credentials.token) return slot;
+  void get<{ display_name: string; whatsapp_number?: string; customer_id: string | null; guest: boolean }>('auth/me').then(({ data }) => {
+    if (data.guest || !data.customer_id || !data.display_name) return;
+    mount(slot, h('section', { class: 'ce-mp-card ce-mp-identity', 'aria-label': 'Data pemesan' },
+      h('span', { class: 'ce-mp-avatar', 'aria-hidden': 'true' }, data.display_name.trim().slice(0, 1).toUpperCase() || '?'),
+      h('div', null, h('small', null, 'Data pemesan'), h('strong', null, data.display_name), data.whatsapp_number ? h('span', null, data.whatsapp_number) : null)));
+  }, () => { /* no card; the order is still placed under the session */ });
+  return slot;
+}
+
 async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
   if (credentials.token) return;
   const { data } = await post<{ session: { access_token: string; expires_at: string } }>('auth/guest', { whatsapp_number: phone.value(), name: name.value() }, { anonymous: true });
@@ -488,6 +504,7 @@ async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
 
 async function showCheckout(): Promise<void> {
   if (!currentMerchant || !currentBranch || !cart.size) { void showBeranda(); return; }
+  await restoreSession();
   const merchant = currentMerchant;
   const branch = currentBranch;
   const needsIdentity = !credentials.token;
@@ -566,7 +583,7 @@ async function showCheckout(): Promise<void> {
 
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary,
-    h('section', { class: 'ce-mp-card' }, h('h2', null, 'Alamat pengantaran'), h('div', { class: 'ce-stack' }, needsIdentity ? name.root : null, needsIdentity ? phone.root : null, address.root, region.root)),
+    h('section', { class: 'ce-mp-card' }, h('h2', null, 'Alamat pengantaran'), h('div', { class: 'ce-stack' }, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null, address.root, region.root)),
     h('section', { class: 'ce-mp-card' },
       h('div', { class: 'ce-row-between' }, h('h2', null, merchant.name), h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showMerchant(merchant, branch); } }, 'Tambah menu')),
       h('small', { class: 'ce-hint' }, branch.name), lines),
@@ -608,8 +625,9 @@ const SERVICE_ORDER = {
   CAR: { code: 'ED_CAR', label: 'Ed Car', intro: 'Booking mobil, bisa dijadwalkan.' },
 } as const;
 
-function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
+async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void> {
   const service = SERVICE_ORDER[kind];
+  await restoreSession(); // a returning Customer has no token yet on a fresh page load; without this the form would ask for name and number again
   const needsIdentity = !credentials.token;
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
@@ -653,7 +671,7 @@ function showServiceOrder(kind: keyof typeof SERVICE_ORDER): void {
   region.input.addEventListener('change', () => { void refreshQuote(); });
 
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
-    summary, needsIdentity ? name.root : null, needsIdentity ? phone.root : null,
+    summary, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null,
     pickupAddress.root, destAddress.root, region.root,
     ...(kind === 'SEND' ? [recipientName.root, recipientPhone.root, itemDescription.root] : []),
     ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
@@ -791,18 +809,18 @@ async function showPesanan(): Promise<void> {
 // ---- Profil: WhatsApp sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
 
 function benefitsList(): HTMLElement {
-  const row = (text: string) => h('div', { class: 'ce-list-item ce-mp-benefit' }, icon('check', { size: 18 }), h('span', null, text));
-  return h('div', { class: 'ce-list' },
-    row('Riwayat pesanan tersimpan — tidak perlu link invoice setiap kali.'),
-    row('Gratis ongkir otomatis setelah 10 pesanan dalam 90 hari.'),
-    row('Info promo dan penawaran terbaru.'));
+  const row = (text: string) => h('li', null, icon('check', { size: 16 }), h('span', null, text));
+  return h('ul', { class: 'ce-mp-perks' },
+    row('Riwayat pesanan tersimpan'),
+    row('Gratis ongkir setelah 10 pesanan dalam 90 hari'),
+    row('Info promo dan penawaran terbaru'));
 }
 
-/** The same registration and company links as the Beranda footer, as a plain list on the Profil tab. */
+/** The same registration and company links as the Beranda footer, as quiet text rows at the bottom of Profil. */
 function moreLinks(): HTMLElement {
   const company = companyUrl();
-  const row = (href: string, label: string) => h('a', { class: 'ce-mp-more-row', href }, h('span', null, label), icon('chevron', { size: 18 }));
-  return card('Lainnya', h('div', { class: 'ce-mp-more' }, row('/daftar/driver', 'Daftar Mitra Driver'), row('/daftar/merchant', 'Daftar Merchant'), company ? row(company, 'Tentang Cak Ed') : null));
+  const row = (href: string, label: string) => h('a', { class: 'ce-mp-more-row', href }, h('span', null, label), icon('chevron', { size: 16 }));
+  return h('nav', { class: 'ce-mp-more', 'aria-label': 'Lainnya' }, row('/daftar/driver', 'Daftar Mitra Driver'), row('/daftar/merchant', 'Daftar Merchant'), company ? row(company, 'Tentang Cak Ed') : null);
 }
 
 function profileHead(title: string, note: string, initials = '?'): HTMLElement {
@@ -811,10 +829,9 @@ function profileHead(title: string, note: string, initials = '?'): HTMLElement {
 
 function drawLoggedOut(body: HTMLElement): void {
   mount(body,
-    profileHead('Belum masuk', 'Masuk untuk melihat riwayat pesanan'),
-    card('Keuntungan jadi Pelanggan', benefitsList()),
-    card('Masuk dengan WhatsApp', customerLoginPanel({ intro: 'Masukkan nomor WhatsApp Anda. Kami kirim kode 6 digit untuk memastikan nomor ini milik Anda.', onSignedIn: () => { void showProfil(); } })),
-    h('p', { class: 'ce-muted' }, 'Belanja tanpa masuk tetap bisa — ini hanya untuk menyimpan riwayat dan reward Anda.'),
+    profileHead('Masuk ke Cak Ed', 'Simpan riwayat pesanan dan reward Anda'),
+    card('Masuk dengan WhatsApp', customerLoginPanel({ intro: 'Kami kirim kode 6 digit ke WhatsApp Anda.', onSignedIn: () => { void showProfil(); } })),
+    benefitsList(),
     moreLinks());
 }
 
@@ -826,7 +843,7 @@ function drawProfile(body: HTMLElement, me: { display_name: string }): void {
       void showProfil();
     });
   } });
-  mount(body, profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'), card('Keuntungan jadi Pelanggan', benefitsList()), moreLinks(), logoutBtn);
+  mount(body, profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'), moreLinks(), logoutBtn);
 }
 
 async function showProfil(): Promise<void> {
