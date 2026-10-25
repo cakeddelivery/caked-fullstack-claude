@@ -953,12 +953,23 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-hub-group { display: contents; }
 .ce-hub-group-label { display: none; }
 .ce-hub-item { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 38px; padding: 0 14px; color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; }
-.ce-hub-item:hover { color: var(--brand-primary); border-color: var(--brand-primary); }
+.ce-hub-trigger { display: none; }
+@media (hover: hover) { .ce-hub-item:hover { color: var(--brand-primary); border-color: var(--brand-primary); } }
 .ce-hub-item.is-active { color: var(--brand-primary); border-color: #d9c7ef; background: var(--brand-primary-soft); }
 .ce-hub-item-label { min-width: 0; text-align: left; }
 .ce-hub-panel { min-width: 0; }
-/* Phone: compact pills without icons so a long row of sections stays short and wraps, with nothing off screen. */
-@media (max-width: 767px) { .ce-hub-nav { gap: 6px; } .ce-hub-item { min-height: 36px; padding: 0 12px; font-size: 13px; } .ce-hub-item > .ce-icon { display: none; } }
+/* Phone: one button names the open section; tapping it lists every section, one per row, so nothing is hidden or crowded. */
+@media (max-width: 767px) {
+  .ce-hub-nav { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+  .ce-hub-trigger { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 14px; color: var(--brand-primary); border: 1px solid #d9c7ef; border-radius: var(--radius-control); background: var(--brand-primary-soft); font-size: var(--text-body); font-weight: 700; }
+  .ce-hub-trigger-label { flex: 1; min-width: 0; text-align: left; }
+  .ce-hub-trigger > .ce-icon:last-child { transition: transform var(--motion-fast) ease; transform: rotate(90deg); }
+  .ce-hub-nav.is-open .ce-hub-trigger > .ce-icon:last-child { transform: rotate(-90deg); }
+  .ce-hub-group { display: none; }
+  .ce-hub-nav.is-open .ce-hub-group { display: flex; flex-direction: column; gap: 6px; }
+  .ce-hub-item { width: 100%; min-height: 44px; border-radius: var(--radius-control); }
+  .ce-hub-item-label { flex: 1; }
+}
 
 /* Desa/Kelurahan combobox: the list opens flush under the input so the two read as one control */
 .ce-combo-wrap.is-open > input { border-color: var(--brand-primary); border-bottom-right-radius: 0; border-bottom-left-radius: 0; }

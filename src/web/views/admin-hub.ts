@@ -29,11 +29,16 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const panel = h('section', { class: 'ce-hub-panel' });
   const kpiHost = h('div', null);
   let token = 0;
+  let open = false;
 
   const groupsOf = () => [...new Set(sections.map((item) => item.group))];
 
   function paintNav(): void {
-    mount(nav, groupsOf().map((group) => h('div', { class: 'ce-hub-group' },
+    const current = sections.find((item) => item.id === active);
+    nav.classList.toggle('is-open', open);
+    mount(nav, h('button', { type: 'button', class: 'ce-hub-trigger', 'aria-expanded': String(open), onClick: () => { open = !open; paintNav(); } },
+      current ? icon(current.icon, { size: 18 }) : null, h('span', { class: 'ce-hub-trigger-label' }, current?.label ?? ''), icon('chevron', { size: 18 })),
+    ...groupsOf().map((group) => h('div', { class: 'ce-hub-group' },
       h('span', { class: 'ce-hub-group-label' }, group),
       sections.filter((item) => item.group === group).map((item) => {
         const count = item.badge?.() ?? null;
@@ -53,7 +58,8 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     } catch (error) { if (mine === token) mount(panel, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void paintPanel(); })); }
   }
   function select(id: string): void {
-    if (id === active) return;
+    open = false;
+    if (id === active) { paintNav(); return; }
     active = id;
     const base = window.location.hash.split('?')[0] || '#/';
     window.history.replaceState(null, '', base + '?tab=' + encodeURIComponent(id));
