@@ -1414,6 +1414,9 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp .ce-bottom-nav { border-top-color: var(--border-default); }
 .ce-mp .ce-nav-item.is-active { color: var(--brand-primary); }
 .ce-mp .ce-nav-item { position: relative; }
+/* Opacity-only entrance here: a transform on the page root would also nudge the fixed bottom nav 6px on every tab switch. */
+.ce-mp.ce-route-enter { animation-name: ce-mp-fade-in; animation-duration: 160ms; }
+@keyframes ce-mp-fade-in { from { opacity: 0; } to { opacity: 1; } }
 .ce-mp .ce-nav-item .ce-icon { box-sizing: content-box; padding: 4px 16px; border-radius: 999px; transition: background-color 120ms ease; }
 .ce-mp .ce-nav-item:hover .ce-icon { background: var(--brand-primary-soft); }
 .ce-mp .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
