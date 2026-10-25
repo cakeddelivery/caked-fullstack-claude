@@ -808,19 +808,11 @@ async function showPesanan(): Promise<void> {
 
 // ---- Profil: WhatsApp sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
 
-function benefitsList(): HTMLElement {
-  const row = (text: string) => h('li', null, icon('check', { size: 16 }), h('span', null, text));
-  return h('ul', { class: 'ce-mp-perks' },
-    row('Riwayat pesanan tersimpan'),
-    row('Gratis ongkir setelah 10 pesanan dalam 90 hari'),
-    row('Info promo dan penawaran terbaru'));
-}
-
-/** The same registration and company links as the Beranda footer, as quiet text rows at the bottom of Profil. */
+/** The same registration and company links as the Beranda footer, as the "Lainnya" card at the bottom of Profil. */
 function moreLinks(): HTMLElement {
   const company = companyUrl();
   const row = (href: string, label: string) => h('a', { class: 'ce-mp-more-row', href }, h('span', null, label), icon('chevron', { size: 16 }));
-  return h('nav', { class: 'ce-mp-more', 'aria-label': 'Lainnya' }, row('/daftar/driver', 'Daftar Mitra Driver'), row('/daftar/merchant', 'Daftar Merchant'), company ? row(company, 'Tentang Cak Ed') : null);
+  return card('Lainnya', h('nav', { class: 'ce-mp-more', 'aria-label': 'Lainnya' }, row('/daftar/driver', 'Daftar Mitra Driver'), row('/daftar/merchant', 'Daftar Merchant'), company ? row(company, 'Tentang Cak Ed') : null));
 }
 
 function profileHead(title: string, note: string, initials = '?'): HTMLElement {
@@ -829,9 +821,8 @@ function profileHead(title: string, note: string, initials = '?'): HTMLElement {
 
 function drawLoggedOut(body: HTMLElement): void {
   mount(body,
-    profileHead('Masuk ke Cak Ed', 'Simpan riwayat pesanan dan reward Anda'),
+    profileHead('Belum masuk', 'Masuk untuk melihat riwayat pesanan'),
     card('Masuk dengan WhatsApp', customerLoginPanel({ intro: 'Kami kirim kode 6 digit ke WhatsApp Anda.', onSignedIn: () => { void showProfil(); } })),
-    benefitsList(),
     moreLinks());
 }
 

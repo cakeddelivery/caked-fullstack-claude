@@ -1747,3 +1747,12 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-dp-side { justify-items: end; text-align: right; }
 .ce-dp-status { padding: 8px 18px; color: #512584; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 700; }
 .ce-shell-driver .ce-ledger-line { padding: 14px 16px; border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; }
+
+
+/* Customer sign-in and registration follow the artifact's login board: 13px labels, 48px fields, 52px primary button. */
+.ce-mp .ce-customer-login .ce-field label { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.ce-mp .ce-customer-login input, .ce-mp .ce-customer-login textarea { border-radius: 12px; }
+.ce-mp .ce-customer-login input { min-height: 48px; }
+.ce-mp .ce-customer-login .ce-btn-primary { min-height: 52px; border-radius: 14px; font-weight: 700; }
+.ce-mp .ce-customer-login .ce-btn-ghost { min-height: 44px; }
+.ce-mp .ce-mp-more { padding: 0; }
