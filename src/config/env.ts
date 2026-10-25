@@ -26,6 +26,7 @@ const envSchema = z.object({
   OTP_PROVIDER_URL: z.string().url().optional(),
   OTP_PROVIDER_TOKEN: z.string().min(1).optional(),
   STORAGE_DIR: z.string().min(1).optional(),
+  COMPANY_SITE_DIR: z.string().min(1).optional(),
   R2_ENDPOINT: z.string().url().optional(),
   R2_BUCKET: z.string().min(3).optional(),
   R2_ACCESS_KEY_ID: z.string().min(8).optional(),
@@ -102,6 +103,8 @@ export interface Config {
   otpProviderToken?: string;
   /** Private file directory for the local storage adapter; production uses object storage instead. */
   storageDir?: string;
+  /** Folder the static company site reads its hero config from; unset in development, where saving only updates the database. */
+  companySiteDir?: string;
   /** Enables the AI order parser when set. Without it the feature reports itself as inactive. */
   aiApiKey?: string;
   geminiApiKey?: string;
@@ -179,6 +182,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.OTP_PROVIDER_URL ? { otpProviderUrl: value.OTP_PROVIDER_URL } : {}),
     ...(value.OTP_PROVIDER_TOKEN ? { otpProviderToken: value.OTP_PROVIDER_TOKEN } : {}),
     ...(value.STORAGE_DIR ? { storageDir: value.STORAGE_DIR } : {}),
+    ...(value.COMPANY_SITE_DIR ? { companySiteDir: value.COMPANY_SITE_DIR } : {}),
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
     trustProxy: value.TRUST_PROXY === 'false' ? false : value.TRUST_PROXY === 'true' ? true : value.TRUST_PROXY,
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
