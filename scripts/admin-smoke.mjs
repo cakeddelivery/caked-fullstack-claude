@@ -144,6 +144,14 @@ try {
     await checkPage(phone.page, 'HP ' + label, true);
   }
   // Phone: the Menu page lists every menu on one page and the bottom bar keeps its icons.
+  // Phone hub pages: one button names the open section, and tapping it lists every section (Master Data has the most).
+  phone.at('HP Master Data bagian');
+  await phone.page.goto(base + '/#/master');
+  await settle(phone.page);
+  await phone.page.locator('.ce-hub-trigger').click({ timeout: 5_000 }).catch((error) => fail('HP Master Data bagian', 'tombol bagian tidak ada: ' + String(error.message).split('\n')[0]));
+  const parts = await phone.page.locator('.ce-hub-item:visible').count();
+  if (parts < 15) fail('HP Master Data bagian', 'daftar bagian HP hanya ' + parts + ' baris');
+  if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-bagian.png') });
   phone.at('HP Menu');
   await phone.page.goto(base + '/#/dashboard');
   await settle(phone.page);
