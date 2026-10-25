@@ -2,6 +2,7 @@ import { get, post } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, keyValues, pageHead, skeleton, toast, withBusy, openDialog, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
+import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 
 type Application = {
   id: string; status: string; owner_name: string; whatsapp_number: string; email: string; outlet_name: string; merchant_type: 'FOOD' | 'SHOP'; address_text: string;
@@ -38,14 +39,23 @@ function review(row: Application, onDecided: () => void): void {
       const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
       const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
       if (areas.length === 1) area.input.value = areas[0]!.id;
+      let regions: RegionOption[] = [];
+      void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regions = data; }, () => undefined);
+      const region = field({ name: 'region_name', label: 'Region ongkir cabang', required: true, maxlength: 120, value: row.region_name, capitalize: true, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Region asal ongkir order Marketplace dari merchant ini.' });
+      attachRegionCombobox(region, () => regions);
+      const tariff = field({ name: 'tariff_type', label: 'Jenis tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT (dalam kota)' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT (luar kota)' }] });
+      tariff.input.value = 'LAMKOT';
       const note = field({ name: 'note', label: 'Catatan verifikasi', multiline: true, maxlength: 500, hint: 'Wajib diisi saat menolak. Opsional saat menyetujui.', capitalize: true });
       const approve = button('Setujui dan buat akun merchant', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         area.setError(null);
         if (!area.value()) { area.setError('Pilih area operasional.'); area.input.focus(); return; }
+        region.setError(null);
+        const known = regions.length ? findRegion(regions, region.value()) : undefined;
+        if (!region.value() || (regions.length && !known)) { region.setError('Pilih region ongkir dari daftar.'); region.input.focus(); return; }
         void (async () => {
           if (!(await confirmDialog('Setujui pendaftaran', 'Akun merchant dibuat untuk ' + row.owner_name + ' (' + row.outlet_name + ') dan masuk dengan Google memakai ' + row.email + '.', 'Setujui'))) return;
           await withBusy(target, async () => {
-            await post('admin/merchant-applications/' + row.id + '/approve', { area_id: area.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
+            await post('admin/merchant-applications/' + row.id + '/approve', { area_id: area.value(), region_name: known?.name ?? region.value(), tariff_type: tariff.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
             toast('Merchant ' + row.outlet_name + ' berhasil dibuat.', 'success');
             dialog.close();
             onDecided();
@@ -65,7 +75,7 @@ function review(row: Application, onDecided: () => void): void {
           });
         })();
       } });
-      parts.push(card('Keputusan', h('div', { class: 'ce-form' }, area.root, note.root, approve, reject)));
+      parts.push(card('Keputusan', h('div', { class: 'ce-form' }, area.root, region.root, tariff.root, note.root, approve, reject)));
       mount(body, parts);
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
   })();

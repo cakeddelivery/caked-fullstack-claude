@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, drivers, fileAssets, merchantApplications, merchantCategories, merchants, outlets, roles, userRoles, users } from '../../db/schema.js';
+import { areas, driverApplications, drivers, fileAssets, merchantApplications, merchantBranches, merchantCategories, merchants, outlets, roles, userRoles, users } from '../../db/schema.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -40,7 +40,8 @@ export const merchantApplicationSchema = z.object({
   consent: z.literal(true),
 }).strict().refine((value) => (value.latitude === undefined) === (value.longitude === undefined), { message: 'Lintang dan bujur dikirim bersamaan.', path: ['latitude'] });
 const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING'), limit: z.coerce.number().int().min(1).max(100).default(50) }).strict();
-const approveSchema = z.object({ area_id: z.string().uuid(), note: text(500).optional() }).strict();
+/** Approving a merchant also sets the first branch's ongkir region and tariff, so it never lands in Marketplace as "Belum siap" (Owner, 25 Okt 2026). */
+const approveSchema = z.object({ area_id: z.string().uuid(), region_name: text(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']), note: text(500).optional() }).strict();
 const rejectSchema = z.object({ note: text(500, 3) }).strict();
 
 const IDENTITY_TAKEN = () => new AppError(409, 'APPLICATION_NOT_ALLOWED', 'Pendaftaran tidak dapat diproses. Pastikan nomor WhatsApp dan email belum dipakai akun lain (termasuk akun driver), lalu coba lagi atau hubungi admin Cak Ed.');
@@ -146,6 +147,7 @@ export function createMerchantApplicationService(db: Database, storage: FileStor
         if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Peran MERCHANT belum tersedia. Jalankan seed RBAC.');
         await tx.insert(userRoles).values({ userId: user!.id, roleId: role.id, scopeType: 'SELF', scopeId: merchant.id, assignedBy: actor.user.id, reason: 'Pendaftaran merchant disetujui', effectiveFrom: now });
         await tx.update(users).set({ permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, user!.id));
+        await tx.update(merchantBranches).set({ regionName: input.region_name, tariffType: input.tariff_type, updatedAt: now }).where(eq(merchantBranches.merchantId, merchant.id));
         // The photos, pin, and category travel with the outlet; the application keeps its own copy as the record.
         await tx.update(merchants).set({ categoryId: application.categoryId, logoAssetId: application.logoAssetId, frontPhotoAssetId: application.frontPhotoAssetId, latitude: application.latitude, longitude: application.longitude, updatedAt: now }).where(eq(merchants.id, merchant.id));
         // The applicant said a collected outlet is theirs: approving confirms it, so the outlet now belongs to the new merchant (Owner, 21 Okt 2026).

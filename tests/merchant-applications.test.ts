@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { merchantCategories, merchants, roles, userRoles, users } from '../src/db/schema.js';
+import { merchantBranches, merchantCategories, merchants, roles, userRoles, users } from '../src/db/schema.js';
 import { authHeader, createActor, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniqueNik, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -42,7 +42,7 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
     sim_expires_on: '2031-01-01', stnk_expires_on: '2030-06-30', selfie_photo: tinyJpeg(1), sim_photo: tinyJpeg(2), stnk_photo: tinyJpeg(3), vehicle_photo: tinyPng(), ktp_photo: tinyJpeg(4), platform_experience: 'NO', consent: true, ...overrides,
   });
   const submitDriver = (body: unknown) => app.inject({ method: 'POST', url: '/api/v1/public/driver-applications', remoteAddress: '10.41.30.' + (++ip), headers: { 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(body) });
-  const approve = (id: string, token: string, extra: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/v1/admin/merchant-applications/${id}/approve`, headers: { ...authHeader(token), ...idem() }, payload: { area_id: areaId, ...extra } });
+  const approve = (id: string, token: string, extra: Record<string, unknown> = {}) => app.inject({ method: 'POST', url: `/api/v1/admin/merchant-applications/${id}/approve`, headers: { ...authHeader(token), ...idem() }, payload: { area_id: areaId, region_name: 'Tumenggungan', tariff_type: 'LAMKOT', ...extra } });
 
   beforeAll(async () => {
     ({ areaId } = await prepareDatabase(resources.db));
@@ -108,6 +108,8 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
     const body = merchantBody();
     const created = await submitMerchant(body);
     const id = created.json().data.id as string;
+    const withoutRegion = await app.inject({ method: 'POST', url: `/api/v1/admin/merchant-applications/${id}/approve`, headers: { ...authHeader(ops.token), ...idem() }, payload: { area_id: areaId } });
+    expect(withoutRegion.statusCode).toBeGreaterThanOrEqual(400); // region and tariff are required to verify a merchant
     expect((await approve(id, ops.token)).statusCode).toBe(200);
     expect((await approve(id, ops.token)).statusCode).toBe(422); // already processed
 
@@ -116,6 +118,9 @@ describe.skipIf(!databaseUrl)('Merchant registration and registration identity r
     const [merchant] = await resources.db.select().from(merchants).where(eq(merchants.ownerId, user!.id));
     expect(merchant?.name).toBe(body.outlet_name);
     expect(merchant?.verificationStatus).toBe('VERIFIED');
+    const [branch] = await resources.db.select().from(merchantBranches).where(eq(merchantBranches.merchantId, merchant!.id));
+    expect(branch?.regionName).toBe('Tumenggungan');
+    expect(branch?.tariffType).toBe('LAMKOT');
     const [role] = await resources.db.select().from(roles).where(eq(roles.code, 'MERCHANT'));
     const [assignment] = await resources.db.select().from(userRoles).where(and(eq(userRoles.userId, user!.id), eq(userRoles.roleId, role!.id)));
     expect(assignment?.scopeType).toBe('SELF');
