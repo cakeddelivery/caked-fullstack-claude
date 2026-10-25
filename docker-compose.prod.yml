@@ -64,9 +64,12 @@ services:
       # (audit, 12 Okt 2026).
       TRUST_PROXY: "uniquelocal"
       TZ: Asia/Jakarta
+      COMPANY_SITE_DIR: /app/company-site-config
     volumes:
       # Only used when R2_* is not configured; with R2 this folder stays empty.
       - media:/app/storage
+      # Hero text + banner for the static company site; the app writes here, Caddy serves it read-only.
+      - company_site_config:/app/company-site-config
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -91,6 +94,7 @@ services:
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./company-site:/srv/company-site:ro
+      - company_site_config:/srv/site-config:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on: [app]
@@ -117,6 +121,7 @@ services:
 volumes:
   pgdata:
   media:
+  company_site_config:
   backups:
   photon_data:
   caddy_data:

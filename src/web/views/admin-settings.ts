@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
-import { get, post, put } from '../ui/api.js';
-import { button, card, errorState, field, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { del, get, post, put } from '../ui/api.js';
+import { button, card, confirmDialog, errorState, field, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
 import { orderParserTab } from './admin-order-parser-settings.js';
@@ -140,6 +140,60 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   async function show(): Promise<void> { await brandingTab(host, canWrite); }
 }
 
+// ---- Company profile site -------------------------------------------------------------------------
+
+type CompanySite = { hero_title: string; hero_description: string; primary_label: string; secondary_label: string; banner_url: string | null; publish_configured: boolean; published: boolean | null };
+
+/** Hero banner and text of the public www site. The site itself is static; saving here republishes its config file. */
+async function companySiteTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<CompanySite>('admin/settings/company-site');
+  const title = field({ name: 'hero_title', label: 'Judul', required: true, maxlength: 120, value: data.hero_title });
+  const description = field({ name: 'hero_description', label: 'Deskripsi', required: true, multiline: true, maxlength: 400, value: data.hero_description });
+  const primary = field({ name: 'primary_label', label: 'Label tombol utama', required: true, maxlength: 40, value: data.primary_label, hint: 'Menuju Marketplace.' });
+  const secondary = field({ name: 'secondary_label', label: 'Label tombol kedua', required: true, maxlength: 40, value: data.secondary_label, hint: 'Menuju WhatsApp Cak Ed.' });
+  const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  if (!canWrite) for (const item of [title, description, primary, secondary]) item.input.setAttribute('disabled', '');
+  const afterSave = (result: CompanySite, message: string): void => {
+    toast(result.published === false ? message + ' Tersimpan, tetapi belum tayang di situs: folder situs belum diatur di server.' : message + ' Situs diperbarui.', result.published === false ? 'info' : 'success');
+    void companySiteTab(host, canWrite);
+  };
+
+  const preview = data.banner_url ? h('img', { class: 'ce-photo-preview', src: data.banner_url, alt: 'Banner hero saat ini' }) : h('p', { class: 'ce-muted' }, 'Memakai tampilan bawaan (pola Cak Ed).');
+  const openUpload = (): void => {
+    const picker = photoField('banner', 'Gambar banner (JPG/PNG)', { hint: 'Gunakan gambar lebar (landscape). Overlay gelap otomatis supaya teks tetap terbaca.' });
+    const failure = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+    const upload = button('Unggah banner', { variant: 'primary', icon: 'upload', onClick: (_event, target) => {
+      failure.hidden = true;
+      if (!picker.value()) { picker.setError('Pilih gambar banner.'); return; }
+      picker.setError(null);
+      void withBusy(target, async () => {
+        const { data: result } = await post<CompanySite>('admin/settings/company-site/banner', { image: picker.value() }, { timeoutMs: 45_000 });
+        dialog.close();
+        afterSave(result, 'Banner diperbarui.');
+      }, (error) => { failure.hidden = false; failure.textContent = friendlyError(error); });
+    } });
+    const dialog = openDialog({ title: 'Ganti banner', variant: 'drawer', body: h('div', { class: 'ce-form' }, picker.root, failure, h('div', { class: 'ce-dialog-foot' }, upload)) });
+  };
+  const resetBanner = (target: HTMLButtonElement): void => {
+    void confirmDialog('Pakai banner bawaan?', 'Banner yang diunggah dilepas dari situs. Gambarnya tidak dihapus dari penyimpanan.', 'Ya, pakai bawaan').then((yes) => {
+      if (!yes) return;
+      void withBusy(target, async () => { const { data: result } = await del<CompanySite>('admin/settings/company-site/banner'); afterSave(result, 'Banner bawaan dipakai.'); }, (error) => { toast(friendlyError(error), 'error'); });
+    });
+  };
+
+  mount(host,
+    data.publish_configured ? null : h('p', { class: 'ce-inline-notice' }, 'Folder situs belum diatur di server ini (COMPANY_SITE_DIR). Perubahan tersimpan tetapi belum tayang di situs.'),
+    card('Banner hero', h('div', { class: 'ce-stack' }, preview,
+      canWrite ? h('div', { class: 'ce-actions' }, button('Ganti banner', { icon: 'upload', onClick: openUpload }), data.banner_url ? button('Pakai bawaan', { onClick: (_event, target) => { resetBanner(target); } }) : null) : null,
+      h('p', { class: 'ce-hint' }, 'Overlay gelap otomatis supaya teks tetap terbaca.')), { className: 'ce-settings' }),
+    card('Teks hero', h('div', { class: 'ce-form' }, title.root, description.root, h('div', { class: 'ce-form-row' }, primary.root, secondary.root), notice,
+      canWrite ? saveButton('Simpan perubahan', async () => {
+        for (const item of [title, description, primary, secondary]) item.setError(null);
+        const { data: result } = await put<CompanySite>('admin/settings/company-site', { hero_title: title.value(), hero_description: description.value(), primary_label: primary.value(), secondary_label: secondary.value() });
+        afterSave(result, 'Teks hero disimpan.');
+      }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan hanya oleh Owner.')), { className: 'ce-settings' }));
+}
+
 /** Loyalty as its own page under the Pelanggan menu (Owner, 25 Okt 2026); the same program is also reachable from Master Data. */
 export function renderLoyaltyPage(host: HTMLElement, app: AppContext): void {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
@@ -158,6 +212,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     { id: 'loyalty', label: 'Loyalty pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
     { id: 'rating', label: 'Rating driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'branding', label: 'Logo, QRIS, dan invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
+    { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
     // Connection settings hold credentials, so they belong to the Owner only.
     ...(canWrite ? [
       { id: 'whatsapp', label: 'WhatsApp (Fonnte)', group: 'Sistem & Tampilan', icon: 'whatsapp' as const, render: run(whatsappTab) },
