@@ -512,6 +512,13 @@
       "when": 1792901221100,
       "tag": "0072_support_requests_and_invoice_views",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1792927326765,
+      "tag": "0073_salary_quota",
+      "breakpoints": true
     }
   ]
 }

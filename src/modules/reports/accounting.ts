@@ -11,6 +11,10 @@ import { dayRange } from '../finance/daily-close.js';
  * collected from the driver to remit to BPJS, a pass-through liability, not company income. */
 const REVENUE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'WEEKLY_ABSENCE_PENALTY'] as const;
 
+export async function sumDriverEntries(db: Database, types: readonly string[], since: string, until: string): Promise<number> {
+  return sumEntryMagnitude(db, types, since, until);
+}
+
 async function sumEntryMagnitude(db: Database, types: readonly string[], since: string, until: string): Promise<number> {
   // ::bigint, not ::int — a cumulative sum across a business's whole history can exceed the 32-bit range long
   // before any single amount does (Postgres then raises "integer out of range" instead of returning a number).

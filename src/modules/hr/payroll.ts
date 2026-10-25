@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, isNull, like, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, like, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { fileAssets, operatingExpenses, payrollSlips, roles, staffAttendance, staffProfiles, userRoles, users } from '../../db/schema.js';
+import { fileAssets, operatingExpenses, payrollSlips, roles, salaryWithdrawals, staffAttendance, staffProfiles, userRoles, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -23,6 +23,10 @@ const generateSchema = z.object({ user_id: z.string().uuid(), period_month: peri
 const paySchema = z.object({ proof: z.string().min(64).max(1_400_000) }).strict();
 const voidSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 const rateSchema = z.object({ daily_rate: z.number().int().min(0).max(10_000_000) }).strict();
+const quotaSchema = z.object({ monthly_quota: z.number().int().min(0).max(1_000_000_000) }).strict();
+const withdrawSchema = z.object({ user_id: z.string().uuid(), amount: z.number().int().min(1).max(1_000_000_000), period_month: periodMonth.optional(), note: z.string().trim().max(300).optional() }).strict();
+const summaryQuery = z.object({ period_month: periodMonth.optional() }).strict();
+const withdrawalListQuery = z.object({ user_id: z.string().uuid().optional(), period_month: periodMonth.optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }).strict();
 const listQuery = z.object({ user_id: z.string().uuid().optional(), period_month: periodMonth.optional(), limit: z.coerce.number().int().min(1).max(100).default(25) }).strict();
 
 async function nextNumber(tx: Transaction, periodMonthValue: string): Promise<string> {
@@ -30,6 +34,12 @@ async function nextNumber(tx: Transaction, periodMonthValue: string): Promise<st
   const stamp = periodMonthValue.replace('-', '');
   const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(payrollSlips).where(sql`${payrollSlips.slipNumber} like ${'SLP-' + stamp + '-%'}`);
   return 'SLP-' + stamp + '-' + String((row?.total ?? 0) + 1).padStart(4, '0');
+}
+
+/** Payday is the 2nd of the month after the period (Owner, 25 Okt 2026). */
+export function payDateOf(periodMonthValue: string): string {
+  const [year, month] = periodMonthValue.split('-').map(Number) as [number, number];
+  return month === 12 ? (year + 1) + '-01-02' : year + '-' + String(month + 1).padStart(2, '0') + '-02';
 }
 
 export function createPayrollService(db: Database, storage: FileStorage) {
@@ -62,6 +72,119 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         else await tx.insert(staffProfiles).values({ userId, dailyRate: input.daily_rate });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.rate.set', entityType: 'staff_profile', entityId: userId, before: { daily_rate: existing?.dailyRate ?? null }, after: { daily_rate: input.daily_rate } });
         return { user_id: userId, daily_rate: input.daily_rate };
+      });
+    },
+
+    /** Owner-only, elevated, like the daily rate. Only Admin Finance / Owner accounts can be put on a monthly quota. */
+    async setQuota(principal: Principal, userId: string, input: z.infer<typeof quotaSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'payroll.rates.manage', true);
+        const [target] = await tx.select({ id: users.id }).from(users).innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId))
+          .where(and(eq(users.id, userId), isNull(users.deletedAt), inArray(roles.code, ['FINANCE_ADMIN', 'OWNER']), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
+        if (!target) throw new AppError(404, 'NOT_FOUND', 'Kuota gaji hanya untuk akun Admin Finance atau Owner.');
+        const [existing] = await tx.select().from(staffProfiles).where(eq(staffProfiles.userId, userId));
+        if (existing) await tx.update(staffProfiles).set({ monthlyQuota: input.monthly_quota, updatedAt: new Date() }).where(eq(staffProfiles.userId, userId));
+        else await tx.insert(staffProfiles).values({ userId, monthlyQuota: input.monthly_quota });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.quota.set', entityType: 'staff_profile', entityId: userId, before: { monthly_quota: existing?.monthlyQuota ?? 0 }, after: { monthly_quota: input.monthly_quota } });
+        return { user_id: userId, monthly_quota: input.monthly_quota };
+      });
+    },
+
+    /** One row per person for a month: Admin Ops by attendance x rate (live estimate until a slip exists), Admin
+     * Finance / Owner by quota. `due` is what is still to be paid by payday — an unclaimed quota is not carried
+     * over and must be paid out (Owner, 25 Okt 2026). */
+    async summary(principal: Principal, query: z.infer<typeof summaryQuery>) {
+      await authorize(db, principal.userId, principal.sessionId, 'payroll.manage');
+      const period = query.period_month ?? businessDate().slice(0, 7);
+      const people = await db.select({ user_id: users.id, display_name: users.displayName, status: users.status, role: roles.code, daily_rate: staffProfiles.dailyRate, monthly_quota: staffProfiles.monthlyQuota })
+        .from(users).innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId)).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
+        .where(and(inArray(roles.code, ['OPS_ADMIN', 'FINANCE_ADMIN', 'OWNER']), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(users.deletedAt)))
+        .orderBy(users.displayName);
+      const byUser = new Map<string, { user_id: string; display_name: string; status: string; roles: Set<string>; daily_rate: number; monthly_quota: number }>();
+      for (const row of people) {
+        const entry = byUser.get(row.user_id) ?? { user_id: row.user_id, display_name: row.display_name, status: row.status, roles: new Set<string>(), daily_rate: row.daily_rate ?? 0, monthly_quota: row.monthly_quota ?? 0 };
+        entry.roles.add(row.role);
+        byUser.set(row.user_id, entry);
+      }
+      const ids = [...byUser.keys()];
+      const days = ids.length ? await db.select({ user_id: staffAttendance.userId, total: sql<number>`count(*)::int` }).from(staffAttendance)
+        .where(and(inArray(staffAttendance.userId, ids), eq(staffAttendance.attendanceType, 'CHECK_IN'), like(staffAttendance.businessDate, period + '-%'))).groupBy(staffAttendance.userId) : [];
+      const slips = ids.length ? await db.select().from(payrollSlips).where(and(inArray(payrollSlips.userId, ids), eq(payrollSlips.periodMonth, period), ne(payrollSlips.status, 'VOID'))) : [];
+      const taken = ids.length ? await db.select({ user_id: salaryWithdrawals.userId, total: sql<number>`coalesce(sum(${salaryWithdrawals.amount}), 0)::int` }).from(salaryWithdrawals)
+        .where(and(inArray(salaryWithdrawals.userId, ids), eq(salaryWithdrawals.periodMonth, period), isNull(salaryWithdrawals.voidedAt))).groupBy(salaryWithdrawals.userId) : [];
+      const dayMap = new Map(days.map((r) => [r.user_id, r.total]));
+      const slipMap = new Map(slips.map((r) => [r.userId, r]));
+      const takenMap = new Map(taken.map((r) => [r.user_id, r.total]));
+
+      const rows = [...byUser.values()].map((person) => {
+        const onQuota = person.roles.has('FINANCE_ADMIN') || person.roles.has('OWNER');
+        if (onQuota) {
+          const took = takenMap.get(person.user_id) ?? 0;
+          const remaining = Math.max(person.monthly_quota - took, 0);
+          return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'QUOTA' as const, role: person.roles.has('OWNER') ? 'Owner' : 'Admin Finance',
+            total: person.monthly_quota, paid: took, due: remaining, quota: person.monthly_quota, taken: took, remaining, attendance_days: null, daily_rate: null, incentive_amount: null, slip_status: null };
+        }
+        const slip = slipMap.get(person.user_id);
+        const attendanceDays = slip?.attendanceDays ?? dayMap.get(person.user_id) ?? 0;
+        const total = slip ? slip.totalAmount : attendanceDays * person.daily_rate;
+        const paid = slip?.status === 'PAID' ? total : 0;
+        return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'ATTENDANCE' as const, role: 'Admin Ops',
+          total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null };
+      });
+      return {
+        period_month: period, pay_date: payDateOf(period), rows,
+        totals: { total: rows.reduce((s, r) => s + r.total, 0), paid: rows.reduce((s, r) => s + r.paid, 0), due: rows.reduce((s, r) => s + r.due, 0) },
+      };
+    },
+
+    async listWithdrawals(principal: Principal, query: z.infer<typeof withdrawalListQuery>) {
+      await authorize(db, principal.userId, principal.sessionId, 'payroll.manage');
+      const rows = await db.select({ row: salaryWithdrawals, display_name: users.displayName }).from(salaryWithdrawals).innerJoin(users, eq(users.id, salaryWithdrawals.userId))
+        .where(and(query.user_id ? eq(salaryWithdrawals.userId, query.user_id) : undefined, query.period_month ? eq(salaryWithdrawals.periodMonth, query.period_month) : undefined))
+        .orderBy(desc(salaryWithdrawals.createdAt)).limit(query.limit);
+      return rows.map((r) => ({ id: r.row.id, user_id: r.row.userId, display_name: r.display_name, period_month: r.row.periodMonth, amount: r.row.amount, withdrawn_on: r.row.withdrawnOn, note: r.row.note, voided: r.row.voidedAt !== null, void_reason: r.row.voidReason, created_at: r.row.createdAt }));
+    },
+
+    /** Draws part of a monthly quota. Never more than what is left of that month's quota; posts the same "Gaji"
+     * expense + Saldo OUT as a paid slip. */
+    async withdraw(principal: Principal, input: z.infer<typeof withdrawSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'payroll.manage', true);
+        const period = input.period_month ?? businessDate().slice(0, 7);
+        if (period > businessDate().slice(0, 7)) throw new AppError(422, 'PERIOD_FUTURE', 'Kuota bulan yang belum berjalan belum bisa diambil.');
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'salary-quota:' + input.user_id}))`);
+        const [person] = await tx.select({ displayName: users.displayName, quota: staffProfiles.monthlyQuota }).from(users).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id)).where(and(eq(users.id, input.user_id), isNull(users.deletedAt)));
+        if (!person) throw new AppError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
+        const quota = person.quota ?? 0;
+        if (quota <= 0) throw new AppError(422, 'NO_QUOTA', 'Kuota gaji bulanan orang ini belum diatur.');
+        const [took] = await tx.select({ total: sql<number>`coalesce(sum(${salaryWithdrawals.amount}), 0)::int` }).from(salaryWithdrawals).where(and(eq(salaryWithdrawals.userId, input.user_id), eq(salaryWithdrawals.periodMonth, period), isNull(salaryWithdrawals.voidedAt)));
+        const remaining = quota - (took?.total ?? 0);
+        if (input.amount > remaining) throw new AppError(422, 'QUOTA_EXCEEDED', 'Melebihi sisa kuota bulan ini. Sisa kuota: Rp' + Math.max(remaining, 0).toLocaleString('id-ID') + '.', { remaining: Math.max(remaining, 0) });
+        const today = businessDate();
+        const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: input.amount, expenseDate: today, description: 'Gaji ' + person.displayName + ' periode ' + period + ' (pengambilan kuota)', createdBy: actor.user.id }).returning();
+        const saldo = await findActiveSaldoAccount(tx);
+        if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: expense!.id, businessDate: today, description: 'Gaji ' + person.displayName, createdBy: actor.user.id });
+        const [row] = await tx.insert(salaryWithdrawals).values({ userId: input.user_id, periodMonth: period, amount: input.amount, withdrawnOn: today, note: input.note ?? null, expenseId: expense!.id, createdBy: actor.user.id }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.withdrawal.created', entityType: 'salary_withdrawal', entityId: row!.id, after: { user_id: input.user_id, period_month: period, amount: input.amount, remaining_after: remaining - input.amount } });
+        return { id: row!.id, user_id: input.user_id, period_month: period, amount: input.amount, remaining: remaining - input.amount };
+      });
+    },
+
+    async voidWithdrawal(principal: Principal, withdrawalId: string, input: z.infer<typeof voidSchema>, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'payroll.manage', true);
+        const [row] = await tx.select({ w: salaryWithdrawals, displayName: users.displayName }).from(salaryWithdrawals).innerJoin(users, eq(users.id, salaryWithdrawals.userId)).where(eq(salaryWithdrawals.id, withdrawalId)).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Pengambilan tidak ditemukan.');
+        if (row.w.voidedAt) throw new AppError(409, 'ALREADY_VOID', 'Pengambilan ini sudah dibatalkan.');
+        const now = new Date();
+        if (row.w.expenseId) {
+          await tx.update(operatingExpenses).set({ voidedAt: now, voidedBy: actor.user.id, voidReason: input.reason, updatedAt: now }).where(eq(operatingExpenses.id, row.w.expenseId));
+          const saldo = await findActiveSaldoAccount(tx);
+          if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'IN', amount: row.w.amount, source: 'OPERATING_EXPENSE_REVERSAL', referenceId: row.w.expenseId, businessDate: businessDate(), description: 'Pembatalan pengambilan gaji: ' + row.displayName, createdBy: actor.user.id });
+        }
+        await tx.update(salaryWithdrawals).set({ voidedAt: now, voidedBy: actor.user.id, voidReason: input.reason, updatedAt: now }).where(eq(salaryWithdrawals.id, withdrawalId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.withdrawal.voided', entityType: 'salary_withdrawal', entityId: withdrawalId, after: { reason: input.reason, amount: row.w.amount } });
+        return { id: withdrawalId, voided: true };
       });
     },
 
@@ -169,6 +292,12 @@ export function registerPayrollRoutes(app: FastifyInstance, db: Database, storag
 
   app.get('/api/v1/admin/staff', async (request) => envelope(request, await service.listStaff(await authenticate(request))));
   app.put('/api/v1/admin/staff/:user_id/rate', async (request) => envelope(request, await service.setRate(await authenticate(request), userId(request.params), rateSchema.parse(request.body), request.id)));
+
+  app.put('/api/v1/admin/staff/:user_id/quota', async (request) => envelope(request, await service.setQuota(await authenticate(request), userId(request.params), quotaSchema.parse(request.body), request.id)));
+  app.get('/api/v1/admin/payroll/summary', async (request) => envelope(request, await service.summary(await authenticate(request), summaryQuery.parse(request.query))));
+  app.get('/api/v1/admin/payroll/withdrawals', async (request) => envelope(request, await service.listWithdrawals(await authenticate(request), withdrawalListQuery.parse(request.query))));
+  app.post('/api/v1/admin/payroll/withdrawals', async (request, reply) => reply.code(201).send(envelope(request, await service.withdraw(await authenticate(request), withdrawSchema.parse(request.body), request.id))));
+  app.post('/api/v1/admin/payroll/withdrawals/:id/void', async (request) => envelope(request, await service.voidWithdrawal(await authenticate(request), id(request.params), voidSchema.parse(request.body), request.id)));
 
   app.get('/api/v1/admin/payroll/slips', async (request) => envelope(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
   app.post('/api/v1/admin/payroll/slips', async (request, reply) => reply.code(201).send(envelope(request, await service.generate(await authenticate(request), generateSchema.parse(request.body), request.id))));
