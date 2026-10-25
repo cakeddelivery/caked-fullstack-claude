@@ -1664,6 +1664,24 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-mp .ce-service-icon[data-service='car'] { background: linear-gradient(160deg, #ffe0dc, var(--tint-red)); }
 .ce-mp .ce-service-tile:active .ce-service-icon { transform: scale(.96); }
 .ce-mp-cat-mark svg { width: 56px; height: 56px; }
+
+/* Auth pages, mobile design (L-Login, L-DaftarMerchant): left-aligned head with a square brand tile, roomy 48px fields,
+   52px primary button. Phones get a flat page; wider screens keep the card. */
+.ce-auth { background: #f7f8fb; }
+.ce-auth-head { justify-items: start; gap: var(--space-3); padding: var(--space-6) var(--space-5) var(--space-4); text-align: left; border-bottom: 0; background: var(--surface-card); }
+.ce-auth-head .ce-brand-mark { width: 56px; height: 56px; border-radius: 16px; }
+.ce-auth-head .ce-brand-name { display: none; }
+.ce-auth-head h1 { margin: var(--space-1) 0 0; color: var(--text-primary); font-size: 1.5rem; line-height: 1.2; letter-spacing: -.02em; }
+.ce-auth-head p { max-width: 38ch; font-size: var(--text-body); }
+.ce-auth-body { padding: var(--space-4) var(--space-5) var(--space-6); background: var(--surface-card); }
+.ce-auth-body input:not([type='checkbox']):not([type='radio']):not([type='file']), .ce-auth-body select { min-height: 48px; border-radius: 12px; }
+.ce-auth-body .ce-btn-primary, .ce-auth-body .ce-btn-full { min-height: 52px; border-radius: 14px; font-weight: 700; }
+.ce-auth-foot { margin-top: var(--space-2); }
+@media (max-width: 560px) {
+  .ce-auth { padding: 0; gap: 0; background: var(--surface-card); }
+  .ce-auth-card { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .ce-auth-note { padding: var(--space-4) var(--space-5) var(--space-6); }
+}
 /* Driver mobile, matching the design canvas (Driver / M-* artboards): 18px cards, purple summary, pill filters. */
 .ce-shell-driver { background: #f7f8fb; }
 .ce-shell-driver .ce-card, .ce-shell-driver .ce-dh-card { border: 1px solid #e7e3ed; border-radius: 18px; background: #fff; box-shadow: none; }

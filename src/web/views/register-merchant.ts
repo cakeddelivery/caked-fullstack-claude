@@ -163,7 +163,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
 
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
-      brandHeader('DAFTAR MERCHANT', 'Isi data pemilik dan outlet. Pendaftaran diperiksa Admin sebelum akun dibuat.'),
+      brandHeader('Daftar jadi merchant', 'Isi data pemilik dan outlet. Pendaftaran diperiksa Admin sebelum akun dibuat.'),
       h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
     h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Satu email dan satu nomor WhatsApp hanya untuk satu akun Merchant.')));
 }
