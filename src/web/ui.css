@@ -1615,6 +1615,30 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-customer-login .ce-form { display: grid; gap: var(--space-3); }
 .ce-shell-admin .ce-outlet-body { align-content: start; }
 .ce-shell-admin .ce-outlet-body .ce-badges { align-self: start; }
+
+/* Driver redesign (Owner, 25 Okt 2026): greeting, stat tiles, flat menu list, top-bar active tab. */
+.ce-greeting { display: grid; gap: 0; }
+.ce-greeting small { color: var(--text-secondary); }
+.ce-greeting strong { font-size: var(--heading-card); letter-spacing: -.02em; }
+.ce-stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+.ce-stat-tile { display: grid; gap: 2px; min-width: 0; padding: var(--space-3); text-align: left; border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); font: inherit; color: inherit; cursor: pointer; }
+.ce-stat-tile small { color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-stat-tile strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-large); }
+.ce-menu-list { display: grid; border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); overflow: hidden; }
+.ce-menu-row { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: var(--space-2) var(--space-4); text-align: left; color: inherit; border: 0; border-top: 1px solid var(--border-default); background: transparent; font: inherit; cursor: pointer; }
+.ce-menu-row:first-child { border-top: 0; }
+.ce-menu-row > span { display: grid; flex: 1 1 auto; min-width: 0; }
+.ce-menu-row small { color: var(--text-secondary); }
+.ce-menu-row > .ce-icon:first-child, .ce-menu-row > svg:first-child { color: var(--brand-primary); }
+.ce-bottom-nav-driver .ce-nav-item { position: relative; }
+.ce-bottom-nav-driver .ce-nav-item.is-active::before { content: ''; position: absolute; top: 0; left: 20%; right: 20%; height: 3px; border-radius: 0 0 3px 3px; background: var(--brand-primary); }
+.ce-bottom-nav-driver .ce-nav-item:hover { background: var(--brand-primary-soft); }
+.ce-bottom-nav-driver .ce-nav-item.is-active { background: var(--brand-primary-soft); }
+.ce-bottom-nav-driver .ce-nav-item:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+/* Soft screen change between menus: a short fade and 4px rise, off for reduced motion. */
+@keyframes ce-screen-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.ce-driver-content > * { animation: ce-screen-in .16s ease-out; }
+@media (prefers-reduced-motion: reduce) { .ce-driver-content > * { animation: none; } }
 /* Halus saat pindah menu: tiap halaman merchant muncul dengan fade pendek, tanpa penundaan. */
 @keyframes ce-mh-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .ce-mh-body > * { animation: ce-mh-in .16s ease-out; }
