@@ -125,7 +125,7 @@ describe.skipIf(!databaseUrl)('Menu Merchant: outlet list, hours, and the claim 
     const shown = (await call('GET', '/admin/merchant-applications?status=PENDING', ops.token)).json().data.find((row: { id: string }) => row.id === applicationId);
     expect(shown.claim_outlet).toMatchObject({ id: outletId, name: 'Geprekin Express ' + tag });
 
-    const approved = await call('POST', '/admin/merchant-applications/' + applicationId + '/approve', ops.token, { area_id: areaId });
+    const approved = await call('POST', '/admin/merchant-applications/' + applicationId + '/approve', ops.token, { area_id: areaId, region_name: 'Tumenggungan', tariff_type: 'LAMKOT' });
     expect(approved.statusCode).toBe(200);
     const item = (await call('GET', '/admin/merchant-outlets?status=CLAIMED&q=' + encodeURIComponent('Geprekin Express ' + tag), ops.token)).json().data.items[0];
     expect(item).toMatchObject({ id: outletId, claim_status: 'CLAIMED', merchant_name: 'Geprekin Express ' + tag + ' Resmi' });

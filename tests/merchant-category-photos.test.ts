@@ -63,7 +63,7 @@ describe.skipIf(!databaseUrl)('Merchant registration: category, logo, front phot
     expect(application!.logoAssetId).toBeTruthy();
     expect(Number(application!.latitude)).toBeCloseTo(-7.119412, 5);
 
-    const approved = await app.inject({ method: 'POST', url: '/api/v1/admin/merchant-applications/' + applicationId + '/approve', headers: { ...authHeader(ops.token), 'content-type': 'application/json', ...idem() }, payload: JSON.stringify({ area_id: areaId, note: 'Disetujui' }) });
+    const approved = await app.inject({ method: 'POST', url: '/api/v1/admin/merchant-applications/' + applicationId + '/approve', headers: { ...authHeader(ops.token), 'content-type': 'application/json', ...idem() }, payload: JSON.stringify({ area_id: areaId, region_name: 'Tumenggungan', tariff_type: 'LAMKOT', note: 'Disetujui' }) });
     expect(approved.statusCode).toBe(200);
     const [approvedApplication] = await resources.db.select().from(merchantApplications).where(eq(merchantApplications.id, applicationId));
     const [merchant] = await resources.db.select().from(merchants).where(eq(merchants.id, approvedApplication!.merchantId!));
