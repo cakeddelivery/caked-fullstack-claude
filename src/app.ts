@@ -49,6 +49,7 @@ import { registerDriverRoutes } from './modules/drivers/routes.js';
 import { registerClaimRoutes } from './modules/finance/claims.js';
 import { registerFinanceRoutes } from './modules/finance/routes.js';
 import { registerRefundRoutes } from './modules/finance/refunds.js';
+import { registerMoneyMapRoutes } from './modules/finance/money-map.js';
 import { registerReconciliationRoutes } from './modules/finance/reconciliation.js';
 import { registerAttendanceRoutes } from './modules/hr/attendance.js';
 import { registerPayrollRoutes } from './modules/hr/payroll.js';
@@ -274,6 +275,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerAccountRoutes(app, resources.db, authenticate);
   registerAiGovernanceRoutes(app, resources.db, authenticate);
   registerReconciliationRoutes(app, resources.db, authenticate);
+  registerMoneyMapRoutes(app, resources.db, authenticate);
   registerAttendanceRoutes(app, resources.db, storage, authenticate);
   registerPayrollRoutes(app, resources.db, storage, authenticate);
   registerOperationRoutes(app, resources.db, authenticate, config);

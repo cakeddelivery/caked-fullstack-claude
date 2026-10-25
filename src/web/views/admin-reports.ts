@@ -24,7 +24,7 @@ type Performa = { days: number; drivers: PerformaDriver[] };
 type LabaRugiComponent = { key: string; label: string; kind: 'income' | 'expense'; amount: number };
 type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date: string; reference: string; party: string; description: string; amount: number }[]; total_rows: number; total_amount: number };
 type LabaRugi = { days: number; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
-type ArusKas = { days: number; operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number }; net: number }; net_cash_flow: number };
+type ArusKas = { days: number; operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number }; net: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
   as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
   equity: { retained_earnings: number; total: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[]; note: string;
@@ -193,6 +193,11 @@ async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
         kpiCard('purple', 'wallet', 'Kas masuk', rupiah(data.operating.cash_in.driver_topup), 'Top-up driver'),
         kpiCard('orange', 'file', 'Kas keluar', rupiah(data.operating.cash_out.operating_expense), 'Biaya operasional'),
         kpiCard('mint', 'chart', 'Arus kas bersih', rupiah(data.net_cash_flow))])),
+      card('Pindah ke saldo driver · uang tetap di rekening', [
+        h('p', { class: 'ce-muted' }, 'Reward dan biaya collector menambah saldo driver. Uangnya belum keluar dari rekening, tetapi sudah menjadi hak driver dan berkurang dari uang bebas perusahaan. Keduanya sudah dihitung sebagai pengeluaran di Laba Rugi.'),
+        kpiGrid([
+          kpiCard('orange', 'wallet', 'Reward driver', rupiah(data.reallocation.reward_to_driver_balance), 'Masuk saldo driver'),
+          kpiCard('skin', 'wallet', 'Biaya collector', rupiah(data.reallocation.collector_fee_to_driver_balance), 'Masuk saldo driver')])]),
       h('p', { class: 'ce-muted' }, 'Klaim TF tidak masuk di sini karena uangnya lewat rekening Klaim TF terpisah, bukan rekening kas perusahaan. Tidak ada data aktivitas investasi atau pendanaan di sistem ini.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan arus kas tidak dapat dimuat.', () => { void arusKasTab(host, days); })); }
 }

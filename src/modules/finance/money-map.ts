@@ -1,0 +1,76 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { and, desc, eq, ilike, inArray, isNull, sql } from 'drizzle-orm';
+import type { Database } from '../../db/client.js';
+import { accountReconciliations, driverBalanceEntries, drivers, merchants, operatingExpenses, roles, salaryWithdrawals, staffProfiles, userRoles, users } from '../../db/schema.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { accountBalanceAsOf, passThroughBalances } from '../reports/accounting.js';
+import { authorize } from '../rbac/policy.js';
+import { findActiveSaldoAccount } from './accounts.js';
+
+const asNumber = (value: string | number | null | undefined): number => Number(value ?? 0);
+
+/** Unclaimed monthly salary quota for the month: Admin Finance / Owner quota minus what was drawn (Owner, 25 Okt 2026:
+ * an unclaimed quota is not carried over, so it is still company money owed to that person until paid). */
+export async function quotaRemainingOf(db: Database, period: string): Promise<number> {
+  const people = await db.selectDistinct({ user_id: users.id, quota: staffProfiles.monthlyQuota }).from(users)
+    .innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId)).innerJoin(staffProfiles, eq(staffProfiles.userId, users.id))
+    .where(and(inArray(roles.code, ['FINANCE_ADMIN', 'OWNER']), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(users.deletedAt)));
+  if (!people.length) return 0;
+  const taken = await db.select({ user_id: salaryWithdrawals.userId, total: sql<string>`coalesce(sum(${salaryWithdrawals.amount}), 0)::bigint` }).from(salaryWithdrawals)
+    .where(and(inArray(salaryWithdrawals.userId, people.map((p) => p.user_id)), eq(salaryWithdrawals.periodMonth, period), isNull(salaryWithdrawals.voidedAt))).groupBy(salaryWithdrawals.userId);
+  const takenMap = new Map(taken.map((r) => [r.user_id, asNumber(r.total)]));
+  return people.reduce((sum, p) => sum + Math.max(p.quota - (takenMap.get(p.user_id) ?? 0), 0), 0);
+}
+
+/**
+ * "Peta Uang di Rekening" (Owner, 25 Okt 2026): splits the Saldo bank account into the parts that already belong to
+ * someone else and what is left for the company. The reference balance is the real bank balance when it was
+ * checked today, otherwise the ledger balance (see finance/reconciliation.ts).
+ */
+export function createMoneyMapService(db: Database) {
+  return {
+    async get(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
+      const saldo = await findActiveSaldoAccount(db);
+      const today = businessDate();
+      const ledger = saldo ? await accountBalanceAsOf(db, saldo.id) : 0;
+      const [lastCheck] = saldo ? await db.select().from(accountReconciliations).where(eq(accountReconciliations.accountId, saldo.id)).orderBy(desc(accountReconciliations.createdAt)).limit(1) : [];
+
+      const [driverRow] = await db.select({ total: sql<string>`coalesce(sum(${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} > 0`));
+      const [merchantRow] = await db.select({ total: sql<string>`coalesce(sum(${merchants.balanceAmount}), 0)::bigint` }).from(merchants).where(and(isNull(merchants.deletedAt), sql`${merchants.balanceAmount} > 0`));
+      // BPJS is collected from drivers and passed on; the system has no remittance record, so what Finance books as an
+      // expense whose category contains "BPJS" counts as already remitted.
+      const [bpjsCollected] = await db.select({ total: sql<string>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::bigint` }).from(driverBalanceEntries).where(eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'));
+      const [bpjsRemitted] = await db.select({ total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(and(ilike(operatingExpenses.category, '%bpjs%'), isNull(operatingExpenses.deletedAt), isNull(operatingExpenses.voidedAt)));
+      const quotaLeft = await quotaRemainingOf(db, today.slice(0, 7));
+
+      const components = [
+        { key: 'DRIVER_BALANCE', label: 'Saldo semua driver (termasuk reward)', amount: asNumber(driverRow?.total), note: 'Titipan driver yang belum dipakai. Saldo driver yang minus tidak dihitung.' },
+        { key: 'MERCHANT_BALANCE', label: 'Dana Merchant belum dicairkan', amount: asNumber(merchantRow?.total), note: 'Hasil penjualan Merchant yang belum dibayarkan.' },
+        { key: 'BPJS', label: 'BPJS terkumpul, belum disetor', amount: Math.max(asNumber(bpjsCollected?.total) - asNumber(bpjsRemitted?.total), 0), note: 'Dihitung dari potongan BPJS driver dikurangi biaya dengan kategori yang memuat "BPJS".' },
+        { key: 'SALARY_QUOTA', label: 'Sisa kuota gaji bulan ini', amount: quotaLeft, note: 'Admin Finance dan Owner. Sisa kuota tidak dibawa ke bulan depan dan harus dibayarkan.' },
+      ];
+      const plotted = components.reduce((sum, c) => sum + c.amount, 0);
+      const checkedToday = lastCheck?.businessDate === today;
+      const reference = checkedToday && lastCheck ? lastCheck.actualBalance : ledger;
+      return {
+        account_id: saldo?.id ?? null,
+        ledger_balance: ledger,
+        last_check: lastCheck ? { business_date: lastCheck.businessDate, actual_balance: lastCheck.actualBalance, ledger_balance: lastCheck.ledgerBalance, difference: lastCheck.difference, note: lastCheck.note, checked_today: checkedToday } : null,
+        reference_balance: reference,
+        reference_source: checkedToday ? 'ACTUAL' : 'LEDGER',
+        components, plotted_total: plotted,
+        company_free_money: reference - plotted,
+        shortfall: reference - plotted < 0,
+        separate_accounts: { transfer_claims: await passThroughBalances(db) },
+      };
+    },
+  };
+}
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+export function registerMoneyMapRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate): void {
+  const service = createMoneyMapService(db);
+  app.get('/api/v1/admin/accounts/money-map', async (request) => ({ data: await service.get(await authenticate(request)), meta: { request_id: request.id } }));
+}

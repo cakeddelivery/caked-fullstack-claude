@@ -973,8 +973,31 @@ export const staffProfiles = pgTable('staff_profiles', {
   id: uuid('id').primaryKey().defaultRandom(),
   userId: uuid('user_id').notNull().references(() => users.id).unique(),
   dailyRate: integer('daily_rate').notNull().default(0),
+  // Owner, 25 Okt 2026: Admin Finance and Owner are paid a fixed monthly quota that is drawn in instalments, not
+  // from attendance. 0 means the person is not on a quota.
+  monthlyQuota: integer('monthly_quota').notNull().default(0),
   ...timestamps(),
-}, (t) => [check('staff_profiles_daily_rate_valid', sql`${t.dailyRate} >= 0`)]);
+}, (t) => [check('staff_profiles_daily_rate_valid', sql`${t.dailyRate} >= 0`), check('staff_profiles_monthly_quota_valid', sql`${t.monthlyQuota} >= 0`)]);
+
+/** One instalment drawn against a person's monthly salary quota (Owner, 25 Okt 2026). Like a paid payroll slip it
+ * posts an OPERATING_EXPENSE ("Gaji") and a Saldo OUT; a wrong row is VOID-ed, never deleted (AGENTS.md §8.2). */
+export const salaryWithdrawals = pgTable('salary_withdrawals', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  userId: uuid('user_id').notNull().references(() => users.id),
+  periodMonth: text('period_month').notNull(),
+  amount: integer('amount').notNull(),
+  withdrawnOn: text('withdrawn_on').notNull(),
+  note: text('note'),
+  expenseId: uuid('expense_id').references(() => operatingExpenses.id),
+  createdBy: uuid('created_by').references(() => users.id),
+  voidedAt: time('voided_at'),
+  voidedBy: uuid('voided_by').references(() => users.id),
+  voidReason: text('void_reason'),
+  ...timestamps(),
+}, (t) => [
+  index('salary_withdrawals_user_period_index').on(t.userId, t.periodMonth),
+  check('salary_withdrawals_amount_valid', sql`${t.amount} > 0`),
+]);
 
 /** Simple clock-in/clock-out for Admin Ops — no photo/geofence (Owner, 12 Okt 2026: office staff, not field Driver). */
 export const staffAttendance = pgTable('staff_attendance', {
