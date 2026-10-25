@@ -1608,3 +1608,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-customer-login .ce-form { display: grid; gap: var(--space-3); }
 .ce-shell-admin .ce-outlet-body { align-content: start; }
 .ce-shell-admin .ce-outlet-body .ce-badges { align-self: start; }
+/* Halus saat pindah menu: tiap halaman merchant muncul dengan fade pendek, tanpa penundaan. */
+@keyframes ce-mh-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.ce-mh-body > * { animation: ce-mh-in .16s ease-out; }
+@media (prefers-reduced-motion: reduce) { .ce-mh-body > *, .ce-bottom-nav-merchant .ce-nav-item svg { animation: none; transition: none; } }
