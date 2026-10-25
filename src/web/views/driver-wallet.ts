@@ -135,12 +135,10 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         ? 'Target ' + (data.targets.min_orders ?? 0) + ' order atau ' + rupiah(data.targets.min_delivery_total ?? 0) + ' belum tercapai — denda ' + rupiah(preview.penalty) + ' jika tidak tercapai hingga 23:59.'
         : null;
       mount(summary,
-        h('section', { class: 'ce-hero ce-balance' },
-          h('span', { class: 'ce-hero-label' }, 'SALDO SAYA'),
-          h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)),
-          data.blocked ? badge('Saldo minim — top-up diperlukan', 'danger', 'alert') : data.balance <= 10_000 ? badge('Saldo hampir habis — segera top-up', 'warning', 'alert') : badge('Saldo aktif', 'success'),
-          h('small', null, 'Komisi tiap order dan potongan harian diambil dari saldo ini.'),
-          button('Top-up saldo', { variant: 'primary', icon: 'upload', full: true, onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
+        h('section', { class: 'ce-hero ce-balance ce-dw-hero' },
+          h('div', null, h('small', null, 'Saldo aktif'), h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)),
+            data.blocked ? badge('Saldo minim — top-up diperlukan', 'danger', 'alert') : data.balance <= 10_000 ? badge('Saldo hampir habis — segera top-up', 'warning', 'alert') : null),
+          button('Top up', { icon: 'upload', onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
         data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' top-up (' + rupiah(data.pending_deposits.amount) + ') menunggu verifikasi Admin Keuangan.')) : null,
         claimsSection(() => { if (tab === 'claims') void loadList(false); }),
         refundSection({ balance: data.balance }, () => { void loadSummary(); if (tab === 'refunds') void loadList(false); }),
