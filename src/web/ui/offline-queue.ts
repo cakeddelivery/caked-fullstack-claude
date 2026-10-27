@@ -8,10 +8,12 @@ import { ApiError, patch, post } from './api.js';
  */
 export type QueuedAction = {
   id: string; kind: 'driver-progress' | 'driver-order-create'; method: 'POST' | 'PATCH'; path: string; body: unknown;
-  idempotencyKey: string; label: string; queuedAt: number; status: 'pending' | 'conflict'; error?: string;
+  idempotencyKey: string; ownerId?: string; label: string; queuedAt: number; status: 'pending' | 'conflict'; error?: string;
 };
 
 const STORAGE_KEY = 'ce-offline-queue';
+/** The signed-in account the queue belongs to. Nothing is shown or sent until it is set, so a shared phone never lets one driver send another's queued actions. */
+let owner: string | null = null;
 type Listener = (items: QueuedAction[]) => void;
 const listeners = new Set<Listener>();
 
@@ -21,21 +23,37 @@ function read(): QueuedAction[] {
 
 function write(items: QueuedAction[]): void {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(items)); } catch { /* private/blocked storage: queue still works for this tab, just not across reloads */ }
-  for (const listener of listeners) listener(items);
+  for (const listener of listeners) listener(mine(items));
 }
 
-export function list(): QueuedAction[] { return read(); }
-export function count(): number { return read().length; }
+const mine = (items: QueuedAction[]): QueuedAction[] => items.filter((item) => owner !== null && item.ownerId === owner);
+
+export function list(): QueuedAction[] { return mine(read()); }
+export function count(): number { return list().length; }
+
+/** Binds the queue to the signed-in account: items left by anyone else (or by an older version without an owner) are dropped, then pending ones are sent. */
+export function setOwner(userId: string | null): void {
+  owner = userId;
+  if (owner === null) return;
+  write(read().filter((item) => item.ownerId === owner));
+  void flush();
+}
+
+/** Sign-out: nothing queued (names, numbers, photos of customers) stays on the device. */
+export function clear(): void {
+  owner = null;
+  write([]);
+}
 
 /** Called immediately with the current queue, then again on every change; returns an unsubscribe function. */
 export function subscribe(listener: Listener): () => void {
   listeners.add(listener);
-  listener(read());
+  listener(list());
   return () => listeners.delete(listener);
 }
 
 export function enqueue(kind: QueuedAction['kind'], method: 'POST' | 'PATCH', path: string, body: unknown, label: string): string {
-  const item: QueuedAction = { id: crypto.randomUUID(), kind, method, path, body, idempotencyKey: crypto.randomUUID(), label, queuedAt: Date.now(), status: 'pending' };
+  const item: QueuedAction = { id: crypto.randomUUID(), kind, method, path, body, idempotencyKey: crypto.randomUUID(), label, queuedAt: Date.now(), status: 'pending', ...(owner ? { ownerId: owner } : {}) };
   write([...read(), item]);
   return item.id;
 }
@@ -59,10 +77,10 @@ let flushing = false;
  * marks that one item `conflict` for manual resolution and moves on to the rest.
  */
 export async function flush(): Promise<void> {
-  if (flushing) return;
+  if (flushing || owner === null) return;
   flushing = true;
   try {
-    for (const item of read()) {
+    for (const item of mine(read())) {
       if (item.status === 'conflict') continue;
       try {
         await (item.method === 'POST' ? post : patch)(item.path, item.body, { idempotencyKey: item.idempotencyKey, timeoutMs: 45_000 });
@@ -78,10 +96,9 @@ export async function flush(): Promise<void> {
 }
 
 let started = false;
-/** Call once at app startup: flushes on reconnect, and once immediately if already online (covers a queue left over from a killed tab). */
+/** Call once at app startup: flushes on reconnect. The first flush after a (re)start happens in `setOwner`, once the account is known. */
 export function startAutoFlush(): void {
   if (started) return;
   started = true;
   window.addEventListener('online', () => { void flush(); });
-  if (navigator.onLine) void flush();
 }

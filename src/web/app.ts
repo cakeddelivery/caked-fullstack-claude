@@ -3,7 +3,7 @@ import { credentials, onSessionExpired, post, restoreSession } from './ui/api.js
 import { button, card, openDialog, toast } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { locationReporter } from './ui/location-reporter.js';
-import { discard, list, retry, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
+import { clear as clearOfflineQueue, discard, list, retry, setOwner as setQueueOwner, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
 import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
 import { renderRegisterMerchant } from './views/register-merchant.js';
@@ -69,6 +69,7 @@ function showRegister(kind: 'driver' | 'merchant' = 'driver'): void {
 
 async function logout(): Promise<void> {
   try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
+  clearOfflineQueue();
   credentials.announceLogout();
   showLogin('Anda berhasil keluar. Sesi telah dicabut.');
 }
@@ -76,6 +77,7 @@ async function logout(): Promise<void> {
 async function enter(): Promise<void> {
   reset();
   const identity = await loadIdentity();
+  setQueueOwner(identity.id ?? null);
   const app: AppContext = { identity, logout, reloadIdentity: async () => { app.identity = await loadIdentity(); } };
   const kind = shellFor(identity);
   if (kind === 'none') {
