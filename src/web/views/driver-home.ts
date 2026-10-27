@@ -3,7 +3,7 @@ import { get, post } from '../ui/api.js';
 import { badge, button, card, errorState, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
-import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
@@ -80,17 +80,17 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     void post('driver/announcements/' + id + '/read', {}).catch(() => undefined).then(() => load());
   }
 
-  /** Replaces the old "setoran hari ini" / "aksi cepat" strip: an Owner/admin broadcast, unread ones flagged so a
-   * driver has to actually open them, not just see a number go by. */
-  function informationCard(items: Announcement[]): HTMLElement {
-    if (!items.length) return card('Informasi', h('p', { class: 'ce-muted' }, 'Belum ada informasi dari admin.'));
-    return card('Informasi', h('div', { class: 'ce-list' }, items.map((item) =>
-      h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => {
-        openDialog({ title: item.title, body: [h('p', null, item.body), item.image_file_id ? authImage(item.image_file_id, 'Gambar informasi') : null, h('small', { class: 'ce-hint' }, dateTime(item.created_at))] });
-        if (!item.read) markRead(item.id);
-      } },
-        h('div', null, h('strong', null, item.title), h('small', null, dateTime(item.created_at))),
-        !item.read ? badge('Belum dibaca', 'danger', 'alert') : null))));
+  /** The bell's list: an Owner/admin broadcast, unread ones flagged so a driver has to actually open them, not just see a number go by. */
+  function openInformation(items: Announcement[]): void {
+    openDialog({ title: 'Informasi', body: items.length
+      ? h('div', { class: 'ce-list' }, items.map((item) =>
+        h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => {
+          openDialog({ title: item.title, body: [h('p', null, item.body), item.image_file_id ? authImage(item.image_file_id, 'Gambar informasi') : null, h('small', { class: 'ce-hint' }, dateTime(item.created_at))] });
+          if (!item.read) markRead(item.id);
+        } },
+          h('div', null, h('strong', null, item.title), h('small', null, dateTime(item.created_at))),
+          !item.read ? badge('Belum dibaca', 'danger', 'alert') : null)))
+      : h('p', { class: 'ce-muted' }, 'Belum ada informasi dari admin.') });
   }
 
   async function setStatus(target: 'ON_BID' | 'BREAK' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
@@ -136,21 +136,20 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       else openOffBreakSheet();
     }
 
+    // Owner, 27 Okt 2026: saldo and rating are compact icon + number buttons beside the bell; the bell opens the information list.
     const header = h('header', { class: 'ce-dh-header' },
       h('div', null, h('small', null, hello), h('h1', null, driver.full_name), h('small', { class: 'ce-dh-code' }, driver.driver_code + ' · ' + driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : ''))),
-      h('button', { type: 'button', class: 'ce-dh-bell', 'aria-label': unread ? 'Informasi, ' + unread + ' belum dibaca' : 'Informasi', onClick: () => host.querySelector('#driver-info')?.scrollIntoView({ behavior: 'smooth', block: 'start' }) },
-        icon('bell', { size: 20 }), unread ? h('span', { class: 'ce-dh-dot' }) : null));
+      h('div', { class: 'ce-dh-actions' },
+        h('button', { type: 'button', class: 'ce-dh-chip' + (driver.balance <= LOW_BALANCE_WARNING ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 18 }), h('strong', null, rupiah(driver.balance))),
+        h('button', { type: 'button', class: 'ce-dh-chip', 'aria-label': score === null ? 'Rating saya, belum ada rating' : 'Rating saya ' + score.toFixed(1) + ' dari 5', onClick: () => openRatingDialog() }, icon('star', { size: 18 }), h('strong', null, score === null ? '–' : score.toFixed(1))),
+        h('button', { type: 'button', class: 'ce-dh-bell', 'aria-label': unread ? 'Informasi, ' + unread + ' belum dibaca' : 'Informasi', onClick: () => openInformation(announcements) },
+          icon('bell', { size: 20 }), unread ? h('span', { class: 'ce-dh-dot' }) : null)));
 
     const onBid = driver.bid_status === 'ON_BID';
     const statusCard = h('section', { class: 'ce-dh-status', 'aria-label': 'Status ON/OFF BID' },
       h('div', null, h('small', null, 'Status'), h('strong', null, driver.bid_status === 'ON_BID' ? 'ON BID' : driver.bid_status === 'BREAK' ? 'BREAK' : 'OFF BID'),
         h('small', null, onBid ? 'Siap menerima order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' order aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang istirahat' : 'Belum menerima order')),
       h('button', { type: 'button', class: 'ce-dh-status-btn', onClick: (event: MouseEvent) => onToggle(event.currentTarget as HTMLButtonElement) }, onBid ? 'Matikan' : 'Aktifkan'));
-
-    const reward = wallet && wallet.close_preview.reward > 0 ? 'Reward hari ini +' + rupiah(wallet.close_preview.reward) : null;
-    const saldoCard = h('section', { class: 'ce-dh-card ce-dh-saldo', 'aria-label': 'Saldo' },
-      h('div', null, h('small', null, 'Saldo'), h('strong', { class: driver.balance <= 0 ? 'is-low' : '' }, rupiah(driver.balance)), reward ? h('span', { class: 'ce-dh-reward' }, reward) : null),
-      h('button', { type: 'button', class: 'ce-dh-outline', onClick: () => navigate('/saldo') }, 'Top up'));
 
     const lowBalanceWarning = driver.balance > LOW_BALANCE_WARNING ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance <= LOW_BALANCE_BLOCK ? 'danger' : 'warning'), role: 'alert' },
       icon('alert', { size: 18 }),
@@ -178,19 +177,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       h('div', { class: 'ce-dh-card' }, h('small', null, 'Order selesai hari ini'), h('strong', null, String(wallet ? wallet.today.completed_orders : driver.completed_order_count))),
       h('button', { type: 'button', class: 'ce-dh-card', onClick: () => navigate('/saldo') }, h('small', null, wallet ? 'Omset hari ini' : 'Saldo'), h('strong', null, rupiah(wallet ? wallet.today.omset : driver.balance))));
 
-    const extras = h('section', { class: 'ce-dh-card ce-dh-rows' },
-      h('div', { class: 'ce-row-between' }, h('span', null, 'Absen: ' + (attendance.checked_in ? 'sudah masuk ' + clock(attendance.check_in_at) : 'belum absen ' + dateOnly(data.business_date))),
-        attendance.checked_in ? badge(attendance.checked_out ? 'Sudah pulang' : 'Sudah masuk', 'success') : badge('Belum absen', 'neutral', 'alert')),
-      attendance.checked_in ? null : h('small', { class: 'ce-hint' }, 'Absen masuk otomatis dengan foto saat Anda menyalakan ON BID.'),
-      h('button', { type: 'button', class: 'ce-dh-rowbtn', onClick: () => openRatingDialog() }, h('span', null, 'Rating saya'), h('strong', null, score === null ? 'Belum ada rating' : score.toFixed(1) + '/5'), icon('chevron', { size: 18 })));
-
     // Owner, 21 Okt 2026 (poin 23): only drivers an Admin designated see the Collect data outlet entry.
     const collect = driver.data_collector
       ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/collect') }, icon('pin', { size: 20 }), h('span', null, h('strong', null, 'Collect data outlet'), h('small', null, 'Catat outlet Food dan Shop baru')), icon('chevron', { size: 18 }))
       : null;
-    const info = informationCard(announcements);
-    info.id = 'driver-info';
-    mount(host, h('div', { class: 'ce-stack ce-dh' }, header, statusCard, lowBalanceWarning, saldoCard, orderCardNode, today, extras, collect, info, stayQueueCard(queue)));
+    mount(host, h('div', { class: 'ce-stack ce-dh' }, header, statusCard, lowBalanceWarning, orderCardNode, today, collect, stayQueueCard(queue)));
   }
 
   void load();
