@@ -57,6 +57,9 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     const first = await call('POST', '/admin/payroll/withdrawals', finance.token, { user_id: finance.userId, amount: 1_200_000, note: 'Pengambilan pertama' });
     expect(first.statusCode).toBe(201);
     expect(first.json().data).toMatchObject({ amount: 1_200_000, remaining: 1_800_000, period_month: period });
+    const { saldo_after: saldoAfter, saldo_warning: saldoWarning } = first.json().data as { saldo_after: number | null; saldo_warning: string | null };
+    expect(saldoAfter).not.toBeNull();
+    expect(saldoWarning === null).toBe(saldoAfter! >= 0);
 
     const tooMuch = await call('POST', '/admin/payroll/withdrawals', finance.token, { user_id: finance.userId, amount: 1_800_001 });
     expect(tooMuch.statusCode).toBe(422);

@@ -80,8 +80,8 @@ function issueText(issue: z.ZodIssue, labels: Record<string, string>): string {
     case 'too_small': return field + ' kosong atau terlalu kecil';
     case 'too_big': return field + ' terlalu besar';
     case 'invalid_type': return field + ' wajib diisi dengan format yang benar';
-    case 'invalid_string': return field + ' formatnya tidak valid';
-    case 'invalid_enum_value': return field + ' berisi nilai yang tidak dikenal';
+    case 'invalid_format': return field + ' formatnya tidak valid';
+    case 'invalid_value': return field + ' berisi nilai yang tidak dikenal';
     default: return (issue.path.length ? field + ': ' : '') + issue.message;
   }
 }

@@ -87,7 +87,7 @@ export function registerApiKeyRoutes(app: FastifyInstance, db: Database, authent
     const principal = await authenticate(request);
     const input = createSchema.parse(request.body);
     return db.transaction(async (tx) => {
-      await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage');
+      await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
       const key = KEY_PREFIX + randomBytes(32).toString('base64url');
       const now = new Date();
       const [row] = await tx.insert(serviceApiKeys).values({
@@ -104,7 +104,7 @@ export function registerApiKeyRoutes(app: FastifyInstance, db: Database, authent
     const principal = await authenticate(request);
     const { id } = z.object({ id: z.string().uuid() }).parse(request.params);
     return db.transaction(async (tx) => {
-      await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage');
+      await authorize(tx, principal.userId, principal.sessionId, 'owner.users.manage', true);
       const [row] = await tx.select().from(serviceApiKeys).where(eq(serviceApiKeys.id, id)).for('update');
       if (!row) throw new AppError(404, 'NOT_FOUND', 'API key tidak ditemukan.');
       if (!row.revokedAt) {
