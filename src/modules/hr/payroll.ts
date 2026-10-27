@@ -9,7 +9,7 @@ import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
-import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
+import { accountBalance, findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { authorize } from '../rbac/policy.js';
 
 /**
@@ -164,9 +164,11 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: input.amount, expenseDate: today, description: 'Gaji ' + person.displayName + ' periode ' + period + ' (pengambilan kuota)', createdBy: actor.user.id }).returning();
         const saldo = await findActiveSaldoAccount(tx);
         if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: expense!.id, businessDate: today, description: 'Gaji ' + person.displayName, createdBy: actor.user.id });
+        // The draw is allowed regardless of the bank balance (the quota is the limit), but a negative saldo must not go unnoticed.
+        const balanceAfter = saldo ? await accountBalance(tx, saldo.id) : null;
         const [row] = await tx.insert(salaryWithdrawals).values({ userId: input.user_id, periodMonth: period, amount: input.amount, withdrawnOn: today, note: input.note ?? null, expenseId: expense!.id, createdBy: actor.user.id }).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.withdrawal.created', entityType: 'salary_withdrawal', entityId: row!.id, after: { user_id: input.user_id, period_month: period, amount: input.amount, remaining_after: remaining - input.amount } });
-        return { id: row!.id, user_id: input.user_id, period_month: period, amount: input.amount, remaining: remaining - input.amount };
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.withdrawal.created', entityType: 'salary_withdrawal', entityId: row!.id, after: { user_id: input.user_id, period_month: period, amount: input.amount, remaining_after: remaining - input.amount, saldo_after: balanceAfter } });
+        return { id: row!.id, user_id: input.user_id, period_month: period, amount: input.amount, remaining: remaining - input.amount, saldo_after: balanceAfter, saldo_warning: balanceAfter !== null && balanceAfter < 0 ? 'Saldo akun menjadi negatif (Rp' + balanceAfter.toLocaleString('id-ID') + '). Pastikan top-up atau setoran sudah dicatat.' : null };
       });
     },
 

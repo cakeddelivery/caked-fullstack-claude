@@ -36,6 +36,15 @@ describe.skipIf(!databaseUrl)('API keys for Hermes: 90 days, daily quota, revoca
     rmSync(storageDir, { recursive: true, force: true });
   });
 
+  it('creating or revoking a key needs Verifikasi tambahan, like other sensitive actions', async () => {
+    const plain = await createActor(resources.db, 'OWNER', 'Owner tanpa verifikasi tambahan', { type: 'GLOBAL' });
+    const refused = await call('POST', '/owner/api-keys', plain.token, { name: 'Tanpa elevasi', days: 30, daily_quota: 5 });
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error.code).toBe('ELEVATION_REQUIRED');
+    const created = (await call('POST', '/owner/api-keys', owner.token, { name: 'Untuk dicabut', days: 30, daily_quota: 5 })).json().data as { id: string };
+    expect((await call('POST', '/owner/api-keys/' + created.id + '/revoke', plain.token, {})).json().error.code).toBe('ELEVATION_REQUIRED');
+  });
+
   it('the Owner creates a 90-day key with a quota; the key is returned once and the list never shows it', async () => {
     const created = await call('POST', '/owner/api-keys', owner.token, { name: 'Hermes finance', days: 90, daily_quota: 2 });
     expect(created.statusCode).toBe(201);

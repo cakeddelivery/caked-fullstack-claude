@@ -27,7 +27,7 @@ export function registerRbacRoutes(app: FastifyInstance, db: Database, authentic
     const principal = await authenticate(request);
     const params = request.params as Record<string, unknown>;
     const id = route.parameter ? z.string().uuid().parse(params[route.parameter]) : undefined;
-    const body = z.record(z.unknown()).refine(value => !('kind' in value), { message: 'Discriminator is server-owned' }).parse(request.body);
+    const body = z.record(z.string(), z.unknown()).refine(value => !('kind' in value), { message: 'Discriminator is server-owned' }).parse(request.body);
     const data = await service.propose(principal, `${route.method} ${request.url.split('?')[0]}`, key(request), { ...body, kind: route.kind }, request.id, id);
     return reply.code(202).send(envelope(request, data));
   } });

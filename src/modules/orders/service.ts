@@ -1175,7 +1175,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           for (const share of commissionShares(order)) {
             await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + (share.role === 'BONCENGAN' ? ' (boncengan)' : ''), createdBy: actor.user.id, metadata: { commission_percent: Number(order.commissionPercent), role: share.role } });
           }
-          if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
+          if (order.boncenganDriverId) {
+            await syncDriverState(tx, order.boncenganDriverId);
+            // The second driver's saldo is only checked when tagged; by completion it may have dropped. The order must still finish
+            // (the customer is waiting and the cash split is already done), so the commission is taken and a negative result is recorded
+            // for Admin, while syncDriverState above moves the driver to BREAK at the minimum-saldo limit.
+            const [partner] = await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, order.boncenganDriverId));
+            if (partner && partner.balance < 0) await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.boncengan_balance_negative', entityType: 'order', entityId: order.id, after: { boncengan_driver_id: order.boncenganDriverId, balance: partner.balance } });
+          }
           await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
         }
         return summary(updated!, null);

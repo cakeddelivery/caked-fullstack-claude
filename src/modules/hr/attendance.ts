@@ -161,7 +161,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, db: Database, sto
 
   app.get('/api/v1/staff/attendance/today', async (request) => envelope(request, await service.today(await authenticate(request))));
   app.post('/api/v1/staff/attendance/check-in', async (request, reply) => reply.code(201).send(envelope(request, await service.checkIn(await authenticate(request), request.id))));
-  app.post('/api/v1/staff/attendance/check-out', { bodyLimit: 20_000_000 }, async (request, reply) => {
+  app.post('/api/v1/staff/attendance/check-out', { bodyLimit: 8_000_000 }, async (request, reply) => {
     const principal = await authenticate(request);
     reply.code(201).send(envelope(request, await service.checkOut(principal, checkOutSchema.parse(request.body), request.id)));
   });

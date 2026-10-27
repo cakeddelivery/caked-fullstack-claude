@@ -88,6 +88,17 @@ describe.skipIf(!databaseUrl)('In-app chat and customer live location share', ()
     expect((await call('GET', '/public/orders/' + token, null)).json().data.driver.unread_messages).toBe(1);
   });
 
+  it('stops a link holder from flooding one order after 20 customer messages in an hour', async () => {
+    const order = await create(uniquePhone());
+    const url = '/public/orders/' + tokenOf(order.portal_url) + '/messages';
+    for (let i = 0; i < 20; i += 1) expect((await call('POST', url, null, { body: 'Pesan ' + i })).statusCode).toBe(200);
+    const blocked = await call('POST', url, null, { body: 'Pesan ke-21' });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.json().error.code).toBe('RATE_LIMITED');
+    // The driver can still answer.
+    expect((await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: 'Ya kak.' })).statusCode).toBe(200);
+  });
+
   it('rejects an empty or oversized message body', async () => {
     const order = await create(uniquePhone());
     expect((await call('POST', '/driver/orders/' + order.id + '/messages', driver.token, { body: '' })).statusCode).toBe(400);
