@@ -1694,10 +1694,13 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-dh-header h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .ce-dh-header .ce-dh-code { color: #70697f; font-size: 12px; }
 .ce-dh-bell { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; }
-.ce-dh-header > .ce-dh-actions { flex: none; display: flex; align-items: center; gap: 6px; }
-.ce-dh-chip { display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; font: inherit; }
+.ce-dh-header { flex-wrap: wrap; }
+.ce-dh-header > div:first-child { flex: 1 1 100%; }
+/* Saldo, rating and the bell share one full-width row (Owner, 27 Okt 2026); the chips share the leftover width so nothing is cut. */
+.ce-dh-header > .ce-dh-actions { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
+.ce-dh-chip { display: inline-flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 10px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; font: inherit; }
 .ce-dh-chip svg { flex: none; color: #6834a6; }
-.ce-dh-chip strong { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ce-dh-chip strong { font-size: 14px; font-weight: 700; white-space: nowrap; }
 .ce-dh-chip.is-low { border-color: #ad3344; } .ce-dh-chip.is-low strong, .ce-dh-chip.is-low svg { color: #ad3344; }
 .ce-dh-dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border: 2px solid #fff; border-radius: 50%; background: #ad3344; }
 .ce-dh-status { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; color: #fff; border-radius: 18px; background: #6834a6; }
