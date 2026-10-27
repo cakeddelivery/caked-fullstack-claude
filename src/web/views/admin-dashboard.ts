@@ -146,7 +146,6 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
       if (data.today) {
         const t = data.today;
         kpis.push(kpi('purple', 'package', 'Order hari ini', String(t.orders_created), t.completed + ' selesai · ' + t.cancelled + ' dibatalkan', can('orders.read.all') ? '/order' : undefined));
-        kpis.push(kpi('orange', 'stay', 'Menunggu admin', String(t.waiting_admin), t.waiting_admin > 0 && t.oldest_waiting_minutes !== null ? 'Terlama ' + minutesText(t.oldest_waiting_minutes) : 'Tidak ada antrean', can('orders.read.all') ? '/order' : undefined));
       }
       if (data.drivers) kpis.push(kpi('mint', 'bike', 'Driver ON BID', String(data.drivers.on_bid), data.drivers.stay + ' STAY · ' + data.drivers.on_progress + ' ON PROGRESS', can('operations.read') ? '/live' : undefined));
       if (data.today) {
@@ -186,7 +185,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         if (!live || !data.today) { mount(container, alertCard); return; }
         const t = data.today;
         const pct = t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0;
-        const canvas = h('div', { class: 'ce-livemap-canvas ce-dash-map', role: 'region', 'aria-label': 'Peta posisi driver ON BID dan BREAK' });
+        const canvas = h('div', { class: 'ce-livemap-canvas ce-dash-map is-loading', role: 'region', 'aria-label': 'Peta posisi driver ON BID dan BREAK' });
         const fallback = h('div', { class: 'ce-dash-plot', hidden: true });
         const mapNote = h('small', { class: 'ce-muted', hidden: true });
         const stamp = h('small', { class: 'ce-muted', role: 'status' }, 'Diperbarui ' + clock(live.generated_at));
@@ -214,6 +213,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
         void (async () => {
           const result = live.map ? await createLiveMap(canvas, live.map, live.center) : { map: null, reason: 'Admin belum mengatur server peta.' };
           controller = result.map;
+          canvas.classList.remove('is-loading');
           canvas.hidden = !controller; fallback.hidden = Boolean(controller);
           mapNote.hidden = Boolean(controller);
           mapNote.textContent = controller ? '' : 'Peta jalan tidak dapat dimuat. Detail: ' + result.reason;

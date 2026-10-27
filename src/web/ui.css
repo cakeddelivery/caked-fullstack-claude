@@ -580,6 +580,8 @@ a.ce-btn { text-decoration: none; }
 
 .ce-livemap-canvas { position: relative; width: 100%; height: 380px; overflow: hidden; border-radius: var(--radius-control); background: var(--brand-primary-soft); }
 .ce-livemap-canvas[hidden] { display: none; }
+/* The lavender box is only the map's background; say so while the map and its tiles are still loading. */
+.ce-livemap-canvas.is-loading::after { content: 'Memuat peta…'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--brand-primary); font-size: var(--text-small); font-weight: 700; }
 .ce-map-pin { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--brand-on-primary); border: 3px solid var(--surface-card); border-radius: var(--radius-pill); font: inherit; font-size: var(--text-small); font-weight: 800; cursor: pointer; box-shadow: var(--shadow-overlay); }
 .ce-map-pin-stay { background: var(--status-success); }
 .ce-map-pin-progress { background: var(--status-info); }
@@ -969,6 +971,14 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-hub-nav.is-open .ce-hub-group { display: flex; flex-direction: column; gap: 6px; }
   .ce-hub-item { width: 100%; min-height: 44px; border-radius: var(--radius-control); }
   .ce-hub-item-label { flex: 1; }
+}
+
+/* Hub with its section list in the phone Menu page (Master Data): no dropdown on a phone, a back link instead. */
+.ce-hub-back { display: none; }
+@media (max-width: 767px) {
+  .ce-hub-phone-menu .ce-hub-nav { display: none; }
+  .ce-hub-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 36px; color: var(--brand-primary); font-size: var(--text-small); font-weight: 700; text-decoration: none; }
+  .ce-hub-back > .ce-icon { transform: rotate(180deg); }
 }
 
 /* Desa/Kelurahan combobox: the list opens flush under the input so the two read as one control */

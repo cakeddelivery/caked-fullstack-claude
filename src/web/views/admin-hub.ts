@@ -13,6 +13,8 @@ type HubOptions = {
   title: string; subtitle: string; sections: HubSection[]; initial?: string; toolbar?: Child;
   /** Summary cards above the sections; re-run on every refresh. */
   kpis?: () => Promise<HTMLElement | null>;
+  /** Phone only: the section list lives in the Menu page, so no dropdown here; show a way back to it instead. */
+  phoneMenu?: { path: string; label: string };
 };
 
 /**
@@ -24,7 +26,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const sections = options.sections;
   const requested = routeQuery('tab') ?? options.initial;
   let active = sections.find((item) => item.id === requested)?.id ?? sections[0]?.id ?? '';
-  const root = h('div', { class: 'ce-stack ce-hub' });
+  const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const panel = h('section', { class: 'ce-hub-panel' });
   const kpiHost = h('div', null);
@@ -74,6 +76,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
 
   mount(host, root);
   mount(root,
+    options.phoneMenu ? h('a', { class: 'ce-hub-back', href: '#' + options.phoneMenu.path }, icon('chevron', { size: 16 }), options.phoneMenu.label) : null,
     h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, options.title), h('p', { class: 'ce-muted' }, options.subtitle)), options.toolbar ?? null),
     kpiHost, h('div', { class: 'ce-hub-body' }, nav, panel));
   paintNav();

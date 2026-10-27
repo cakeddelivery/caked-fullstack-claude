@@ -125,33 +125,47 @@ try {
     await phone.page.goto(base + '/#' + path);
     await checkPage(phone.page, 'HP ' + path, true);
   }
-  // Phone "Menu" page: every menu the sidebar has is listed on this one page (nothing hidden on a phone), and each opens.
-  phone.at('HP menu');
-  await phone.page.goto(base + '/#/dashboard');
-  await settle(phone.page);
-  await phone.page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await phone.page.waitForSelector('.ce-adm-menu-row', { timeout: 5_000 }).catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
-  const reachable = new Set(await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? '')));
-  if (shots) await phone.page.screenshot({ path: join(shots, 'hp-menu.png'), fullPage: true });
-  const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
-  for (const label of menuLabels) if (!reachable.has(label)) fail('HP menu', 'menu "' + label + '" tidak ada di halaman Menu HP');
-  for (const label of menuLabels) {
-    phone.at('HP ' + label);
+  // Phone "Menu" page: it opens on the group names; "Cari menu" lists matching menus from every group, so each menu
+  // the sidebar has stays reachable, and each opens.
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const gotoMenu = async () => {
     await phone.page.goto(base + '/#/dashboard');
     await settle(phone.page);
     await phone.page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await phone.page.locator('.ce-adm-menu-row').filter({ has: phone.page.locator('strong', { hasText: new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$') }) }).first().click({ timeout: 5_000 }).catch((error) => fail('HP ' + label, 'tidak bisa dibuka: ' + String(error.message).split('\n')[0]));
+    await phone.page.waitForSelector('.ce-adm-menu-row', { timeout: 5_000 });
+  };
+  phone.at('HP menu');
+  await gotoMenu().catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
+  const groupNames = await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  for (const name of ['Operasi', 'Driver', 'Merchant', 'Keuangan', 'Master Data', 'Pengaturan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
+  if (shots) await phone.page.screenshot({ path: join(shots, 'hp-menu.png'), fullPage: true });
+  const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
+  for (const label of menuLabels) {
+    phone.at('HP ' + label);
+    await gotoMenu().catch(() => fail('HP ' + label, 'halaman Menu tidak muncul'));
+    await phone.page.locator('.ce-adm-menu-search').fill(label);
+    await phone.page.locator('.ce-adm-menu-row').filter({ has: phone.page.locator('strong', { hasText: new RegExp('^' + escape(label) + '$') }) }).first().click({ timeout: 5_000 }).catch((error) => fail('HP ' + label, 'tidak bisa dibuka: ' + String(error.message).split('\n')[0]));
     await checkPage(phone.page, 'HP ' + label, true);
   }
-  // Phone: the Menu page lists every menu on one page and the bottom bar keeps its icons.
-  // Phone hub pages: one button names the open section, and tapping it lists every section (Master Data has the most).
+  // Phone Master Data: the group lists every section, and a section opens as a full page with a way back and no dropdown.
   phone.at('HP Master Data bagian');
-  await phone.page.goto(base + '/#/master');
+  await phone.page.goto(base + '/#/menu/master-data');
   await settle(phone.page);
-  await phone.page.locator('.ce-hub-trigger').click({ timeout: 5_000 }).catch((error) => fail('HP Master Data bagian', 'tombol bagian tidak ada: ' + String(error.message).split('\n')[0]));
-  const parts = await phone.page.locator('.ce-hub-item:visible').count();
-  if (parts < 15) fail('HP Master Data bagian', 'daftar bagian HP hanya ' + parts + ' baris');
+  const parts = await phone.page.locator('.ce-adm-menu-row').count();
+  if (parts < 15) fail('HP Master Data bagian', 'daftar submenu Master Data hanya ' + parts + ' baris');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-bagian.png') });
+  await phone.page.locator('.ce-adm-menu-row').nth(1).click();
+  await checkPage(phone.page, 'HP Master Data bagian', true);
+  if (await phone.page.locator('.ce-hub-nav:visible').count()) fail('HP Master Data bagian', 'dropdown/pil bagian masih tampil di halaman submenu');
+  if (!(await phone.page.locator('.ce-hub-back:visible').count())) fail('HP Master Data bagian', 'tombol kembali ke daftar submenu tidak ada');
+  if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-halaman.png') });
+  // Other hub pages keep one button that lists every section.
+  phone.at('HP Laporan bagian');
+  await phone.page.goto(base + '/#/laporan');
+  await settle(phone.page);
+  await phone.page.locator('.ce-hub-trigger').click({ timeout: 5_000 }).catch((error) => fail('HP Laporan bagian', 'tombol bagian tidak ada: ' + String(error.message).split('\n')[0]));
+  const reportParts = await phone.page.locator('.ce-hub-item:visible').count();
+  if (reportParts < 8) fail('HP Laporan bagian', 'daftar bagian HP hanya ' + reportParts + ' baris');
   phone.at('HP Menu');
   await phone.page.goto(base + '/#/dashboard');
   await settle(phone.page);
@@ -159,9 +173,8 @@ try {
   if (bar.tabs < 5 || bar.icons !== bar.tabs) fail('HP Menu', 'ikon bottom navigation tidak tampil (' + bar.icons + '/' + bar.tabs + ')');
   await phone.page.locator('.ce-bottom-nav-admin .ce-nav-item').last().click();
   await checkPage(phone.page, 'HP Menu', true);
-  const rows = await phone.page.locator('.ce-adm-menu-row').count();
-  if (rows < 20) fail('HP Menu', 'daftar menu HP hanya ' + rows + ' baris');
-  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di daftar menu'));
+  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Operasi' }).first().click().catch(() => fail('HP Menu', 'grup Operasi tidak ada'));
+  await phone.page.locator('.ce-adm-menu-row', { hasText: 'Live Tracking' }).first().click().catch(() => fail('HP Menu', 'Live Tracking tidak ada di grup Operasi'));
   phone.at('HP Live Tracking');
   await checkPage(phone.page, 'HP Live Tracking', true);
   if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
