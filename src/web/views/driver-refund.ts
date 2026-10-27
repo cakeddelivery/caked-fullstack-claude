@@ -69,3 +69,19 @@ export function refundSection(wallet: { balance: number }, onChanged: () => void
   void load();
   return host;
 }
+
+/** Resign and refund, opened from Profil > Pengaturan (Owner, 27 Okt 2026): the request card plus the history of earlier requests. */
+export function resignPanel(): HTMLElement {
+  const root = h('div', { class: 'ce-stack' }, h('div', { class: 'ce-skeleton-line' }));
+  const history = h('div', { class: 'ce-list' });
+  async function load(): Promise<void> {
+    try {
+      const { data } = await get<{ balance: number }>('driver/wallet');
+      mount(root, refundSection({ balance: data.balance }, () => { void load(); }), h('h2', { class: 'ce-section-title' }, 'Riwayat pengajuan'), history);
+      const rows = await get<RefundRequest[]>('driver/refund-requests?limit=15');
+      mount(history, rows.data.length ? rows.data.map(refundRow) : h('p', { class: 'ce-muted' }, 'Belum ada pengajuan resign dan refund saldo.'));
+    } catch (error) { mount(root, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
+  }
+  void load();
+  return root;
+}

@@ -1694,6 +1694,11 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-dh-header h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .ce-dh-header .ce-dh-code { color: #70697f; font-size: 12px; }
 .ce-dh-bell { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; }
+.ce-dh-header > .ce-dh-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.ce-dh-chip { display: inline-flex; align-items: center; gap: 4px; height: 44px; padding: 0 8px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; font: inherit; }
+.ce-dh-chip svg { flex: none; color: #6834a6; }
+.ce-dh-chip strong { font-size: 12px; font-weight: 700; white-space: nowrap; }
+.ce-dh-chip.is-low { border-color: #ad3344; } .ce-dh-chip.is-low strong, .ce-dh-chip.is-low svg { color: #ad3344; }
 .ce-dh-dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border: 2px solid #fff; border-radius: 50%; background: #ad3344; }
 .ce-dh-status { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; color: #fff; border-radius: 18px; background: #6834a6; }
 .ce-dh-status > div { display: grid; gap: 2px; }
@@ -1747,7 +1752,8 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-dp-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ce-dp-hero > div { display: grid; gap: 2px; min-width: 0; }
 .ce-dp-hero small { opacity: .85; font-size: 13px; }
-.ce-dp-hero strong { font-size: 26px; letter-spacing: -.02em; }
+.ce-dp-hero strong { font-size: 20px; letter-spacing: -.02em; white-space: nowrap; }
+.ce-dp-main { flex: 1 1 auto; }
 .ce-dp-side { justify-items: end; text-align: right; }
 .ce-dp-status { padding: 8px 18px; color: #512584; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 700; }
 .ce-shell-driver .ce-ledger-line { padding: 14px 16px; border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; }
