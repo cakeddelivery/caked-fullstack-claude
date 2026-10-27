@@ -96,7 +96,7 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
   const statsHost = h('div', null, skeleton(2));
   const queueHost = h('div', null);
   const restHost = h('div', { class: 'ce-stack' });
-  const canvas = h('div', { class: 'ce-livemap-canvas', role: 'region', 'aria-label': 'Peta posisi driver ON BID dan BREAK' });
+  const canvas = h('div', { class: 'ce-livemap-canvas is-loading', role: 'region', 'aria-label': 'Peta posisi driver ON BID dan BREAK' });
   const fallback = h('div', { class: 'ce-stack' });
   const legend = h('div', { class: 'ce-badges' }, badge('Angka = urutan antrean STAY', 'success', 'stay'), badge('P = ON PROGRESS', 'info', 'progress'), badge('B = BREAK', 'warning', 'coffee'));
   const note = h('p', { class: 'ce-muted' });
@@ -111,6 +111,7 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
     const result = data.map ? await createLiveMap(canvas, data.map, data.center) : { map: null, reason: 'Admin belum mengatur server peta.' };
     controller = result.map;
     mapState = controller ? 'ready' : 'fallback';
+    canvas.classList.remove('is-loading');
     canvas.hidden = !controller; recenter.hidden = !controller;
     const stale = ' Pin pudar berarti posisi belum diperbarui lebih dari ' + Math.round(data.stale_after_seconds / 60) + ' menit.';
     if (controller) {

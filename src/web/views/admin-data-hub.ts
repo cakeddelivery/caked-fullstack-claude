@@ -10,15 +10,21 @@ import { settingsSections } from './admin-settings.js';
 export const IMPORT_PERMISSIONS = ['masterdata.manage', 'catalog.manage', 'finance.rules.manage'] as const;
 export const DATA_HUB_PERMISSIONS = ['masterdata.read', 'catalog.manage', ...IMPORT_PERMISSIONS] as const;
 
-/** Master Data hub: tariffs and services, operating areas, catalogue, banner ads, bulk import and settings, on one page. */
-export function renderAdminDataHub(host: HTMLElement, app: AppContext, initial?: string): void {
+/** Every section of the Master Data hub the signed-in account may open. */
+export function dataHubSections(app: AppContext): HubSection[] {
   const can = (permission: string) => app.identity.permissions.includes(permission);
-  const sections: HubSection[] = [
+  return [
     ...(can('masterdata.read') ? [...masterSections(app), ...catalogSections(app)] : []),
     ...(can('catalog.manage') ? bannerSections(app) : []),
     ...(IMPORT_PERMISSIONS.some(can) ? [{ id: 'import', label: 'Impor massal', group: 'Sistem & Tampilan', icon: 'upload' as const, render: (panel: HTMLElement) => { renderAdminImport(panel, app, true); } }] : []),
     ...(can('masterdata.read') ? settingsSections(app) : []),
   ];
+}
+
+/** Master Data hub: tariffs and services, operating areas, catalogue, banner ads, bulk import and settings, on one page. */
+export function renderAdminDataHub(host: HTMLElement, app: AppContext, initial?: string): void {
+  const sections = dataHubSections(app);
   if (!sections.length) { host.replaceChildren(emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka master data.')); return; }
-  renderHub(host, { title: 'Master Data', subtitle: 'Tarif, layanan, katalog, banner, impor, dan pengaturan Cak Ed dalam satu tempat.', sections, ...(initial ? { initial } : {}) });
+  // Phone: Menu > Master Data lists every section; a section opens as its own full page with a way back, no dropdown (Owner, 27 Okt 2026).
+  renderHub(host, { title: 'Master Data', subtitle: 'Tarif, layanan, katalog, banner, impor, dan pengaturan Cak Ed dalam satu tempat.', sections, phoneMenu: { path: '/menu/master-data', label: 'Master Data' }, ...(initial ? { initial } : {}) });
 }

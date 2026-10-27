@@ -8,7 +8,7 @@ import { createRouter } from '../ui/router.js';
 import { renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
 import { renderAdminAttendance } from '../views/admin-attendance.js';
-import { DATA_HUB_PERMISSIONS, renderAdminDataHub } from '../views/admin-data-hub.js';
+import { DATA_HUB_PERMISSIONS, dataHubSections, renderAdminDataHub } from '../views/admin-data-hub.js';
 import { renderDriverApplications, renderDriverDirectory } from '../views/admin-drivers.js';
 import { renderAdminCustomers } from '../views/admin-customers.js';
 import { renderAdminShippingCheck } from '../views/admin-shipping-check.js';
@@ -54,8 +54,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
       { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
     ] },
-    // Driver and Merchant share one group: both are the people who work with Cak Ed.
-    { label: 'Driver dan Merchant', items: [
+    { label: 'Driver', items: [
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, saldo, dan status driver', icon: 'users', permission: 'drivers.read.all' },
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran driver baru', icon: 'shield', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan ubah data driver', icon: 'file', permission: 'drivers.changes.review' },
@@ -63,6 +62,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian driver dari pelanggan', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen dan jaket driver', icon: 'history', permission: 'drivers.attendance.read.all' },
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector dan outlet', icon: 'pin', permission: 'catalog.manage' },
+    ] },
+    { label: 'Merchant', items: [
       { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet hasil collect data dan status klaim', icon: 'shop', permission: 'catalog.manage' },
       { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran merchant baru', icon: 'file', permission: 'catalog.manage' },
     ] },
@@ -71,8 +72,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' },
       { path: '/absensi-gaji', label: 'Absensi & Gaji', hint: 'Absensi dan gaji staf', icon: 'users', permission: 'staff.attendance.read.all' },
     ] },
+    { label: 'Master Data', items: [{ path: '/master', label: 'Master Data', hint: 'Tarif, katalog, banner, impor, reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS }] },
     { label: 'Pengaturan', items: [
-      { path: '/master', label: 'Master Data', hint: 'Tarif, katalog, banner, impor, reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, peran, dan persetujuan akses', icon: 'shield', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci akses API', icon: 'key', permission: 'owner.users.manage' },
       { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
@@ -167,29 +168,46 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // Only Dashboard has its own bottom-bar tab; every other group (a single-item one such as Merchant included) is a chip here.
   const menuGroups = groups.filter((group) => !group.items.every((item) => item.path === '/dashboard'));
   let menuNode: HTMLButtonElement | null = null;
-  let menuQuery = '';
-  const showMore = () => {
+  // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
+  // sections here, and each opens as a full page. Typing in "Cari menu" lists matching menus from every group instead.
+  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Driver: 'users', Merchant: 'shop', Keuangan: 'wallet', 'Master Data': 'sliders', Pengaturan: 'key' };
+  const slug = (label: string): string => label.toLowerCase().replace(/\s+/g, '-');
+  const markMenuActive = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
     menuNode?.classList.add('is-active');
     crumb.replaceChildren();
-    const list = h('div', { class: 'ce-stack' });
+  };
+  const menuRow = (iconName: IconName, title: string, hint: string | undefined, onClick: () => void): HTMLElement =>
+    h('button', { type: 'button', class: 'ce-adm-menu-row', onClick }, icon(iconName, { size: 20 }), h('span', { class: 'ce-adm-menu-text' }, h('strong', null, title), hint ? h('small', null, hint) : null), icon('chevron', { size: 16 }));
+  const renderMenu = (host: HTMLElement, groupSlug?: string) => {
+    markMenuActive();
+    const open = groupSlug ? menuGroups.find((group) => slug(group.label) === groupSlug) : undefined;
+    const list = h('div', { class: 'ce-adm-menu-list' });
+    if (open) {
+      const rows = open.label === 'Master Data'
+        ? dataHubSections(app).map((section) => menuRow(section.icon, section.label, undefined, () => router.navigate('/master?tab=' + encodeURIComponent(section.id))))
+        : open.items.filter((item) => can(item.permission)).map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path)));
+      mount(list, rows);
+      mount(host, h('div', { class: 'ce-stack ce-adm-menu' },
+        h('a', { class: 'ce-hub-back ce-adm-menu-back', href: '#/menu' }, icon('chevron', { size: 16 }), 'Menu'),
+        h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, open.label)), list));
+      window.scrollTo(0, 0);
+      return;
+    }
+    let query = '';
     const paint = () => {
-      const query = menuQuery.trim().toLowerCase();
-      const blocks = menuGroups.map((group) => ({ group, items: group.items.filter((item) => can(item.permission) && matches(item, query)) })).filter((block) => block.items.length);
-      mount(list, blocks.length
-        ? blocks.map((block) => h('section', { class: 'ce-adm-menu-section' },
-          h('h2', { class: 'ce-adm-menu-heading' }, block.group.label),
-          h('div', { class: 'ce-adm-menu-list' }, block.items.map((item) =>
-            h('button', { type: 'button', class: 'ce-adm-menu-row', onClick: () => router.navigate(item.path) },
-              icon(item.icon, { size: 20 }),
-              h('span', { class: 'ce-adm-menu-text' }, h('strong', null, item.label), item.hint ? h('small', null, item.hint) : null),
-              icon('chevron', { size: 16 }))))))
-        : h('p', { class: 'ce-muted' }, 'Menu tidak ditemukan.'));
+      const needle = query.trim().toLowerCase();
+      if (!needle) {
+        mount(list, menuGroups.filter((group) => group.items.some((item) => can(item.permission)))
+          .map((group) => menuRow(GROUP_ICON[group.label] ?? 'grid', group.label, group.items.length === 1 ? group.items[0]!.hint : group.items.filter((item) => can(item.permission)).map((item) => item.label).slice(0, 3).join(', '), () => router.navigate('/menu/' + slug(group.label)))));
+        return;
+      }
+      const hits = menuGroups.flatMap((group) => group.items.filter((item) => can(item.permission) && matches(item, needle)));
+      mount(list, hits.length ? hits.map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path))) : h('p', { class: 'ce-muted' }, 'Menu tidak ditemukan.'));
     };
-    const search = h('input', { type: 'search', class: 'ce-sidebar-search ce-adm-menu-search', placeholder: 'Cari menu…', 'aria-label': 'Cari menu', value: menuQuery }) as HTMLInputElement;
-    search.addEventListener('input', () => { menuQuery = search.value; paint(); });
-    mount(body, h('div', { class: 'ce-stack ce-adm-menu' },
-      h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, 'Menu')), search, list));
+    const search = h('input', { type: 'search', class: 'ce-sidebar-search ce-adm-menu-search', placeholder: 'Cari menu…', 'aria-label': 'Cari menu' }) as HTMLInputElement;
+    search.addEventListener('input', () => { query = search.value; paint(); });
+    mount(host, h('div', { class: 'ce-stack ce-adm-menu' }, h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, 'Menu')), search, list));
     paint();
     window.scrollTo(0, 0);
   };
@@ -199,7 +217,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       navNodes.push({ item, node, size: 20 });
       return node;
     }),
-    menuGroups.some((group) => group.items.some((item) => can(item.permission))) ? (menuNode = h('button', { type: 'button', class: 'ce-nav-item', onClick: showMore }, icon('more', { size: 20 }), h('span', null, 'Menu'))) : null);
+    menuGroups.some((group) => group.items.some((item) => can(item.permission))) ? (menuNode = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate('/menu') }, icon('more', { size: 20 }), h('span', null, 'Menu'))) : null);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {
@@ -245,6 +263,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       // Old links (bookmarks, the bell, the bottom bar) open the Dashboard on the matching Ringkasan section.
       '/operasional': (_route, host) => openDashboardSection(host, 'ops'),
       '/live': (_route, host) => openDashboardSection(host, 'tracking', can('operations.read') ? '/live' : '/dashboard'),
+      '/menu': (_route, host) => renderMenu(host),
+      '/menu/:group': (route, host) => renderMenu(host, route.params.group),
       '/order': guarded('/order', 'orders.read.all', (host) => renderAdminOrders(host, app)),
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),

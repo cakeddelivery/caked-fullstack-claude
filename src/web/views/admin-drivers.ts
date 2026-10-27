@@ -6,7 +6,6 @@ import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
-import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string; interview_at?: string | null };
 type Area = { id: string; code: string; name: string; status: string };
@@ -265,17 +264,6 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  const kpiHost = h('div', null);
-  void get<{ drivers?: { total: number; on_bid: number; stay: number; on_progress: number; on_break: number; off_bid: number } }>('admin/dashboard?days=1').then(({ data }) => {
-    const d = data.drivers;
-    if (!d) return;
-    mount(kpiHost, kpiGrid([
-      kpiCard('purple', 'users', 'Driver aktif', String(d.total), 'Terverifikasi dan aktif'),
-      kpiCard('mint', 'bike', 'ON BID', String(d.on_bid), d.stay + ' STAY · ' + d.on_progress + ' ON PROGRESS'),
-      kpiCard('orange', 'coffee', 'BREAK', String(d.on_break), 'Sedang istirahat'),
-      kpiCard('skin', 'power', 'OFF BID', String(d.off_bid), 'Belum atau sudah selesai bertugas'),
-    ]));
-  }, () => undefined);
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, tinjau, dan kelola driver Cak Ed.'), kpiHost, h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, tinjau, dan kelola driver Cak Ed.'), h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
   void load(false);
 }
