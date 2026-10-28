@@ -931,17 +931,19 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-data { min-width: 0; }
   .ce-data thead { display: none; }
   .ce-data, .ce-data tbody, .ce-data tr { display: block; width: 100%; }
-  /* Owner, 11 Okt 2026: a card per row still, but its fields sit two to a line (each with its own small label
-     above the value) instead of one full-width line per field — shorter cards, less scrolling through a long list. */
-  .ce-data tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px var(--space-3); margin-bottom: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
-  .ce-data td { display: block; min-width: 0; padding: 4px 0; border: 0; text-align: left; }
-  .ce-data td::before { display: block; content: attr(data-label); margin-bottom: 2px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
+  /* Owner, 11 Okt 2026: a card per row. Owner, 28 Okt 2026: still too tall on a phone, so each row is now a slim card:
+     the title and the action button share the first line, and every other field is one line with its label left and
+     its value right, instead of a label stacked above each value. */
+  .ce-data tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3); margin-bottom: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+  .ce-data td { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: baseline; gap: var(--space-3); min-width: 0; padding: 2px 0; border: 0; text-align: left; }
+  .ce-data td::before { flex: 0 0 76px; content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
   .ce-data .is-num { text-align: left; white-space: normal; }
-  .ce-data td.is-title { grid-column: 1 / -1; padding: 0 0 var(--space-2); font-size: var(--text-body); }
+  .ce-data td.is-title { display: block; grid-column: 1; padding: 0; font-size: var(--text-body); }
   .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
   /* The desktop rule above sets `.is-action` to `width: 1%` (a table-cell auto-width trick) and `white-space: nowrap` —
      both wrong for this grid item and, together with flex-end, pushed the button off the left edge (11 Okt 2026). */
-  .ce-data td.is-action { grid-column: 1 / -1; width: auto; display: flex; justify-content: flex-end; padding-top: var(--space-2); white-space: normal; }
+  .ce-data td.is-action { grid-column: 2; grid-row: 1; width: auto; display: flex; justify-content: flex-end; padding: 0; white-space: normal; }
+  .ce-data td.is-action .ce-btn { min-height: 34px; padding: 0 var(--space-3); }
   /* The desktop rule forces a single nowrap row of action buttons (right-aligned) — fine for 2-3 buttons, but a
      row with 4 (e.g. Riwayat/Crosscheck/Ubah/Koreksi) overflowed the card edge on a phone (12 Okt 2026). */
   .ce-data .ce-actions { flex-wrap: wrap; }
@@ -1139,9 +1141,16 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-shipping-result-col { position: sticky; top: var(--space-4); }
 }
 @media (max-width: 1023px) {
-  .ce-shipping-form-col { padding-bottom: 220px; }
-  .ce-shipping-result-col { position: fixed; right: 0; left: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); z-index: var(--layer-sticky); max-height: 42vh; overflow-y: auto; padding: var(--space-3) var(--space-4); background: var(--surface-card); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; box-shadow: var(--shadow-overlay); }
+  .ce-shipping-form-col { padding-bottom: 96px; }
+  .ce-shipping-result-col { position: fixed; right: 0; left: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); z-index: var(--layer-sticky); max-height: 60vh; overflow-y: auto; padding: var(--space-2) var(--space-4); background: var(--surface-card); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; box-shadow: var(--shadow-overlay); }
 }
+.ce-ship-result { padding: var(--space-3) var(--space-4); }
+.ce-ship-result > summary { cursor: pointer; list-style: none; padding-top: 0; border-top: 0; }
+.ce-ship-result > summary::-webkit-details-marker { display: none; }
+.ce-ship-result[open] > summary { padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); margin-bottom: var(--space-3); }
+.ce-ship-result > summary::after { content: '▴'; margin-left: var(--space-2); color: var(--text-tertiary); }
+.ce-ship-result[open] > summary::after { content: '▾'; }
+@media (max-width: 1023px) { .ce-ship-result { padding: 0; border: 0; box-shadow: none; background: transparent; } .ce-ship-result > summary { padding: var(--space-2) 0; } }
 .ce-map-pin-stack .ce-map-pin-queue { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); border: 2px solid #ffffff; }
 .ce-map-pin.is-stale { opacity: .55; }
 
