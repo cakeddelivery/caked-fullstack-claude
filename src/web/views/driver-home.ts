@@ -149,7 +149,8 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const statusCard = h('section', { class: 'ce-dh-status', 'aria-label': 'Status ON/OFF BID' },
       h('div', null, h('small', null, 'Status'), h('strong', null, driver.bid_status === 'ON_BID' ? 'ON BID' : driver.bid_status === 'BREAK' ? 'BREAK' : 'OFF BID'),
         h('small', null, onBid ? 'Siap menerima order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' order aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang istirahat' : 'Belum menerima order')),
-      h('button', { type: 'button', class: 'ce-dh-status-btn', onClick: (event: MouseEvent) => onToggle(event.currentTarget as HTMLButtonElement) }, onBid ? 'Matikan' : 'Aktifkan'));
+      // Owner, 28 Okt 2026: an ON/OFF BID switch (neon orange when ON, grey when OFF) instead of the Aktifkan/Matikan button.
+      h('button', { type: 'button', role: 'switch', class: 'ce-dh-switch', 'aria-checked': String(onBid), 'aria-label': 'Status ON BID', onClick: (event: MouseEvent) => onToggle(event.currentTarget as HTMLButtonElement) }, h('span', { class: 'ce-dh-switch-knob' })));
 
     const lowBalanceWarning = driver.balance > LOW_BALANCE_WARNING ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance <= LOW_BALANCE_BLOCK ? 'danger' : 'warning'), role: 'alert' },
       icon('alert', { size: 18 }),
