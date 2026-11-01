@@ -39,20 +39,18 @@ const isDirectLink = (group: NavGroup): boolean => group.items.length === 1 && g
 /** Desktop collapsible sidebar; DESIGN_SYSTEM.md §8.4 collapses to bottom nav + More under 768px via CSS. */
 export function mountAdminShell(root: HTMLElement, app: AppContext): () => void {
   const can = (permission?: string | readonly string[]) => !permission || (typeof permission === 'string' ? app.identity.permissions.includes(permission) : permission.some((key) => app.identity.permissions.includes(key)));
-  // Owner, 25 Okt 2026 (Redesain semua role): few groups, and every menu always visible. The sidebar lists every group
-  // open (no accordion) with a "Cari menu" box, and the phone "Menu" page lists every group on one page with the same box.
+  // Owner, 1 Nov 2026 (grup menu desktop): Operasi, Order, Driver, Pelanggan, Merchant, Keuangan, Laporan, Master Data,
+  // Pengaturan under Dashboard. A group with several pages opens and closes softly; Dashboard, Laporan and Master Data are
+  // single pages (their sections are pills on the page), so they are plain links. "Cari menu" opens every matching group.
   const groups: NavGroup[] = [
     { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
     { label: 'Operasi', items: [
       { path: '/live', label: 'Live Tracking', hint: 'Peta posisi driver di lapangan', icon: 'radar', permission: 'operations.read' },
-      { path: '/order', label: 'Order dan Invoice', hint: 'Order, invoice, dan penugasan driver', icon: 'package', permission: 'orders.read.all' },
-      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, akun, dan riwayat order', icon: 'users', permission: 'orders.read.all' },
-      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan gratis ongkir pelanggan', icon: 'star', permission: 'masterdata.read' },
-      { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung ongkir cepat', icon: 'search', permission: 'orders.read.all' },
-      { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan dari halaman invoice', icon: 'chat', permission: 'orders.read.all' },
       { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan terkirim dan gagal', icon: 'whatsapp', permission: 'notifications.manage' },
-      { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
-      { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+    ] },
+    { label: 'Order', items: [
+      { path: '/order', label: 'Order dan Invoice', hint: 'Order, invoice, dan penugasan driver', icon: 'package', permission: 'orders.read.all' },
+      { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung ongkir cepat', icon: 'search', permission: 'orders.read.all' },
     ] },
     { label: 'Driver', items: [
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, saldo, dan status driver', icon: 'users', permission: 'drivers.read.all' },
@@ -62,6 +60,12 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian driver dari pelanggan', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen dan jaket driver', icon: 'history', permission: 'drivers.attendance.read.all' },
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector dan outlet', icon: 'pin', permission: 'catalog.manage' },
+      { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
+    ] },
+    { label: 'Pelanggan', items: [
+      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, akun, dan riwayat order', icon: 'users', permission: 'orders.read.all' },
+      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan gratis ongkir pelanggan', icon: 'star', permission: 'masterdata.read' },
+      { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan dari halaman invoice', icon: 'chat', permission: 'orders.read.all' },
     ] },
     { label: 'Merchant', items: [
       { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet hasil collect data dan status klaim', icon: 'shop', permission: 'catalog.manage' },
@@ -69,9 +73,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     ] },
     { label: 'Keuangan', items: [
       { path: '/keuangan', label: 'Verifikasi & Saldo', hint: 'Top-up, klaim, refund, saldo, tutup hari', icon: 'wallet', permission: 'settlements.read.all' },
-      { path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' },
       { path: '/absensi-gaji', label: 'Absensi & Gaji', hint: 'Absensi dan gaji staf', icon: 'users', permission: 'staff.attendance.read.all' },
+      { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
     ] },
+    { label: 'Laporan', items: [{ path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' }] },
     { label: 'Master Data', items: [{ path: '/master', label: 'Master Data', hint: 'Tarif, katalog, banner, impor, reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS }] },
     { label: 'Pengaturan', items: [
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, peran, dan persetujuan akses', icon: 'shield', permission: 'owner.users.manage' },
@@ -119,14 +124,22 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     asideList,
   );
 
-  // Owner, 25 Okt 2026: no accordion. Every group is open under its heading so no menu is hidden behind a tap, and
-  // "Cari menu" narrows the list by name or description.
+  // Groups open and close with a soft slide (grid rows 0fr -> 1fr); the group of the current page opens by itself.
   const sections: { heading: HTMLElement; items: { item: NavItem; node: HTMLButtonElement }[] }[] = [];
+  const groupPanels = new Map<string, { toggle: HTMLButtonElement; wrap: HTMLElement }>();
+  const setGroupOpen = (label: string, open: boolean): void => {
+    const panel = groupPanels.get(label);
+    if (!panel) return;
+    panel.wrap.classList.toggle('is-open', open);
+    panel.toggle.classList.toggle('is-open', open);
+    panel.toggle.setAttribute('aria-expanded', String(open));
+  };
   const menuSearch = h('input', { type: 'search', class: 'ce-sidebar-search', placeholder: 'Cari menu…', 'aria-label': 'Cari menu' }) as HTMLInputElement;
   const noMenu = h('p', { class: 'ce-muted ce-sidebar-empty', hidden: true }, 'Menu tidak ditemukan.');
   const matches = (item: NavItem, query: string): boolean => !query || (item.label + ' ' + (item.hint ?? '')).toLowerCase().includes(query);
   function filterSidebar(): void {
     const query = menuSearch.value.trim().toLowerCase();
+    asideList.classList.toggle('is-filtering', query !== '');
     let shown = 0;
     for (const section of sections) {
       let any = false;
@@ -148,15 +161,19 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       asideList.append(directButton);
       continue;
     }
-    const heading = h('div', { class: 'ce-sidebar-label' }, group.label);
-    const section: (typeof sections)[number] = { heading, items: [] };
+    const toggleButton = h('button', { type: 'button', class: 'ce-sidebar-label ce-sidebar-group-toggle', 'aria-expanded': 'false' }, h('span', null, group.label), icon('chevron', { size: 16 })) as HTMLButtonElement;
+    const list = h('div', { class: 'ce-sidebar-group-items' });
+    const wrap = h('div', { class: 'ce-sidebar-collapse' }, h('div', null, list));
+    const section: (typeof sections)[number] = { heading: h('div', { class: 'ce-sidebar-group' }, toggleButton, wrap), items: [] };
     sections.push(section);
-    asideList.append(heading);
+    groupPanels.set(group.label, { toggle: toggleButton, wrap });
+    toggleButton.addEventListener('click', () => setGroupOpen(group.label, !wrap.classList.contains('is-open')));
+    asideList.append(section.heading);
     for (const item of visible) {
       const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: item.label, onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
       navNodes.push({ item, node: navButton, size: 18 });
       section.items.push({ item, node: navButton });
-      asideList.append(navButton);
+      list.append(navButton);
     }
   }
   asideList.append(noMenu);
@@ -187,7 +204,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   let menuNode: HTMLButtonElement | null = null;
   // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
   // sections here, and each opens as a full page. Typing in "Cari menu" lists matching menus from every group instead.
-  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Driver: 'users', Merchant: 'shop', Keuangan: 'wallet', 'Master Data': 'sliders', Pengaturan: 'key' };
+  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', Keuangan: 'wallet', Laporan: 'chart', 'Master Data': 'sliders', Pengaturan: 'key' };
   const slug = (label: string): string => label.toLowerCase().replace(/\s+/g, '-');
   const markMenuActive = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
@@ -216,7 +233,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       const needle = query.trim().toLowerCase();
       if (!needle) {
         mount(list, menuGroups.filter((group) => group.items.some((item) => can(item.permission)))
-          .map((group) => menuRow(GROUP_ICON[group.label] ?? 'grid', group.label, group.items.length === 1 ? group.items[0]!.hint : group.items.filter((item) => can(item.permission)).map((item) => item.label).slice(0, 3).join(', '), () => router.navigate('/menu/' + slug(group.label)))));
+          .map((group) => menuRow(GROUP_ICON[group.label] ?? 'grid', group.label, group.items.length === 1 ? group.items[0]!.hint : group.items.filter((item) => can(item.permission)).map((item) => item.label).slice(0, 3).join(', '),
+            // A group of one page (Laporan) opens that page; Master Data lists its sections first.
+            () => router.navigate(group.items.length === 1 && group.label !== 'Master Data' ? group.items[0]!.path : '/menu/' + slug(group.label)))));
         return;
       }
       const hits = menuGroups.flatMap((group) => group.items.filter((item) => can(item.permission) && matches(item, needle)));
@@ -249,6 +268,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     const group = groups.find((entry) => entry.items.some((item) => item.path === path));
     const current = group?.items.find((item) => item.path === path);
     if (!group || !current) return;
+    setGroupOpen(group.label, true);
     const sep = () => h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/');
     crumb.append(h('span', null, 'Cak Ed'), sep(), ...(isDirectLink(group) ? [] : [h('span', null, group.label), sep()]), h('strong', { 'aria-current': 'page' }, current.label));
   }

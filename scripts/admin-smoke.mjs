@@ -88,13 +88,29 @@ try {
   if (labels.length < 10) fail('masuk', 'menu terlalu sedikit (' + labels.length + ')');
   for (const label of labels) {
     desktop.at(label);
-    // Every sidebar group is open, so each menu is visible without expanding anything.
+    // A group opens when its heading is pressed (the group of the current page is already open).
     const item = desktop.page.locator('.ce-sidebar-item').filter({ has: desktop.page.getByText(label, { exact: true }) }).first();
+    if (!(await item.isVisible())) {
+      await item.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ce-sidebar-group ")][1]//button[contains(@class,"ce-sidebar-group-toggle")]').click({ timeout: 5_000 }).catch(() => fail(label, 'heading grup tidak bisa dibuka'));
+      await desktop.page.waitForTimeout(350);
+    }
     if (!(await item.isVisible())) fail(label, 'menu tersembunyi di sidebar');
     await item.click({ timeout: 5_000 }).catch((error) => fail(label, 'menu tidak bisa diklik: ' + String(error.message).split('\n')[0]));
     await checkPage(desktop.page, label, false);
   }
 
+  // Sidebar groups: the expected headings, each opening and closing softly.
+  desktop.at('Grup sidebar');
+  await desktop.page.goto(base + '/#/dashboard');
+  await settle(desktop.page);
+  const toggles = await desktop.page.$$eval('.ce-sidebar-group-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Pengaturan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
+  const driverToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Driver' }).first();
+  const wasOpen = (await driverToggle.getAttribute('aria-expanded')) === 'true';
+  await driverToggle.click();
+  await desktop.page.waitForTimeout(350);
+  if (((await driverToggle.getAttribute('aria-expanded')) === 'true') === wasOpen) fail('Grup sidebar', 'grup Driver tidak berubah saat ditekan');
+  if (shots) await desktop.page.screenshot({ path: join(shots, 'desktop-sidebar-grup.png') });
   // Live Tracking: the map is shown on desktop too.
   desktop.at('Live Tracking');
   await desktop.page.goto(base + '/#/live');
@@ -137,7 +153,7 @@ try {
   phone.at('HP menu');
   await gotoMenu().catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
   const groupNames = await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Operasi', 'Driver', 'Merchant', 'Keuangan', 'Master Data', 'Pengaturan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
+  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Master Data', 'Pengaturan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-menu.png'), fullPage: true });
   const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
   for (const label of menuLabels) {
