@@ -179,11 +179,11 @@ describe.skipIf(!databaseUrl)('Master data: areas, services, tariffs, charges, c
   it('manages units per service family, rejecting a duplicate name within the same family', async () => {
     expect((await call('GET', '/admin/master/units', ops.token)).statusCode).toBe(200);
     const name = 'Loyang Unik ' + Date.now().toString(36);
-    const created = await call('POST', '/admin/master/units', owner.token, { service_family: 'MARKETPLACE', name }, idem());
+    const created = await call('POST', '/admin/master/units', owner.token, { service_family: 'FOOD', name }, idem());
     expect(created.statusCode).toBe(201);
-    expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'MARKETPLACE', name: '  ' + name.toLowerCase() + '  ' }, idem())).json().error.code).toBe('UNIT_NAME_TAKEN');
-    expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'RIDE', name }, idem())).statusCode).toBe(201);
-    expect((await call('POST', '/admin/master/units', plainOwner.token, { service_family: 'RIDE', name: 'Butuh Elevasi ' + Date.now().toString(36) }, idem())).statusCode).toBe(403);
+    expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'FOOD', name: '  ' + name.toLowerCase() + '  ' }, idem())).json().error.code).toBe('UNIT_NAME_TAKEN');
+    expect((await call('POST', '/admin/master/units', owner.token, { service_family: 'BIKE', name }, idem())).statusCode).toBe(201);
+    expect((await call('POST', '/admin/master/units', plainOwner.token, { service_family: 'BIKE', name: 'Butuh Elevasi ' + Date.now().toString(36) }, idem())).statusCode).toBe(403);
     const updated = await call('PATCH', '/admin/master/units/' + created.json().data.id, owner.token, { status: 'INACTIVE' });
     expect(updated.statusCode).toBe(200);
     const list = (await call('GET', '/admin/master/units', ops.token)).json().data;

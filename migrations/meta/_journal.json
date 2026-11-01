@@ -519,6 +519,13 @@
       "when": 1792927326765,
       "tag": "0073_salary_quota",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1793526765146,
+      "tag": "0074_service_units_per_service",
+      "breakpoints": true
     }
   ]
 }
