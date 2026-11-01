@@ -23,7 +23,9 @@ import { sql } from 'drizzle-orm';
 import { loadConfig } from '../src/config/env.js';
 import { createDatabase } from '../src/db/client.js';
 import type { Transaction } from '../src/db/client.js';
-import { auditLogs } from '../src/db/schema.js';
+import { appSettings, auditLogs } from '../src/db/schema.js';
+import { FEES_START_KEY } from '../src/modules/finance/fee-start.js';
+import { businessDate } from '../src/shared/time.js';
 
 function argument(name: string): string | undefined {
   const index = process.argv.indexOf(`--${name}`);
@@ -107,6 +109,12 @@ try {
     const saldo = await tx.execute(sql`update company_accounts set opening_balance = ${openingBalance} where type = 'SALDO' and status = 'ACTIVE' and deleted_at is null returning name`);
     if ((saldo as unknown as unknown[]).length !== 1) throw new Error('Expected exactly one active Saldo account, found ' + (saldo as unknown as unknown[]).length + '. Nothing was changed.');
     report.push(['saldo awal rekening ' + (saldo as unknown as { name: string }[])[0]!.name, openingBalance]);
+
+    // The close schedulers catch up on days with no close record, and the attendance data is gone: without a start date they
+    // would charge dues and absence fees for every day before the trial. Nothing is charged for days before today.
+    const feesFrom = businessDate();
+    await tx.insert(appSettings).values({ key: FEES_START_KEY, value: feesFrom }).onConflictDoUpdate({ target: appSettings.key, set: { value: feesFrom, updatedAt: new Date() } });
+    report.push(['tanggal mulai iuran/denda ' + feesFrom, 1]);
 
     if (!execute) throw new DryRunDone();
     await tx.insert(auditLogs).values({ actorType: 'SYSTEM', source: 'system', action: 'trial.data.reset', entityType: 'system', entityId: '00000000-0000-0000-0000-000000000000', correlationId: 'reset-trial-data', afterData: { opening_balance: openingBalance, cleared: Object.fromEntries(report) } });

@@ -9,6 +9,7 @@ import { postEntry } from './ledger.js';
 import { attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
 import { isOperationalDriver } from '../drivers/status.js';
 import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
+import { feesStartDate } from './fee-start.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -40,6 +41,13 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
   if (claimed.done) return { ...claimed.done, already_done: true };
 
   try {
+    const feesFrom = await feesStartDate(db);
+    if (feesFrom && date < feesFrom) {
+      // Before the fee start date nothing is charged and no shift is touched; the day is recorded as closed so catch-up stops.
+      const empty: CloseSummary = { business_date: date, drivers_processed: 0, drivers_off_bid: 0, dues: 0, penalties: 0, bpjstk: 0, rewards: 0, forced_off_active_orders: 0 };
+      await db.update(dailyCloseRuns).set({ status: 'COMPLETED', summary: empty, finishedAt: new Date() }).where(eq(dailyCloseRuns.businessDate, date));
+      return { ...empty, already_done: false };
+    }
     // Shared master data and the day's stats are read once, up front, as a snapshot for the whole batch — same as
     // before. What changed (Owner audit 12 Okt 2026) is that each driver's postings now commit in their own short
     // transaction instead of all drivers sharing one transaction for the whole batch: `postEntry`/`applyBidStatus`
@@ -65,7 +73,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     const [closeHour, closeMinute] = jakartaHourMinute();
     for (const driver of !isToday || closeHour * 60 + closeMinute >= 1439 ? offCandidates : []) {
       if (driverIds.includes(driver.id)) continue;
-      const charges = offChargeDays(driver.id, week, attendance, date);
+      const charges = offChargeDays(driver.id, week, attendance, date, feesFrom);
       if (!charges.additional.includes(date) && !charges.soleSundayFine) continue;
       const totals = await db.transaction((tx) => postOffFees(tx, driver, date, week, input.runBy, !charges.soleSundayFine));
       summary.drivers_processed += 1;

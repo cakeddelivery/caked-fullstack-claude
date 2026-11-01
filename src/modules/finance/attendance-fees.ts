@@ -24,7 +24,9 @@ export async function attendanceForWeek(db: Database | Transaction, start: strin
   return { worked, on, deliveries };
 }
 
-export function offChargeDays(driverId: string, start: string, attendance: Awaited<ReturnType<typeof attendanceForWeek>>, through: string) {
+/** `feesFrom`: a week that began before the fee start date is only partly inside the trial, so it gets no absence fees (same as a midweek joiner). */
+export function offChargeDays(driverId: string, start: string, attendance: Awaited<ReturnType<typeof attendanceForWeek>>, through: string, feesFrom: string | null = null) {
+  if (feesFrom && feesFrom > start) return { additional: [] as string[], soleSundayFine: false };
   const days = Array.from({ length: 7 }, (_, i) => attendanceAddDays(start, i)).filter((d) => d <= through);
   const off = days.filter((d) => !attendance.worked.has(driverId + ':' + d));
   const additional = off.slice(1);
