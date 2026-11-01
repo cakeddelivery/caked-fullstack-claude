@@ -142,9 +142,9 @@ export function createReportService(db: Database) {
         .leftJoin(orders, and(eq(orders.assignedDriverId, drivers.id), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
         .where(isNull(drivers.deletedAt)).groupBy(drivers.id, drivers.driverCode, users.displayName);
       // The boncengan driver earns their share of the omset of the orders they rode along on (Owner, 1 Nov 2026).
-      const partnerRows = await db.select({ driver_id: orders.boncenganDriverId, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders)
+      const partnerRows = await db.select({ driver_id: orders.boncenganDriverId, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders)
         .where(and(isNotNull(orders.boncenganDriverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.boncenganDriverId);
-      const partnerOmset = new Map(partnerRows.map((row) => [row.driver_id, row.omset]));
+      const partnerOmset = new Map(partnerRows.map((row) => [row.driver_id, row]));
 
       const ratingRows = await db.select({ driver_id: ratings.subjectId, average: sql<number>`coalesce(avg(${ratings.score}), 0)::float`, count: sql<number>`count(*)::int` })
         .from(ratings).where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, since), lt(ratings.createdAt, end))).groupBy(ratings.subjectId);
@@ -152,8 +152,8 @@ export function createReportService(db: Database) {
 
       return {
         days,
-        drivers: stats.filter((row) => row.completed > 0).map((row) => ({
-          driver_id: row.driver_id, driver_code: row.driver_code, full_name: row.full_name, completed: row.completed, omset: row.omset + (partnerOmset.get(row.driver_id) ?? 0),
+        drivers: stats.map((row) => ({ ...row, completed: row.completed + (partnerOmset.get(row.driver_id)?.completed ?? 0), omset: row.omset + (partnerOmset.get(row.driver_id)?.omset ?? 0) })).filter((row) => row.completed > 0).map((row) => ({
+          driver_id: row.driver_id, driver_code: row.driver_code, full_name: row.full_name, completed: row.completed, omset: row.omset,
           rating_average: Math.round((ratingOf.get(row.driver_id)?.average ?? 0) * 10) / 10, rating_count: ratingOf.get(row.driver_id)?.count ?? 0,
         })).sort((a, b) => b.omset - a.omset),
       };

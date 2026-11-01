@@ -83,8 +83,10 @@ describe.skipIf(!databaseUrl)('Boncengan: two drivers on one order, ongkir 2,5x 
     expect(mainView.boncengan_split.partner).toEqual({ gross: partnerGross, commission: partnerShare, net: partnerGross - partnerShare });
     const partnerView = (await call('GET', '/driver/orders/' + order.id, partner.token)).json().data as { boncengan_split: { partner: { gross: number } } };
     expect(partnerView.boncengan_split.partner.gross).toBe(partnerGross);
-    const mainWallet = (await call('GET', '/driver/wallet', main.token)).json().data as { today: { omset: number } };
-    const partnerWallet = (await call('GET', '/driver/wallet', partner.token)).json().data as { today: { omset: number } };
+    const mainWallet = (await call('GET', '/driver/wallet', main.token)).json().data as { today: { omset: number; completed_orders: number } };
+    const partnerWallet = (await call('GET', '/driver/wallet', partner.token)).json().data as { today: { omset: number; completed_orders: number } };
+    // The order counts in full for both drivers.
+    expect([mainWallet.today.completed_orders, partnerWallet.today.completed_orders]).toEqual([1, 1]);
     expect(mainWallet.today.omset).toBe(gross - partnerGross);
     expect(partnerWallet.today.omset).toBe(partnerGross);
     expect((await resources.db.select().from(drivers).where(eq(drivers.id, partner.driverId)))[0]!.currentActiveOrderCount).toBe(0);

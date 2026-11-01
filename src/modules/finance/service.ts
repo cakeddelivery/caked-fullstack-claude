@@ -65,8 +65,9 @@ export function createFinanceService(db: Database, storage: FileStorage) {
     // Orders done as a Boncengan and the commission of each driver's own share (Owner, 1 Nov 2026).
     const involved = await store.select().from(orders).where(and(or(eq(orders.assignedDriverId, driverId), eq(orders.boncenganDriverId, driverId)), ...range));
     const commission = involved.reduce((sum, order) => sum + (order.boncenganDriverId ? (order.boncenganDriverId === driverId ? boncenganSplit(order).partner.commission : boncenganSplit(order).main.commission) : order.commissionAmount), 0);
-    const [partner] = await store.select({ omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders).where(and(eq(orders.boncenganDriverId, driverId), ...range));
-    return { orders: row?.total ?? 0, omset: (row?.omset ?? 0) + (partner?.omset ?? 0), commission };
+    const [partner] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders).where(and(eq(orders.boncenganDriverId, driverId), ...range));
+    // A Boncengan order counts in full for both drivers (Owner, 1 Nov 2026).
+    return { orders: (row?.total ?? 0) + (partner?.total ?? 0), omset: (row?.omset ?? 0) + (partner?.omset ?? 0), commission };
   }
 
   const pageCursor = <T extends { created_at: Date; id: string }>(rows: T[], limit: number) => pageOf(rows, limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
