@@ -117,7 +117,20 @@ it('keeps parking when another place is added, and edits the purchases and rain 
     expect(detail.lines.find((line) => line.label === 'Parkir')?.amount).toBe(2000);
     expect(detail.purchases).toEqual([expect.objectContaining({ quantity: 3, amount: 50000 })]);
   });
-it('visits each outlet before the customer, and sums the parkir of every outlet (Owner, 6 Okt 2026)', async () => {
+it('does not count a purchase twice when the pickup popup confirms an outlet typed at order creation (Owner, 1 Nov 2026)', async () => {
+    const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_FOOD'), pickup: { address: 'Jl. Pertama 1', outlet_name: 'Warung', purchase_amount: 40000, quantity: 3 }, extra_pickups: [{ address: 'Jl. Kedua 2', outlet_name: 'Kedai', purchase_amount: 25000, quantity: 4 }] });
+    expect(res.statusCode).toBe(201);
+    const order = res.json().data as { id: string };
+    await toArrived(order.id);
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(32), pickup_details: { purchases: [
+      { name: 'Outlet 1 — Warung', amount: 40000, quantity: 3, unit: 'Porsi', place_index: 0 }, { name: 'Outlet 2 — Kedai', amount: 25000, quantity: 4, unit: 'Porsi', place_index: 1 }] } });
+    expect(picked.statusCode).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { purchases: { name: string; amount: number }[]; pickup: { quantity?: number; additional?: { quantity?: number }[] } };
+    expect(detail.purchases.map((row) => row.amount).sort()).toEqual([25000, 40000]);
+    expect(detail.pickup.quantity).toBe(3);
+    expect(detail.pickup.additional?.[0]?.quantity).toBe(4);
+  });
+  it('visits each outlet before the customer, and sums the parkir of every outlet (Owner, 6 Okt 2026)', async () => {
     const order = await created('ED_FOOD');
     const extra = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Outlet 2', address: 'Jl. Kedua 2', region_name: 'Lamongan Kota' });
     expect(extra.statusCode).toBe(200);

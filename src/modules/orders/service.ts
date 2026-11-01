@@ -395,7 +395,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (change.purchases) {
       // Only the places submitted are replaced; the other outlets keep their purchase (Owner, 6 Okt 2026).
       // Editing the purchases (Ubah pembelian) sends every outlet and replaces them all.
-      const submitted = change.purchases.map((row) => row.name);
+      // The purchase typed when the order was made is named after the outlet only; the pickup popup names it "Toko 1 — outlet". Submitting a place
+      // replaces both, otherwise the amount counts twice in Total pembelian (Owner, 1 Nov 2026).
+      const placeNames = [pickup?.outlet_name ?? pickup?.address, ...(pickup?.additional ?? []).map((place) => place.outlet_name ?? place.address)];
+      const submitted = [...change.purchases.map((row) => row.name), ...change.purchases.flatMap((row) => (row.place_index !== undefined && placeNames[row.place_index] ? [placeNames[row.place_index]!] : []))];
       if (change.purchases_replace || !submitted.length) await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
       else await tx.delete(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE'), inArray(orderItems.nameSnapshot, submitted)));
       if (change.purchases.length) await tx.insert(orderItems).values(change.purchases.map((row) => ({ orderId: order.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: row.quantity ?? 1, unit: row.unit ?? null, serviceCode: row.service_code ?? null, unitPrice: Math.round(row.amount / (row.quantity ?? 1)), subtotal: row.amount })));
