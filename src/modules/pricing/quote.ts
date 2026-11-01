@@ -127,16 +127,19 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   if (input.tariff_type === 'NO_LAMKOT' && !origin.noLamkot) throw new AppError(422, 'ORIGIN_REGION_REQUIRED', 'Region asal harus memiliki tarif NO LAMKOT.', { region: input.origin_region ?? null });
 
   let base = destinationRate;
+  // Owner, 1 Nov 2026: Ed Bike on a LAMKOT region is the region's tariff as it is (Rp10.000 flat); the Pengali tarif of the other services still applies.
+  let ratio = rules.service.code === 'ED_BIKE' ? 1 : rules.service.fareRatio;
   if (input.tariff_type === 'NO_LAMKOT' || (destination.isNoLamkot && origin.isNoLamkot)) {
     if (input.route === 'SEARAH') base = Math.min(originRate, destinationRate) * 0.5 + Math.max(originRate, destinationRate);
     else if (input.route === 'SEJALAN') base = Math.max(originRate, destinationRate) + rules.service.sameDirectionSurcharge;
     else base = originRate + destinationRate;
+    ratio = rules.service.fareRatio;
   } else if (destination.isNoLamkot || origin.isNoLamkot) {
     // One NO LAMKOT side is the tariff basis while the order type stays LAMKOT.
     base = destination.isNoLamkot ? destinationRate : originRate;
   }
 
-  const regularFee = ceilToThousand(Math.max(rules.service.minimumFare, base * rules.service.fareRatio));
+  const regularFee = ceilToThousand(Math.max(rules.service.minimumFare, base * ratio));
   const multiplier = input.ongkir_multiplier && input.ongkir_multiplier > 1 ? input.ongkir_multiplier : 1;
   const deliveryFee = multiplier > 1 ? ceilToThousand(regularFee * multiplier) : regularFee;
   const lines: QuoteLine[] = [{ kind: 'DELIVERY_FEE', code: 'DELIVERY_FEE', label: multiplier > 1 ? 'Ongkos kirim Boncengan (' + String(multiplier).replace('.', ',') + 'x)' : 'Ongkos kirim', amount: deliveryFee }];
