@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { drivers, orderMessages, orderPortalLinks, orders, users } from '../../db/schema.js';
@@ -12,6 +12,9 @@ import { TERMINAL } from '../orders/service.js';
 
 type Store = Database | Transaction;
 type Order = typeof orders.$inferSelect;
+
+/** Audit 27 Okt 2026 (#10): whoever holds an invoice link can write to the driver, so one order accepts only this many customer messages per hour. */
+export const CUSTOMER_MESSAGES_PER_HOUR = 20;
 
 const shape = (row: typeof orderMessages.$inferSelect) => ({ id: row.id, sender_type: row.senderType, body: row.body, read_at: row.readAt, created_at: row.createdAt });
 
@@ -81,6 +84,8 @@ export function createChatService(db: Database, config: Config) {
     async portalSend(token: string, body: string) {
       const order = await resolvePortal(token);
       if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
+      const [recent] = await db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), gt(orderMessages.createdAt, new Date(Date.now() - 60 * 60_000))));
+      if ((recent?.total ?? 0) >= CUSTOMER_MESSAGES_PER_HOUR) throw new AppError(429, 'RATE_LIMITED', 'Terlalu banyak pesan untuk order ini. Coba lagi dalam beberapa menit.');
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'CUSTOMER', body }).returning();
       await notifyOther(order, 'DRIVER');
       return shape(row!);

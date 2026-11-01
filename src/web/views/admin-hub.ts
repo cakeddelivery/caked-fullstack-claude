@@ -13,6 +13,8 @@ type HubOptions = {
   title: string; subtitle: string; sections: HubSection[]; initial?: string; toolbar?: Child;
   /** Summary cards above the sections; re-run on every refresh. */
   kpis?: () => Promise<HTMLElement | null>;
+  /** Phone only: the section list lives in the Menu page, so no dropdown here; show a way back to it instead. */
+  phoneMenu?: { path: string; label: string };
 };
 
 /**
@@ -24,16 +26,21 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const sections = options.sections;
   const requested = routeQuery('tab') ?? options.initial;
   let active = sections.find((item) => item.id === requested)?.id ?? sections[0]?.id ?? '';
-  const root = h('div', { class: 'ce-stack ce-hub' });
+  const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const panel = h('section', { class: 'ce-hub-panel' });
   const kpiHost = h('div', null);
   let token = 0;
+  let open = false;
 
   const groupsOf = () => [...new Set(sections.map((item) => item.group))];
 
   function paintNav(): void {
-    mount(nav, groupsOf().map((group) => h('div', { class: 'ce-hub-group' },
+    const current = sections.find((item) => item.id === active);
+    nav.classList.toggle('is-open', open);
+    mount(nav, h('button', { type: 'button', class: 'ce-hub-trigger', 'aria-expanded': String(open), onClick: () => { open = !open; paintNav(); } },
+      current ? icon(current.icon, { size: 18 }) : null, h('span', { class: 'ce-hub-trigger-label' }, current?.label ?? ''), icon('chevron', { size: 18 })),
+    ...groupsOf().map((group) => h('div', { class: 'ce-hub-group' },
       h('span', { class: 'ce-hub-group-label' }, group),
       sections.filter((item) => item.group === group).map((item) => {
         const count = item.badge?.() ?? null;
@@ -53,7 +60,8 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     } catch (error) { if (mine === token) mount(panel, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void paintPanel(); })); }
   }
   function select(id: string): void {
-    if (id === active) return;
+    open = false;
+    if (id === active) { paintNav(); return; }
     active = id;
     const base = window.location.hash.split('?')[0] || '#/';
     window.history.replaceState(null, '', base + '?tab=' + encodeURIComponent(id));
@@ -68,6 +76,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
 
   mount(host, root);
   mount(root,
+    options.phoneMenu ? h('a', { class: 'ce-hub-back', href: '#' + options.phoneMenu.path }, icon('chevron', { size: 16 }), options.phoneMenu.label) : null,
     h('div', { class: 'ce-page-head' }, h('div', null, h('h1', { class: 'ce-page-title' }, options.title), h('p', { class: 'ce-muted' }, options.subtitle)), options.toolbar ?? null),
     kpiHost, h('div', { class: 'ce-hub-body' }, nav, panel));
   paintNav();

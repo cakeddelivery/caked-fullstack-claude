@@ -93,11 +93,13 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
       });
       if (mine !== token) return;
       const timing = [data.window.night ? 'jam malam berlaku' : 'bukan jam malam', data.window.out_of_operation ? 'di luar jam operasional' : 'dalam jam operasional'].join(', ');
-      mount(result, card('Hasil cek ongkir', h('div', { class: 'ce-stack' },
-        dataTable([{ label: 'Komponen', title: true }, { label: 'Nominal', num: true }],
-          data.lines.map((line) => [line.label, rupiah(line.amount)])),
-        h('div', { class: 'ce-quote-total' }, h('span', null, 'Total tagihan pelanggan'), h('strong', null, rupiah(data.total_amount))),
-        h('small', { class: 'ce-hint' }, timing + '. Jam dihitung dari jam server (WIB). Cek ini tidak menyimpan order.'))));
+      // The total is the summary line: on phones the result is a slim bar over the bottom navigation and the breakdown opens on tap, so it never covers the form (Owner, 28 Okt 2026).
+      mount(result, h('details', { class: 'ce-card ce-ship-result', open: window.matchMedia('(min-width: 1024px)').matches },
+        h('summary', { class: 'ce-quote-total' }, h('span', null, 'Total tagihan pelanggan'), h('strong', null, rupiah(data.total_amount))),
+        h('div', { class: 'ce-stack ce-ship-detail' },
+          dataTable([{ label: 'Komponen', title: true }, { label: 'Nominal', num: true }],
+            data.lines.map((line) => [line.label, rupiah(line.amount)])),
+          h('small', { class: 'ce-hint' }, timing + '. Jam dihitung dari jam server (WIB). Cek ini tidak menyimpan order.'))));
     } catch (error) {
       if (mine !== token) return;
       mount(result, h('div', { class: 'ce-quote-error' }, error instanceof Error ? error.message : 'Ongkir belum dapat dihitung.'));

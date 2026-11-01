@@ -93,19 +93,51 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
 
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Kirim Pendaftaran', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'check' });
-  const form = h('form', { class: 'ce-form', novalidate: true },
-    summary,
-    card('Data Diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]),
-    card('Alamat', [text.address_text.root, text.region_name.root]),
-    card('Kendaraan Dan Dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root]),
-    card('Foto Dokumen', [...Object.values(photos).map((item) => item.root), text.platform_experience.root, text.platform_name.root]),
-    card('Persetujuan', [
-      h('p', { class: 'ce-muted' },
-        'Data pribadi dan dokumen yang Anda kirim hanya dipakai untuk verifikasi mitra driver. Setelah disetujui dan Anda mulai bertugas, lokasi GPS dibagikan ke admin operasional selama status ON BID atau BREAK, dan berhenti dibagikan begitu Anda OFF BID.'),
-      consent.root,
-    ]),
-    submit,
-  );
+  const next = button('Lanjut', { variant: 'primary', full: true, large: true });
+  const back = button('Kembali', { variant: 'ghost', full: true });
+  // Three steps as in the design (Data diri, Kendaraan, Berkas); the server still receives one application.
+  const steps: { label: string; fields: Field[]; nodes: HTMLElement[] }[] = [
+    { label: 'Data diri', fields: [text.full_name, text.whatsapp_number, text.email, text.nik, text.gender, text.birth_date, text.education, text.address_text, text.region_name],
+      nodes: [card('Data Diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]), card('Alamat', [text.address_text.root, text.region_name.root])] },
+    { label: 'Kendaraan', fields: [text.vehicle_brand_model, text.plate_number, text.vehicle_year, text.sim_expires_on, text.stnk_expires_on],
+      nodes: [card('Kendaraan Dan Dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root])] },
+    { label: 'Berkas', fields: [...Object.values(photos), text.platform_experience, text.platform_name, consent],
+      nodes: [card('Foto Dokumen', [...Object.values(photos).map((item) => item.root), text.platform_experience.root, text.platform_name.root]),
+        card('Persetujuan', [
+          h('p', { class: 'ce-muted' },
+            'Data pribadi dan dokumen yang Anda kirim hanya dipakai untuk verifikasi mitra driver. Setelah disetujui dan Anda mulai bertugas, lokasi GPS dibagikan ke admin operasional selama status ON BID atau BREAK, dan berhenti dibagikan begitu Anda OFF BID.'),
+          consent.root,
+        ])] },
+  ];
+  let step = 0;
+  const chips = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Langkah pendaftaran' });
+  const panels = steps.map((item) => h('div', { class: 'ce-stack' }, item.nodes));
+  const actions = h('div', { class: 'ce-stack' }, next, submit, back);
+  function showStep(index: number): void {
+    step = index;
+    summary.hidden = true;
+    mount(chips, steps.map((item, i) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(i === step), disabled: i > step, onClick: () => showStep(i) }, item.label)));
+    panels.forEach((panel, i) => { panel.hidden = i !== step; });
+    next.hidden = step === steps.length - 1;
+    submit.hidden = step !== steps.length - 1;
+    back.hidden = step === 0;
+    window.scrollTo({ top: 0 });
+  }
+  /** Flags the required fields still empty in one step; true when the step is complete. */
+  function stepComplete(index: number): boolean {
+    const missing = steps[index]!.fields.filter((item) => item.input.required && item.value() === '');
+    for (const item of steps[index]!.fields) item.setError(null);
+    if (!missing.length) return true;
+    for (const item of missing) item.setError(item === consent ? 'Wajib dicentang.' : 'Wajib diisi.');
+    summary.hidden = false;
+    summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
+    missing[0]!.input.focus();
+    return false;
+  }
+  next.addEventListener('click', () => { if (stepComplete(step)) showStep(step + 1); });
+  back.addEventListener('click', () => showStep(step - 1));
+  const form = h('form', { class: 'ce-form', novalidate: true }, chips, summary, panels, actions);
+  showStep(0);
 
   function collect(): Record<string, unknown> {
     const body: Record<string, unknown> = {};
@@ -119,6 +151,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
+    if (step < steps.length - 1) { if (stepComplete(step)) showStep(step + 1); return; }
     summary.hidden = true;
     for (const item of all) item.setError(null);
     const missing = all.filter((item) => item.input.required && item.value() === '');
@@ -156,7 +189,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
 
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
-      brandHeader('DAFTAR MITRA DRIVER', 'Isi data dan unggah dokumen. Data Anda hanya dipakai untuk verifikasi mitra.'),
+      brandHeader('Daftar jadi driver', 'Isi data dan unggah dokumen. Data Anda hanya dipakai untuk verifikasi mitra.'),
       h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
     h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Dokumen disimpan privat dan hanya dilihat admin yang berwenang.')));
 }

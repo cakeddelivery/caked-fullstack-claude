@@ -580,6 +580,8 @@ a.ce-btn { text-decoration: none; }
 
 .ce-livemap-canvas { position: relative; width: 100%; height: 380px; overflow: hidden; border-radius: var(--radius-control); background: var(--brand-primary-soft); }
 .ce-livemap-canvas[hidden] { display: none; }
+/* The lavender box is only the map's background; say so while the map and its tiles are still loading. */
+.ce-livemap-canvas.is-loading::after { content: 'Memuat peta…'; position: absolute; inset: 0; display: grid; place-items: center; color: var(--brand-primary); font-size: var(--text-small); font-weight: 700; }
 .ce-map-pin { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; color: var(--brand-on-primary); border: 3px solid var(--surface-card); border-radius: var(--radius-pill); font: inherit; font-size: var(--text-small); font-weight: 800; cursor: pointer; box-shadow: var(--shadow-overlay); }
 .ce-map-pin-stay { background: var(--status-success); }
 .ce-map-pin-progress { background: var(--status-info); }
@@ -929,17 +931,19 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-data { min-width: 0; }
   .ce-data thead { display: none; }
   .ce-data, .ce-data tbody, .ce-data tr { display: block; width: 100%; }
-  /* Owner, 11 Okt 2026: a card per row still, but its fields sit two to a line (each with its own small label
-     above the value) instead of one full-width line per field — shorter cards, less scrolling through a long list. */
-  .ce-data tbody tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px var(--space-3); margin-bottom: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
-  .ce-data td { display: block; min-width: 0; padding: 4px 0; border: 0; text-align: left; }
-  .ce-data td::before { display: block; content: attr(data-label); margin-bottom: 2px; color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
+  /* Owner, 11 Okt 2026: a card per row. Owner, 28 Okt 2026: still too tall on a phone, so each row is now a slim card:
+     the title and the action button share the first line, and every other field is one line with its label left and
+     its value right, instead of a label stacked above each value. */
+  .ce-data tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--space-3); margin-bottom: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+  .ce-data td { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: baseline; gap: var(--space-3); min-width: 0; padding: 2px 0; border: 0; text-align: left; }
+  .ce-data td::before { flex: 0 0 76px; content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
   .ce-data .is-num { text-align: left; white-space: normal; }
-  .ce-data td.is-title { grid-column: 1 / -1; padding: 0 0 var(--space-2); font-size: var(--text-body); }
+  .ce-data td.is-title { display: block; grid-column: 1; padding: 0; font-size: var(--text-body); }
   .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
   /* The desktop rule above sets `.is-action` to `width: 1%` (a table-cell auto-width trick) and `white-space: nowrap` —
      both wrong for this grid item and, together with flex-end, pushed the button off the left edge (11 Okt 2026). */
-  .ce-data td.is-action { grid-column: 1 / -1; width: auto; display: flex; justify-content: flex-end; padding-top: var(--space-2); white-space: normal; }
+  .ce-data td.is-action { grid-column: 2; grid-row: 1; width: auto; display: flex; justify-content: flex-end; padding: 0; white-space: normal; }
+  .ce-data td.is-action .ce-btn { min-height: 34px; padding: 0 var(--space-3); }
   /* The desktop rule forces a single nowrap row of action buttons (right-aligned) — fine for 2-3 buttons, but a
      row with 4 (e.g. Riwayat/Crosscheck/Ubah/Koreksi) overflowed the card edge on a phone (12 Okt 2026). */
   .ce-data .ce-actions { flex-wrap: wrap; }
@@ -953,12 +957,31 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-hub-group { display: contents; }
 .ce-hub-group-label { display: none; }
 .ce-hub-item { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 38px; padding: 0 14px; color: var(--text-secondary); border: 1px solid var(--border-default); border-radius: var(--radius-pill); background: var(--surface-card); font-size: var(--text-small); font-weight: 700; }
-.ce-hub-item:hover { color: var(--brand-primary); border-color: var(--brand-primary); }
+.ce-hub-trigger { display: none; }
+@media (hover: hover) { .ce-hub-item:hover { color: var(--brand-primary); border-color: var(--brand-primary); } }
 .ce-hub-item.is-active { color: var(--brand-primary); border-color: #d9c7ef; background: var(--brand-primary-soft); }
 .ce-hub-item-label { min-width: 0; text-align: left; }
 .ce-hub-panel { min-width: 0; }
-/* Phone: compact pills without icons so a long row of sections stays short and wraps, with nothing off screen. */
-@media (max-width: 767px) { .ce-hub-nav { gap: 6px; } .ce-hub-item { min-height: 36px; padding: 0 12px; font-size: 13px; } .ce-hub-item > .ce-icon { display: none; } }
+/* Phone: one button names the open section; tapping it lists every section, one per row, so nothing is hidden or crowded. */
+@media (max-width: 767px) {
+  .ce-hub-nav { flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+  .ce-hub-trigger { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 14px; color: var(--brand-primary); border: 1px solid #d9c7ef; border-radius: var(--radius-control); background: var(--brand-primary-soft); font-size: var(--text-body); font-weight: 700; }
+  .ce-hub-trigger-label { flex: 1; min-width: 0; text-align: left; }
+  .ce-hub-trigger > .ce-icon:last-child { transition: transform var(--motion-fast) ease; transform: rotate(90deg); }
+  .ce-hub-nav.is-open .ce-hub-trigger > .ce-icon:last-child { transform: rotate(-90deg); }
+  .ce-hub-group { display: none; }
+  .ce-hub-nav.is-open .ce-hub-group { display: flex; flex-direction: column; gap: 6px; }
+  .ce-hub-item { width: 100%; min-height: 44px; border-radius: var(--radius-control); }
+  .ce-hub-item-label { flex: 1; }
+}
+
+/* Hub with its section list in the phone Menu page (Master Data): no dropdown on a phone, a back link instead. */
+.ce-hub-back { display: none; }
+@media (max-width: 767px) {
+  .ce-hub-phone-menu .ce-hub-nav { display: none; }
+  .ce-hub-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 36px; color: var(--brand-primary); font-size: var(--text-small); font-weight: 700; text-decoration: none; }
+  .ce-hub-back > .ce-icon { transform: rotate(180deg); }
+}
 
 /* Desa/Kelurahan combobox: the list opens flush under the input so the two read as one control */
 .ce-combo-wrap.is-open > input { border-color: var(--brand-primary); border-bottom-right-radius: 0; border-bottom-left-radius: 0; }
@@ -1118,9 +1141,16 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-shipping-result-col { position: sticky; top: var(--space-4); }
 }
 @media (max-width: 1023px) {
-  .ce-shipping-form-col { padding-bottom: 220px; }
-  .ce-shipping-result-col { position: fixed; right: 0; left: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); z-index: var(--layer-sticky); max-height: 42vh; overflow-y: auto; padding: var(--space-3) var(--space-4); background: var(--surface-card); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; box-shadow: var(--shadow-overlay); }
+  .ce-shipping-form-col { padding-bottom: 96px; }
+  .ce-shipping-result-col { position: fixed; right: 0; left: 0; bottom: calc(var(--bottom-nav-height) + env(safe-area-inset-bottom)); z-index: var(--layer-sticky); max-height: 60vh; overflow-y: auto; padding: var(--space-2) var(--space-4); background: var(--surface-card); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; box-shadow: var(--shadow-overlay); }
 }
+.ce-ship-result { padding: var(--space-3) var(--space-4); }
+.ce-ship-result > summary { cursor: pointer; list-style: none; padding-top: 0; border-top: 0; }
+.ce-ship-result > summary::-webkit-details-marker { display: none; }
+.ce-ship-result[open] > summary { padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); margin-bottom: var(--space-3); }
+.ce-ship-result > summary::after { content: '▴'; margin-left: var(--space-2); color: var(--text-tertiary); }
+.ce-ship-result[open] > summary::after { content: '▾'; }
+@media (max-width: 1023px) { .ce-ship-result { padding: 0; border: 0; box-shadow: none; background: transparent; } .ce-ship-result > summary { padding: var(--space-2) 0; } }
 .ce-map-pin-stack .ce-map-pin-queue { position: absolute; top: -10px; left: 50%; transform: translateX(-50%); border: 2px solid #ffffff; }
 .ce-map-pin.is-stale { opacity: .55; }
 
@@ -1683,11 +1713,25 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-dh-header h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 .ce-dh-header .ce-dh-code { color: #70697f; font-size: 12px; }
 .ce-dh-bell { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; }
+.ce-dh-header { flex-wrap: wrap; }
+.ce-dh-header > div:first-child { flex: 1 1 100%; }
+/* Saldo, rating and the bell share one full-width row (Owner, 27 Okt 2026); the chips share the leftover width so nothing is cut. */
+.ce-dh-header > .ce-dh-actions { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
+.ce-dh-chip { display: inline-flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 10px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; font: inherit; }
+.ce-dh-chip svg { flex: none; color: #6834a6; }
+.ce-dh-chip strong { font-size: 14px; font-weight: 700; white-space: nowrap; }
+.ce-dh-chip.is-low { border-color: #ad3344; } .ce-dh-chip.is-low strong, .ce-dh-chip.is-low svg { color: #ad3344; }
 .ce-dh-dot { position: absolute; top: 9px; right: 10px; width: 9px; height: 9px; border: 2px solid #fff; border-radius: 50%; background: #ad3344; }
 .ce-dh-status { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px; color: #fff; border-radius: 18px; background: #6834a6; }
 .ce-dh-status > div { display: grid; gap: 2px; }
 .ce-dh-status small { color: #fff; font-size: 13px; opacity: .85; }
 .ce-dh-status strong { font-size: 26px; letter-spacing: -.01em; }
+.ce-dh-switch { position: relative; flex: none; width: 76px; height: 42px; padding: 0; border: 0; border-radius: 999px; background: #9a95a6; transition: background .2s, box-shadow .2s; }
+.ce-dh-switch[aria-checked='true'] { background: #ff7a00; box-shadow: 0 0 6px 1px #ff9a3c, 0 0 18px 4px rgb(255 122 0 / 55%); }
+.ce-dh-switch-knob { position: absolute; top: 3px; left: 3px; width: 36px; height: 36px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 30%); transition: transform .2s; }
+.ce-dh-switch[aria-checked='true'] .ce-dh-switch-knob { transform: translateX(34px); }
+.ce-dh-switch:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+.ce-dh-switch:disabled { opacity: .7; }
 .ce-dh-status-btn { flex: none; height: 44px; padding: 0 20px; color: #512584; border: 0; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 700; }
 .ce-dh-saldo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; }
 .ce-dh-saldo > div { display: grid; gap: 2px; }
@@ -1736,7 +1780,8 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-dp-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ce-dp-hero > div { display: grid; gap: 2px; min-width: 0; }
 .ce-dp-hero small { opacity: .85; font-size: 13px; }
-.ce-dp-hero strong { font-size: 26px; letter-spacing: -.02em; }
+.ce-dp-hero strong { font-size: 20px; letter-spacing: -.02em; white-space: nowrap; }
+.ce-dp-main { flex: 1 1 auto; }
 .ce-dp-side { justify-items: end; text-align: right; }
 .ce-dp-status { padding: 8px 18px; color: #512584; border-radius: 12px; background: #fff; font-size: 14px; font-weight: 700; }
 .ce-shell-driver .ce-ledger-line { padding: 14px 16px; border: 1px solid #e7e3ed; border-radius: 14px; background: #fff; }
@@ -1749,3 +1794,23 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp .ce-customer-login .ce-btn-primary { min-height: 52px; border-radius: 14px; font-weight: 700; }
 .ce-mp .ce-customer-login .ce-btn-ghost { min-height: 44px; }
 .ce-mp .ce-mp-more { padding: 0; }
+/* Chat (M-Chat): white header, light page, 14px bubbles with a hairline shadow, pill composer. */
+.ce-chat-head { color: #262237; border-bottom: 1px solid #e7e3ed; background: #fff; box-shadow: none; }
+.ce-chat-head .ce-btn, .ce-chat-head .ce-btn .ce-icon, .ce-chat-head strong { color: #262237; }
+.ce-chat-head small { color: #247052; }
+.ce-chat-head-avatar { color: #6834a6; background: #f2ebfa; font-weight: 700; }
+.ce-chat-bubble { padding: 10px 12px; border-radius: 14px; box-shadow: 0 1px 0 rgb(38 34 55 / 6%); }
+.ce-chat-bubble.is-theirs { background: #fff; }
+.ce-chat-bubble.is-mine { background: #e9dcf8; }
+.ce-chat-composer { border-top: 1px solid #e7e3ed; box-shadow: none; }
+.ce-chat-composer input, .ce-chat-composer textarea { min-height: 48px; border: 1px solid #e7e3ed; border-radius: 24px; padding: 0 16px; }
+
+/* Saldo: reward dan penutupan hari (M-Reward) */
+.ce-shell-driver .ce-dw-close { display: grid; gap: 10px; }
+.ce-shell-driver .ce-dw-close-title { margin: 6px 0 0; font-size: 18px; font-weight: 700; }
+.ce-dw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ce-dw-row > div:first-child { display: grid; gap: 3px; min-width: 0; }
+.ce-dw-row small { color: var(--ce-text-muted, #70697f); font-size: 12px; }
+.ce-dw-row-side { display: grid; justify-items: end; gap: 4px; flex: none; }
+.ce-dw-row-side .ce-badge { padding: 2px 8px; font-size: 11px; }
+.ce-dw-row-side .ce-badge svg { display: none; }

@@ -69,7 +69,7 @@
     "fastify": "^5.12.5",
     "postgres": "^3.4.5",
     "web-push": "^3.6.7",
-    "zod": "^3.24.2"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.13.4",
@@ -83,5 +83,8 @@
     "tsx": "^4.19.3",
     "typescript": "^5.7.3",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "glob": "^14.0.3"
   }
 }

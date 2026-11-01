@@ -496,13 +496,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // ---- Form data and quote ---------------------------------------------------------------------
     async formData(principal: Principal) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.create.own');
-      const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name, service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder);
-      const units = await db.select({ service_family: serviceUnits.serviceFamily, name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(serviceUnits.serviceFamily, serviceUnits.sortOrder, serviceUnits.name);
-      const regions = await listRegionOptions(db, driver.areaId);
-      const reasons = await db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder);
-      const [hours] = await db.select().from(operatingHours).where(eq(operatingHours.areaId, driver.areaId));
+      const [services, units, regions, reasons, [hours], rawTiers] = await Promise.all([
+        db.select({ code: serviceTypes.code, name: serviceTypes.name, service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(and(eq(serviceTypes.status, 'ACTIVE'), isNull(serviceTypes.deletedAt))).orderBy(serviceTypes.sortOrder),
+        db.select({ service_family: serviceUnits.serviceFamily, name: serviceUnits.name }).from(serviceUnits).where(and(eq(serviceUnits.status, 'ACTIVE'), isNull(serviceUnits.deletedAt))).orderBy(serviceUnits.serviceFamily, serviceUnits.sortOrder, serviceUnits.name),
+        listRegionOptions(db, driver.areaId),
+        db.select({ code: cancelReasons.code, label: cancelReasons.label, fee_percent: cancelReasons.feePercent }).from(cancelReasons).where(eq(cancelReasons.status, 'ACTIVE')).orderBy(cancelReasons.sortOrder),
+        db.select().from(operatingHours).where(eq(operatingHours.areaId, driver.areaId)),
+        loadItemSizeTiers(db),
+      ]);
       const context = await loadPricingContext(db, driver.areaId, services[0]?.code ?? 'ED_SEND');
-      const sizeTiers = (await loadItemSizeTiers(db)).map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
+      const sizeTiers = rawTiers.map((tier) => ({ kind: tier.kind, min_value: tier.minValue, max_value: tier.maxValue, amount: tier.amount }));
       return {
         item_size_tiers: sizeTiers,
         services, regions, cancel_reasons: reasons, payment_methods: ['CASH_COD', 'BANK_TRANSFER'], units,
@@ -1172,7 +1175,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           for (const share of commissionShares(order)) {
             await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + (share.role === 'BONCENGAN' ? ' (boncengan)' : ''), createdBy: actor.user.id, metadata: { commission_percent: Number(order.commissionPercent), role: share.role } });
           }
-          if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
+          if (order.boncenganDriverId) {
+            await syncDriverState(tx, order.boncenganDriverId);
+            // The second driver's saldo is only checked when tagged; by completion it may have dropped. The order must still finish
+            // (the customer is waiting and the cash split is already done), so the commission is taken and a negative result is recorded
+            // for Admin, while syncDriverState above moves the driver to BREAK at the minimum-saldo limit.
+            const [partner] = await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, order.boncenganDriverId));
+            if (partner && partner.balance < 0) await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.boncengan_balance_negative', entityType: 'order', entityId: order.id, after: { boncengan_driver_id: order.boncenganDriverId, balance: partner.balance } });
+          }
           await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
         }
         return summary(updated!, null);

@@ -125,7 +125,11 @@ function openWithdrawDialog(row: RecapRow, period: string, onSaved: () => void):
   formDialog({
     title: 'Catat pengambilan gaji — ' + row.display_name, fields: [amount, note], submitLabel: 'Simpan', successMessage: 'Pengambilan gaji dicatat.',
     intro: 'Dicatat sebagai biaya "Gaji" dan mengurangi Saldo perusahaan. Tidak boleh melebihi sisa kuota bulan ' + period + '.',
-    onSubmit: async () => { await post('admin/payroll/withdrawals', { user_id: row.user_id, period_month: period, amount: Number(amount.value()), note: note.value() || undefined }); onSaved(); },
+    onSubmit: async () => {
+      const { data } = await post<{ saldo_warning: string | null }>('admin/payroll/withdrawals', { user_id: row.user_id, period_month: period, amount: Number(amount.value()), note: note.value() || undefined });
+      if (data.saldo_warning) toast(data.saldo_warning, 'error');
+      onSaved();
+    },
   });
 }
 

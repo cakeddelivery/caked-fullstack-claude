@@ -35,6 +35,13 @@ export async function findActiveSaldoAccount(tx: Transaction | Database): Promis
   return row ?? null;
 }
 
+/** Current balance of one account (opening balance + all movements), read inside the caller's transaction. */
+export async function accountBalance(tx: Transaction | Database, accountId: string): Promise<number> {
+  const [row] = await tx.select({ opening: companyAccounts.openingBalance, movement: sql<number>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::int` })
+    .from(companyAccounts).leftJoin(accountTransactions, eq(accountTransactions.accountId, companyAccounts.id)).where(eq(companyAccounts.id, accountId)).groupBy(companyAccounts.id);
+  return row ? row.opening + row.movement : 0;
+}
+
 const createSchema = z.object({
   name: z.string().trim().min(2).max(80),
   type: z.enum(['SALDO', 'PASS_THROUGH']),

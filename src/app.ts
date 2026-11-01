@@ -9,6 +9,7 @@ import type { Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
 import { createAuthService } from './modules/auth/service.js';
+import { createCustomerOtpGuard, defaultCustomerOtpLimits } from './modules/auth/customer-otp-guard.js';
 import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
@@ -128,6 +129,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     else if (error instanceof AppError) { status = error.statusCode; code = error.code; message = error.message; details = error.details; }
     else if (error instanceof ProviderError) { status = 502; code = 'PROVIDER_ERROR'; message = 'Layanan pengiriman OTP belum tersedia. Coba lagi nanti.'; }
     else if (httpStatus === 429) { status = 429; code = 'RATE_LIMITED'; message = 'Terlalu banyak permintaan. Coba lagi nanti.'; }
+    else if (httpStatus === 413) { status = 413; code = 'PAYLOAD_TOO_LARGE'; message = 'Ukuran kiriman terlalu besar. Perkecil foto lalu coba lagi.'; }
     else if (httpStatus && httpStatus >= 400 && httpStatus < 500) { status = httpStatus; code = 'VALIDATION_ERROR'; message = 'Permintaan tidak valid.'; }
     if (status >= 500) { request.log.error({ code, request_id: request.id }, 'request failed'); captureError(error); }
     return reply.code(status).send({ error: { code, message, details, request_id: request.id }, meta: { request_id: request.id } });
@@ -163,14 +165,15 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   // Customer sign-in is WhatsApp only (Owner, 25 Okt 2026): a registered number gets a login code; an unknown number is told to register first (name, number, address, region) and only then receives a code.
   const customerOnly = (request: FastifyRequest) => { if (portalOnlyRolesFor(request)) throw new AppError(403, 'PORTAL_NOT_ALLOWED', 'Masuk pelanggan hanya tersedia di halaman pelanggan.'); };
+  const assertCustomerOtpBudget = createCustomerOtpGuard(resources.db, config.nodeEnv === 'test' ? { perIpHour: 10_000, perIpDay: 10_000, totalDay: 10_000 } : defaultCustomerOtpLimits, (total) => app.log.warn({ total }, 'customer OTP daily cap reached: possible abuse of the WhatsApp sender, check Fonnte quota'));
   app.post('/api/v1/auth/customer/otp/request', authLimit, async (request, reply) => {
-    customerOnly(request); await assertWhatsappOtp();
+    customerOnly(request); await assertWhatsappOtp(); await assertCustomerOtpBudget(request);
     const input = customerLoginRequestSchema.parse(request.body);
     if (!(await service.phoneHasAccount(input.whatsapp_number))) return reply.code(200).send(result(request, { registered: false }));
     return reply.code(202).send(result(request, { registered: true, ...(await service.requestOtp(input.whatsapp_number, request.id)) }));
   });
   app.post('/api/v1/auth/customer/register/otp', authLimit, async (request, reply) => {
-    customerOnly(request); await assertWhatsappOtp();
+    customerOnly(request); await assertWhatsappOtp(); await assertCustomerOtpBudget(request);
     const input = customerRegisterRequestSchema.parse(request.body);
     if (await service.phoneHasAccount(input.whatsapp_number)) throw new AppError(409, 'IDENTITY_VERIFICATION_REQUIRED', 'Nomor WhatsApp ini sudah terdaftar. Silakan masuk dengan kode WhatsApp.');
     return reply.code(202).send(result(request, await service.requestOtp(input.whatsapp_number, request.id)));

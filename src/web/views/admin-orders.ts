@@ -8,7 +8,6 @@ import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusT
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
-import { kpiCard, kpiGrid } from './admin-kpi.js';
 
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; total_amount: number; payment_method: string; payment_status: string;
@@ -161,21 +160,9 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
   }
 
-  // Today's numbers above the list, from the same overview the Dashboard uses.
-  const kpiHost = h('div', null);
-  void get<{ today?: { orders_created: number; completed: number; cancelled: number; active: number; waiting_admin: number; oldest_waiting_minutes: number | null } }>('admin/dashboard?days=1').then(({ data }) => {
-    const t = data.today;
-    if (!t) return;
-    mount(kpiHost, kpiGrid([
-      kpiCard('purple', 'package', 'Order hari ini', String(t.orders_created), t.completed + ' selesai · ' + t.cancelled + ' dibatalkan', () => { status = ''; drawTabs(); void load(false); }),
-      kpiCard('orange', 'stay', 'Menunggu admin', String(t.waiting_admin), t.waiting_admin > 0 && t.oldest_waiting_minutes !== null ? 'Terlama ' + t.oldest_waiting_minutes + ' menit' : 'Tidak ada antrean', () => { status = 'ACTIVE'; drawTabs(); void load(false); }),
-      kpiCard('mint', 'route', 'Sedang berjalan', String(t.active), 'Belum selesai atau dibatalkan', () => { status = 'ACTIVE'; drawTabs(); void load(false); }),
-      kpiCard('skin', 'check', 'Selesai hari ini', String(t.completed), (t.orders_created ? Math.round((t.completed / t.orders_created) * 100) : 0) + '% dari order masuk', () => { status = 'COMPLETED'; drawTabs(); void load(false); }),
-    ]));
-  }, () => undefined);
   // "Order manual" lives on the Admin top bar on every page; a second button here only duplicated it.
   const head = pageHead('Order dan Invoice', 'Pantau, tugaskan driver, dan koreksi order.');
-  mount(host, h('div', { class: 'ce-stack' }, head, kpiHost, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
+  mount(host, h('div', { class: 'ce-stack' }, head, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
   drawTabs();
   void load(false);
 }

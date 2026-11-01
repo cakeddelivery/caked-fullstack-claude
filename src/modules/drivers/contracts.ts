@@ -34,7 +34,7 @@ export const applicationSchema = z
     stnk_photo: photo,
     vehicle_photo: photo,
     ktp_photo: photo,
-    consent: z.literal(true, { errorMap: () => ({ message: 'Anda harus menyetujui persetujuan data dan lokasi sebelum mendaftar.' }) }),
+    consent: z.literal(true, { message: 'Anda harus menyetujui persetujuan data dan lokasi sebelum mendaftar.' }),
   })
   .strict()
   .superRefine((value, context) => {
