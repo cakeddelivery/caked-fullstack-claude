@@ -92,12 +92,29 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
   const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi admin' });
   const navNodes: { item: NavItem; node: HTMLButtonElement; size: number }[] = [];
+  // Owner, 1 Nov 2026: the collapsed sidebar needs its own way back, so the toggle stays visible (stacked under the logo)
+  // and the choice is remembered on this browser.
   let collapsed = false;
+  try { collapsed = window.localStorage.getItem('ce_admin_sidebar') === 'collapsed'; } catch { /* storage blocked: start expanded */ }
+  const toggle = h('button', { type: 'button', class: 'ce-icon-btn ce-sidebar-toggle' }, icon('chevron', { size: 18 })) as HTMLButtonElement;
+  const applyCollapsed = (): void => {
+    sidebar.classList.toggle('is-collapsed', collapsed);
+    shell.classList.toggle('is-sidebar-collapsed', collapsed);
+    const label = collapsed ? 'Perluas menu' : 'Ciutkan menu';
+    toggle.setAttribute('aria-label', label);
+    toggle.setAttribute('aria-expanded', String(!collapsed));
+    toggle.title = label;
+  };
+  toggle.addEventListener('click', () => {
+    collapsed = !collapsed;
+    applyCollapsed();
+    try { window.localStorage.setItem('ce_admin_sidebar', collapsed ? 'collapsed' : 'expanded'); } catch { /* not remembered */ }
+  });
 
   const sidebar = h('aside', { class: 'ce-sidebar' },
     h('div', { class: 'ce-sidebar-head' },
       h('span', { class: 'ce-brand', 'aria-label': 'Cak Ed Indonesia' }, h('span', { class: 'ce-brand-mark', 'aria-hidden': 'true' }, 'ce'), h('span', { class: 'ce-brand-name' }, 'CAK ED')),
-      h('button', { type: 'button', class: 'ce-icon-btn', 'aria-label': 'Ciutkan menu', onClick: () => { collapsed = !collapsed; sidebar.classList.toggle('is-collapsed', collapsed); } }, icon('menu', { size: 18 })),
+      toggle,
     ),
     asideList,
   );
@@ -125,7 +142,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     if (!visible.length) continue;
     if (isDirectLink(group)) {
       const direct = visible[0]!;
-      const directButton = h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
+      const directButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: direct.label, onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
       navNodes.push({ item: direct, node: directButton, size: 18 });
       sections.push({ heading: directButton, items: [{ item: direct, node: directButton }] });
       asideList.append(directButton);
@@ -136,7 +153,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     sections.push(section);
     asideList.append(heading);
     for (const item of visible) {
-      const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
+      const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: item.label, onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
       navNodes.push({ item, node: navButton, size: 18 });
       section.items.push({ item, node: navButton });
       asideList.append(navButton);
@@ -315,7 +332,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     '/dashboard',
   );
 
-  mount(root, h('div', { class: 'ce-shell ce-shell-admin' }, sidebar, content, mobileBar));
+  const shell = h('div', { class: 'ce-shell ce-shell-admin' }, sidebar, content, mobileBar);
+  applyCollapsed();
+  mount(root, shell);
   router.start();
   return () => { router.stop(); tools.destroy(); ownerAccess.reset(); };
 }
