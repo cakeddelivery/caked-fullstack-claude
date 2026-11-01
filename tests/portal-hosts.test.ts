@@ -51,7 +51,7 @@ describe.skipIf(!databaseUrl)('Each host shows only its own portal, and sign-in 
   it('serves the marketplace on the customer host and the portal app on every portal host', async () => {
     const root = async (host: string) => (await on(host, { url: '/' })).body;
     expect(await root(APP)).toContain('Marketplace');
-    for (const host of [ADMIN, DRIVER, MERCHANT, 'localhost:3000']) expect(await root(host)).toContain('Portal Mitra');
+    for (const host of [ADMIN, DRIVER, MERCHANT, 'localhost:3000']) expect(await root(host)).toMatch(/Portal (Mitra|Admin|Driver|Merchant)/);
   });
 
   it('sends a page that belongs to the customer host away from a portal host', async () => {

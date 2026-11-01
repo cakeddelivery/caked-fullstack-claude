@@ -1,4 +1,4 @@
-import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -14,6 +14,7 @@ import { createStepUpService, createSelfStepUpService } from './modules/auth/ste
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
+import { renderHtml } from './shared/share-meta.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCollectorRoutes } from './modules/catalog/collector.js';
 import { registerMerchantOutletRoutes } from './modules/catalog/merchant-outlets.js';
@@ -318,13 +319,18 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // dedicated portal host (admin./driver./merchant.) has only the portal app. A page that belongs to another host is sent there.
   const isPortalHost = (request: FastifyRequest) => ['admin', 'driver', 'merchant'].includes(portalKindOf(config, request.headers.host));
   const appOrigin = config.allowedOrigin.replace(/\/+$/, '');
-  app.get('/', async (request, reply) => reply.sendFile(portalKindOf(config, request.headers.host) === 'app' ? 'marketplace.html' : 'index.html'));
+  // Pages are sent with link-preview tags and favicon for the host they were requested on (see share-meta.ts).
+  const sendPage = (request: FastifyRequest, reply: FastifyReply, file: string, own?: { title: string; description: string; image?: string }) =>
+    reply.type('text/html; charset=utf-8').send(renderHtml(file, portalKindOf(config, request.headers.host), request.headers.host, own));
+  const MARKETPLACE_FACE = { title: 'Marketplace · Cak Ed', description: 'Belanja di Marketplace Cak Ed: pesan dari Merchant Food dan Shop favorit Anda.', image: '/brand/logo.png' };
+  app.get('/favicon.ico', async (_request, reply) => reply.sendFile('icons/icon-192.png'));
+  app.get('/', async (request, reply) => sendPage(request, reply, portalKindOf(config, request.headers.host) === 'app' ? 'marketplace.html' : 'index.html', portalKindOf(config, request.headers.host) === 'app' ? MARKETPLACE_FACE : undefined));
   app.get('/portal/:token', async (request, reply) => {
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
-    return isPortalHost(request) ? reply.redirect(appOrigin + request.url) : reply.sendFile('portal.html');
+    return isPortalHost(request) ? reply.redirect(appOrigin + request.url) : sendPage(request, reply, 'portal.html', { title: 'Invoice Pengiriman · Cak Ed', description: 'Cek invoice pengiriman Cak Ed dan klaim gratis ongkir Anda.', image: '/brand/logo.png' });
   });
-  app.get('/riwayat', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/riwayat') : reply.sendFile('riwayat.html')));
-  app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : reply.sendFile('marketplace.html')));
+  app.get('/riwayat', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/riwayat') : sendPage(request, reply, 'riwayat.html', { title: 'Riwayat Order · Cak Ed', description: 'Lihat riwayat order Anda di Cak Ed.', image: '/brand/logo.png' })));
+  app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));
   const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
   app.get('/daftar/:kind', async (request, reply) => {
     const { kind } = daftarKind.parse(request.params);
@@ -332,7 +338,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     // A portal host now serves its OWN kind directly (driver.caked.id/daftar/driver), not just app.; any other
     // kind on a portal host (driver.caked.id/daftar/merchant) still redirects to app. — a host never shows a
     // registration form that is not its own (Owner, 13 Okt 2026).
-    return hostKind === 'app' || hostKind === kind ? reply.sendFile('index.html') : reply.redirect(appOrigin + '/daftar/' + kind);
+    return hostKind === 'app' || hostKind === kind ? sendPage(request, reply, 'index.html') : reply.redirect(appOrigin + '/daftar/' + kind);
   });
   // Canonical short link on a portal's own host (driver.caked.id/daftar, merchant.caked.id/daftar). 'other' (dev/
   // localhost) is served like '/' and '/masuk' already are, so local development is not broken; admin./app. have
@@ -340,13 +346,13 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // registrationKinds()/NAMES elsewhere in the codebase.
   app.get('/daftar', async (request, reply) => {
     const hostKind = portalKindOf(config, request.headers.host);
-    return hostKind === 'driver' || hostKind === 'merchant' || hostKind === 'other' ? reply.sendFile('index.html') : reply.redirect(appOrigin + '/daftar/driver');
+    return hostKind === 'driver' || hostKind === 'merchant' || hostKind === 'other' ? sendPage(request, reply, 'index.html') : reply.redirect(appOrigin + '/daftar/driver');
   });
   // Portal sign-in on the customer host exists only while some portal has no host of its own yet (see signInRoles).
   app.get('/masuk', async (request, reply) => {
     const kind = portalKindOf(config, request.headers.host);
     const open = kind === 'other' || (kind === 'app' && (signInRoles(config, kind)?.length ?? 0) > 0);
-    return open ? reply.sendFile('index.html') : reply.redirect('/');
+    return open ? sendPage(request, reply, 'index.html') : reply.redirect('/');
   });
   app.addHook('onClose', async () => { await resources.client.end({ timeout: 5 }); });
   return app;
