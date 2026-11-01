@@ -1,7 +1,8 @@
 /**
  * Clears all transactional and customer data so a trial run of the app can start from a clean slate (Owner, 1 Nov 2026).
  *
- * Removes: customers (with their login, devices, sessions, loyalty, ratings, support requests), every order with its
+ * Removes: Ops attendance and shift reports, driver attendance, the stored proof/photo files of the removed records (local
+ * storage only), customers (with their login, devices, sessions, loyalty, ratings, support requests), every order with its
  * invoices, payments, chat, items and progress, the whole driver balance ledger (top-ups, commission, dues, rewards),
  * operating expenses, payroll slips and salary withdrawals, daily/weekly close runs, Klaim TF, refunds, Merchant
  * settlements, and every company account movement and bank check.
@@ -16,6 +17,8 @@
  *   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm app node dist/scripts/reset-trial-data.js --opening-balance 4011060
  *   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm app node dist/scripts/reset-trial-data.js --opening-balance 4011060 --execute --confirm "HAPUS DATA UJICOBA"
  */
+import { unlink } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { loadConfig } from '../src/config/env.js';
 import { createDatabase } from '../src/db/client.js';
@@ -38,7 +41,7 @@ if (execute && argument('confirm') !== CONFIRM_PHRASE) throw new Error(`Executin
 const CLEAR_TABLES = [
   'reward_redemptions', 'rewards', 'ratings',
   'support_status_events', 'support_messages', 'support_requests',
-  'staff_shift_complaints',
+  'staff_shift_complaints', 'staff_shift_reports', 'staff_attendance', 'driver_attendance',
   'order_messages', 'order_portal_links', 'order_item_checks', 'order_items',
   'invoice_items', 'invoices', 'payments',
   'driver_progress_snapshots', 'order_assignments', 'order_events',
@@ -50,14 +53,16 @@ const CLEAR_TABLES = [
 ] as const;
 
 /** File records that belong to the money/order data above; the stored files themselves stay on disk. */
-const FILE_OWNER_TYPES = ['ORDER', 'DRIVER_DEPOSIT', 'DRIVER_REFUND_REQUEST', 'PAYROLL_SLIP', 'STAFF_SHIFT_COMPLAINT', 'TRANSFER_CLAIM'];
+const FILE_OWNER_TYPES = ['ORDER', 'DRIVER_DEPOSIT', 'DRIVER_REFUND_REQUEST', 'PAYROLL_SLIP', 'STAFF_SHIFT_COMPLAINT', 'TRANSFER_CLAIM', 'DRIVER_ATTENDANCE'];
 
 async function count(tx: Transaction, table: string): Promise<number> {
   const result = await tx.execute(sql.raw(`select count(*)::int as total from "${table}"`));
   return Number((result as unknown as { total: number }[])[0]?.total ?? 0);
 }
 
-const { db, client } = createDatabase(loadConfig().databaseUrl);
+const config = loadConfig();
+const { db, client } = createDatabase(config.databaseUrl);
+const removedKeys: string[] = [];
 const report: [string, number][] = [];
 class DryRunDone extends Error {}
 
@@ -92,8 +97,9 @@ try {
     await tx.execute(sql`delete from otp_challenges`);
     await tx.execute(sql`delete from email_otp_challenges`);
 
-    const files = await tx.execute(sql`delete from file_assets where owner_type in (${sql.join(FILE_OWNER_TYPES.map((type) => sql`${type}`), sql`, `)}) returning id`);
-    report.push(['file_assets (bukti & foto transaksi)', (files as unknown as unknown[]).length]);
+    const files = await tx.execute(sql`delete from file_assets where owner_type in (${sql.join(FILE_OWNER_TYPES.map((type) => sql`${type}`), sql`, `)}) returning id, object_key`);
+    removedKeys.push(...(files as unknown as { object_key: string }[]).map((row) => row.object_key));
+    report.push(['file_assets (bukti & foto transaksi)', removedKeys.length]);
 
     await tx.execute(sql`update drivers set balance_amount = 0, current_active_order_count = 0, rating_summary = null`);
     await tx.execute(sql`update merchants set balance_amount = 0, rating_summary = null`);
@@ -105,6 +111,17 @@ try {
     if (!execute) throw new DryRunDone();
     await tx.insert(auditLogs).values({ actorType: 'SYSTEM', source: 'system', action: 'trial.data.reset', entityType: 'system', entityId: '00000000-0000-0000-0000-000000000000', correlationId: 'reset-trial-data', afterData: { opening_balance: openingBalance, cleared: Object.fromEntries(report) } });
   });
+  // Only after the commit: the stored files of the removed records. Remote (R2) storage is left alone.
+  if (execute && config.storageDir && !config.objectStorage) {
+    const root = resolve(config.storageDir);
+    let removed = 0;
+    for (const key of removedKeys) {
+      const target = resolve(join(root, key));
+      if (!target.startsWith(root + sep)) continue;
+      try { await unlink(target); removed += 1; } catch { /* already gone */ }
+    }
+    report.push(['file di disk dihapus', removed]);
+  } else if (execute && removedKeys.length) report.push(['file di disk (R2 atau tanpa STORAGE_DIR) tidak dihapus', removedKeys.length]);
 } catch (error) {
   if (!(error instanceof DryRunDone)) throw error;
 } finally {
