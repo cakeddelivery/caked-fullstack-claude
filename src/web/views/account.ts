@@ -1,6 +1,6 @@
 import { ADMIN_ROLES, hasRole, type AppContext } from '../session.js';
 import { get, post, put, request, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, card, confirmDialog, openDialog, emptyState, errorState, field, keyValues, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -169,6 +169,18 @@ export function isElevated(app: AppContext): boolean {
 /** Owner, 22 Okt 2026 (poin 6): the same verification, embeddable in a drawer so an approval screen need not send the Admin to Profil Saya and back. */
 export function inlineStepUp(app: AppContext, onVerified: () => void): HTMLElement {
   return selfStepUpForm(app, 'Verifikasi ulang sekali, lalu Anda kembali ke layar sebelumnya. Berlaku maksimal lima menit.', onVerified);
+}
+
+/** Verification popup for every sensitive action: opened by the shell when the API refuses with ELEVATION_REQUIRED, or by a banner button. */
+export function openStepUpPopup(app: AppContext, onVerified?: () => void): void {
+  if (document.querySelector('dialog.ce-step-up-popup[open]')) return;
+  const popup = openDialog({
+    title: 'Verifikasi tambahan diperlukan', variant: 'modal',
+    body: h('div', { class: 'ce-stack ce-step-up-popup-body' },
+      h('p', null, 'Aksi ini butuh Verifikasi tambahan. Verifikasi sekali di sini, lalu ulangi aksi tadi.'),
+      inlineStepUp(app, () => { popup.close(); onVerified?.(); })),
+  });
+  popup.root.classList.add('ce-step-up-popup');
 }
 
 /** Self step-up (any non-guest account, not just Owner) — shared by the Google-account and email-login panels, both of which change something sensitive about how the account signs in. */

@@ -3,13 +3,13 @@ import { get, post, put, type ApiError, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
-import { icon } from '../ui/icons.js';
+import { icon, type IconName } from '../ui/icons.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { CLAIM_STATUS, type Claim } from './driver-claims.js';
 import { DEPOSIT_STATUS, ENTRY_LABEL, entryRow, signed } from './driver-wallet.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
-import { inlineStepUp, isElevated } from './account.js';
+import { inlineStepUp, isElevated, openStepUpPopup } from './account.js';
 import { renderAdminAccounts } from './admin-accounts.js';
 import { renderAdminExpenses } from './admin-expenses.js';
 import { renderHub, type HubSection } from './admin-hub.js';
@@ -66,8 +66,9 @@ function elevationNotice(reopen: () => void): HTMLElement | null {
 /** A finance approval needs a fresh verification: a toast alone vanishes unseen, so offer the verification right there and return to the same drawer afterwards. */
 function reviewFailed(reopen: () => void): (error: ApiError) => void {
   return (error) => {
-    if (error.code !== 'ELEVATION_REQUIRED') { toast(friendlyError(error), 'error'); return; }
-    void confirmDialog('Verifikasi tambahan diperlukan', 'Aksi ini mengubah saldo dan butuh verifikasi ulang. Verifikasi sekarang, lalu Anda kembali ke layar ini.', 'Verifikasi sekarang').then((open) => { if (open) verifyThenReopen(reopen); });
+    // The shell already opened the verification popup for ELEVATION_REQUIRED; the drawer stays put so the approval can simply be repeated.
+    if (error.code === 'ELEVATION_REQUIRED') return;
+    toast(friendlyError(error), 'error');
   };
 }
 
@@ -656,6 +657,19 @@ function closeTab(host: HTMLElement, canRun: boolean): void {
 
 // ---- Screen -------------------------------------------------------------------------------------
 
+/** The sections of Verifikasi & Saldo as sidebar submenus (ids and labels match the sections below; the smoke test checks that). */
+export function financeSectionLinks(app: AppContext): { id: string; label: string; icon: IconName; permission: string }[] {
+  const adjust = app.identity.permissions.includes('settlements.adjust');
+  return [
+    { id: 'deposits', label: 'Top-up saldo', icon: 'upload', permission: 'settlements.read.all' }, { id: 'claims', label: 'Klaim transfer', icon: 'file', permission: 'settlements.read.all' },
+    { id: 'refunds', label: 'Refund resign driver', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'balances', label: 'Saldo Driver', icon: 'bike', permission: 'settlements.read.all' },
+    { id: 'all-entries', label: 'Riwayat Saldo Driver', icon: 'history', permission: 'settlements.read.all' }, { id: 'merchants', label: 'Saldo Merchant', icon: 'shop', permission: 'settlements.read.all' },
+    ...(adjust ? [{ id: 'expenses', label: 'Biaya operasional', icon: 'chart' as IconName, permission: 'settlements.adjust' }] : []),
+    { id: 'accounts', label: 'Rekening', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'rules', label: 'Aturan iuran dan reward', icon: 'sliders', permission: 'settlements.read.all' },
+    { id: 'close', label: 'Tutup hari', icon: 'history', permission: 'settlements.read.all' },
+  ];
+}
+
 export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?: string): void {
   appRef = app;
   const can = (permission: string) => app.identity.permissions.includes(permission);
@@ -672,7 +686,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     { id: 'rules', label: 'Aturan iuran dan reward', group: 'Pengelolaan', icon: 'sliders', render: (panel) => { rulesTab(panel, can('finance.rules.manage')); } },
     { id: 'close', label: 'Tutup hari', group: 'Pengelolaan', icon: 'history', render: (panel) => { closeTab(panel, can('settlements.adjust')); } },
   ];
-  let hub: { select: (id: string) => void } | null = null;
+  let hub: { select: (id: string) => void; refresh: () => void } | null = null;
   const kpis = async (): Promise<HTMLElement | null> => {
     const [{ data }, accounts] = await Promise.all([
       get<{ today?: { omset: number; commission?: number; completed: number }; queues: Record<string, number> }>('admin/dashboard?days=1'),
@@ -693,10 +707,10 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     return needsElevation
       ? h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }),
-          h('span', null, 'Verifikasi tambahan belum aktif. Aktifkan dulu di Profil Saya agar bisa menyetujui top-up, klaim, refund, dan koreksi saldo.'),
-          button('Buka Profil Saya', { icon: 'user', onClick: () => { window.location.hash = '/profil'; } })),
+          h('span', null, 'Verifikasi tambahan belum aktif. Verifikasi dulu agar bisa menyetujui top-up, klaim, refund, dan koreksi saldo.'),
+          button('Verifikasi sekarang', { icon: 'key', onClick: () => { openStepUpPopup(app, () => { hub?.refresh(); }); } })),
         grid)
       : grid;
   };
-  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis });
+  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi top-up dan klaim, saldo driver dan merchant, serta pengelolaan rekening, biaya, dan penutupan harian.', sections, ...(initial ? { initial } : {}), kpis, phoneMenu: { path: '/menu/keuangan', label: 'Keuangan' }, inSidebar: true });
 }

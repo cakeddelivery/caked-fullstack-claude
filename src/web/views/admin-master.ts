@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -361,11 +361,11 @@ async function renderAreaSettings(host: HTMLElement, canWrite: boolean): Promise
 
     const saveHours = button('Simpan jam operasional', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
       void withBusy(target, async () => { await put('admin/areas/' + areaId + '/operating-hours', { opens_at: opens.value(), closes_at: closes.value(), night_starts_at: nightStart.value(), night_ends_at: nightEnd.value() }); toast('Jam operasional disimpan.', 'success'); },
-        (error) => toast(error.message + (error.code === 'ELEVATION_REQUIRED' ? ' Buka Profil Saya lalu aktifkan Verifikasi tambahan Owner.' : ''), 'error'));
+        (error) => toast(friendlyError(error), 'error'));
     } });
     const saveFence = button('Simpan geofence', { variant: 'primary', icon: 'pin', onClick: (_event, target) => {
       void withBusy(target, async () => { await put('admin/areas/' + areaId + '/geofence', { name: name.value(), latitude: num(lat.value()), longitude: num(lng.value()), radius_m: Number(radius.value()), enforced: enforce.value() === 'true' }); toast('Geofence disimpan.', 'success'); },
-        (error) => toast(error.message + (error.code === 'ELEVATION_REQUIRED' ? ' Buka Profil Saya lalu aktifkan Verifikasi tambahan Owner.' : ''), 'error'));
+        (error) => toast(friendlyError(error), 'error'));
     } });
 
     mount(panel,

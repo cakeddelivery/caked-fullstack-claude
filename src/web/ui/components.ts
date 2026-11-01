@@ -316,9 +316,9 @@ export function progressBar(percent: number, label: string): HTMLElement {
   return h('div', { class: 'ce-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': value, 'aria-label': label }, bar);
 }
 
-/** Guides the Owner to the step-up panel when a sensitive write needs fresh verification. */
+/** The verification popup opens by itself (see api.ts); the message only tells what to do next. */
 export function friendlyError(error: ApiError): string {
-  return error.code === 'ELEVATION_REQUIRED' ? error.message + ' Buka Profil Saya lalu aktifkan Verifikasi tambahan.' : error.message;
+  return error.code === 'ELEVATION_REQUIRED' ? 'Verifikasi tambahan diperlukan. Selesaikan verifikasi di popup, lalu ulangi aksi ini.' : error.message;
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */

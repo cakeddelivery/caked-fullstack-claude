@@ -129,6 +129,24 @@ try {
     if (shown !== name) fail('Submenu Laporan', 'submenu "' + name + '" membuka bagian "' + shown + '"');
     if ((await sub.getAttribute('aria-current')) !== 'page') fail('Submenu Laporan', 'submenu "' + name + '" tidak ditandai aktif');
   }
+  desktop.at('Submenu Keuangan');
+  await desktop.page.goto(base + '/#/keuangan');
+  await settle(desktop.page);
+  if (await desktop.page.locator('.ce-hub-nav:visible').count()) fail('Submenu Keuangan', 'pil bagian masih tampil di halaman Keuangan');
+  const moneyItems = desktop.page.locator('.ce-sidebar-group', { has: desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Keuangan' }) }).locator('.ce-sidebar-item');
+  const moneyCount = await moneyItems.count();
+  if (moneyCount < 10) fail('Submenu Keuangan', 'submenu Keuangan hanya ' + moneyCount);
+  for (let index = 0; index < moneyCount; index += 1) {
+    const sub = moneyItems.nth(index);
+    const name = ((await sub.textContent()) ?? '').trim();
+    if (name === 'Absensi') continue;
+    await sub.click();
+    await desktop.page.waitForTimeout(600);
+    await settle(desktop.page);
+    const shown = ((await desktop.page.locator('.ce-hub-item.is-active .ce-hub-item-label').first().textContent()) ?? '').trim();
+    if (shown !== name) fail('Submenu Keuangan', 'submenu "' + name + '" membuka bagian "' + shown + '"');
+    if ((await sub.getAttribute('aria-current')) !== 'page') fail('Submenu Keuangan', 'submenu "' + name + '" tidak ditandai aktif');
+  }
   desktop.at('Submenu Master Data');
   await desktop.page.goto(base + '/#/master');
   await settle(desktop.page);

@@ -159,6 +159,8 @@ export async function request<T>(method: Method, path: string, options: Options 
     catch { throw new ApiError('Respons layanan tidak dapat dibaca. Coba lagi nanti.', response.status, 'BAD_RESPONSE'); }
     if (!response.ok || envelope.error) {
       if (response.status === 401 && hadSession) { token = ''; onExpired?.(); }
+      // Any refused sensitive action asks the shell to open the verification popup; the views only report the error.
+      if (envelope.error?.code === 'ELEVATION_REQUIRED') window.dispatchEvent(new Event('ce-elevation-required'));
       throw new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details));
     }
     return { data: envelope.data, page: envelope.meta?.page ?? null, requestId: envelope.meta?.request_id ?? null };
