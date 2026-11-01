@@ -1,3 +1,4 @@
+import { UNIT_GROUP } from './order-meta.js';
 import { suggestTariffTypeForAddresses } from '../ui/tariff-suggest.js';
 import type { AppContext } from '../session.js';
 import { localOrderDraft, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
@@ -278,8 +279,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     f.tariff_type.input.addEventListener('change', syncByTariff);
     syncByTariff();
 
-    function unitsForFamily(family: Family): { value: string; label: string }[] {
-      const options = form.units.filter((item) => item.service_family === family).map((item) => ({ value: item.name, label: item.name }));
+    function unitsForService(code: string): { value: string; label: string }[] {
+      const options = form.units.filter((item) => (item.service_family as string) === UNIT_GROUP[code]).map((item) => ({ value: item.name, label: item.name }));
       return options.length ? options : [{ value: 'Pcs', label: 'Pcs' }];
     }
 
@@ -738,7 +739,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       if (code !== 'ED_SEND' && mainCheck.check) { mainCheck.check = null; mainCheck.hint = null; drawCheckSlot(mainCheck); }
       order_count.root.hidden = family === 'MARKETPLACE';
       repaintOrderTotal();
-      const unitOptions = unitsForFamily(family);
+      const unitOptions = unitsForService(code);
       // order_unit is a button-group field; rebuild it in place so options always match the selected service family.
       const current = f.order_unit.value();
       if (!parserWriting || !draftGuard.protected('order_unit')) {

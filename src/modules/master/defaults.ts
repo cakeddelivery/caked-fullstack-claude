@@ -36,11 +36,12 @@ export const DEFAULT_MERCHANT_FEE_AMOUNT = 500;
 /** Loyalty program values from the legacy app (10 orders in 90 days earns 10% of ongkir). Validity is left open until the Owner sets it. */
 export const LOYALTY_DEFAULT = { code: 'FREE_SHIPPING_LOYALTY', name: 'Gratis ongkir pelanggan setia', minOrders: 10, windowDays: 90, rewardPercent: '10', roundTo: 1000 } as const;
 
-/** Units the driver order form offers, grouped by service family. Owner-managed afterwards via Master Data. */
+/** Units the driver order form offers, grouped by service (Food, Shop, Send, Bike, Car are separate groups; the DB column keeps the name service_family). Owner-managed afterwards via Master Data. */
 export const UNIT_DEFAULTS = [
-  { family: 'MARKETPLACE', name: 'Porsi', sortOrder: 1 }, { family: 'MARKETPLACE', name: 'Pcs', sortOrder: 2 }, { family: 'MARKETPLACE', name: 'Box', sortOrder: 3 },
+  { family: 'FOOD', name: 'Porsi', sortOrder: 1 }, { family: 'FOOD', name: 'Pcs', sortOrder: 2 }, { family: 'FOOD', name: 'Box', sortOrder: 3 },
+  { family: 'SHOP', name: 'Porsi', sortOrder: 1 }, { family: 'SHOP', name: 'Pcs', sortOrder: 2 }, { family: 'SHOP', name: 'Box', sortOrder: 3 },
   { family: 'DELIVERY', name: 'Pcs', sortOrder: 1 }, { family: 'DELIVERY', name: 'Paket', sortOrder: 2 }, { family: 'DELIVERY', name: 'Karton', sortOrder: 3 }, { family: 'DELIVERY', name: 'Dokumen', sortOrder: 4 },
-  { family: 'RIDE', name: 'Penumpang', sortOrder: 1 },
+  { family: 'BIKE', name: 'Penumpang', sortOrder: 1 }, { family: 'CAR', name: 'Penumpang', sortOrder: 1 },
 ] as const;
 
 /** Structured cancellation reasons (AGENTS.md §5.5). Only "Lokasi tidak ditemukan" carries a fee: 100% of the ongkir. */
