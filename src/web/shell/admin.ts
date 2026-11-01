@@ -5,7 +5,7 @@ import { emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createRouter, routeQuery } from '../ui/router.js';
-import { renderAccount } from '../views/account.js';
+import { openStepUpPopup, renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
 import { renderAdminAttendance } from '../views/admin-attendance.js';
 import { DATA_HUB_PERMISSIONS, dataHubSections, renderAdminDataHub } from '../views/admin-data-hub.js';
@@ -17,9 +17,9 @@ import { renderOwnerApiKeys } from '../views/owner-api-keys.js';
 import { renderOwnerAiActions } from '../views/owner-ai-actions.js';
 import { renderAdminDashboard } from '../views/admin-dashboard.js';
 import { renderDriverChanges, renderDriverRatings } from '../views/admin-driver-extra.js';
-import { renderAdminFinance } from '../views/admin-finance.js';
+import { financeSectionLinks, renderAdminFinance } from '../views/admin-finance.js';
 import { renderHub } from '../views/admin-hub.js';
-import { renderAdminStaff } from '../views/admin-staff.js';
+import { renderAdminStaff, staffSectionLinks } from '../views/admin-staff.js';
 import { renderStaffAttendance } from '../views/staff-attendance.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
@@ -72,11 +72,13 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet hasil collect data dan status klaim', icon: 'shop', permission: 'catalog.manage' },
       { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran merchant baru', icon: 'file', permission: 'catalog.manage' },
     ] },
-    { label: 'Keuangan', items: [
-      { path: '/keuangan', label: 'Verifikasi & Saldo', hint: 'Top-up, klaim, refund, saldo, tutup hari', icon: 'wallet', permission: 'settlements.read.all' },
-      { path: '/absensi-gaji', label: 'Absensi & Gaji', hint: 'Absensi dan gaji staf', icon: 'users', permission: 'staff.attendance.read.all' },
-      { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
-    ] },
+    // The sections of Verifikasi & Saldo and Absensi & Gaji are submenus here too (Owner, 1 Nov 2026), not pills on the page.
+    { label: 'Keuangan', hub: { path: '/keuangan', label: 'Keuangan', hint: 'Top-up, klaim, refund, saldo, tutup hari', icon: 'wallet', permission: 'settlements.read.all' },
+      items: [
+        ...financeSectionLinks(app).map((link) => ({ path: '/keuangan?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: link.permission })),
+        ...staffSectionLinks(app).map((link) => ({ path: '/absensi-gaji?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: link.permission })),
+        { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+      ] },
     // Owner, 1 Nov 2026: the sections of Laporan and Master Data are submenus of the sidebar, not pills on the page.
     { label: 'Laporan', hub: { path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' },
       items: reportSectionLinks(app).map((link) => ({ path: '/laporan?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: 'settlements.read.all' })) },
@@ -261,9 +263,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   function setActive(path: string): void {
     menuNode?.classList.remove('is-active');
     // A hub page (Laporan, Master Data) is shown by its group's submenus: the one named by ?tab= (else the first) is current.
-    const hubGroup = groups.find((entry) => entry.hub?.path === path);
+    const hubGroup = groups.find((entry) => entry.items.some((item) => item.path.startsWith(path + '?tab=')));
     const tab = hubGroup ? routeQuery('tab') : null;
-    const activePath = hubGroup ? (hubGroup.items.find((item) => item.path === path + '?tab=' + encodeURIComponent(tab ?? ''))?.path ?? hubGroup.items[0]?.path ?? path) : path;
+    const activePath = hubGroup ? (hubGroup.items.find((item) => item.path === path + '?tab=' + encodeURIComponent(tab ?? ''))?.path ?? hubGroup.items.find((item) => item.path.startsWith(path + '?tab='))?.path ?? path) : path;
     for (const { item, node, size } of navNodes) {
       const active = item.path === activePath || item === hubGroup?.hub;
       node.classList.toggle('is-active', active);
@@ -370,6 +372,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // A section picked inside the page (a Laporan card) changes ?tab= without a navigation; keep the sidebar in step.
   const onHubTab = (): void => setActive(router.path);
   window.addEventListener('ce-hub-tab', onHubTab);
+  const onElevation = (): void => { openStepUpPopup(app); };
+  window.addEventListener('ce-elevation-required', onElevation);
   router.start();
-  return () => { window.removeEventListener('ce-hub-tab', onHubTab); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

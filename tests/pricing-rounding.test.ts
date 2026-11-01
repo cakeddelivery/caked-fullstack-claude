@@ -57,10 +57,11 @@ describe('Pembulatan ongkir ke atas Rp1.000 berlaku sama di kelima layanan, buka
     it(serviceCode + ': ongkir and the night charge both land on a round thousand', () => {
       // fareRatio 1.07 on a 14.000 base rate is deliberately not a round thousand (14.980) to exercise the ceiling.
       const quote = computeQuote(baseInput, [RATE], nightRules(serviceCode, 1.07));
-      expect(quote.deliveryFee).toBe(15000);
+      // Ed Bike on a LAMKOT region is flat (Owner, 1 Nov 2026): 14.000, the ratio is not applied.
+      expect(quote.deliveryFee).toBe(serviceCode === 'ED_BIKE' ? 14000 : 15000);
       expect(quote.deliveryFee % 1000).toBe(0);
       const night = quote.lines.find((line) => line.code === 'NIGHT');
-      // 12% of 15.000 = 1.800, ceiled to 2.000.
+      // 12% of 15.000 = 1.800 (14.000 for Bike: 1.680), both ceiled to 2.000.
       expect(night?.amount).toBe(2000);
       expect(night!.amount % 1000).toBe(0);
     });

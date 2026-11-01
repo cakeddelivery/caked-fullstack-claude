@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { get, post, put } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import type { IconName } from '../ui/icons.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, rupiah } from '../ui/format.js';
 import { photoField } from './register.js';
@@ -213,6 +214,15 @@ async function payrollTab(host: HTMLElement): Promise<void> {
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Slip gaji tidak dapat dimuat.', () => { void payrollTab(host); })); }
 }
 
+/** The sections of Absensi & Gaji as sidebar submenus (ids and labels match the sections below; the smoke test checks that). */
+export function staffSectionLinks(app: AppContext): { id: string; label: string; icon: IconName; permission: string }[] {
+  const payroll = app.identity.permissions.includes('payroll.manage');
+  return [
+    { id: 'staff', label: 'Karyawan', icon: 'users', permission: 'staff.attendance.read.all' }, { id: 'shift-reports', label: 'Laporan Shift', icon: 'file', permission: 'staff.attendance.read.all' },
+    ...(payroll ? [{ id: 'recap', label: 'Rekap Gaji', icon: 'wallet' as IconName, permission: 'payroll.manage' }, { id: 'payroll', label: 'Slip Gaji', icon: 'wallet' as IconName, permission: 'payroll.manage' }] : []),
+  ];
+}
+
 /** Owner/Admin Keuangan view: Admin Ops attendance, shift complaints, and payroll (Owner, 12 Okt 2026). */
 export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: string): void {
   const can = (permission: string) => app.identity.permissions.includes(permission);
@@ -228,5 +238,5 @@ export function renderAdminStaff(host: HTMLElement, app: AppContext, initial?: s
     const openComplaints = data.reduce((sum, report) => sum + report.complaints.filter((c) => c.status === 'PROSES').length, 0);
     return kpiGrid([kpiCard('orange', 'alert', 'Komplain diproses', String(openComplaints), openComplaints > 0 ? 'Perlu ditindaklanjuti' : 'Tidak ada komplain terbuka', () => hub?.select('shift-reports'))]);
   };
-  hub = renderHub(host, { title: 'Absensi & Gaji', subtitle: 'Absensi Admin Ops, laporan akhir shift, dan slip gaji bulanan.', sections, ...(initial ? { initial } : {}), kpis });
+  hub = renderHub(host, { title: 'Absensi & Gaji', subtitle: 'Absensi Admin Ops, laporan akhir shift, dan slip gaji bulanan.', sections, ...(initial ? { initial } : {}), kpis, phoneMenu: { path: '/menu/keuangan', label: 'Keuangan' }, inSidebar: true });
 }

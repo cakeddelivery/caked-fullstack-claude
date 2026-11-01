@@ -49,6 +49,9 @@ describe('pricing: delivery fee', () => {
     expect(computeQuote(input(), RATES, rules({ fareRatio: 1.25, minimumFare: 8000 })).deliveryFee).toBe(13000);
     expect(computeQuote(input(), RATES, rules({ fareRatio: 0.5, minimumFare: 8000 })).deliveryFee).toBe(8000);
   });
+  it('keeps Ed Bike on a LAMKOT region flat at the tariff, whatever the ratio', () => {
+    expect(computeQuote(input(), RATES, rules({ code: 'ED_BIKE', fareRatio: 1.05 })).deliveryFee).toBe(10000);
+  });
   it('prices NO LAMKOT by route: SEARAH, SEJALAN (with service surcharge) and BEDA ARAH', () => {
     const base = { tariff_type: 'NO_LAMKOT' as const, origin_region: 'Sukodadi', destination_region: 'Babat' };
     expect(computeQuote(input({ ...base, route: 'SEARAH' }), RATES, rules()).deliveryFee).toBe(19000);
