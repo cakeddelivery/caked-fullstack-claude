@@ -64,7 +64,7 @@ function elevationNotice(reopen: () => void): HTMLElement | null {
 }
 
 /** A finance approval needs a fresh verification: a toast alone vanishes unseen, so offer the verification right there and return to the same drawer afterwards. */
-function reviewFailed(reopen: () => void): (error: ApiError) => void {
+function reviewFailed(_reopen: () => void): (error: ApiError) => void {
   return (error) => {
     // The shell already opened the verification popup for ELEVATION_REQUIRED; the drawer stays put so the approval can simply be repeated.
     if (error.code === 'ELEVATION_REQUIRED') return;
