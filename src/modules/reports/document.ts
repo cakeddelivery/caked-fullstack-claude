@@ -16,11 +16,11 @@ export type ReportDocument = {
   tables: ReportTable[];
 };
 
-export type LabaRugiData = { revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
-export type ArusKasData = { operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number } }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
+export type LabaRugiData = { revenue: number; other_revenue?: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
+export type ArusKasData = { operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number } }; financing?: { capital: number }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 export type NeracaData = {
   as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
-  equity: { retained_earnings: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
+  equity: { paid_in_capital?: number; retained_earnings: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
 };
 export type TopupKlaimData = { deposits: Record<string, { count: number; amount: number }>; claims: Record<string, { count: number; amount: number }> };
 
@@ -41,6 +41,7 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
       title: 'Laba rugi', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }],
       rows: [
         { cells: ['Pendapatan (komisi + iuran + denda)', d.revenue] },
+        ...(d.other_revenue ? [{ cells: ['Bunga bank dan pendapatan lain', d.other_revenue] }] : []),
         { cells: ['Biaya reward', -d.reward_expense] },
         ...d.operating_expense_by_category.map((row) => ({ cells: ['   Biaya operasional: ' + row.category, -row.amount] })),
         { cells: ['Total biaya operasional', -d.operating_expense], strong: true },
@@ -54,7 +55,9 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
       title: 'Arus kas operasi', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }],
       rows: [
         { cells: ['Kas masuk (top-up driver)', d.operating.cash_in.driver_topup] },
+        ...(d.operating.cash_in.other_income ? [{ cells: ['Kas masuk (bunga bank dan pendapatan lain)', d.operating.cash_in.other_income] }] : []),
         { cells: ['Kas keluar (biaya operasional)', -d.operating.cash_out.operating_expense] },
+        ...(d.financing?.capital ? [{ cells: ['Pendanaan: modal masuk', d.financing.capital] }] : []),
         { cells: ['Arus kas bersih', d.net_cash_flow], strong: true },
         ...(d.reallocation ? [
           { cells: ['Pindah ke saldo driver (uang tetap di rekening): reward harian', d.reallocation.reward_to_driver_balance] },
@@ -71,7 +74,8 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
       ] },
       { title: 'Kewajiban dan ekuitas', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }], rows: [
         { cells: ['Utang ke driver', d.liabilities.payable_to_drivers] }, { cells: ['Utang klaim TF', d.liabilities.payable_transfer_claims] },
-        { cells: ['Total kewajiban', d.liabilities.total], strong: true }, { cells: ['Laba ditahan (ekuitas)', d.equity.retained_earnings] },
+        { cells: ['Total kewajiban', d.liabilities.total], strong: true },
+        ...(d.equity.paid_in_capital ? [{ cells: ['Modal disetor (ekuitas)', d.equity.paid_in_capital] }] : []), { cells: ['Laba ditahan (ekuitas)', d.equity.retained_earnings] },
         { cells: ['Selisih belum terekonsiliasi', d.unreconciled_difference], strong: true },
       ] },
       { title: 'Rekening Klaim TF (pass-through)', columns: [{ label: 'Rekening', kind: 'text' }, { label: 'Saldo (Rp)', kind: 'idr' }], rows: d.pass_through_accounts.length
