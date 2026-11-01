@@ -1,3 +1,4 @@
+import { UNIT_GROUP } from './order-meta.js';
 import { suggestTariffType } from '../ui/tariff-suggest.js';
 import { get, post } from '../ui/api.js';
 import { attachRegionCombobox, type RegionOption } from '../ui/region-combobox.js';
@@ -13,7 +14,7 @@ type MasterUnit = { service_family: string; name: string; status: string };
 const SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_BIKE', label: 'Ed Bike' }, { value: 'ED_CAR', label: 'Ed Car' }];
 const ROUTES = [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }];
 /** The satuan list follows the service's family in the master data (Food & Shop, Send, Bike & Car). */
-const FAMILY_OF: Record<string, string> = { ED_FOOD: 'MARKETPLACE', ED_SHOP: 'MARKETPLACE', ED_SEND: 'DELIVERY', ED_BIKE: 'RIDE', ED_CAR: 'RIDE' };
+const FAMILY_OF: Record<string, string> = UNIT_GROUP;
 
 /**
  * Cek Ongkir for Ops Admin (Owner, 5 Okt 2026; layout 6 Okt 2026): a read-only price check. The form is on the left (desktop) and
@@ -50,7 +51,7 @@ export function renderAdminShippingCheck(host: HTMLElement, _app: AppContext): v
 
   /** Fills the satuan select with the units of the chosen service's family, keeping the current choice when it still exists. */
   const fillUnits = (): void => {
-    const family = FAMILY_OF[service.value()] ?? 'MARKETPLACE';
+    const family = FAMILY_OF[service.value()] ?? 'FOOD';
     const options = units.filter((item) => item.service_family === family && item.status === 'ACTIVE').map((item) => item.name);
     const list = options.length ? options : ['Pcs'];
     const current = unit.value();

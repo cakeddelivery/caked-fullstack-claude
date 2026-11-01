@@ -21,6 +21,8 @@ export const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', 
 export const PAYMENT_STATUS_LABEL: Record<string, string> = { PENDING: 'Belum dibayar', INSTRUCTION_SENT: 'Instruksi terkirim', SUBMITTED: 'Menunggu verifikasi', VERIFIED: 'Terverifikasi', FAILED: 'Gagal', REFUNDED: 'Dikembalikan' };
 
 /** Same family grouping as the order form's PICKUP_LABEL (driver-order-form.ts) — reused here so the driver's own progress screen names the pickup step after what's actually being picked up. */
+/** Satuan groups (Master Data > Satuan): each service has its own list of satuan. */
+export const UNIT_GROUP: Record<string, string> = { ED_FOOD: 'FOOD', ED_SHOP: 'SHOP', ED_SEND: 'DELIVERY', ED_BIKE: 'BIKE', ED_CAR: 'CAR' };
 export type Family = 'MARKETPLACE' | 'DELIVERY' | 'RIDE';
 const PICKUP_WORD: Record<Family, string> = { RIDE: 'Jemput', MARKETPLACE: 'Beli', DELIVERY: 'Ambil' };
 

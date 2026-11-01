@@ -1,3 +1,4 @@
+import { UNIT_GROUP } from './order-meta.js';
 import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
@@ -13,7 +14,7 @@ type Charge = { id: string; code: string; name: string; calculation: 'RATIO' | '
 type Unit = { id: string; service_family: string; name: string; sort_order: number; status: string };
 type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT'; min_value: number; max_value: number; amount: number; status: string };
 type QuantityTier = { id: string; service_code: string; unit: string | null; min_qty: number; max_qty: number | null; ratio_percent: number; kind: 'ORDER' | 'ITEM'; amount_per_item: number; status: string };
-const FAMILY_LABEL: Record<string, string> = { MARKETPLACE: 'Food & Shop', DELIVERY: 'Send', RIDE: 'Bike & Car' };
+const FAMILY_LABEL: Record<string, string> = { FOOD: 'Food', SHOP: 'Shop', DELIVERY: 'Send', BIKE: 'Bike', CAR: 'Car' };
 type Settings = {
   operating_hours: { opens_at: string; closes_at: string; night_starts_at: string; night_ends_at: string } | null;
   geofence: { name: string; latitude: number; longitude: number; radius_m: number; enforced: boolean } | null;
@@ -211,7 +212,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
   // Satuan (Owner, 6 Okt 2026): a tier belongs to one satuan of the service, or to every satuan when left as "Semua satuan".
   const UNIT_ALL = 'ALL';
   const orderTiers = tiers.filter((row) => row.kind !== 'ITEM');
-  const familyOfService = (code: string): string | null => services.find((item) => item.code === code)?.service_family ?? null;
+  const familyOfService = (code: string): string | null => UNIT_GROUP[code] ?? null;
   const unitOptions = (family: string | null) => [{ value: UNIT_ALL, label: 'Semua satuan' }, ...units.filter((item) => !family || item.service_family === family).map((item) => ({ value: item.name, label: item.name }))];
   function addTier(preset: Unit | null = null): void {
     const family = preset?.service_family ?? null;
