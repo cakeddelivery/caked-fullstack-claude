@@ -4,7 +4,7 @@ import { credentials } from '../ui/api.js';
 import { emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
-import { createRouter } from '../ui/router.js';
+import { createRouter, routeQuery } from '../ui/router.js';
 import { renderAccount } from '../views/account.js';
 import { renderAdminCollector } from '../views/admin-collector.js';
 import { renderAdminAttendance } from '../views/admin-attendance.js';
@@ -25,14 +25,15 @@ import { renderAdminMessages } from '../views/admin-messages.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
 import { renderLoyaltyPage } from '../views/admin-settings.js';
 import { renderAdminMerchants } from '../views/admin-merchants.js';
-import { renderAdminReports } from '../views/admin-reports.js';
+import { renderAdminReports, reportSectionLinks } from '../views/admin-reports.js';
 import { renderAdminDriverRisk } from '../views/admin-driver-risk.js';
 import { renderAdminSupport } from '../views/admin-support.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
 
 type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[]; hint?: string; short?: string };
-type NavGroup = { label: string; items: NavItem[] };
+/** `hub` is the page the group's submenus (its `items`, opened with `?tab=`) belong to, e.g. Laporan and Master Data. */
+type NavGroup = { label: string; items: NavItem[]; hub?: NavItem };
 /** A group holding a single item of the same name (Dashboard) is a plain link, not an accordion with one row inside. */
 const isDirectLink = (group: NavGroup): boolean => group.items.length === 1 && group.items[0]!.label === group.label;
 
@@ -76,8 +77,11 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/absensi-gaji', label: 'Absensi & Gaji', hint: 'Absensi dan gaji staf', icon: 'users', permission: 'staff.attendance.read.all' },
       { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
     ] },
-    { label: 'Laporan', items: [{ path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' }] },
-    { label: 'Master Data', items: [{ path: '/master', label: 'Master Data', hint: 'Tarif, katalog, banner, impor, reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS }] },
+    // Owner, 1 Nov 2026: the sections of Laporan and Master Data are submenus of the sidebar, not pills on the page.
+    { label: 'Laporan', hub: { path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' },
+      items: reportSectionLinks(app).map((link) => ({ path: '/laporan?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: 'settlements.read.all' })) },
+    { label: 'Master Data', hub: { path: '/master', label: 'Master Data', hint: 'Tarif, katalog, banner, impor, reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
+      items: dataHubSections(app).map((section) => ({ path: '/master?tab=' + encodeURIComponent(section.id), label: section.label, icon: section.icon, permission: DATA_HUB_PERMISSIONS })) },
     { label: 'Pengaturan', items: [
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, peran, dan persetujuan akses', icon: 'shield', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci akses API', icon: 'key', permission: 'owner.users.manage' },
@@ -178,7 +182,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
   asideList.append(noMenu);
 
-  const allItems = groups.flatMap((group) => group.items).filter((item) => can(item.permission));
+  const allItems = groups.flatMap((group) => (group.hub ? [group.hub, ...group.items] : group.items)).filter((item) => can(item.permission));
   // Owner decision, 4 Okt 2026 (revisi 11 Okt 2026): 4 bottom-nav priorities plus "Lainnya" — each role sees only
   // what it actually runs day to day. The gate here is stricter than the page's own access permission on purpose:
   // Finance Admin can still open Data Driver (it holds `drivers.read.all`, e.g. to correct a deposit) but that is
@@ -218,9 +222,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     const open = groupSlug ? menuGroups.find((group) => slug(group.label) === groupSlug) : undefined;
     const list = h('div', { class: 'ce-adm-menu-list' });
     if (open) {
-      const rows = open.label === 'Master Data'
-        ? dataHubSections(app).map((section) => menuRow(section.icon, section.label, undefined, () => router.navigate('/master?tab=' + encodeURIComponent(section.id))))
-        : open.items.filter((item) => can(item.permission)).map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path)));
+      const rows = open.items.filter((item) => can(item.permission)).map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path)));
       mount(list, rows);
       mount(host, h('div', { class: 'ce-stack ce-adm-menu' },
         h('a', { class: 'ce-hub-back ce-adm-menu-back', href: '#/menu' }, icon('chevron', { size: 16 }), 'Menu'),
@@ -234,8 +236,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       if (!needle) {
         mount(list, menuGroups.filter((group) => group.items.some((item) => can(item.permission)))
           .map((group) => menuRow(GROUP_ICON[group.label] ?? 'grid', group.label, group.items.length === 1 ? group.items[0]!.hint : group.items.filter((item) => can(item.permission)).map((item) => item.label).slice(0, 3).join(', '),
-            // A group of one page (Laporan) opens that page; Master Data lists its sections first.
-            () => router.navigate(group.items.length === 1 && group.label !== 'Master Data' ? group.items[0]!.path : '/menu/' + slug(group.label)))));
+            // A group of one page opens that page; a group with several lists them first.
+            () => router.navigate(group.items.filter((item) => can(item.permission)).length === 1 ? group.items.find((item) => can(item.permission))!.path : '/menu/' + slug(group.label)))));
         return;
       }
       const hits = menuGroups.flatMap((group) => group.items.filter((item) => can(item.permission) && matches(item, needle)));
@@ -258,15 +260,19 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {
     menuNode?.classList.remove('is-active');
+    // A hub page (Laporan, Master Data) is shown by its group's submenus: the one named by ?tab= (else the first) is current.
+    const hubGroup = groups.find((entry) => entry.hub?.path === path);
+    const tab = hubGroup ? routeQuery('tab') : null;
+    const activePath = hubGroup ? (hubGroup.items.find((item) => item.path === path + '?tab=' + encodeURIComponent(tab ?? ''))?.path ?? hubGroup.items[0]?.path ?? path) : path;
     for (const { item, node, size } of navNodes) {
-      const active = item.path === path;
+      const active = item.path === activePath || item === hubGroup?.hub;
       node.classList.toggle('is-active', active);
       node.setAttribute('aria-current', active ? 'page' : 'false');
       node.firstElementChild?.replaceWith(icon(item.icon, { size, filled: active }));
     }
     crumb.replaceChildren();
-    const group = groups.find((entry) => entry.items.some((item) => item.path === path));
-    const current = group?.items.find((item) => item.path === path);
+    const group = hubGroup ?? groups.find((entry) => entry.items.some((item) => item.path === path));
+    const current = (hubGroup ?? group)?.items.find((item) => item.path === activePath) ?? group?.hub;
     if (!group || !current) return;
     setGroupOpen(group.label, true);
     const sep = () => h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/');
@@ -293,6 +299,12 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     renderAdminDashboard(host, app, (path) => router.navigate(path));
   };
 
+  // Old links (/master/ongkir ...) open Master Data on the matching section; the URL is set first so the sidebar marks it.
+  const openMasterTab = (tab: string): ((route: unknown, host: HTMLElement) => void) => (route, host) => {
+    window.history.replaceState(null, '', '#/master?tab=' + tab);
+    guarded('/master', DATA_HUB_PERMISSIONS, (target) => renderAdminDataHub(target, app, tab))(route, host);
+  };
+
   const router = createRouter(
     body,
     {
@@ -313,11 +325,11 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/pelanggan/loyalty': guarded('/pelanggan/loyalty', 'masterdata.read', (host) => renderLoyaltyPage(host, app)),
       '/cek-ongkir': guarded('/cek-ongkir', 'orders.read.all', (host) => renderAdminShippingCheck(host, app)),
       '/master': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app)),
-      '/master/ongkir': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'ongkir')),
-      '/master/katalog': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'outlets')),
-      '/master/banner': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'banner-placements')),
-      '/master/impor': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'import')),
-      '/pengaturan': guarded('/master', DATA_HUB_PERMISSIONS, (host) => renderAdminDataHub(host, app, 'loyalty')),
+      '/master/ongkir': openMasterTab('ongkir'),
+      '/master/katalog': openMasterTab('outlets'),
+      '/master/banner': openMasterTab('banner-placements'),
+      '/master/impor': openMasterTab('import'),
+      '/pengaturan': openMasterTab('loyalty'),
       '/pesan': guarded('/pesan', 'notifications.manage', (host) => renderAdminMessages(host, app)),
       '/informasi': guarded('/informasi', 'notifications.manage', (host) => renderAdminAnnouncements(host, app)),
       '/merchant': guarded('/merchant', 'catalog.manage', (host) => renderAdminMerchants(host, can('catalog.manage'), 'outlet')),
@@ -355,6 +367,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const shell = h('div', { class: 'ce-shell ce-shell-admin' }, sidebar, content, mobileBar);
   applyCollapsed();
   mount(root, shell);
+  // A section picked inside the page (a Laporan card) changes ?tab= without a navigation; keep the sidebar in step.
+  const onHubTab = (): void => setActive(router.path);
+  window.addEventListener('ce-hub-tab', onHubTab);
   router.start();
-  return () => { router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { window.removeEventListener('ce-hub-tab', onHubTab); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

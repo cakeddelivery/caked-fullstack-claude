@@ -15,6 +15,8 @@ type HubOptions = {
   kpis?: () => Promise<HTMLElement | null>;
   /** Phone only: the section list lives in the Menu page, so no dropdown here; show a way back to it instead. */
   phoneMenu?: { path: string; label: string };
+  /** Desktop and tablet: the sections are submenus of the sidebar group, so the pills are not drawn on the page. */
+  inSidebar?: boolean;
 };
 
 /**
@@ -26,7 +28,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
   const sections = options.sections;
   const requested = routeQuery('tab') ?? options.initial;
   let active = sections.find((item) => item.id === requested)?.id ?? sections[0]?.id ?? '';
-  const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') });
+  const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') + (options.inSidebar ? ' ce-hub-in-sidebar' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const panel = h('section', { class: 'ce-hub-panel' });
   const kpiHost = h('div', null);
@@ -65,6 +67,8 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     active = id;
     const base = window.location.hash.split('?')[0] || '#/';
     window.history.replaceState(null, '', base + '?tab=' + encodeURIComponent(id));
+    // replaceState raises no hashchange, so the sidebar is told which section is now open.
+    window.dispatchEvent(new Event('ce-hub-tab'));
     paintNav();
     void paintPanel();
   }

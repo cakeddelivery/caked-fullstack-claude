@@ -26,5 +26,5 @@ export function renderAdminDataHub(host: HTMLElement, app: AppContext, initial?:
   const sections = dataHubSections(app);
   if (!sections.length) { host.replaceChildren(emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka master data.')); return; }
   // Phone: Menu > Master Data lists every section; a section opens as its own full page with a way back, no dropdown (Owner, 27 Okt 2026).
-  renderHub(host, { title: 'Master Data', subtitle: 'Tarif, layanan, katalog, banner, impor, dan pengaturan Cak Ed dalam satu tempat.', sections, phoneMenu: { path: '/menu/master-data', label: 'Master Data' }, ...(initial ? { initial } : {}) });
+  renderHub(host, { title: 'Master Data', subtitle: 'Tarif, layanan, katalog, banner, impor, dan pengaturan Cak Ed dalam satu tempat.', sections, phoneMenu: { path: '/menu/master-data', label: 'Master Data' }, inSidebar: true, ...(initial ? { initial } : {}) });
 }
