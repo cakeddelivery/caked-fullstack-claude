@@ -1737,7 +1737,7 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-dh-header > div:first-child { flex: 1 1 100%; }
 /* Saldo, rating and the bell share one full-width row (Owner, 27 Okt 2026); the chips share the leftover width so nothing is cut. */
 .ce-dh-header > .ce-dh-actions { flex: 1 1 100%; display: flex; align-items: center; gap: 8px; }
-.ce-dh-chip { display: inline-flex; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 10px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; font: inherit; }
+.ce-dh-chip { display: inline-flex; flex: 1 1 auto; min-width: max-content; align-items: center; justify-content: center; gap: 6px; height: 44px; padding: 0 10px; color: #262237; border: 1px solid #e7e3ed; border-radius: 12px; background: #fff; font: inherit; }
 .ce-dh-chip svg { flex: none; color: #6834a6; }
 .ce-dh-chip strong { font-size: 14px; font-weight: 700; white-space: nowrap; }
 .ce-dh-chip.is-low { border-color: #ad3344; } .ce-dh-chip.is-low strong, .ce-dh-chip.is-low svg { color: #ad3344; }
@@ -1793,10 +1793,10 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-shell-driver .ce-order-card { flex-wrap: nowrap; align-items: center; }
 .ce-shell-driver .ce-order-card > div { flex: 1 1 0; }
 .ce-shell-driver .ce-order-card > .ce-oc-side { flex: none; }
-.ce-dw-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ce-dw-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .ce-dw-hero > div { display: grid; gap: 4px; justify-items: start; }
 .ce-dw-hero small { opacity: .85; font-size: 13px; }
-.ce-dw-hero .ce-btn { color: #512584; border: 0; background: #fff; font-weight: 700; }
+.ce-dw-hero .ce-btn { flex: none; color: #512584; border: 0; background: #fff; font-weight: 700; }
 .ce-dp-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ce-dp-hero > div { display: grid; gap: 2px; min-width: 0; }
 .ce-dp-hero small { opacity: .85; font-size: 13px; }
@@ -1834,3 +1834,7 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-dw-row-side { display: grid; justify-items: end; gap: 4px; flex: none; }
 .ce-dw-row-side .ce-badge { padding: 2px 8px; font-size: 11px; }
 .ce-dw-row-side .ce-badge svg { display: none; }
+
+/* Owner, 1 Nov 2026: short button labels (Top up, Aktifkan, Batal) never split over two lines on narrow phones; full-width buttons may still wrap. */
+.ce-shell-driver .ce-btn:not(.ce-btn-full), .ce-shell-driver .ce-btn-sm { white-space: nowrap; flex-shrink: 0; }
+.ce-shell-driver .ce-btn svg { flex: none; }
