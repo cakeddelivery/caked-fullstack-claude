@@ -154,19 +154,21 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // Bike and Car have no outlets: one parkir for the trip.
   const soloParking = hasPlaces ? null : parkingPicker(order.pickup.parking_amount ?? 0);
 
+  const hasDetails = !(isMarketplace || (isSend && !showSend)) || showSend;
   const confirm = button(editing ? 'Simpan rincian' : 'Pesanan diambil', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
     title: editing ? 'Ubah pembelian' : 'Pesanan diambil', variant: 'sheet', onClose: nota.stop,
     body: [
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total pembelian'), totalRow))) : null,
+      // Jumlah Item sits above the camera (Owner, 1 Nov 2026), and Rincian order only shows when it has something in it.
+      isShop ? h('div', { class: 'ce-card-section' }, itemCount.root) : null,
       editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
-      isShop ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Jumlah Item'), itemCount.root) : null,
-      h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian order'), h('div', { class: 'ce-stack' },
+      hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian order'), h('div', { class: 'ce-stack' },
         isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
         isMarketplace || (isSend && !showSend) ? null : description.root,
-        showSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)),
+        showSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)) : null,
     ],
     footer: confirm,
   });
