@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, driverWeeklyCloseRuns, drivers, orders, serviceTypes } from '../src/db/schema.js';
+import { appSettings, dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, driverWeeklyCloseRuns, drivers, orders, serviceTypes } from '../src/db/schema.js';
 import { runWeeklyAttendanceClose } from '../src/modules/finance/weekly-attendance.js';
 import { runDailyClose } from '../src/modules/finance/daily-close.js';
 import { authHeader, createActor, createArea, createCustomer, createDriver, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
@@ -188,6 +188,19 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
       await runDailyClose(resources.db, { trigger: 'MANUAL', runBy: owner.userId, requestId: 'unfinished-day' });
       expect(await entriesOf(driver.driverId)).toHaveLength(0);
     } finally { vi.useRealTimers(); }
+  });
+
+  it('charges nothing for days before the fee start date, for both the daily and the weekly close', async () => {
+    const FEE_WEEK = '2025-02-03'; // Monday; Sunday 2025-02-09
+    const driver = await newDriver(); // no activity at all, as after the trial reset
+    await resources.db.insert(appSettings).values({ key: 'fees_start_date', value: '2025-02-08' });
+    try {
+      const before = await runDailyClose(resources.db, { date: '2025-02-07', trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-fee-start-daily' });
+      expect(before.penalties + before.dues).toBe(0);
+      expect(await runWeeklyAttendanceClose(resources.db, { weekStartDate: FEE_WEEK, trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-fee-start-weekly' })).toMatchObject({ drivers_fined: 0, penalty_total: 0 });
+      expect(await entriesOf(driver.driverId)).toHaveLength(0);
+      expect(await balanceOf(driver.driverId)).toBe(1_000_000);
+    } finally { await resources.db.delete(appSettings).where(eq(appSettings.key, 'fees_start_date')); }
   });
 
   it('refuses a future week and exposes the run history to Finance over the API', async () => {
