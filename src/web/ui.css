@@ -28,7 +28,7 @@
 @keyframes ce-route-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 /* Owner, 25 Okt 2026: moving between menus stays soft but quick (160ms, 4px) so it never reads as loading; menu rows and the
    sections inside a page ease their colour and fade in the same way. */
-.ce-sidebar-item, .ce-hub-item, .ce-hub-row, .ce-adm-menu-row, .ce-tab { transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
+.ce-sidebar-item, .ce-hub-item, .ce-hub-row, .ce-adm-menu-row, .ce-tab { transition: gap var(--motion-page) ease, padding var(--motion-page) ease, background-color var(--motion-fast) ease, color var(--motion-fast) ease, border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease; }
 .ce-hub-panel > .ce-stack { animation: ce-route-fade-in var(--motion-fast) ease-out; }
 
 /* Buttons */
@@ -163,8 +163,17 @@ button.ce-list-item:hover { background: var(--surface-section); }
 /* Admin shell: sidebar on wide screens, bottom navigation on phones */
 .ce-shell-admin { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); min-height: 100vh; background: var(--surface-page); }
 .ce-sidebar { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; gap: var(--space-4); height: 100vh; padding: var(--space-4); overflow-y: auto; border-right: 1px solid var(--border-default); background: var(--surface-card); }
-.ce-sidebar.is-collapsed { width: var(--sidebar-collapsed); }
-.ce-sidebar.is-collapsed .ce-sidebar-item span, .ce-sidebar.is-collapsed .ce-sidebar-label, .ce-sidebar.is-collapsed .ce-brand-name { display: none; }
+/* Collapse/expand (Owner, 1 Nov 2026): the grid column narrows and widens softly, labels fade, the toggle stays under the logo. */
+.ce-shell-admin { transition: grid-template-columns var(--motion-page) ease; }
+.ce-shell-admin.is-sidebar-collapsed { grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr); }
+.ce-sidebar { overflow-x: hidden; }
+.ce-sidebar.is-collapsed .ce-sidebar-label, .ce-sidebar.is-collapsed .ce-brand-name { display: none; }
+.ce-sidebar-item span { max-width: 200px; opacity: 1; transition: opacity var(--motion-fast) ease, max-width var(--motion-page) ease; }
+.ce-sidebar.is-collapsed .ce-sidebar-item { justify-content: center; gap: 0; padding: 0; }
+.ce-sidebar.is-collapsed .ce-sidebar-item span { max-width: 0; opacity: 0; }
+.ce-sidebar-toggle .ce-icon { transform: rotate(180deg); transition: transform var(--motion-page) ease; }
+.ce-sidebar.is-collapsed .ce-sidebar-toggle .ce-icon { transform: none; }
+.ce-sidebar.is-collapsed .ce-sidebar-head { flex-direction: column; justify-content: center; }
 .ce-sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .ce-sidebar-nav { display: grid; gap: var(--space-1); }
 .ce-sidebar-label { margin: var(--space-3) 0 var(--space-1); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
