@@ -12,8 +12,9 @@ const FACES: Record<PortalKind, Face> = {
   admin: { title: 'Portal Admin · Cak Ed', description: 'Portal admin Cak Ed Delivery: operasional, order, keuangan, dan laporan.', image: BRAND },
   driver: { title: 'Portal Driver · Cak Ed', description: 'Daftar dan masuk sebagai mitra driver Cak Ed Delivery di Lamongan.', image: '/brand/driver-mascot.png' },
   merchant: { title: 'Portal Merchant · Cak Ed', description: 'Daftar dan kelola outlet Anda sebagai merchant Cak Ed Delivery.', image: BRAND },
-  app: { title: 'Cak Ed Delivery', description: 'Antar makanan, belanja, kirim paket, dan ojek/mobil: cepat dan transparan di Lamongan.', image: BRAND },
-  other: { title: 'Cak Ed Delivery', description: 'Antar makanan, belanja, kirim paket, dan ojek/mobil: cepat dan transparan di Lamongan.', image: BRAND },
+  // The customer host serves the marketplace (which passes its own face) and the partner registration forms.
+  app: { title: 'Portal Mitra · Cak Ed', description: 'Daftar dan masuk sebagai mitra driver atau merchant Cak Ed Delivery.', image: BRAND },
+  other: { title: 'Portal Mitra · Cak Ed', description: 'Portal mitra driver dan admin Cak Ed.', image: BRAND },
 };
 const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const FAVICON = '<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />\n    <link rel="apple-touch-icon" href="/icons/icon-192.png" />';
