@@ -845,6 +845,24 @@ export const operatingExpenses = pgTable('operating_expenses', {
   check('operating_expenses_amount_valid', sql`${t.amount} > 0`),
 ]);
 
+/** Money that comes in outside the order flow (Owner, 1 Nov 2026): modal (equity, not income), bunga bank and pendapatan lain (income in Laba Rugi). Recorded manually, paid into the Saldo account; a wrong row is VOID-ed with a reason. */
+export const otherIncomes = pgTable('other_incomes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  kind: text('kind').notNull(),
+  amount: integer('amount').notNull(),
+  incomeDate: text('income_date').notNull(),
+  description: text('description'),
+  createdBy: uuid('created_by').references(() => users.id),
+  voidedAt: time('voided_at'),
+  voidedBy: uuid('voided_by').references(() => users.id),
+  voidReason: text('void_reason'),
+  ...timestamps(),
+}, (t) => [
+  index('other_incomes_date_index').on(t.incomeDate),
+  check('other_incomes_amount_valid', sql`${t.amount} > 0`),
+  check('other_incomes_kind_valid', sql`${t.kind} in ('MODAL', 'BUNGA_BANK', 'LAIN')`),
+]);
+
 export const driverFeeRules = pgTable('driver_fee_rules', {
   id: uuid('id').primaryKey().defaultRandom(),
   code: text('code').notNull().unique(),
@@ -1115,7 +1133,7 @@ export const accountTransactions = pgTable('account_transactions', {
   index('account_transactions_account_index').on(t.accountId, t.businessDate),
   check('account_transactions_direction_valid', sql`${t.direction} in ('IN', 'OUT')`),
   check('account_transactions_amount_valid', sql`${t.amount} > 0`),
-  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'DRIVER_REFUND', 'MANUAL')`),
+  check('account_transactions_source_valid', sql`${t.source} in ('OPENING_BALANCE', 'DRIVER_DEPOSIT', 'OPERATING_EXPENSE', 'OPERATING_EXPENSE_REVERSAL', 'CLAIM_RECEIVED', 'CLAIM_PAYOUT', 'DRIVER_REFUND', 'MANUAL', 'OTHER_INCOME', 'OTHER_INCOME_REVERSAL')`),
 ]);
 
 /** Owner, 12 Okt 2026: Admin Keuangan periodically enters the REAL bank balance so the computed ledger balance

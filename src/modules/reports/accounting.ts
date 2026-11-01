@@ -1,6 +1,6 @@
 import { and, desc, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, drivers, operatingExpenses, orders, users } from '../../db/schema.js';
+import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, drivers, operatingExpenses, orders, otherIncomes, users } from '../../db/schema.js';
 import { findActiveSaldoAccount } from '../finance/accounts.js';
 import { dayRange } from '../finance/daily-close.js';
 
@@ -47,13 +47,22 @@ export async function operatingExpenseOf(db: Database, since: string, until: str
   return { total: rows.reduce((sum, row) => sum + row.amount, 0), by_category: rows };
 }
 
+/** Pemasukan (Owner, 1 Nov 2026): `income` (bunga bank + pendapatan lain) counts in Laba Rugi; `capital` (modal) is equity and never income. */
+export async function otherIncomeOf(db: Database, since: string, until: string): Promise<{ income: number; capital: number; by_kind: { kind: string; amount: number }[] }> {
+  const raw = await db.select({ kind: otherIncomes.kind, amount: sql<string>`coalesce(sum(${otherIncomes.amount}), 0)::bigint` }).from(otherIncomes)
+    .where(and(sql`${otherIncomes.deletedAt} is null and ${otherIncomes.voidedAt} is null`, gte(otherIncomes.incomeDate, since), lte(otherIncomes.incomeDate, until))).groupBy(otherIncomes.kind);
+  const rows = raw.map((row) => ({ kind: row.kind, amount: Number(row.amount) }));
+  const capital = rows.filter((row) => row.kind === 'MODAL').reduce((sum, row) => sum + row.amount, 0);
+  return { income: rows.reduce((sum, row) => sum + row.amount, 0) - capital, capital, by_kind: rows };
+}
+
 /** `revenue` is Driver-side income (commission, dues, penalties); `merchant_revenue` is the Marketplace admin fee —
  * kept as two fields rather than folded into one so a reader can still see where the money came from, but `net`
  * already counts both (Owner, 12 Okt 2026: Laba Rugi must reflect the whole company, not just Driver operations). */
-export type NetIncome = { revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number };
+export type NetIncome = { revenue: number; merchant_revenue: number; other_revenue: number; reward_expense: number; operating_expense: number; net: number };
 export async function netIncomeOf(db: Database, since: string, until: string): Promise<NetIncome> {
-  const [revenue, merchantRevenue, rewardExpense, opex] = await Promise.all([revenueOf(db, since, until), merchantRevenueOf(db, since, until), rewardExpenseOf(db, since, until), operatingExpenseOf(db, since, until)]);
-  return { revenue, merchant_revenue: merchantRevenue, reward_expense: rewardExpense, operating_expense: opex.total, net: revenue + merchantRevenue - rewardExpense - opex.total };
+  const [revenue, merchantRevenue, rewardExpense, opex, other] = await Promise.all([revenueOf(db, since, until), merchantRevenueOf(db, since, until), rewardExpenseOf(db, since, until), operatingExpenseOf(db, since, until), otherIncomeOf(db, since, until)]);
+  return { revenue, merchant_revenue: merchantRevenue, other_revenue: other.income, reward_expense: rewardExpense, operating_expense: opex.total, net: revenue + merchantRevenue + other.income - rewardExpense - opex.total };
 }
 
 /** Laba Rugi broken down into the individual money sources the Owner wants to click into (Owner, 21 Okt 2026). The
@@ -64,6 +73,7 @@ export const LABA_RUGI_COMPONENTS = [
   { key: 'DENDA', label: 'Denda harian', kind: 'income', entryTypes: ['DAILY_PENALTY'] },
   { key: 'DENDA_BOLOS', label: 'Denda bolos mingguan', kind: 'income', entryTypes: ['WEEKLY_ABSENCE_PENALTY'] },
   { key: 'BIAYA_ADMIN_MERCHANT', label: 'Biaya admin Merchant', kind: 'income', entryTypes: [] },
+  { key: 'PENDAPATAN_LAIN', label: 'Bunga bank dan pendapatan lain', kind: 'income', entryTypes: [] },
   { key: 'REWARD', label: 'Reward driver', kind: 'expense', entryTypes: ['DAILY_REWARD'] },
   { key: 'BIAYA_COLLECTOR', label: 'Biaya collector', kind: 'expense', entryTypes: ['COLLECTOR_FEE'] },
   { key: 'BIAYA_OPERASIONAL', label: 'Biaya operasional', kind: 'expense', entryTypes: [] },
@@ -74,6 +84,7 @@ export type LabaRugiComponent = { key: LabaRugiComponentKey; label: string; kind
 export async function labaRugiComponentsOf(db: Database, since: string, until: string): Promise<LabaRugiComponent[]> {
   return Promise.all(LABA_RUGI_COMPONENTS.map(async (component) => {
     const amount = component.key === 'BIAYA_ADMIN_MERCHANT' ? await merchantRevenueOf(db, since, until)
+      : component.key === 'PENDAPATAN_LAIN' ? (await otherIncomeOf(db, since, until)).income
       : component.key === 'BIAYA_OPERASIONAL' ? (await operatingExpenseOf(db, since, until)).total
       : await sumEntryMagnitude(db, component.entryTypes, since, until);
     return { key: component.key, label: component.label, kind: component.kind, amount };
@@ -91,6 +102,13 @@ export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, 
     const rows = await db.select({ code: orders.orderCode, completedAt: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, amount: orders.merchantFeeAmount })
       .from(orders).where(where).orderBy(desc(orders.completedAt)).limit(LABA_RUGI_DETAIL_LIMIT);
     return { rows: rows.map((row) => ({ date: row.completedAt, reference: row.code, party: 'Merchant', description: 'Biaya admin order Marketplace', amount: row.amount ?? 0 })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
+  }
+  if (key === 'PENDAPATAN_LAIN') {
+    const where = and(sql`${otherIncomes.deletedAt} is null and ${otherIncomes.voidedAt} is null and ${otherIncomes.kind} <> 'MODAL'`, gte(otherIncomes.incomeDate, since), lte(otherIncomes.incomeDate, until));
+    const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${otherIncomes.amount}), 0)::bigint` }).from(otherIncomes).where(where);
+    const rows = await db.select({ date: otherIncomes.incomeDate, kind: otherIncomes.kind, description: otherIncomes.description, amount: otherIncomes.amount })
+      .from(otherIncomes).where(where).orderBy(desc(otherIncomes.incomeDate), desc(otherIncomes.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
+    return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.kind === 'BUNGA_BANK' ? 'Bunga bank' : 'Pendapatan lain', description: row.description ?? '-', amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
   }
   if (key === 'BIAYA_OPERASIONAL') {
     const where = and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until));
@@ -115,14 +133,16 @@ export const INCEPTION_DATE = '2020-01-01';
  * The company's real cash lives only in the one SALDO account (driver top-ups in; operating expenses and resigned-driver
  * refunds out) — Klaim TF never touches it, it only passes through separate PASS_THROUGH accounts. See src/modules/finance/accounts.ts.
  */
-export async function cashFlowOf(db: Database, since: string, until: string): Promise<{ cash_in: { driver_topup: number }; cash_out: { operating_expense: number; driver_refund: number } }> {
+export async function cashFlowOf(db: Database, since: string, until: string): Promise<{ cash_in: { driver_topup: number; other_income: number }; financing: { capital: number }; cash_out: { operating_expense: number; driver_refund: number } }> {
   const saldo = await findActiveSaldoAccount(db);
-  if (!saldo) return { cash_in: { driver_topup: 0 }, cash_out: { operating_expense: 0, driver_refund: 0 } };
+  if (!saldo) return { cash_in: { driver_topup: 0, other_income: 0 }, financing: { capital: 0 }, cash_out: { operating_expense: 0, driver_refund: 0 } };
   const rows = await db.select({ direction: accountTransactions.direction, source: accountTransactions.source, total: sql<string>`coalesce(sum(${accountTransactions.amount}), 0)::bigint` })
     .from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)))
     .groupBy(accountTransactions.direction, accountTransactions.source);
   const sum = (direction: 'IN' | 'OUT', source: string) => rows.filter((r) => r.direction === direction && r.source === source).reduce((s, r) => s + Number(r.total), 0);
-  return { cash_in: { driver_topup: sum('IN', 'DRIVER_DEPOSIT') }, cash_out: { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL'), driver_refund: sum('OUT', 'DRIVER_REFUND') } };
+  // Pemasukan: modal is financing, bunga bank and pendapatan lain are operating cash in. Voids are netted off by the reversal rows; the split by kind comes from the incomes table.
+  const other = await otherIncomeOf(db, since, until);
+  return { cash_in: { driver_topup: sum('IN', 'DRIVER_DEPOSIT'), other_income: other.income }, financing: { capital: other.capital }, cash_out: { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL'), driver_refund: sum('OUT', 'DRIVER_REFUND') } };
 }
 
 const movementExpr = sql<string>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::bigint`;

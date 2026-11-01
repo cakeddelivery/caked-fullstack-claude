@@ -9,7 +9,7 @@ import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
 import { mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
-import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
+import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
@@ -179,7 +179,7 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { sinceDate, today } = windowOf(days);
       const flow = await cashFlowOf(db, sinceDate, today);
-      const net = flow.cash_in.driver_topup - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
+      const net = flow.cash_in.driver_topup + flow.cash_in.other_income - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
       // Owner, 25 Okt 2026: rewards and collector fees credit a driver's saldo — the money stays in the bank but changes
       // owner from the company to the driver — so they are shown as a reallocation, not as cash leaving the account.
       const [reward, collectorFee] = await Promise.all([sumDriverEntries(db, ['DAILY_REWARD'], sinceDate, today), sumDriverEntries(db, ['COLLECTOR_FEE'], sinceDate, today)]);
@@ -188,8 +188,9 @@ export function createReportService(db: Database) {
         operating: { cash_in: flow.cash_in, cash_out: flow.cash_out, net },
         reallocation: { reward_to_driver_balance: reward, collector_fee_to_driver_balance: collectorFee },
         investing: { note: 'Tidak ada data aktivitas investasi (pembelian aset, dll.) di sistem ini.' },
-        financing: { note: 'Tidak ada data aktivitas pendanaan (modal, pinjaman, dll.) di sistem ini.' },
-        net_cash_flow: net,
+        // Modal masuk (Pemasukan > Modal) is financing; pinjaman is not recorded in this system.
+        financing: { capital: flow.financing.capital, note: 'Modal tercatat dari menu Pemasukan. Pinjaman belum dicatat di sistem ini.' },
+        net_cash_flow: net + flow.financing.capital,
       };
     },
 
@@ -211,12 +212,14 @@ export function createReportService(db: Database) {
       const income = await netIncomeOf(db, INCEPTION_DATE, today);
       const assets = cash + receivableTotal;
       const liabilities = payableDriverTotal + payableClaimTotal;
-      const equity = income.net;
+      // Modal is equity (not income): it enters Neraca as paid-in capital and, through cash, balances the assets.
+      const capital = (await otherIncomeOf(db, INCEPTION_DATE, today)).capital;
+      const equity = income.net + capital;
       return {
         as_of: today,
         assets: { cash, receivable_from_drivers: receivableTotal, total: assets },
         liabilities: { payable_to_drivers: payableDriverTotal, payable_transfer_claims: payableClaimTotal, total: liabilities },
-        equity: { retained_earnings: equity, total: equity },
+        equity: { paid_in_capital: capital, retained_earnings: income.net, total: equity },
         unreconciled_difference: assets - (liabilities + equity),
         pass_through_accounts: passThrough,
         note: 'Kas dihitung dari saldo rekening Saldo perusahaan (top-up driver masuk, biaya operasional keluar). Uang tunai COD di tangan driver dan transfer/QRIS langsung dari pelanggan belum tercatat sebagai kas di sini -- akan muncul sebagai selisih di atas. Rekening Klaim TF (pass-through) ditampilkan terpisah karena bukan uang perusahaan.',

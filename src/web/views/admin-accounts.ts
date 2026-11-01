@@ -19,7 +19,7 @@ type MoneyMap = {
 const TYPE_LABEL: Record<string, string> = { SALDO: 'Saldo (kas perusahaan)', PASS_THROUGH: 'Klaim TF (pass-through)' };
 const SOURCE_LABEL: Record<string, string> = {
   OPENING_BALANCE: 'Saldo awal', DRIVER_DEPOSIT: 'Top-up driver', OPERATING_EXPENSE: 'Biaya operasional', OPERATING_EXPENSE_REVERSAL: 'Pembatalan biaya',
-  CLAIM_RECEIVED: 'Transfer pelanggan (klaim TF)', CLAIM_PAYOUT: 'Bayar klaim TF ke driver', MANUAL: 'Koreksi manual',
+  CLAIM_RECEIVED: 'Transfer pelanggan (klaim TF)', CLAIM_PAYOUT: 'Bayar klaim TF ke driver', OTHER_INCOME: 'Pemasukan', OTHER_INCOME_REVERSAL: 'Pembatalan pemasukan', MANUAL: 'Koreksi manual',
 };
 /** Add and edit forms open as a drawer so the list stays the main thing on the page. */
 const drawerForm = (options: Parameters<typeof formDialog>[0]) => formDialog({ ...options, variant: 'drawer' });
