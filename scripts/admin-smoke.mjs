@@ -165,7 +165,7 @@ try {
   await settle(desktop.page);
   const detailButtons = desktop.page.getByRole('button', { name: 'Lihat transaksi' });
   const count = await detailButtons.count();
-  if (count !== 8) fail('Laba Rugi', 'jumlah komponen ' + count + ', seharusnya 8');
+  if (count !== 9) fail('Laba Rugi', 'jumlah komponen ' + count + ', seharusnya 9');
   for (let index = 0; index < count; index += 1) {
     await detailButtons.nth(index).click();
     await desktop.page.waitForSelector('dialog[open] table, dialog[open] .ce-muted', { timeout: 8_000 }).catch(() => fail('Laba Rugi komponen ' + (index + 1), 'drawer rincian tidak terisi'));

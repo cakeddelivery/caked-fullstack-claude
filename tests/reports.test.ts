@@ -199,6 +199,45 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(typeof data.note).toBe('string');
   });
 
+  it('records pemasukan: modal is equity and financing, bunga bank is income, a void reverses the Saldo entry', async () => {
+    expect((await call('POST', '/admin/incomes', ops.token, { kind: 'MODAL', amount: 1000000, income_date: businessDate() }, idem())).statusCode).toBe(403);
+    expect((await call('POST', '/admin/incomes', finance.token, { kind: 'SALAH', amount: 1000, income_date: businessDate() }, idem())).statusCode).toBe(400);
+    const before = await cashBalanceAsOf(db);
+    const labaBefore = (await report('laba-rugi', owner.token)).json().data;
+    const modal = await call('POST', '/admin/incomes', finance.token, { kind: 'MODAL', amount: 1000000, income_date: businessDate(), description: 'Modal awal' }, idem());
+    expect(modal.statusCode).toBe(201);
+    const bunga = await call('POST', '/admin/incomes', finance.token, { kind: 'BUNGA_BANK', amount: 25000, income_date: businessDate() }, idem());
+    expect(bunga.statusCode).toBe(201);
+    expect(await cashBalanceAsOf(db)).toBe(before + 1025000);
+
+    const laba = (await report('laba-rugi', owner.token)).json().data;
+    expect(laba.other_revenue).toBe(25000);
+    expect(laba.net - labaBefore.net).toBe(25000);
+    expect(laba.components.find((item: { key: string }) => item.key === 'PENDAPATAN_LAIN').amount).toBe(25000);
+    const detail = await call('GET', '/admin/reports/laba-rugi/detail?component=PENDAPATAN_LAIN&days=7', owner.token);
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json().data.rows).toHaveLength(1);
+
+    const flow = (await report('arus-kas', owner.token)).json().data;
+    expect(flow.operating.cash_in.other_income).toBe(25000);
+    expect(flow.financing.capital).toBe(1000000);
+    expect(flow.net_cash_flow).toBe(flow.operating.net + 1000000);
+
+    const neraca = (await call('GET', '/admin/reports?type=neraca', owner.token)).json().data;
+    expect(neraca.equity.paid_in_capital).toBe(1000000);
+    expect(neraca.equity.total).toBe(neraca.equity.paid_in_capital + neraca.equity.retained_earnings);
+
+    const voided = await call('POST', '/admin/incomes/' + modal.json().data.id + '/void', finance.token, { reason: 'Salah input modal' });
+    expect(voided.statusCode).toBe(200);
+    expect(await cashBalanceAsOf(db)).toBe(before + 25000);
+    expect((await call('POST', '/admin/incomes/' + modal.json().data.id + '/void', finance.token, { reason: 'Salah input modal' })).statusCode).toBe(409);
+    const list = await call('GET', '/admin/incomes?limit=50', owner.token);
+    expect(list.json().data.find((row: { id: string }) => row.id === modal.json().data.id)).toMatchObject({ voided: true });
+    // Leave the shared test database as found: other files assert Laba Rugi / Arus Kas totals without any Pemasukan.
+    expect((await call('POST', '/admin/incomes/' + bunga.json().data.id + '/void', finance.token, { reason: 'Bersihkan data tes' })).statusCode).toBe(200);
+    expect(await cashBalanceAsOf(db)).toBe(before);
+  });
+
   it('computes PPh Final UMKM from commission+dues+penalty revenue (not total delivery fee), at 0.5%', async () => {
     const [y, m] = businessDate().split('-');
     const response = await call('GET', '/admin/reports/pajak?month=' + Number(m) + '&year=' + y, owner.token);

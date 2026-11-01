@@ -31,6 +31,7 @@ import { createGeminiItemAssessor, disabledItemAssessor } from './adapters/item-
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
 import { registerReportRoutes } from './modules/reports/service.js';
 import { registerExpenseRoutes } from './modules/reports/expenses.js';
+import { registerIncomeRoutes } from './modules/reports/incomes.js';
 import { registerPlacesRoutes } from './modules/places/routes.js';
 import { registerAccountRoutes } from './modules/finance/accounts.js';
 import { registerAiGovernanceRoutes } from './modules/ai/governance.js';
@@ -275,6 +276,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerReportRoutes(app, resources.db, authenticate);
   registerInsightReportRoutes(app, resources.db, authenticate);
   registerExpenseRoutes(app, resources.db, authenticate);
+  registerIncomeRoutes(app, resources.db, authenticate);
   registerPlacesRoutes(app, config);
   registerAccountRoutes(app, resources.db, authenticate);
   registerAiGovernanceRoutes(app, resources.db, authenticate);

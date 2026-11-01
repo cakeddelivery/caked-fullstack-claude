@@ -526,6 +526,13 @@
       "when": 1793526765146,
       "tag": "0074_service_units_per_service",
       "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "7",
+      "when": 1793528989880,
+      "tag": "0075_other_incomes",
+      "breakpoints": true
     }
   ]
 }

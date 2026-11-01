@@ -12,6 +12,7 @@ import { pageSize } from '../ui/paging.js';
 import { inlineStepUp, isElevated, openStepUpPopup } from './account.js';
 import { renderAdminAccounts } from './admin-accounts.js';
 import { renderAdminExpenses } from './admin-expenses.js';
+import { renderAdminIncomes } from './admin-incomes.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 
@@ -664,7 +665,7 @@ export function financeSectionLinks(app: AppContext): { id: string; label: strin
     { id: 'deposits', label: 'Top-up saldo', icon: 'upload', permission: 'settlements.read.all' }, { id: 'claims', label: 'Klaim transfer', icon: 'file', permission: 'settlements.read.all' },
     { id: 'refunds', label: 'Refund resign driver', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'balances', label: 'Saldo Driver', icon: 'bike', permission: 'settlements.read.all' },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', icon: 'history', permission: 'settlements.read.all' }, { id: 'merchants', label: 'Saldo Merchant', icon: 'shop', permission: 'settlements.read.all' },
-    ...(adjust ? [{ id: 'expenses', label: 'Biaya operasional', icon: 'chart' as IconName, permission: 'settlements.adjust' }] : []),
+    ...(adjust ? [{ id: 'expenses', label: 'Pengeluaran', icon: 'chart' as IconName, permission: 'settlements.adjust' }, { id: 'incomes', label: 'Pemasukan', icon: 'upload' as IconName, permission: 'settlements.adjust' }] : []),
     { id: 'accounts', label: 'Rekening', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'rules', label: 'Aturan iuran dan reward', icon: 'sliders', permission: 'settlements.read.all' },
     { id: 'close', label: 'Tutup hari', icon: 'history', permission: 'settlements.read.all' },
   ];
@@ -681,7 +682,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     { id: 'balances', label: 'Saldo Driver', group: 'Saldo', icon: 'bike', badge: () => pending.low, render: (panel) => { balancesTab(panel, can('settlements.adjust')); } },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', group: 'Saldo', icon: 'history', render: (panel) => { allEntriesTab(panel); } },
     { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); } },
-    ...(can('settlements.adjust') ? [{ id: 'expenses', label: 'Biaya operasional', group: 'Pengelolaan', icon: 'chart' as const, render: (panel: HTMLElement) => { renderAdminExpenses(panel, app, true); } }] : []),
+    ...(can('settlements.adjust') ? [{ id: 'expenses', label: 'Pengeluaran', group: 'Transaksi', icon: 'chart' as const, render: (panel: HTMLElement) => { renderAdminExpenses(panel, app, true); } }, { id: 'incomes', label: 'Pemasukan', group: 'Transaksi', icon: 'upload' as const, render: (panel: HTMLElement) => { renderAdminIncomes(panel); } }] : []),
     { id: 'accounts', label: 'Rekening', group: 'Pengelolaan', icon: 'wallet', render: (panel) => { renderAdminAccounts(panel, app, true); } },
     { id: 'rules', label: 'Aturan iuran dan reward', group: 'Pengelolaan', icon: 'sliders', render: (panel) => { rulesTab(panel, can('finance.rules.manage')); } },
     { id: 'close', label: 'Tutup hari', group: 'Pengelolaan', icon: 'history', render: (panel) => { closeTab(panel, can('settlements.adjust')); } },

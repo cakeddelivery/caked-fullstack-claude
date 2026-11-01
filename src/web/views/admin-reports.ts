@@ -25,10 +25,10 @@ type Performa = { days: number; drivers: PerformaDriver[] };
 type LabaRugiComponent = { key: string; label: string; kind: 'income' | 'expense'; amount: number };
 type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date: string; reference: string; party: string; description: string; amount: number }[]; total_rows: number; total_amount: number };
 type LabaRugi = { days: number; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
-type ArusKas = { days: number; operating: { cash_in: { driver_topup: number }; cash_out: { operating_expense: number }; net: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
+type ArusKas = { days: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
   as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
-  equity: { retained_earnings: number; total: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[]; note: string;
+  equity: { paid_in_capital?: number; retained_earnings: number; total: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[]; note: string;
 };
 type CompanyProfile = { name: string; npwp: string | null };
 type Pajak = { month: number; year: number; company: CompanyProfile; gross_turnover: number; rate: number; tax_due: number };
@@ -191,8 +191,9 @@ async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
     mount(host, h('div', { class: 'ce-stack' },
       exportBar('arus-kas', days),
       card('Arus Kas Operasi · ' + data.days + ' hari terakhir', kpiGrid([
-        kpiCard('purple', 'wallet', 'Kas masuk', rupiah(data.operating.cash_in.driver_topup), 'Top-up driver'),
+        kpiCard('purple', 'wallet', 'Kas masuk', rupiah(data.operating.cash_in.driver_topup + (data.operating.cash_in.other_income ?? 0)), (data.operating.cash_in.other_income ?? 0) > 0 ? 'Top-up driver + bunga/pendapatan lain' : 'Top-up driver'),
         kpiCard('orange', 'file', 'Kas keluar', rupiah(data.operating.cash_out.operating_expense), 'Biaya operasional'),
+        ...((data.financing?.capital ?? 0) > 0 ? [kpiCard('skin', 'wallet', 'Modal masuk', rupiah(data.financing!.capital), 'Pendanaan (menu Pemasukan)')] : []),
         kpiCard('mint', 'chart', 'Arus kas bersih', rupiah(data.net_cash_flow))])),
       card('Pindah ke saldo driver · uang tetap di rekening', [
         h('p', { class: 'ce-muted' }, 'Reward dan biaya collector menambah saldo driver. Uangnya belum keluar dari rekening, tetapi sudah menjadi hak driver dan berkurang dari uang bebas perusahaan. Keduanya sudah dihitung sebagai pengeluaran di Laba Rugi.'),
@@ -224,6 +225,7 @@ async function neracaTab(host: HTMLElement): Promise<void> {
         h('div', { class: 'ce-row-between' }, h('span', null, 'Utang ke driver'), h('span', null, rupiah(data.liabilities.payable_to_drivers))),
         h('div', { class: 'ce-row-between' }, h('span', null, 'Utang klaim TF'), h('span', null, rupiah(data.liabilities.payable_transfer_claims))),
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Total kewajiban'), h('strong', null, rupiah(data.liabilities.total))),
+        data.equity.paid_in_capital ? h('div', { class: 'ce-row-between' }, h('span', null, 'Modal disetor (ekuitas)'), h('span', null, rupiah(data.equity.paid_in_capital))) : null,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Laba ditahan (ekuitas)'), h('span', null, rupiah(data.equity.retained_earnings))),
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Selisih belum terekonsiliasi'), h('strong', { class: data.unreconciled_difference === 0 ? undefined : 'ce-money-out' }, rupiah(data.unreconciled_difference))))),
       card('Rekening Klaim TF (pass-through)', data.pass_through_accounts.length

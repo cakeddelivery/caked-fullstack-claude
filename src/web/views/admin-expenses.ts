@@ -25,7 +25,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
     const date = field({ name: 'expense_date', label: 'Tanggal', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
     const description = field({ name: 'description', label: 'Deskripsi (opsional)', multiline: true, capitalize: true });
 
-    formDialog({ title: 'Catat biaya baru', fields: [category, amount, date, description], submitLabel: 'Simpan biaya', successMessage: 'Biaya operasional tersimpan.', variant: 'drawer',
+    formDialog({ title: 'Catat pengeluaran baru', fields: [category, amount, date, description], submitLabel: 'Simpan pengeluaran', successMessage: 'Pengeluaran tersimpan.', variant: 'drawer',
       onSubmit: async () => {
         const value = Number(amount.value());
         if (!category.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi kategori, nominal, dan tanggal.', 422, 'VALIDATION');
@@ -37,8 +37,8 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
   /** VOID (AGENTS.md §8.2): the entry stays on record with its reason; the Saldo mutation is reversed; reports skip it. */
   function voidExpense(row: Expense): void {
     const reason = field({ name: 'reason', label: 'Alasan pembatalan', required: true, multiline: true, minlength: 3, maxlength: 300, capitalize: true, hint: 'Tercatat permanen di riwayat. Saldo dikembalikan otomatis.' });
-    formDialog({ title: 'Batalkan biaya', fields: [reason], submitLabel: 'Batalkan biaya', successMessage: 'Biaya dibatalkan (VOID).', variant: 'drawer',
-      intro: 'Biaya "' + row.category + '" ' + rupiah(row.amount) + ' akan dibatalkan. Data tetap tersimpan, tidak dihitung di laporan, dan tidak bisa dibatalkan kembali.',
+    formDialog({ title: 'Batalkan pengeluaran', fields: [reason], submitLabel: 'Batalkan pengeluaran', successMessage: 'Pengeluaran dibatalkan (VOID).', variant: 'drawer',
+      intro: 'Pengeluaran "' + row.category + '" ' + rupiah(row.amount) + ' akan dibatalkan. Data tetap tersimpan, tidak dihitung di laporan, dan tidak bisa dibatalkan kembali.',
       onSubmit: async () => { await post('admin/expenses/' + row.id + '/void', { reason: reason.value() }); await load(); } });
   }
 
@@ -46,7 +46,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
     mount(list, skeleton(3));
     try {
       const { data } = await get<Expense[]>('admin/expenses?limit=100');
-      if (!data.length) { mount(list, emptyState('file', 'Belum ada biaya', 'Catat biaya operasional pertama agar laporan Laba Rugi dan Arus Kas lengkap.', button('Catat biaya', { variant: 'primary', icon: 'plus', onClick: addExpense }))); return; }
+      if (!data.length) { mount(list, emptyState('file', 'Belum ada pengeluaran', 'Catat pengeluaran pertama agar laporan Laba Rugi dan Arus Kas lengkap.', button('Catat pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense }))); return; }
       mount(list, dataTable(
         [{ label: 'Kategori', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Status' }, { label: 'Dicatat oleh' }, { label: 'Aksi', action: true }],
         data.map((row) => [
@@ -63,8 +63,8 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    embedded ? null : h('h1', { class: 'ce-page-title' }, 'Biaya Operasional'),
-    pageHead('Biaya operasional', 'Catat manual biaya perusahaan (gaji, sewa, listrik, dll.), dipakai untuk laporan Laba Rugi, Arus Kas, dan Neraca.', button('Catat biaya', { variant: 'primary', icon: 'plus', onClick: addExpense })),
+    embedded ? null : h('h1', { class: 'ce-page-title' }, 'Pengeluaran'),
+    pageHead('Pengeluaran', 'Catat manual pengeluaran perusahaan (gaji, sewa, listrik, dll.), dipakai untuk laporan Laba Rugi, Arus Kas, dan Neraca.', button('Catat pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense })),
     list));
   void load();
 }
