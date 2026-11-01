@@ -22,7 +22,7 @@ import type { PermissionKey } from '../rbac/registry.js';
 import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
-import { commissionShares, postEntry } from '../finance/ledger.js';
+import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
 import { businessName, PORTAL_TOKEN_PURPOSE, queueDriverAssigned } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
@@ -59,7 +59,7 @@ export function pickupLabels(pickup: PickupSnapshot): string[] {
 }
 
 /** The pickup snapshot fields the progress and charge rules read (Owner, 6 Okt 2026). */
-export type PickupSnapshot = { service_code?: string | null; outlet_name?: string | null; address?: string; additional?: { service_code?: string | null; outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number }[]; parking_amount?: number; picked_stops?: number } | null | undefined;
+export type PickupSnapshot = { service_code?: string | null; outlet_name?: string | null; address?: string; quantity?: number; additional?: { service_code?: string | null; outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number; quantity?: number }[]; parking_amount?: number; picked_stops?: number } | null | undefined;
 
 /** Pickups on the order: its own place plus every extra outlet. */
 export function pickupStops(pickup: PickupSnapshot): number { return 1 + (pickup?.additional?.length ?? 0); }
@@ -89,11 +89,11 @@ export function chargesOpen(order: { status: string; pickupSnapshot: unknown }):
   return started > 0 && ['GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status);
 }
 
-/** Which service a place may have besides the order's own (Owner, 21 Okt 2026): Food and Shop mix with each other; Ed Send only adds Ed Shop places. */
+/** Which service a place may have besides the order's own (Owner, 1 Nov 2026): Ed Food, Ed Shop and Ed Send orders can add a place of any of the three. */
 export const placeServiceAllowed = (orderService: string, placeService: string | null | undefined): boolean =>
-  !placeService || placeService === orderService || (orderService === 'ED_SEND' ? placeService === 'ED_SHOP' : orderService === 'ED_FOOD' || orderService === 'ED_SHOP');
-export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined };
-export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined }[] | undefined };
+  !placeService || placeService === orderService || (['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(orderService) && ['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(placeService));
+export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined };
+export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; place_index?: number | undefined }[] | undefined };
 
 const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' | 'destination_quantity'>, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -327,7 +327,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   type PickupChange = {
     actorId: string; order_count?: number | undefined; item_count?: number | undefined; extra_stops?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined;
     item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined;
-    purchases?: { name: string; amount: number; quantity?: number | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | undefined; unit?: string | undefined }[] | undefined;
+    purchases?: { name: string; amount: number; quantity?: number | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; unit?: string | undefined; place_index?: number | undefined }[] | undefined;
     parking_by_place?: number[] | undefined;
     /** Boncengan: the ongkir multiplier to price with; null removes it. */
     ongkir_multiplier?: number | null | undefined;
@@ -350,6 +350,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const values = change.parking_by_place;
       const additionalNext = (pickup?.additional ?? []).map((place, index) => ({ ...place, parking_amount: values[index + 1] ?? 0 }));
       pickup = { ...pickup, parking_amount: values[0] ?? 0, additional: additionalNext };
+      await tx.update(orders).set({ pickupSnapshot: pickup, updatedAt: now }).where(eq(orders.id, order.id));
+    }
+    // The jumlah pesanan the driver confirms at an outlet replaces what was typed when the order was made, so the next popup and the total stay in step (Owner, 1 Nov 2026).
+    if (change.purchases?.some((row) => row.place_index !== undefined)) {
+      const additional = [...(pickup?.additional ?? [])];
+      let mainQuantity = pickup?.quantity;
+      for (const row of change.purchases) {
+        if (row.place_index === undefined) continue;
+        if (row.place_index === 0) mainQuantity = row.quantity ?? 1;
+        else if (additional[row.place_index - 1]) additional[row.place_index - 1] = { ...additional[row.place_index - 1]!, quantity: row.quantity ?? 1 };
+      }
+      pickup = { ...pickup, ...(mainQuantity !== undefined ? { quantity: mainQuantity } : {}), ...(additional.length ? { additional } : {}) };
       await tx.update(orders).set({ pickupSnapshot: pickup, updatedAt: now }).where(eq(orders.id, order.id));
     }
     const snapshot = order.pricingSnapshot as { inputs?: Partial<QuoteInput>; service?: { code?: string } } | null;
@@ -405,7 +417,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // Parkir: once any outlet has its own amount, the order's parking is the sum over all outlets; before that, the single value stands.
     const placeParking = pickup ? [pickup.parking_amount, ...(pickup.additional ?? []).map((place) => place.parking_amount)] : [];
     const parkingTotal = placeParking.some((value) => value !== undefined) ? placeParking.reduce<number>((sum, value) => sum + (value ?? 0), 0) : (change.parking_amount ?? base.parking_amount ?? 0);
-    const purchaseQty = change.purchases ? change.purchases.reduce((sum, row) => sum + (row.quantity ?? 1), 0) : undefined;
+    // Jumlah order is the total over every place (Owner, 22 Okt 2026): each place's quantity is kept on the order, so a place whose purchase
+    // is not entered yet still counts, and the outlet being picked up now never replaces the total (Owner, 1 Nov 2026). Older orders without
+    // stored quantities fall back to the purchases of this submission.
+    const placeQuantities = [pickup?.quantity ?? 0, ...(pickup?.additional ?? []).map((place) => place.quantity ?? 0)];
+    const quantitiesKnown = serviceCode !== 'ED_SEND' && placeQuantities.some((value) => value > 0);
+    const purchaseQty = quantitiesKnown ? placeQuantities.reduce((sum, value) => sum + value, 0) : change.purchases ? change.purchases.reduce((sum, row) => sum + (row.quantity ?? 1), 0) : undefined;
     // Mixed services (Owner, 21 Okt 2026): when the places of the order are not all the same service, each service is priced on its own
     // quantity, satuan and tiers, and the charges are summed. The ongkir stays one, from the order's own service.
     const placeServices = [pickup?.service_code ?? serviceCode, ...(pickup?.additional ?? []).map((place) => place.service_code ?? serviceCode)];
@@ -417,6 +434,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       partTiers = loaded.tiers;
       parts = mixedCodes.map((code) => {
         const rows = purchaseRows.filter((row) => (row.serviceCode ?? serviceCode) === code);
+        const storedQuantity = placeServices.reduce((sum, placeCode, index) => sum + (placeCode === code ? (placeQuantities[index] ?? 0) : 0), 0);
+        if (quantitiesKnown) return { service_code: code, service_name: loaded.names[code] ?? code, order_count: storedQuantity, order_unit: rows[0]?.unit ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
         // Ed Send has no purchase rows: its quantity is the order's own jumlah barang and satuan (total dus over all points).
         if (code === 'ED_SEND') return { service_code: code, service_name: loaded.names[code] ?? code, order_count: change.order_count ?? base.order_count ?? 0, order_unit: unitNow ?? base.order_unit ?? null, item_count: 0 };
         return { service_code: code, service_name: loaded.names[code] ?? code, order_count: rows.reduce((sum, row) => sum + row.quantity, 0), order_unit: rows[0]?.unit ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
@@ -622,7 +641,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           if (found.length !== new Set(extraOutletIds).size) throw new AppError(422, 'OUTLET_NOT_FOUND', 'Sebagian outlet tidak ditemukan atau sudah nonaktif.', [{ field: 'extra_pickups', code: 'invalid_enum_value' }]);
         }
         // A place can be a different service than the order's own only for Food and Shop (Owner, 21 Okt 2026); the ongkir stays one.
-        if (![input.pickup.service_code, ...input.extra_pickups.map((stop) => stop.service_code)].every((code) => placeServiceAllowed(input.service_code, code))) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food dan Ed Shop, atau tempat Ed Shop pada Ed Send.', [{ field: 'extra_pickups', code: 'invalid_enum_value' }]);
+        if (![input.pickup.service_code, ...input.extra_pickups.map((stop) => stop.service_code)].every((code) => placeServiceAllowed(input.service_code, code))) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.', [{ field: 'extra_pickups', code: 'invalid_enum_value' }]);
         const purchases = [
           { name: input.pickup.outlet_name ?? outlet?.name ?? pickupAddress, amount: input.pickup.purchase_amount ?? 0, service_code: input.pickup.service_code ?? null },
           ...input.extra_pickups.map((stop) => ({ name: stop.outlet_name ?? stop.address, amount: stop.purchase_amount ?? 0, service_code: stop.service_code ?? null })),
@@ -670,7 +689,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: driver.areaId, source: 'DRIVER_SELF_INPUT', status: 'ASSIGNED', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
           assignedDriverId: driver.id, customerNameSnapshot: selectedCustomer.name, customerWhatsappSnapshot: selectedCustomer.whatsapp, partiesSnapshot,
-          pickupSnapshot: { ...(input.pickup.service_code ? { service_code: input.pickup.service_code } : {}), address: pickupAddress, region_name: pickupRegion ?? null, notes: input.pickup.notes ?? null, ...(input.pickup.outlet_name || outlet ? { outlet_name: input.pickup.outlet_name ?? outlet?.name } : {}), ...(input.pickup.purchase_amount ? { purchase_amount: input.pickup.purchase_amount } : {}),
+          pickupSnapshot: { ...(input.pickup.service_code ? { service_code: input.pickup.service_code } : {}), address: pickupAddress, region_name: pickupRegion ?? null, notes: input.pickup.notes ?? null, ...(input.pickup.outlet_name || outlet ? { outlet_name: input.pickup.outlet_name ?? outlet?.name } : {}), ...(input.pickup.purchase_amount ? { purchase_amount: input.pickup.purchase_amount } : {}), ...(input.pickup.quantity ? { quantity: input.pickup.quantity } : {}),
             ...(input.extra_pickups.length ? { additional: input.extra_pickups.map((stop, index) => ({ service_code: stop.service_code ?? null, outlet_id: stop.outlet_id ?? null, outlet_name: stop.outlet_name ?? null, address: stop.address, region_name: stop.region_name ?? null, purchase_amount: stop.purchase_amount ?? 0, quantity: stop.quantity ?? 0, stop_amount: pickupStopAmounts[index] ?? 0 })) } : {}), ...(outlet ? { outlet_id: outlet.id, outlet_name: outlet.name, latitude: outlet.latitude === null ? null : Number(outlet.latitude), longitude: outlet.longitude === null ? null : Number(outlet.longitude) } : {}) },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.destination.quantity ? { quantity: input.destination.quantity } : {}),
             ...(input.extra_destinations.length ? { additional: input.extra_destinations.map((place, index) => ({ address: place.address, region_name: place.region_name, recipient_name: place.recipient_name ?? null, recipient_whatsapp: place.recipient_whatsapp ?? null, quantity: place.quantity ?? 0, stop_amount: destinationStopAmounts[index] ?? 0 })) } : {}) },
@@ -942,12 +961,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const otherDriverId = isPartner ? order.assignedDriverId : order.boncenganDriverId;
       const [partner] = otherDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, otherDriverId)) : [];
       const base = { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0, my_role: isPartner ? 'BONCENGAN' as const : 'MAIN' as const };
-      if (!isPartner) return base;
+      // What each driver gets of a Boncengan order (Owner, 1 Nov 2026): ongkir plus charges split main/boncengan, then each pays the commission of their own share.
+      const split = order.boncenganDriverId ? boncenganSplit(order) : null;
+      const withSplit = { ...base, boncengan_split: split };
+      if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
-      const mainPercent = order.boncenganMainPercent ?? 60;
       const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;
-      const mainFee = Math.round(order.deliveryFeeAmount * mainPercent / 100);
-      return { ...base, customer_whatsapp: '', unread_messages: 0, commission_amount: myCommission, partner_share: { percent: 100 - mainPercent, delivery_fee: order.deliveryFeeAmount - mainFee, commission_amount: myCommission } };
+      return { ...withSplit, customer_whatsapp: '', unread_messages: 0, commission_amount: myCommission, partner_share: { percent: 100 - (order.boncenganMainPercent ?? 60), delivery_fee: split!.partner.gross, commission_amount: myCommission } };
     },
 
     async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {
@@ -1054,7 +1074,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const now = new Date();
         const pickup = order.pickupSnapshot as Record<string, unknown> & { additional?: unknown[] };
         const ownService = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
-        if (!placeServiceAllowed(ownService, place.service_code)) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food dan Ed Shop, atau tempat Ed Shop pada Ed Send.');
+        if (!placeServiceAllowed(ownService, place.service_code)) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.');
         // The place's tariff and charge come from master data here, never from the client (Owner, 6 Okt 2026): LAMKOT pays the
         // master's Tambah Tempat amount, NO LAMKOT pays that region's ongkir.
         const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';

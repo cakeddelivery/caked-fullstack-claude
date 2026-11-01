@@ -34,7 +34,7 @@ const itemCheckNumbers = { length_cm: sizeNumber(1000), width_cm: sizeNumber(100
 export const itemCheckSchema = z.object({ photo, size_class: z.enum(['KECIL', 'SEDANG', 'BESAR']), ...itemCheckNumbers }).strict();
 const itemCheckQuote = z.object(itemCheckNumbers).strict();
 const purchaseAmount = z.number().int().min(0).max(100_000_000);
-const stopService = z.enum(['ED_FOOD', 'ED_SHOP']);
+const stopService = z.enum(['ED_FOOD', 'ED_SHOP', 'ED_SEND']);
 /** Porsi (Food), dus (Send) or order (Shop) at one place; the order's jumlah order is the total over all places (Owner, 22 Okt 2026). */
 const placeQuantity = z.number().int().min(0).max(10_000);
 const pickupStop = z.object({ service_code: stopService.optional(), outlet_id: z.string().uuid().optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), purchase_amount: purchaseAmount.optional(), quantity: placeQuantity.optional() }).strict();
@@ -112,7 +112,7 @@ export const pickupDetailsSchema = z.object({
   purchases_replace: z.boolean().optional(),
   item_description: text(1000).optional(),
   item_check: itemCheckSchema.optional(),
-  purchases: z.array(z.object({ service_code: stopService.optional(), name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
+  purchases: z.array(z.object({ service_code: stopService.optional(), place_index: z.number().int().min(0).max(20).optional(), name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
 }).strict();
 
 export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional() }).strict();

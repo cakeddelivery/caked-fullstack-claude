@@ -10,7 +10,7 @@ import { pickupWord, stopLabel, type ExtraPlace } from './order-extras.js';
 /** What the driver enters when the order reaches Pesanan Diambil, or later when it edits the charges. Mirrors the server's pickupDetailsSchema. */
 export type PickupDetails = {
   order_count?: number; item_count?: number; rain?: boolean; round_trip?: boolean; parking_amount?: number; parking_by_place?: number[]; item_description?: string;
-  item_check?: ItemCheck; purchases?: { name: string; amount: number; quantity: number; unit: string; service_code?: string }[];
+  item_check?: ItemCheck; purchases?: { name: string; amount: number; quantity: number; unit: string; service_code?: string; place_index?: number }[];
 };
 
 /** A purchase already stored on the order, used to pre-fill the rows when the driver edits them. */
@@ -18,7 +18,7 @@ export type StoredPurchase = { name: string; quantity: number; unit: string | nu
 
 export type PickupOrder = {
   service_code?: string | null; service_family: Family | null;
-  pickup: { address: string; service_code?: string | null | undefined; outlet_name?: string | null | undefined; parking_amount?: number | undefined; additional?: (ExtraPlace & { parking_amount?: number | undefined; service_code?: string | null | undefined })[] };
+  pickup: { address: string; service_code?: string | null | undefined; outlet_name?: string | null | undefined; parking_amount?: number | undefined; quantity?: number | undefined; additional?: (ExtraPlace & { parking_amount?: number | undefined; quantity?: number | undefined; service_code?: string | null | undefined })[] };
   /** Outlets already picked up: the popup shows the next one only (Owner, 6 Okt 2026). Not used when editing. */
   picked?: number;
   lines: { kind: string; label: string; amount: number }[]; item_description: string | null;
@@ -107,8 +107,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const placeParking = new Map<number, ReturnType<typeof parkingPicker>>();
   const stored = new Map((order.purchases ?? []).map((row) => [row.name, row]));
   const places = [
-    { label: stopLabel(order.pickup.outlet_name, order.pickup.address), parking: order.pickup.parking_amount ?? 0, service: order.pickup.service_code ?? code },
-    ...(order.pickup.additional ?? []).map((place) => ({ label: stopLabel(place.outlet_name, place.address), parking: place.parking_amount ?? 0, service: place.service_code ?? code })),
+    { label: stopLabel(order.pickup.outlet_name, order.pickup.address), parking: order.pickup.parking_amount ?? 0, service: order.pickup.service_code ?? code, quantity: order.pickup.quantity ?? 0 },
+    ...(order.pickup.additional ?? []).map((place) => ({ label: stopLabel(place.outlet_name, place.address), parking: place.parking_amount ?? 0, service: place.service_code ?? code, quantity: place.quantity ?? 0 })),
   ];
   const totalRow = h('strong', null, rupiah(0));
   const refreshTotal = (): void => { totalRow.textContent = rupiah(rows.reduce((sum, row) => sum + (Number(row.amount.value) || 0), 0)); };
@@ -129,7 +129,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       return h('div', { class: 'ce-purchase-block' }, h('strong', { class: 'ce-purchase-outlet' }, place.label + ' · ' + (SERVICE_NAME[place.service] ?? place.service)), h('div', { class: 'ce-purchase-parking' }, sendParking.root));
     }
     const qty = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '10000', step: '1', class: 'ce-tab-input', 'aria-label': 'Jumlah pesanan ' + place.label }) as HTMLInputElement;
-    qty.value = previous ? String(previous.quantity) : '';
+    // The number typed when the order was made shows again here instead of an empty field (Owner, 1 Nov 2026).
+    qty.value = previous ? String(previous.quantity) : place.quantity > 0 ? String(place.quantity) : '';
     qty.placeholder = '0';
     const amount = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total pembelian ' + place.label }) as HTMLInputElement;
     amount.value = previous ? String(previous.amount) : '';
@@ -187,7 +188,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       ...(editing && hasPlaces ? { purchases_replace: true } : {}),
       ...(!isMarketplace && !(isSend && !showSend) && description.value().trim() ? { item_description: description.value().trim() } : {}),
       ...(showSend && check ? { item_check: check } : {}),
-      ...(hasPlaces ? { purchases: rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || required) } : {}),
+      ...(hasPlaces ? { purchases: rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, place_index: row.index, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || required) } : {}),
     };
     void withBusy(confirm, async () => {
       try {

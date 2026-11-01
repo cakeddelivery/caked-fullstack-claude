@@ -75,6 +75,18 @@ describe.skipIf(!databaseUrl)('Boncengan: two drivers on one order, ongkir 2,5x 
     expect((await entriesOf(partner.driverId)).map((row) => row.amount)).toEqual([-partnerShare]);
     expect((await entriesOf(main.driverId)).map((row) => row.amount)).toEqual([-(detail.commission_amount - partnerShare)]);
     expect(await balanceOf(partner.driverId)).toBe(100_000 - partnerShare);
+    // The finished order shows each driver's money (Owner, 1 Nov 2026): the ongkir split 60:40 before commission, and omset follows the split.
+    const gross = detail.delivery_fee + detail.additional_charge;
+    const partnerGross = Math.round(gross * 0.4);
+    const mainView = (await call('GET', '/driver/orders/' + order.id, main.token)).json().data as { boncengan_split: { main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } };
+    expect(mainView.boncengan_split.main).toEqual({ gross: gross - partnerGross, commission: detail.commission_amount - partnerShare, net: gross - partnerGross - (detail.commission_amount - partnerShare) });
+    expect(mainView.boncengan_split.partner).toEqual({ gross: partnerGross, commission: partnerShare, net: partnerGross - partnerShare });
+    const partnerView = (await call('GET', '/driver/orders/' + order.id, partner.token)).json().data as { boncengan_split: { partner: { gross: number } } };
+    expect(partnerView.boncengan_split.partner.gross).toBe(partnerGross);
+    const mainWallet = (await call('GET', '/driver/wallet', main.token)).json().data as { today: { omset: number } };
+    const partnerWallet = (await call('GET', '/driver/wallet', partner.token)).json().data as { today: { omset: number } };
+    expect(mainWallet.today.omset).toBe(gross - partnerGross);
+    expect(partnerWallet.today.omset).toBe(partnerGross);
     expect((await resources.db.select().from(drivers).where(eq(drivers.id, partner.driverId)))[0]!.currentActiveOrderCount).toBe(0);
   });
 

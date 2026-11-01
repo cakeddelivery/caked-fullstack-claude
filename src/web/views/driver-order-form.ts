@@ -383,6 +383,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       service.input.addEventListener('change', () => {
         const label = quantity.root.querySelector('label');
         if (label) label.firstChild!.textContent = COUNT_LABEL[service.value() || f.service_code.value()] ?? 'Jumlah Order';
+        item_count.root.hidden = !hasShopPlace();
         scheduleQuote();
       });
       const stop: Stop = { id, service, quantity, root, heading, outlet, address, region, purchase, purchaseRow, purchaseName, resolvedOutletId: null, removeButton, regionUpdate };
@@ -421,7 +422,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         // Only an extra place of a Food or Shop order picks its own service; it defaults to the order's service.
         // An Ed Send order can also stop at an Ed Shop place to buy something on the way (Owner, 21 Okt 2026).
         const orderCode = f.service_code.value();
-        const stopServices = family === 'MARKETPLACE' ? ['ED_FOOD', 'ED_SHOP'] : orderCode === 'ED_SEND' ? ['ED_SEND', 'ED_SHOP'] : [];
+        // Owner, 1 Nov 2026: a Food, Shop or Send order can add a place of any of the three services.
+        const stopServices = family === 'MARKETPLACE' || orderCode === 'ED_SEND' ? ['ED_FOOD', 'ED_SHOP', 'ED_SEND'] : [];
         stop.service.root.hidden = index === 0 || !stopServices.length;
         stop.service.root.querySelectorAll<HTMLElement>('[data-value]').forEach((choice) => { choice.hidden = !stopServices.includes(choice.dataset['value'] ?? ''); });
         if (stopServices.length && !stopServices.includes(stop.service.value())) { stop.service.input.value = orderCode; stop.service.input.dispatchEvent(new Event('change')); }
@@ -433,6 +435,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         if (addressLabel) addressLabel.firstChild!.textContent = pickupTitleFor(f.service_code.value(), family);
       });
       mount(stopsHost, stops.map((stop) => stop.root));
+      item_count.root.hidden = !hasShopPlace();
       purchaseCard.hidden = family !== 'MARKETPLACE';
       repaintPurchases();
       repaintOrderTotal();
@@ -497,6 +500,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const flagValue = (name: string): boolean => flagInputs.get(name)?.getAttribute('aria-checked') === 'true';
     const purchaseTotal = (): number => (familyNow() === 'MARKETPLACE' ? stops.reduce((sum, stop) => sum + (Number(stop.purchase.value()) || 0), 0) : 0);
     // Food and Shop count porsi/order per place and the jumlah order is the total of all places (Owner, 22 Okt 2026); Send and rides use the one field.
+    // Jumlah Item is asked whenever a Shop place is on the order, whether it is the order's own service or an added place (Owner, 1 Nov 2026).
+    function hasShopPlace(): boolean { return f.service_code.value() === 'ED_SHOP' || (familyNow() === 'MARKETPLACE' || f.service_code.value() === 'ED_SEND' ? stops.some((stop, index) => index > 0 && stop.service.value() === 'ED_SHOP') : false); }
     const orderCountTotal = (): number => (familyNow() === 'MARKETPLACE' ? stops.reduce((sum, stop) => sum + (Number(stop.quantity.value()) || 0), 0) : Number(order_count.value()) || 0);
     const orderTotalHint = h('small', { class: 'ce-hint', hidden: true });
     parkingChoice.root.after(orderTotalHint);
@@ -505,7 +510,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       orderTotalHint.textContent = 'Total jumlah order semua tempat: ' + orderCountTotal() + '. Charge jumlah order dihitung dari total ini.';
     }
     const pricing = () => ({
-      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: orderCountTotal(), item_count: f.service_code.value() === 'ED_SHOP' ? Number(item_count.value()) || 0 : 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
+      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: orderCountTotal(), item_count: hasShopPlace() ? Number(item_count.value()) || 0 : 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
       rain: flagValue('rain'), round_trip: flagValue('round_trip'),
     });
     const numbersOf = (slot: CheckSlot) => (slot.check ? { length_cm: slot.check.length_cm, width_cm: slot.check.width_cm, height_cm: slot.check.height_cm, weight_kg: slot.check.weight_kg } : null);
@@ -728,7 +733,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       recipientName.root.hidden = recipientPhone.root.hidden = code !== 'ED_SEND';
       const family = familyOf(code);
       if (countLabel) countLabel.firstChild!.textContent = COUNT_LABEL[code] ?? 'Jumlah Order';
-      item_count.root.hidden = code !== 'ED_SHOP';
+      item_count.root.hidden = !hasShopPlace();
       f.item_description.root.hidden = (family === 'MARKETPLACE' || family === 'RIDE') && !f.item_description.value();
       if (code !== 'ED_SEND' && mainCheck.check) { mainCheck.check = null; mainCheck.hint = null; drawCheckSlot(mainCheck); }
       order_count.root.hidden = family === 'MARKETPLACE';

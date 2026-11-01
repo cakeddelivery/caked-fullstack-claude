@@ -6,6 +6,7 @@ import { customers, drivers, orderPortalLinks, orders, ratings, rewardRedemption
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
+import { mainOmsetSql } from '../finance/ledger.js';
 import { authorize } from '../rbac/policy.js';
 import { loyaltyRule } from '../rewards/service.js';
 
@@ -67,7 +68,7 @@ export function createInsightReports(db: Database) {
       const services = await db.select({ name: serviceTypes.name, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
         .from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, current.start), lt(orders.completedAt, current.end)))
         .groupBy(serviceTypes.name, serviceTypes.sortOrder).orderBy(serviceTypes.sortOrder);
-      const topDrivers = await db.select({ code: drivers.driverCode, name: users.displayName, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
+      const topDrivers = await db.select({ code: drivers.driverCode, name: users.displayName, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` })
         .from(orders).innerJoin(drivers, eq(drivers.id, orders.assignedDriverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, current.start), lt(orders.completedAt, current.end))).groupBy(drivers.driverCode, users.displayName).orderBy(desc(sql`count(*)`), drivers.driverCode).limit(5);
 

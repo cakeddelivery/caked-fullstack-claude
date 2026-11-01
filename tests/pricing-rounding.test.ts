@@ -12,9 +12,14 @@ const rules = (quantityTiers: PricingRules['quantityTiers']): PricingRules => ({
 const input = { tariff_type: 'LAMKOT' as const, route: 'BEDA_ARAH' as const, destination_region: 'Tanjung', order_count: 4, extra_stops: 0, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false, parking_amount: 0 };
 
 describe('Biaya jumlah order: rasio × ongkir, dibulatkan ke atas per Rp1.000 (Owner, 6 Okt 2026)', () => {
-  it('2.100 becomes 3.000 (15% of 14.000)', () => {
+  it('7.700 becomes 8.000 (55% of 14.000)', () => {
+    const quote = computeQuote({ ...input, order_unit: 'Porsi' }, [RATE], rules([{ minQty: 1, maxQty: null, ratioPercent: 55, unit: null }]));
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(8000);
+  });
+
+  it('never charges less than Rp5.000 (Owner, 1 Nov 2026): 2.100 becomes 5.000', () => {
     const quote = computeQuote({ ...input, order_unit: 'Porsi' }, [RATE], rules([{ minQty: 1, maxQty: null, ratioPercent: 15, unit: null }]));
-    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(3000);
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(5000);
   });
 
   it('an exact thousand stays as it is', () => {
@@ -25,13 +30,13 @@ describe('Biaya jumlah order: rasio × ongkir, dibulatkan ke atas per Rp1.000 (O
 
   it('a tier with the order\'s satuan wins over the tier for every satuan', () => {
     const tiers = [
-      { minQty: 1, maxQty: null, ratioPercent: 10, unit: null },
-      { minQty: 1, maxQty: null, ratioPercent: 20, unit: 'Porsi' },
+      { minQty: 1, maxQty: null, ratioPercent: 50, unit: null },
+      { minQty: 1, maxQty: null, ratioPercent: 70, unit: 'Porsi' },
     ];
     const withPorsi = computeQuote({ ...input, order_unit: 'Porsi' }, [RATE], rules(tiers));
     const withPcs = computeQuote({ ...input, order_unit: 'Pcs' }, [RATE], rules(tiers));
-    expect(withPorsi.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(3000);
-    expect(withPcs.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(2000);
+    expect(withPorsi.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(10000);
+    expect(withPcs.lines.find((line) => line.code === 'QUANTITY_CHARGE')?.amount).toBe(7000);
   });
 
   it('no tier for the qty means no charge', () => {

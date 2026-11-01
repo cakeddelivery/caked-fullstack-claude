@@ -5,7 +5,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
-import { postEntry } from './ledger.js';
+import { mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
 import { attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
 import { isOperationalDriver } from '../drivers/status.js';
 import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
@@ -86,9 +86,13 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     if (isToday || input.trigger === 'SCHEDULE') summary.auto_completed_orders = await autoCompleteOpenOrders(db, driverIds, input.requestId);
 
     if (driverIds.length > 0) {
-      const stats = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
+      // Omset follows each driver's share: a Boncengan order is split between the two drivers (Owner, 1 Nov 2026), not given whole to the first.
+      const stats = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` })
         .from(orders).where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end))).groupBy(orders.assignedDriverId);
-      const dayStats = new Map(stats.map((row) => [row.driverId, row]));
+      const partnerStats = await db.select({ driverId: orders.boncenganDriverId, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` })
+        .from(orders).where(and(inArray(orders.boncenganDriverId, driverIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end))).groupBy(orders.boncenganDriverId);
+      const dayStats = new Map<string | null, { total: number; omset: number }>(stats.map((row) => [row.driverId, { total: row.total, omset: row.omset }]));
+      for (const row of partnerStats) dayStats.set(row.driverId, { total: dayStats.get(row.driverId)?.total ?? 0, omset: (dayStats.get(row.driverId)?.omset ?? 0) + row.omset });
       const rows = await db.select().from(drivers).where(inArray(drivers.id, driverIds));
 
       const bpjs = rule('BPJSTK_DAILY');

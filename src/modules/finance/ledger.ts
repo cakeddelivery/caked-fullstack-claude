@@ -1,6 +1,6 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { driverBalanceEntries, drivers } from '../../db/schema.js';
+import { driverBalanceEntries, drivers, orders } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { applyBidStatus } from '../drivers/operations.js';
 
@@ -60,6 +60,28 @@ export function commissionShares(order: { commissionAmount: number; assignedDriv
   const boncengan = Math.round(order.commissionAmount * (100 - order.boncenganMainPercent) / 100);
   return [{ driverId: order.assignedDriverId, amount: order.commissionAmount - boncengan, role: 'MAIN' }, { driverId: order.boncenganDriverId, amount: boncengan, role: 'BONCENGAN' }];
 }
+
+/**
+ * How a finished Boncengan order's money is shared (Owner, 1 Nov 2026): ongkir plus charges are split main/boncengan (60:40) before the commission,
+ * and each driver's omset and commission follow their own share. Without a boncengan the main driver has everything.
+ */
+export function boncenganSplit(order: { deliveryFeeAmount: number; additionalChargeAmount: number; commissionAmount: number; assignedDriverId: string | null; boncenganDriverId: string | null; boncenganMainPercent: number | null }) {
+  const gross = order.deliveryFeeAmount + order.additionalChargeAmount;
+  const split = order.boncenganDriverId && order.boncenganMainPercent;
+  const partnerGross = split ? Math.round(gross * (100 - order.boncenganMainPercent!) / 100) : 0;
+  const shares = commissionShares(order);
+  const commissionOf = (role: 'MAIN' | 'BONCENGAN') => shares.find((item) => item.role === role)?.amount ?? 0;
+  return {
+    main_percent: split ? order.boncenganMainPercent! : 100,
+    main: { gross: gross - partnerGross, commission: commissionOf('MAIN'), net: gross - partnerGross - commissionOf('MAIN') },
+    partner: { gross: partnerGross, commission: commissionOf('BONCENGAN'), net: partnerGross - commissionOf('BONCENGAN') },
+  };
+}
+
+/** SQL for the omset the main driver of an order keeps: the whole ongkir plus charges, minus the boncengan's share. Matches boncenganSplit(). */
+export const mainOmsetSql = sql`(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount} - case when ${orders.boncenganDriverId} is null then 0 else round((${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}) * (100 - coalesce(${orders.boncenganMainPercent}, 100)) / 100.0) end)`;
+/** SQL for the omset a boncengan driver earns of an order (use with `boncenganDriverId = driver`). */
+export const partnerOmsetSql = sql`round((${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}) * (100 - coalesce(${orders.boncenganMainPercent}, 100)) / 100.0)`;
 
 /** Owner decision, 28 Sep 2026: a warning at or below Rp10.000, and a hard stop (no ON BID, forced BREAK) at or below Rp7.000. */
 export const LOW_BALANCE_WARNING = 10_000;
