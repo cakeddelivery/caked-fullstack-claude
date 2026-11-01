@@ -90,7 +90,7 @@ function driverBase(): string {
 }
 
 /** Active staff accounts whose role carries `permission`, one WhatsApp number each. */
-async function staffWith(store: Store, permission: string): Promise<{ id: string; phone: string }[]> {
+export async function staffWith(store: Store, permission: string): Promise<{ id: string; phone: string }[]> {
   const now = new Date();
   const rows = await store.select({ id: users.id, phone: users.whatsappNumber }).from(users)
     .innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId))

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { accountTransactions, operatingExpenses } from '../src/db/schema.js';
+import { accountTransactions, notificationOutbox, operatingExpenses } from '../src/db/schema.js';
 import { findActiveSaldoAccount } from '../src/modules/finance/accounts.js';
 import { payDateOf } from '../src/modules/hr/payroll.js';
 import { businessDate } from '../src/shared/time.js';
@@ -60,6 +60,9 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     const { saldo_after: saldoAfter, saldo_warning: saldoWarning } = first.json().data as { saldo_after: number | null; saldo_warning: string | null };
     expect(saldoAfter).not.toBeNull();
     expect(saldoWarning === null).toBe(saldoAfter! >= 0);
+    // Audit 31 Okt 2026 (N3): a negative saldo is also sent to everyone who manages payroll, not only shown to the person drawing.
+    const notices = await db.select().from(notificationOutbox).where(eq(notificationOutbox.kind, 'PAYROLL_NEGATIVE_SALDO'));
+    if (saldoWarning) expect(notices.length).toBeGreaterThan(0);
 
     const tooMuch = await call('POST', '/admin/payroll/withdrawals', finance.token, { user_id: finance.userId, amount: 1_800_001 });
     expect(tooMuch.statusCode).toBe(422);
