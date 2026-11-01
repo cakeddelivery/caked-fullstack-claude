@@ -763,6 +763,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         h('div', { class: 'ce-two' }, order_count.root, f.order_unit.root),
         item_count.root,
         flags));
+    // Satuan, jumlah, deskripsi, charge hujan dan PP diisi nanti di popup Pesanan diambil dan kartu charge (Owner, 1 Nov 2026); field tetap ada agar parser, draf, dan kirim order tidak berubah.
+    extrasFold.hidden = true;
     const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf order sebelumnya dipulihkan.'),
       button('Mulai dari awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
     const destinationFields = h('div', { class: 'ce-stack' }, f.destination_address.root, f.destination_region.root);
