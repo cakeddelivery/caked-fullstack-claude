@@ -88,13 +88,51 @@ try {
   if (labels.length < 10) fail('masuk', 'menu terlalu sedikit (' + labels.length + ')');
   for (const label of labels) {
     desktop.at(label);
-    // Every sidebar group is open, so each menu is visible without expanding anything.
+    // A group opens when its heading is pressed (the group of the current page is already open).
     const item = desktop.page.locator('.ce-sidebar-item').filter({ has: desktop.page.getByText(label, { exact: true }) }).first();
+    if (!(await item.isVisible())) {
+      await item.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ce-sidebar-group ")][1]//button[contains(@class,"ce-sidebar-group-toggle")]').click({ timeout: 5_000 }).catch(() => fail(label, 'heading grup tidak bisa dibuka'));
+      await desktop.page.waitForTimeout(350);
+    }
     if (!(await item.isVisible())) fail(label, 'menu tersembunyi di sidebar');
     await item.click({ timeout: 5_000 }).catch((error) => fail(label, 'menu tidak bisa diklik: ' + String(error.message).split('\n')[0]));
     await checkPage(desktop.page, label, false);
   }
 
+  // Sidebar groups: the expected headings, each opening and closing softly.
+  desktop.at('Grup sidebar');
+  await desktop.page.goto(base + '/#/dashboard');
+  await settle(desktop.page);
+  const toggles = await desktop.page.$$eval('.ce-sidebar-group-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Pengaturan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
+  const driverToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Driver' }).first();
+  const wasOpen = (await driverToggle.getAttribute('aria-expanded')) === 'true';
+  await driverToggle.click();
+  await desktop.page.waitForTimeout(350);
+  if (((await driverToggle.getAttribute('aria-expanded')) === 'true') === wasOpen) fail('Grup sidebar', 'grup Driver tidak berubah saat ditekan');
+  if (shots) await desktop.page.screenshot({ path: join(shots, 'desktop-sidebar-grup.png') });
+  // Laporan and Master Data: the sections are sidebar submenus (no pills on the page), and each opens its own section.
+  desktop.at('Submenu Laporan');
+  await desktop.page.goto(base + '/#/laporan');
+  await settle(desktop.page);
+  if (await desktop.page.locator('.ce-hub-nav:visible').count()) fail('Submenu Laporan', 'pil bagian masih tampil di halaman Laporan');
+  const reportItems = desktop.page.locator('.ce-sidebar-group', { has: desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Laporan' }) }).locator('.ce-sidebar-item');
+  const reportCount = await reportItems.count();
+  if (reportCount < 8) fail('Submenu Laporan', 'submenu Laporan hanya ' + reportCount);
+  for (let index = 0; index < reportCount; index += 1) {
+    const sub = reportItems.nth(index);
+    const name = ((await sub.textContent()) ?? '').trim();
+    await sub.click();
+    await desktop.page.waitForTimeout(600);
+    await settle(desktop.page);
+    const shown = ((await desktop.page.locator('.ce-hub-item.is-active .ce-hub-item-label').first().textContent()) ?? '').trim();
+    if (shown !== name) fail('Submenu Laporan', 'submenu "' + name + '" membuka bagian "' + shown + '"');
+    if ((await sub.getAttribute('aria-current')) !== 'page') fail('Submenu Laporan', 'submenu "' + name + '" tidak ditandai aktif');
+  }
+  desktop.at('Submenu Master Data');
+  await desktop.page.goto(base + '/#/master');
+  await settle(desktop.page);
+  if (await desktop.page.locator('.ce-hub-nav:visible').count()) fail('Submenu Master Data', 'pil bagian masih tampil di halaman Master Data');
   // Live Tracking: the map is shown on desktop too.
   desktop.at('Live Tracking');
   await desktop.page.goto(base + '/#/live');
@@ -137,7 +175,7 @@ try {
   phone.at('HP menu');
   await gotoMenu().catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
   const groupNames = await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Operasi', 'Driver', 'Merchant', 'Keuangan', 'Master Data', 'Pengaturan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
+  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Master Data', 'Pengaturan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-menu.png'), fullPage: true });
   const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
   for (const label of menuLabels) {
@@ -159,13 +197,16 @@ try {
   if (await phone.page.locator('.ce-hub-nav:visible').count()) fail('HP Master Data bagian', 'dropdown/pil bagian masih tampil di halaman submenu');
   if (!(await phone.page.locator('.ce-hub-back:visible').count())) fail('HP Master Data bagian', 'tombol kembali ke daftar submenu tidak ada');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-halaman.png') });
-  // Other hub pages keep one button that lists every section.
+  // Phone Laporan: same pattern as Master Data (the group lists the sections, each is a full page with a way back).
   phone.at('HP Laporan bagian');
-  await phone.page.goto(base + '/#/laporan');
+  await phone.page.goto(base + '/#/menu/laporan');
   await settle(phone.page);
-  await phone.page.locator('.ce-hub-trigger').click({ timeout: 5_000 }).catch((error) => fail('HP Laporan bagian', 'tombol bagian tidak ada: ' + String(error.message).split('\n')[0]));
-  const reportParts = await phone.page.locator('.ce-hub-item:visible').count();
-  if (reportParts < 8) fail('HP Laporan bagian', 'daftar bagian HP hanya ' + reportParts + ' baris');
+  const reportParts = await phone.page.locator('.ce-adm-menu-row').count();
+  if (reportParts < 8) fail('HP Laporan bagian', 'daftar bagian Laporan hanya ' + reportParts + ' baris');
+  await phone.page.locator('.ce-adm-menu-row').nth(1).click();
+  await checkPage(phone.page, 'HP Laporan bagian', true);
+  if (await phone.page.locator('.ce-hub-nav:visible').count()) fail('HP Laporan bagian', 'dropdown/pil bagian masih tampil di halaman Laporan');
+  if (!(await phone.page.locator('.ce-hub-back:visible').count())) fail('HP Laporan bagian', 'tombol kembali ke daftar bagian tidak ada');
   phone.at('HP Menu');
   await phone.page.goto(base + '/#/dashboard');
   await settle(phone.page);

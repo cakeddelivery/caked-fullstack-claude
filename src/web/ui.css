@@ -168,6 +168,16 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-shell-admin.is-sidebar-collapsed { grid-template-columns: var(--sidebar-collapsed) minmax(0, 1fr); }
 .ce-sidebar { overflow-x: hidden; }
 .ce-sidebar.is-collapsed .ce-sidebar-label, .ce-sidebar.is-collapsed .ce-brand-name { display: none; }
+.ce-sidebar-collapse { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--motion-page) ease; }
+.ce-sidebar-collapse > div { min-height: 0; overflow: hidden; visibility: hidden; transition: visibility 0s linear var(--motion-page); }
+.ce-sidebar-collapse.is-open { grid-template-rows: 1fr; }
+.ce-sidebar-collapse.is-open > div { visibility: visible; transition-delay: 0s; }
+.ce-sidebar-group-toggle { justify-content: space-between; text-align: left; }
+.ce-shell-admin .ce-sidebar-group-toggle .ce-icon { transform: none; color: var(--text-tertiary); }
+.ce-shell-admin .ce-sidebar-group-toggle.is-open .ce-icon { transform: rotate(90deg); }
+.ce-sidebar-nav.is-filtering .ce-sidebar-collapse, .ce-sidebar.is-collapsed .ce-sidebar-collapse { grid-template-rows: 1fr; }
+.ce-sidebar-nav.is-filtering .ce-sidebar-collapse > div, .ce-sidebar.is-collapsed .ce-sidebar-collapse > div { visibility: visible; transition-delay: 0s; }
+.ce-shell-admin .ce-sidebar.is-collapsed .ce-sidebar-group-items { margin: 0; padding: 0; border-left: 0; }
 .ce-sidebar-item span { max-width: 200px; opacity: 1; transition: opacity var(--motion-fast) ease, max-width var(--motion-page) ease; }
 .ce-sidebar.is-collapsed .ce-sidebar-item { justify-content: center; gap: 0; padding: 0; }
 .ce-sidebar.is-collapsed .ce-sidebar-item span { max-width: 0; opacity: 0; }
@@ -986,6 +996,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 
 /* Hub with its section list in the phone Menu page (Master Data): no dropdown on a phone, a back link instead. */
 .ce-hub-back { display: none; }
+@media (min-width: 768px) { .ce-hub-in-sidebar .ce-hub-nav { display: none; } }
 @media (max-width: 767px) {
   .ce-hub-phone-menu .ce-hub-nav { display: none; }
   .ce-hub-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; min-height: 36px; color: var(--brand-primary); font-size: var(--text-small); font-weight: 700; text-decoration: none; }

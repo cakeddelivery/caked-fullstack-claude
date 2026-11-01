@@ -7,6 +7,7 @@ import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { trendChart } from './admin-dashboard.js';
 import { barChart } from '../ui/chart.js';
 import { h, mount } from '../ui/dom.js';
+import type { IconName } from '../ui/icons.js';
 import { dateOnly, rupiah } from '../ui/format.js';
 
 type Omset = {
@@ -392,6 +393,19 @@ async function advisorTab(host: HTMLElement): Promise<void> {
 }
 
 /** Owner/Finance view of business health, grouped by what the reader wants to know: how the business does, the money, and tax/analysis. */
+/** The sections of the Laporan hub as sidebar submenus (ids and labels match the sections below; the smoke test checks that). */
+export function reportSectionLinks(app: AppContext): { id: string; label: string; icon: IconName }[] {
+  const canAdvise = app.identity.roles.some((grant) => grant.role === 'OWNER' || grant.role === 'FINANCE_ADMIN');
+  return [
+    { id: 'omset', label: 'Omset dan pendapatan', icon: 'chart' }, { id: 'performa', label: 'Performa driver', icon: 'star' },
+    { id: 'ringkasan', label: 'Ringkasan harian dan mingguan', icon: 'gauge' }, { id: 'reward', label: 'Statistik reward gratis ongkir', icon: 'star' },
+    { id: 'bulanan', label: 'Ringkasan bulanan', icon: 'gauge' }, { id: 'setoran', label: 'Setoran dan saldo driver', icon: 'bike' },
+    { id: 'topup-klaim', label: 'Top-up dan klaim transfer', icon: 'upload' }, { id: 'laba-rugi', label: 'Laba rugi', icon: 'file' },
+    { id: 'arus-kas', label: 'Arus kas', icon: 'wallet' }, { id: 'neraca', label: 'Neraca', icon: 'shield' }, { id: 'pajak', label: 'Pajak', icon: 'key' },
+    ...(canAdvise ? [{ id: 'advisor', label: 'Advisor AI', icon: 'star' as IconName }] : []),
+  ];
+}
+
 export function renderAdminReports(host: HTMLElement, app: AppContext): void {
   const canAdvise = app.identity.roles.some((grant) => grant.role === 'OWNER' || grant.role === 'FINANCE_ADMIN');
   let days = 7;
@@ -436,5 +450,5 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
       kpiCard('skin', 'gauge', 'Laba bersih', rupiah(profit.net), 'Pendapatan dikurangi biaya', () => hub?.select('laba-rugi')),
     ]);
   };
-  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi bisnis, keuangan, dan pajak Cak Ed. Periode berlaku untuk laporan berperiode.', sections, toolbar: pills, kpis });
+  hub = renderHub(host, { title: 'Laporan', subtitle: 'Kondisi bisnis, keuangan, dan pajak Cak Ed. Periode berlaku untuk laporan berperiode.', sections, toolbar: pills, kpis, phoneMenu: { path: '/menu/laporan', label: 'Laporan' }, inSidebar: true });
 }
