@@ -31,6 +31,7 @@ type Detail = {
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
+  boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
   purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
@@ -505,6 +506,24 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return order.item_description ?? '—';
   }
 
+  /** Boncengan (Owner, 1 Nov 2026): once the order is finished, the money of each driver — their share of ongkir and charges, the commission of that share, and what is left. */
+  function boncenganSplitCard(order: Detail): HTMLElement | null {
+    const split = order.boncengan_split;
+    if (!split || order.status !== 'COMPLETED') return null;
+    const mine = order.my_role === 'BONCENGAN' ? 'partner' : 'main';
+    const otherName = order.boncengan_driver ? order.boncengan_driver.name : 'Driver lain';
+    const line = (title: string, part: { gross: number; commission: number; net: number }, percent: number) => [
+      [title + ' (' + percent + '%)', rupiah(part.gross)] as const,
+      ['Komisi ' + title.toLowerCase(), '− ' + rupiah(part.commission)] as const,
+      ['Bersih ' + title.toLowerCase(), rupiah(part.net)] as const,
+    ];
+    const mainTitle = mine === 'main' ? 'Anda' : otherName;
+    const partnerTitle = mine === 'partner' ? 'Anda' : otherName;
+    return card('Pembagian Boncengan', [
+      keyValues([...line(mainTitle, split.main, split.main_percent), ...line(partnerTitle, split.partner, 100 - split.main_percent)]),
+      h('small', { class: 'ce-hint' }, 'Ongkir dan charge dibagi ' + split.main_percent + ':' + (100 - split.main_percent) + ' sebelum komisi. Omset masing-masing driver mengikuti bagiannya. Pembagian uang tunai dilakukan antar driver.')]);
+  }
+
   /** Read-only view for the second driver of a Boncengan order (Owner, 21 Okt 2026): progress, route and their own share, nothing to press. */
   function drawPartner(order: Detail): void {
     const share = order.partner_share;
@@ -512,8 +531,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
       h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), badge('Boncengan', 'info', 'user')),
       card('Boncengan', [
-        keyValues([['Driver utama', order.boncengan_driver ? order.boncengan_driver.name + ' (' + order.boncengan_driver.code + ')' : '—'], ['Bagian Anda', share ? share.percent + '% dari ongkir = ' + rupiah(share.delivery_fee) : '—'], ['Komisi Anda', rupiah(share?.commission_amount ?? 0)]]),
+        keyValues([['Driver utama', order.boncengan_driver ? order.boncengan_driver.name + ' (' + order.boncengan_driver.code + ')' : '—'], ['Bagian Anda', share ? share.percent + '% dari ongkir dan charge = ' + rupiah(share.delivery_fee) : '—'], ['Komisi Anda', rupiah(share?.commission_amount ?? 0)]]),
         h('small', { class: 'ce-hint' }, 'Anda ikut membonceng. Driver utama yang memperbarui progress dan menyelesaikan order; pembagian tunai dilakukan antar driver.')]),
+      boncenganSplitCard(order),
       progressCard(order),
       card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), ['Barang', goodsText(order)]])),
       card('Pelanggan', keyValues([['Nama', order.customer_name]]))));
@@ -572,6 +592,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       purchaseCard(order),
       chargeCard(order),
       ...itemCheckCards(order.item_checks, order.item_check),
+      boncenganSplitCard(order),
       card('Tagihan pelanggan', [
         keyValues([['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),
         h('small', { class: 'ce-hint' }, order.boncengan

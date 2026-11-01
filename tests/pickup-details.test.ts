@@ -152,7 +152,7 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
   // whole path (master data → pickup_details.order_unit → settleOrderCharges → persisted charge line) end to end.
   it('prices the pickup quantity charge by the satuan chosen in the popup, not just by a generic tier (Owner, 6 Okt 2026)', async () => {
     const tierGeneric = await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_SEND', unit: null, min_qty: 1, max_qty: null, ratio_percent: 10 });
-    const tierKarton = await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_SEND', unit: 'Karton', min_qty: 1, max_qty: null, ratio_percent: 25 });
+    const tierKarton = await call('POST', '/admin/master/quantity-tiers', owner.token, { service_code: 'ED_SEND', unit: 'Karton', min_qty: 1, max_qty: null, ratio_percent: 80 });
     expect(tierGeneric.statusCode).toBe(201);
     expect(tierKarton.statusCode).toBe(201);
     try {
@@ -165,7 +165,8 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
       expect(pcsPicked.statusCode).toBe(200);
       const pcsDetail = (await call('GET', '/driver/orders/' + pcsOrder.id, driver.token)).json().data as { delivery_fee: number; lines: { label: string; amount: number }[] };
       const pcsCharge = pcsDetail.lines.find((line) => line.label.startsWith('Biaya jumlah order'));
-      expect(pcsCharge?.amount).toBe(Math.ceil((pcsDetail.delivery_fee * 0.10) / 1000) * 1000);
+      // 10% of the ongkir is under the Rp5.000 start (Owner, 1 Nov 2026).
+      expect(pcsCharge?.amount).toBe(Math.max(5000, Math.ceil((pcsDetail.delivery_fee * 0.10) / 1000) * 1000));
 
       // Karton has its own tier, which wins over the generic one for the same quantity.
       const kartonOrder = await created('ED_SEND');
@@ -176,7 +177,7 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
       expect(kartonPicked.statusCode).toBe(200);
       const kartonDetail = (await call('GET', '/driver/orders/' + kartonOrder.id, driver.token)).json().data as { delivery_fee: number; lines: { label: string; amount: number }[] };
       const kartonCharge = kartonDetail.lines.find((line) => line.label.startsWith('Biaya jumlah order'));
-      expect(kartonCharge?.amount).toBe(Math.ceil((kartonDetail.delivery_fee * 0.25) / 1000) * 1000);
+      expect(kartonCharge?.amount).toBe(Math.max(5000, Math.ceil((kartonDetail.delivery_fee * 0.8) / 1000) * 1000));
       expect(kartonCharge!.amount).toBeGreaterThan(pcsCharge!.amount);
     } finally {
       // ED_SEND is shared with other test files; never leave these tiers ACTIVE for them.
@@ -234,7 +235,7 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
       });
       expect(picked.statusCode).toBe(200);
       const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { delivery_fee: number; lines: { label: string; amount: number }[]; purchases: { service_code: string | null }[]; pickup_stops: { services: (string | null)[] } };
-      const fee = Math.ceil((detail.delivery_fee * 0.3) / 1000) * 1000;
+      const fee = Math.max(5000, Math.ceil((detail.delivery_fee * 0.3) / 1000) * 1000);
       const charges = detail.lines.filter((line) => line.label.startsWith('Biaya jumlah'));
       expect(charges.map((line) => [line.label, line.amount])).toEqual([
         ['Biaya jumlah order — Ed Food (11)', fee], ['Biaya jumlah order — Ed Shop (21)', fee], ['Biaya jumlah item — Ed Shop (8 item)', 3000],
@@ -268,8 +269,8 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
       const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { delivery_fee: number; lines: { label: string; amount: number }[] };
       const charges = detail.lines.filter((line) => line.label.startsWith('Biaya jumlah'));
       expect(charges.map((line) => [line.label, line.amount])).toEqual([
-        ['Biaya jumlah order — Ed Send (4)', Math.ceil((detail.delivery_fee * 0.2) / 1000) * 1000],
-        ['Biaya jumlah order — Ed Shop (21)', Math.ceil((detail.delivery_fee * 0.3) / 1000) * 1000],
+        ['Biaya jumlah order — Ed Send (4)', Math.max(5000, Math.ceil((detail.delivery_fee * 0.2) / 1000) * 1000)],
+        ['Biaya jumlah order — Ed Shop (21)', Math.max(5000, Math.ceil((detail.delivery_fee * 0.3) / 1000) * 1000)],
         ['Biaya jumlah item — Ed Shop (8 item)', 3000],
       ]);
     } finally {
@@ -277,8 +278,13 @@ it('visits each outlet before the customer, and sums the parkir of every outlet 
     }
   });
 
-  it('refuses an Ed Food place on a Send order', async () => {
+  it('accepts an Ed Food place on a Send order (Owner, 1 Nov 2026)', async () => {
     const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_SEND'), extra_pickups: [{ address: 'Warung Lamongan, Jl. Basuki Rahmat', service_code: 'ED_FOOD' }] });
+    expect(res.statusCode).toBe(201);
+  });
+
+  it('refuses a place of another service on an Ed Bike order', async () => {
+    const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_BIKE'), extra_pickups: [{ address: 'Warung Lamongan, Jl. Basuki Rahmat', service_code: 'ED_FOOD' }] });
     expect(res.statusCode).toBe(422);
   });
 });

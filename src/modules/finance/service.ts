@@ -13,7 +13,7 @@ import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
 import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
-import { LOW_BALANCE_BLOCK, postEntry } from './ledger.js';
+import { LOW_BALANCE_BLOCK, boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
 type Page = { limit: number; cursor?: string | undefined };
@@ -59,9 +59,15 @@ export function createFinanceService(db: Database, storage: FileStorage) {
   /** What has this driver done today — the same figures the nightly close will use, so the Beranda never surprises them. */
   async function todayFigures(store: Store, driverId: string, date: string) {
     const { start, end } = dayRange(date);
-    const [row] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
-      .from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end)));
-    return { orders: row?.total ?? 0, omset: row?.omset ?? 0, commission: row?.commission ?? 0 };
+    const range = [eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end)] as const;
+    const [row] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` })
+      .from(orders).where(and(eq(orders.assignedDriverId, driverId), ...range));
+    // Orders done as a Boncengan and the commission of each driver's own share (Owner, 1 Nov 2026).
+    const involved = await store.select().from(orders).where(and(or(eq(orders.assignedDriverId, driverId), eq(orders.boncenganDriverId, driverId)), ...range));
+    const commission = involved.reduce((sum, order) => sum + (order.boncenganDriverId ? (order.boncenganDriverId === driverId ? boncenganSplit(order).partner.commission : boncenganSplit(order).main.commission) : order.commissionAmount), 0);
+    const [partner] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders).where(and(eq(orders.boncenganDriverId, driverId), ...range));
+    // A Boncengan order counts in full for both drivers (Owner, 1 Nov 2026).
+    return { orders: (row?.total ?? 0) + (partner?.total ?? 0), omset: (row?.omset ?? 0) + (partner?.omset ?? 0), commission };
   }
 
   const pageCursor = <T extends { created_at: Date; id: string }>(rows: T[], limit: number) => pageOf(rows, limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));

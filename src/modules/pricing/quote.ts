@@ -65,6 +65,10 @@ export type Quote = {
 export const ceilToThousand = (value: number): number => (value > 0 ? Math.ceil(value / 1000) * 1000 : 0);
 
 const NIGHT_THRESHOLD_FALLBACK = 20_000;
+/** Owner, 1 Nov 2026: Biaya jumlah order and Biaya luar operasional start at Rp5.000, however small the ongkir is. */
+export const MIN_START_CHARGE = 5_000;
+/** Owner, 1 Nov 2026: on a Boncengan order the charge of every extra place (Tambah Tempat) is doubled. */
+export const BONCENGAN_EXTRA_PLACE_FACTOR = 2;
 const WAITING_BLOCK_MINUTES = 30;
 
 function findRate(rates: readonly Rate[], key: string, type: TariffType): Rate | null {
@@ -158,19 +162,24 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   const orderRule = usable('ORDER');
   // Boncengan (Owner, 21 Okt 2026): the 2,5x ongkir replaces the jumlah order and jumlah item charges.
   const boncengan = multiplier > 1;
-  if (!boncengan && input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, regularFee), ' (' + input.order_count + ' order)');
+  // Owner, 1 Nov 2026: every percentage charge follows the ongkir subtotal (base tariff x the service's Pengali, x2,5 on Boncengan), never the base tariff.
+  const chargeBase = deliveryFee;
+  if (!boncengan && input.order_count > 0 && orderRule) add('ORDER', ratioCharge(orderRule, chargeBase), ' (' + input.order_count + ' order)');
   const stopRule = usable('EXTRA_STOP');
-  if (input.extra_stops > 0 && stopRule) add('EXTRA_STOP', input.extra_stop_amount ?? input.extra_stops * (stopRule.fixedAmount ?? 0), ' (' + input.extra_stops + ' titik)');
+  if (input.extra_stops > 0 && stopRule) {
+    const stopAmount = input.extra_stop_amount ?? input.extra_stops * (stopRule.fixedAmount ?? 0);
+    add('EXTRA_STOP', boncengan ? stopAmount * BONCENGAN_EXTRA_PLACE_FACTOR : stopAmount, ' (' + input.extra_stops + ' titik)');
+  }
   const waitingRule = usable('WAITING');
   // Waiting is free for the first block (the master threshold, default 30 minutes), then one fixed charge per further block.
   const blockMinutes = waitingRule?.thresholdMinutes && waitingRule.thresholdMinutes > 0 ? waitingRule.thresholdMinutes : WAITING_BLOCK_MINUTES;
   const waitingBlocks = Math.max(0, Math.floor(input.waiting_minutes / blockMinutes) - 1);
   if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)');
   const nightRule = usable('NIGHT');
-  if (input.night && nightRule && regularFee >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, regularFee));
+  if (input.night && nightRule && chargeBase >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, chargeBase));
   for (const [flag, code] of [[input.rain, 'RAIN'], [input.out_of_operation, 'OUT_OF_OPERATION'], [input.round_trip, 'ROUND_TRIP']] as const) {
     const rule = usable(code);
-    if (flag && rule) add(code, ratioCharge(rule, regularFee));
+    if (flag && rule) add(code, code === 'OUT_OF_OPERATION' ? Math.max(MIN_START_CHARGE, ratioCharge(rule, chargeBase)) : ratioCharge(rule, chargeBase));
   }
 
   // Biaya jumlah order and jumlah item, per service part (Owner, 21 Okt 2026): an order that mixes services (Food + Shop) prices each service
@@ -188,9 +197,9 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     const orderTiers = tiers.filter((row) => (row.kind ?? 'ORDER') === 'ORDER');
     const inTierRange = (row: QuantityTier) => part.order_count >= row.minQty && (row.maxQty === null || part.order_count <= row.maxQty);
     const tier = orderTiers.find((row) => Boolean(row.unit) && row.unit === part.order_unit && inTierRange(row)) ?? orderTiers.find((row) => !row.unit && inTierRange(row));
-    if (tier && tier.ratioPercent > 0) {
+    if (tier && tier.ratioPercent > 0 && part.order_count > 0) {
       // Rasio × ongkir, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 2.100 becomes 3.000.
-      const amount = ceilToThousand(regularFee * (tier.ratioPercent / 100));
+      const amount = Math.max(MIN_START_CHARGE, ceilToThousand(chargeBase * (tier.ratioPercent / 100)));
       if (amount > 0) { quantityChargeAmount += amount; lines.push({ kind: 'ADDITIONAL_CHARGE', code: 'QUANTITY_CHARGE', label: 'Biaya jumlah order' + suffix + (mixed ? ' (' + part.order_count + ')' : ''), amount }); }
     }
     // Biaya jumlah item: Rp per item mulai item ke-minQty, mis. mulai item ke-6 Rp1.000, 8 item = 3 x Rp1.000.

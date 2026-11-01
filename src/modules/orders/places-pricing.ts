@@ -34,11 +34,15 @@ export async function placesPricing(store: Database | Transaction, args: {
   const extra_stop_amount = stop_amounts.reduce((sum, amount) => sum + amount, 0);
 
   const withQuantity = args.quantities.filter((place) => (place.quantity ?? 0) > 0);
-  if (!withQuantity.length) return { order_count: args.order_count, extra_stops, extra_stop_amount, stop_amounts };
   const order_count = withQuantity.reduce((sum, place) => sum + (place.quantity ?? 0), 0);
+  // A place of another service still makes the order mixed when its quantity is empty, so its own charges (e.g. Jumlah Item of an Ed Shop place) apply (Owner, 1 Nov 2026).
   const byService = new Map<string, number>();
-  for (const place of withQuantity) byService.set(place.service_code ?? args.service_code, (byService.get(place.service_code ?? args.service_code) ?? 0) + (place.quantity ?? 0));
-  if (byService.size < 2) return { order_count, extra_stops, extra_stop_amount, stop_amounts };
+  for (const place of args.quantities) {
+    if (!place.service_code && !((place.quantity ?? 0) > 0)) continue;
+    const code = place.service_code ?? args.service_code;
+    byService.set(code, (byService.get(code) ?? 0) + (place.quantity ?? 0));
+  }
+  if (byService.size < 2) return { order_count: withQuantity.length ? order_count : args.order_count, extra_stops, extra_stop_amount, stop_amounts };
 
   const { names, tiers } = await loadServiceTiers(store, [...byService.keys()]);
   const parts: QuotePart[] = [...byService].map(([code, quantity]) => {

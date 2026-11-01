@@ -8,7 +8,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext } from '../rbac/policy.js';
 import { dayRange } from '../finance/daily-close.js';
-import { LOW_BALANCE_BLOCK } from '../finance/ledger.js';
+import { LOW_BALANCE_BLOCK, mainOmsetSql } from '../finance/ledger.js';
 import { createFeedService } from './feed.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
@@ -62,7 +62,7 @@ export function createDashboardService(db: Database) {
         const byHour = new Map(hourlyRows.map((row) => [row.hour, row.total]));
         result.hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, total: byHour.get(hour) ?? 0 }));
 
-        result.top_drivers = await db.select({ driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int` })
+        result.top_drivers = await db.select({ driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` })
           .from(orders).innerJoin(drivers, eq(drivers.id, orders.assignedDriverId)).innerJoin(users, eq(users.id, drivers.userId))
           .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(drivers.id, drivers.driverCode, users.displayName).orderBy(desc(sql`count(*)`)).limit(5);
       }

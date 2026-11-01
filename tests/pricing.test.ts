@@ -122,11 +122,11 @@ describe('pricing: quantity tiers (biaya jumlah order per layanan)', () => {
     const withTiers = rules();
     withTiers.charges.ORDER = { ...withTiers.charges.ORDER!, active: false };
     withTiers.quantityTiers = [{ minQty: 1, maxQty: 10, ratioPercent: 0 }, { minQty: 11, maxQty: 20, ratioPercent: 30 }];
-    // Sukodadi delivery fee is 8000 already a multiple of 1000; 30% of it is 2400, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 3000.
+    // Sukodadi delivery fee is 8000 already a multiple of 1000; 30% of it is 2400, rounded up to the next Rp1.000 (Owner, 6 Okt 2026): 5000 (minimum Rp5.000, Owner 1 Nov 2026).
     expect(computeQuote(input({ destination_region: 'Sukodadi', order_count: 5 }), RATES, withTiers).additionalCharge).toBe(0);
     const quote = computeQuote(input({ destination_region: 'Sukodadi', order_count: 15 }), RATES, withTiers);
-    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')).toMatchObject({ amount: 3000 });
-    expect(quote.additionalCharge).toBe(3000);
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')).toMatchObject({ amount: 5000 });
+    expect(quote.additionalCharge).toBe(5000);
   });
   it('charges nothing when no tier matches the order count', () => {
     const withTiers = rules();
@@ -152,9 +152,9 @@ describe('pricing: Ed Shop two charges (Owner, 21 Okt 2026)', () => {
   it('charges the order-count tier on total kg and the item tier on kinds of product, as separate lines', () => {
     // 3 products (beras 10 kg + telur 5 kg + tepung 6 kg): 21 kg hits the 30% tier, 3 items stay under the limit of 5.
     const quote = computeQuote(input({ destination_region: 'Sukodadi', order_count: 21, order_unit: 'Kg', item_count: 3 }), RATES, shop());
-    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')).toMatchObject({ amount: 3000 });
+    expect(quote.lines.find((line) => line.code === 'QUANTITY_CHARGE')).toMatchObject({ amount: 5000 });
     expect(quote.lines.find((line) => line.code === 'ITEM_COUNT_CHARGE')).toBeUndefined();
-    expect(quote.additionalCharge).toBe(3000);
+    expect(quote.additionalCharge).toBe(5000);
   });
   it('charges Rp1.000 per item from the 6th item: 8 items = Rp3.000, 5 items = nothing', () => {
     const eight = computeQuote(input({ destination_region: 'Sukodadi', order_count: 5, order_unit: 'Kg', item_count: 8 }), RATES, shop());
@@ -165,8 +165,8 @@ describe('pricing: Ed Shop two charges (Owner, 21 Okt 2026)', () => {
   });
   it('adds both charges together and includes them in the commission base', () => {
     const quote = computeQuote(input({ destination_region: 'Sukodadi', order_count: 21, order_unit: 'Kg', item_count: 8 }), RATES, shop());
-    expect(quote.additionalCharge).toBe(6000);
-    expect(quote.commissionAmount).toBe(Math.round((8000 + 6000) * 0.15));
+    expect(quote.additionalCharge).toBe(8000);
+    expect(quote.commissionAmount).toBe(Math.round((8000 + 8000) * 0.15));
   });
 });
 
@@ -188,13 +188,13 @@ describe('pricing: order that mixes services (Owner, 21 Okt 2026)', () => {
     const quote = computeQuote(input({ destination_region: 'Sukodadi', parts }), RATES, mixedRules());
     const lines = quote.lines.filter((line) => line.kind === 'ADDITIONAL_CHARGE');
     expect(lines.map((line) => [line.label, line.amount])).toEqual([
-      ['Biaya jumlah order — Ed Food (11)', 3000], ['Biaya jumlah order — Ed Shop (21)', 3000], ['Biaya jumlah item — Ed Shop (8 item)', 3000],
+      ['Biaya jumlah order — Ed Food (11)', 5000], ['Biaya jumlah order — Ed Shop (21)', 5000], ['Biaya jumlah item — Ed Shop (8 item)', 3000],
     ]);
-    expect(quote.additionalCharge).toBe(9000);
+    expect(quote.additionalCharge).toBe(13000);
   });
   it('charges only the service whose tier matches (11 porsi hits Food, 3 kg hits nothing in Shop)', () => {
     const quote = computeQuote(input({ destination_region: 'Sukodadi', parts: [parts[0]!, { ...parts[1]!, order_count: 3, item_count: 2 }] }), RATES, mixedRules());
-    expect(quote.additionalCharge).toBe(3000);
+    expect(quote.additionalCharge).toBe(5000);
   });
 });
 
@@ -212,5 +212,25 @@ describe('pricing: commission and snapshot', () => {
       rates: { destination: { region: 'Babat', tariff_type: 'NO_LAMKOT', amount: 15000 } }, commission: { percent: 15, amount: 3450 },
     });
     expect((quote.snapshot.charges as { code: string }[]).map((item) => item.code)).toEqual(['ORDER']);
+  });
+});
+
+describe('pricing: charges follow the ongkir subtotal and Boncengan rules (Owner, 1 Nov 2026)', () => {
+  it('computes rain and out-of-operation charges from the ongkir after the service Pengali, never the base tariff', () => {
+    const quote = computeQuote(input({ destination_region: 'Paciran', rain: true }), RATES, rules({ fareRatio: 2 }));
+    expect(quote.deliveryFee).toBe(40000);
+    expect(quote.lines.find((line) => line.code === 'RAIN')?.amount).toBe(12000);
+  });
+  it('Boncengan: charges follow the 2,5x ongkir subtotal and the charge of every extra place is doubled', () => {
+    const regular = computeQuote(input({ rain: true, extra_stops: 2, extra_stop_amount: 8000 }), RATES, rules());
+    const boncengan = computeQuote(input({ rain: true, extra_stops: 2, extra_stop_amount: 8000, ongkir_multiplier: 2.5 }), RATES, rules());
+    expect(boncengan.deliveryFee).toBe(25000);
+    expect(boncengan.lines.find((line) => line.code === 'RAIN')?.amount).toBe(Math.ceil(25000 * 0.3 / 1000) * 1000);
+    expect(regular.lines.find((line) => line.code === 'EXTRA_STOP')?.amount).toBe(8000);
+    expect(boncengan.lines.find((line) => line.code === 'EXTRA_STOP')?.amount).toBe(16000);
+  });
+  it('Biaya luar operasional starts at Rp5.000', () => {
+    const quote = computeQuote(input({ out_of_operation: true }), RATES, rules());
+    expect(quote.lines.find((line) => line.code === 'OUT_OF_OPERATION')?.amount).toBeGreaterThanOrEqual(5000);
   });
 });

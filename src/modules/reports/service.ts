@@ -1,5 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq, gte, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, isNull, lt, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { driverBalanceEntries, driverDeposits, drivers, orders, ratings, transferClaims, users } from '../../db/schema.js';
@@ -7,6 +7,7 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
+import { mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { cashBalanceAsOf, cashFlowOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
@@ -136,10 +137,14 @@ export function createReportService(db: Database) {
       const { since, end } = windowOf(days);
       const stats = await db.select({
         driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName,
-        completed: sql<number>`count(${orders.id})::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
+        completed: sql<number>`count(${orders.id})::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int`,
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
         .leftJoin(orders, and(eq(orders.assignedDriverId, drivers.id), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
         .where(isNull(drivers.deletedAt)).groupBy(drivers.id, drivers.driverCode, users.displayName);
+      // The boncengan driver earns their share of the omset of the orders they rode along on (Owner, 1 Nov 2026).
+      const partnerRows = await db.select({ driver_id: orders.boncenganDriverId, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders)
+        .where(and(isNotNull(orders.boncenganDriverId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(orders.boncenganDriverId);
+      const partnerOmset = new Map(partnerRows.map((row) => [row.driver_id, row]));
 
       const ratingRows = await db.select({ driver_id: ratings.subjectId, average: sql<number>`coalesce(avg(${ratings.score}), 0)::float`, count: sql<number>`count(*)::int` })
         .from(ratings).where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, since), lt(ratings.createdAt, end))).groupBy(ratings.subjectId);
@@ -147,7 +152,7 @@ export function createReportService(db: Database) {
 
       return {
         days,
-        drivers: stats.filter((row) => row.completed > 0).map((row) => ({
+        drivers: stats.map((row) => ({ ...row, completed: row.completed + (partnerOmset.get(row.driver_id)?.completed ?? 0), omset: row.omset + (partnerOmset.get(row.driver_id)?.omset ?? 0) })).filter((row) => row.completed > 0).map((row) => ({
           driver_id: row.driver_id, driver_code: row.driver_code, full_name: row.full_name, completed: row.completed, omset: row.omset,
           rating_average: Math.round((ratingOf.get(row.driver_id)?.average ?? 0) * 10) / 10, rating_count: ratingOf.get(row.driver_id)?.count ?? 0,
         })).sort((a, b) => b.omset - a.omset),
