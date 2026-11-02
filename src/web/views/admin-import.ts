@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { get, post, type ApiError } from '../ui/api.js';
 import { badge, button, confirmDialog, dataTable, emptyState, errorState, friendlyError, openDialog, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { titleCase } from '../ui/format.js';
 
 type Column = { name: string; required?: boolean; note?: string };
 type Sheet = { key: string; label: string; description: string; order: number; elevated: boolean; allowed: boolean; supported: boolean; columns: Column[]; ignored_columns: string[]; example: string[][] };
@@ -119,7 +120,7 @@ export function renderAdminImport(host: HTMLElement, _app: AppContext, embedded 
     mount(list, skeleton(5));
     try {
       const { data } = await get<Sheet[]>('admin/import/sheets');
-      const sheets = data.slice().sort((a, b) => a.order - b.order);
+      const sheets = data.map((sheet) => ({ ...sheet, label: titleCase(sheet.label), description: titleCase(sheet.description) })).sort((a, b) => a.order - b.order);
       if (!sheets.length) { mount(list, emptyState('upload', 'Tidak Ada Data Yang Bisa Diimpor', 'Akun Anda Belum Memiliki Izin Untuk Impor.')); return; }
       mount(list, sheets.map((sheet, index) => sheetCard(sheet, index, () => { /* the preview dialog already reported; nothing on this page changes */ })));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Daftar Impor Tidak Dapat Dimuat.', () => { void load(); })); }
