@@ -247,7 +247,10 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-doc figcaption { color: var(--text-secondary); font-size: var(--text-caption); font-weight: 600; }
 .ce-doc-frame { display: grid; place-items: center; align-content: center; gap: 4px; aspect-ratio: 4 / 3; overflow: hidden; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-section); }
 .ce-doc-frame img { width: 100%; height: 100%; object-fit: cover; }
-.ce-doc-frame a { display: block; width: 100%; height: 100%; }
+.ce-doc-frame a, .ce-doc-frame .ce-doc-open { display: block; width: 100%; height: 100%; }
+.ce-file-preview { display: grid; place-items: center; min-height: 160px; }
+.ce-file-preview-loading { width: 100%; height: 40vh; }
+.ce-pdf-viewer { height: calc(80vh - 24px); border: 0; }
 .ce-doc-missing { color: var(--status-danger); font-size: var(--text-caption); text-align: center; }
 
 .ce-badges { display: flex; flex-wrap: wrap; gap: var(--space-2); }

@@ -1,8 +1,29 @@
 import { getObjectUrl } from './api.js';
+import { button, openDialog } from './components.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
 
 const urls = new Set<string>();
+
+/**
+ * One preview popup for every image or PDF in every portal, so a file never opens in a new browser tab (Owner, 2 Nov 2026).
+ * Images are shown whole inside the dialog; a PDF (detected from the blob type) is embedded in a frame.
+ */
+export function openFilePreview(title: string, url: string, alt = title): void {
+  const body = h('div', { class: 'ce-file-preview' }, h('div', { class: 'ce-skeleton-line ce-file-preview-loading' }));
+  const dialog = openDialog({ title, variant: 'modal', guard: false, body: [body], footer: button('Tutup', { variant: 'ghost', onClick: () => dialog.close() }) });
+  const show = (isPdf: boolean): void => {
+    body.replaceChildren(isPdf
+      ? h('iframe', { class: 'ce-photo-viewer ce-pdf-viewer', src: url, title: alt })
+      : h('img', { class: 'ce-photo-viewer', src: url, alt }));
+  };
+  void fetch(url).then((response) => response.blob()).then((blob) => show(blob.type === 'application/pdf'), () => show(false));
+}
+
+/** Click-to-preview wrapper for a thumbnail: a button (never a link), so nothing opens in a new tab. */
+export function previewTrigger(title: string, url: string, alt: string, thumbnail: HTMLElement): HTMLElement {
+  return h('button', { type: 'button', class: 'ce-doc-open', 'aria-label': 'Lihat ' + alt, onClick: () => openFilePreview(title, url, alt) }, thumbnail);
+}
 
 /** Private document preview: fetched with the session token, shown as a blob, released on sign-out. */
 export function authImage(fileId: string, alt: string): HTMLElement {
@@ -12,8 +33,7 @@ export function authImage(fileId: string, alt: string): HTMLElement {
     (url) => {
       urls.add(url);
       const image = h('img', { src: url, alt, loading: 'lazy' });
-      const link = h('a', { href: url, target: '_blank', rel: 'noreferrer', 'aria-label': 'Buka ' + alt + ' di tab baru' }, image);
-      frame.replaceWith(h('div', { class: 'ce-doc-frame' }, link));
+      frame.replaceWith(h('div', { class: 'ce-doc-frame' }, previewTrigger(alt, url, alt, image)));
     },
     () => frame.replaceWith(h('div', { class: 'ce-doc-frame ce-doc-missing' }, icon('alert', { size: 20 }), 'Tidak dapat dimuat')),
   );
