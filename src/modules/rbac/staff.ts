@@ -19,7 +19,7 @@ import { authorize } from './policy.js';
  * governance flow, which stays intact for anything requiring the two-person control once a second Owner exists.
  */
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
-const STAFF_ROLE_CODES = ['OPS_ADMIN', 'FINANCE_ADMIN'] as const;
+const STAFF_ROLE_CODES = ['OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
 export const staffAccountSchema = z.object({
   display_name: z.string().trim().min(2).max(120),
   whatsapp_number: phone,

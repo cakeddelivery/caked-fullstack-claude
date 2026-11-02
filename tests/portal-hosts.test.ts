@@ -112,7 +112,7 @@ describe.skipIf(!databaseUrl)('Each host shows only its own portal, and sign-in 
     const info = async (host: string) => (await on(host, { url: '/api/v1/auth/capabilities' })).json().data.portal;
     expect(await info(DRIVER)).toMatchObject({ kind: 'driver', sign_in_roles: ['DRIVER'], driver_origin: 'https://' + DRIVER, merchant_origin: 'https://' + MERCHANT, app_origin: 'https://' + APP });
     expect((await info(MERCHANT)).sign_in_roles).toEqual(['MERCHANT']);
-    expect((await info(ADMIN)).sign_in_roles).toEqual(['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN']);
+    expect((await info(ADMIN)).sign_in_roles).toEqual(['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN']);
     expect((await info(APP)).sign_in_roles).toEqual([]);
   });
 

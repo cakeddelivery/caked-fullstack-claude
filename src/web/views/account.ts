@@ -124,7 +124,7 @@ function stepUpControls(app: AppContext, otpUi: HTMLElement, options: { onMode?:
 /** Extra verification before sensitive approvals, by 6-digit PIN. Gone from Profil Saya once the session is verified (Owner, 2 Nov 2026). */
 function stepUpPanel(app: AppContext): HTMLElement | null {
   const isOwner = app.identity.roles.some((grant) => grant.role === 'OWNER' && grant.scope.toUpperCase() === 'GLOBAL');
-  const isStaff = app.identity.roles.some((grant) => ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'].includes(grant.role));
+  const isStaff = app.identity.roles.some((grant) => ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'].includes(grant.role));
   if (!isStaff || isElevated(app)) return null;
   return card(isOwner ? 'Verifikasi Tambahan Owner' : 'Verifikasi Tambahan', [
     selfStepUpForm(app, 'Untuk Aksi Sensitif, Masukkan PIN 6 Digit. Berlaku Untuk Sesi Ini.', () => { void app.reloadIdentity(); }),

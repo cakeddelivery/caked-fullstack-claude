@@ -12,7 +12,7 @@ import type { createAuthService, Principal } from './service.js';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60_000;
-const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT'];
+const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT'];
 // A fixed, valid-format hash so a missing PIN costs the same as a wrong one.
 const DECOY = 'aa'.repeat(16) + ':' + 'bb'.repeat(64);
 

@@ -42,7 +42,7 @@ export function createMoneyMapService(db: Database) {
       // BPJS is collected from drivers and passed on; the system has no remittance record, so what Finance books as an
       // expense whose category contains "BPJS" counts as already remitted.
       const [bpjsCollected] = await db.select({ total: sql<string>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::bigint` }).from(driverBalanceEntries).where(eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'));
-      const [bpjsRemitted] = await db.select({ total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(and(ilike(operatingExpenses.category, '%bpjs%'), isNull(operatingExpenses.deletedAt), isNull(operatingExpenses.voidedAt)));
+      const [bpjsRemitted] = await db.select({ total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(and(ilike(operatingExpenses.category, '%bpjs%'), sql`${operatingExpenses.category} not ilike '%staf%'`, isNull(operatingExpenses.deletedAt), isNull(operatingExpenses.voidedAt)));
       const quotaLeft = await quotaRemainingOf(db, today.slice(0, 7));
 
       const components = [

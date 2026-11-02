@@ -12,7 +12,7 @@ import { hashSecret, hashToken, normalizeWhatsapp, otpCode, verifySecret } from 
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Staff sessions are shorter-lived than drivers': an unattended office PC should not stay signed in for a month. */
-const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'];
+const STAFF_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'];
 /** Accounts that sign in through the partner portal (Google, or password as fallback); Customers never do. */
 const PORTAL_ROLES = [...STAFF_ROLES, 'DRIVER', 'MERCHANT'];
 const REFRESH_POLICY = { staff: { idleMs: 7 * DAY_MS, absoluteMs: 30 * DAY_MS }, member: { idleMs: 30 * DAY_MS, absoluteMs: 90 * DAY_MS } } as const;

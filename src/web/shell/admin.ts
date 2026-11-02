@@ -96,7 +96,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const body = h('div', { class: 'ce-admin-body' });
   const displayName = app.identity.display_name?.trim() || 'Admin';
   const initials = displayName.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
-  const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : 'Admin Operasional';
+  const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : app.identity.roles.some((grant) => grant.role === 'HRD') ? 'HRD' : 'Admin Operasional';
   const userChip = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Profil Saya: ' + displayName, onClick: () => router.navigate('/profil') },
     h('span', { class: 'ce-user-avatar', 'aria-hidden': 'true' }, initials), h('span', { class: 'ce-user-text' }, h('strong', null, displayName), h('small', null, roleLabel)));
   const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
