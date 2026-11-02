@@ -50,10 +50,13 @@ export function payDateOf(periodMonthValue: string): string {
 /** Owner, 2 Nov 2026: BPJSTK is paid by the company for these staff roles. */
 export const BPJSTK_ROLES = ['OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'OWNER'] as const;
 const monthSpan = (periodMonthValue: string) => ({ since: periodMonthValue + '-01', until: periodMonthValue + '-31' });
-/** HRD incentive base: the month's total driver commission (ORDER_COMMISSION), the company's revenue from drivers. */
+/** HRD incentive base (Owner, 2 Nov 2026): the month's total driver commission (ORDER_COMMISSION) minus the driver
+ * rewards (DAILY_REWARD) paid that month, never below zero. */
 export async function monthlyDriverCommission(db: Database | Transaction, periodMonthValue: string): Promise<number> {
   const { since, until } = monthSpan(periodMonthValue);
-  return sumDriverEntries(db as Database, ['ORDER_COMMISSION'], since, until);
+  const commission = await sumDriverEntries(db as Database, ['ORDER_COMMISSION'], since, until);
+  const reward = await sumDriverEntries(db as Database, ['DAILY_REWARD'], since, until);
+  return Math.max(commission - reward, 0);
 }
 export const incentiveOf = (commission: number, bps: number): number => Math.round((commission * bps) / 10_000);
 const BPJSTK_CATEGORY = 'BPJSTK Staf';
@@ -331,7 +334,8 @@ export function createPayrollService(db: Database, storage: FileStorage) {
     async ownList(principal: Principal) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'payroll.read.own');
       const rows = await db.select().from(payrollSlips).where(and(eq(payrollSlips.userId, actor.user.id), ne(payrollSlips.status, 'VOID'))).orderBy(desc(payrollSlips.periodMonth));
-      return rows.map((row) => slipView(row));
+      // Owner, 2 Nov 2026: the person's own slip never shows what the HRD incentive was computed from — only Owner and Finance see that.
+      return rows.map((row) => { const own: Partial<ReturnType<typeof slipView>> = slipView(row); delete own.commission_base; return own; });
     },
 
     /** DRAFT only — recomputes attendance days and base pay fresh every time, so generating again for the same

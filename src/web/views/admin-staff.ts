@@ -25,12 +25,12 @@ const thisMonth = () => new Date().toISOString().slice(0, 7);
 function openRateDialog(staff: Staff, onSaved: () => void): void {
   const rate = field({ name: 'daily_rate', label: 'Gaji Per Hari (Rp)', type: 'number', required: true, min: 0, value: String(staff.daily_rate) });
   const base = field({ name: 'base_salary', label: 'Gaji Pokok Per Bulan (Rp)', type: 'number', required: true, min: 0, value: String(staff.base_salary) });
-  const percent = field({ name: 'incentive_percent', label: 'Insentif Dari Komisi Driver (%)', type: 'number', required: true, min: 0, max: 100, value: String(staff.incentive_bps / 100), hint: 'Standar 3% Dari Total Komisi Order Semua Driver Dalam Sebulan.' });
+  const percent = field({ name: 'incentive_percent', label: 'Insentif Dari Komisi Driver (%)', type: 'number', required: true, min: 0, max: 100, value: String(staff.incentive_bps / 100), hint: 'Standar 3% Dari Total Komisi Order Semua Driver Dikurangi Reward Driver Dalam Sebulan.' });
   const bpjstk = field({ name: 'bpjstk_monthly', label: 'Total Iuran BPJSTK Per Bulan (Rp)', type: 'number', required: true, min: 0, value: String(staff.bpjstk_monthly) });
   const share = field({ name: 'bpjstk_company_percent', label: 'Ditanggung Perusahaan (%)', type: 'number', required: true, min: 0, max: 100, value: String(staff.bpjstk_company_bps / 100), hint: 'Sisanya Dipotong Dari Gaji.' });
   formDialog({
     title: (staff.is_hrd ? 'Atur Gaji HRD — ' : 'Ubah Gaji Per Hari — ') + staff.display_name, fields: staff.is_hrd ? [base, percent, bpjstk, share] : [rate, bpjstk, share], submitLabel: 'Simpan', successMessage: 'Pengaturan Gaji Diperbarui.',
-    intro: staff.is_hrd ? 'Gaji HRD = Gaji Pokok + Insentif (Persen Dari Total Komisi Driver Bulan Itu) . BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.' : 'Dipakai Untuk Menghitung Slip Gaji Bulanan: Jumlah Hari Kehadiran X Gaji Per Hari. BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.',
+    intro: staff.is_hrd ? 'Gaji HRD = Gaji Pokok + Insentif (Persen Dari Total Komisi Driver Dikurangi Reward Driver Bulan Itu) . BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.' : 'Dipakai Untuk Menghitung Slip Gaji Bulanan: Jumlah Hari Kehadiran X Gaji Per Hari. BPJSTK Sebagian Ditanggung Perusahaan, Sisanya Dipotong Dari Gaji.',
     onSubmit: async () => {
       if (staff.is_hrd) await put('admin/staff/' + staff.user_id + '/compensation', { base_salary: Number(base.value()) || 0, incentive_bps: Math.round((Number(percent.value()) || 0) * 100), bpjstk_monthly: Number(bpjstk.value()) || 0, bpjstk_company_bps: Math.round((Number(share.value()) || 0) * 100) });
       else { await put('admin/staff/' + staff.user_id + '/rate', { daily_rate: Number(rate.value()) || 0 }); await put('admin/staff/' + staff.user_id + '/compensation', { bpjstk_monthly: Number(bpjstk.value()) || 0, bpjstk_company_bps: Math.round((Number(share.value()) || 0) * 100) }); }
@@ -218,7 +218,7 @@ async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thi
           row.kind === 'QUOTA'
             ? 'Kuota ' + rupiah(row.quota ?? 0) + (row.bpjstk_deduction ? ' − BPJSTK ' + rupiah(row.bpjstk_deduction) : '') + ' · Diambil ' + rupiah(row.taken ?? 0) + ' · Sisa ' + rupiah(row.remaining ?? 0)
             : row.kind === 'FIXED'
-              ? 'Gaji Pokok ' + rupiah(row.base_salary ?? 0) + ' + Insentif ' + (row.incentive_bps ?? 0) / 100 + '% × Komisi Driver ' + rupiah(row.commission_base ?? 0) + ' = ' + rupiah(row.incentive_amount ?? 0) + (row.bpjstk_deduction ? ' − BPJSTK ' + rupiah(row.bpjstk_deduction) : '') + (row.slip_status ? ' · Slip ' + (SLIP_STATUS[row.slip_status]?.label ?? row.slip_status) : ' · Perkiraan, Slip Belum Dibuat')
+              ? 'Gaji Pokok ' + rupiah(row.base_salary ?? 0) + ' + Insentif ' + (row.incentive_bps ?? 0) / 100 + '% × (Komisi − Reward Driver) ' + rupiah(row.commission_base ?? 0) + ' = ' + rupiah(row.incentive_amount ?? 0) + (row.bpjstk_deduction ? ' − BPJSTK ' + rupiah(row.bpjstk_deduction) : '') + (row.slip_status ? ' · Slip ' + (SLIP_STATUS[row.slip_status]?.label ?? row.slip_status) : ' · Perkiraan, Slip Belum Dibuat')
               : (row.attendance_days ?? 0) + ' Hari × ' + rupiah(row.daily_rate ?? 0) + (row.incentive_amount ? ' + Insentif ' + rupiah(row.incentive_amount) : '') + (row.bpjstk_deduction ? ' − BPJSTK ' + rupiah(row.bpjstk_deduction) : '') + (row.slip_status ? ' · Slip ' + (SLIP_STATUS[row.slip_status]?.label ?? row.slip_status) : ' · Perkiraan, Slip Belum Dibuat'),
           rupiah(row.total), rupiah(row.paid), h('strong', null, rupiah(row.due)),
           row.bpjstk_monthly > 0 ? h('div', null, rupiah(row.bpjstk_monthly) + (row.bpjstk_paid ? ' · Sudah Dibayar' : ' · Belum Dibayar'),
@@ -233,7 +233,7 @@ async function recapTab(host: HTMLElement, canManageQuota: boolean, period = thi
             row.bpjstk_paid && row.bpjstk_payment_id ? button('Batalkan BPJSTK', { size: 'sm', variant: 'danger', icon: 'cross', onClick: () => voidBpjstk(row, refresh) }) : null,
             canManageQuota ? button('Atur BPJSTK', { size: 'sm', icon: 'sliders', onClick: () => openBpjstkDialog(row, refresh) }) : null),
         ])) : emptyState('users', 'Belum Ada Karyawan', 'Akun Admin Ops, HRD, Admin Finance, Dan Owner Akan Muncul Di Sini.'),
-      h('p', { class: 'ce-muted' }, 'Admin Ops Dihitung Dari Hari Absen × Gaji Per Hari Ditambah Insentif Di Slip. HRD = Gaji Pokok + Insentif Persen Dari Total Komisi Driver Bulan Itu (Dihitung Otomatis). BPJSTK Admin Ops, HRD, Dan Admin Finance Ditanggung Perusahaan Sesuai Persen (Standar 60%), Sisanya Dipotong Dari Gaji; BPJSTK Owner Ditanggung Penuh. Admin Finance Dan Owner Memakai Kuota Bulanan Yang Bisa Diambil Bertahap; Sisa Kuota Tidak Dibawa Ke Bulan Depan Dan Harus Dibayarkan.')));
+      h('p', { class: 'ce-muted' }, 'Admin Ops Dihitung Dari Hari Absen × Gaji Per Hari Ditambah Insentif Di Slip. HRD = Gaji Pokok + Insentif Persen Dari Total Komisi Driver Dikurangi Reward Driver Bulan Itu (Dihitung Otomatis). BPJSTK Admin Ops, HRD, Dan Admin Finance Ditanggung Perusahaan Sesuai Persen (Standar 60%), Sisanya Dipotong Dari Gaji; BPJSTK Owner Ditanggung Penuh. Admin Finance Dan Owner Memakai Kuota Bulanan Yang Bisa Diambil Bertahap; Sisa Kuota Tidak Dibawa Ke Bulan Depan Dan Harus Dibayarkan.')));
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Rekap Gaji Tidak Dapat Dimuat.', () => { void recapTab(host, canManageQuota, period); })); }
 }
 
