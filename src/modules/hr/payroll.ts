@@ -27,7 +27,7 @@ const voidSchema = z.object({ reason: z.string().trim().min(3).max(300) }).stric
 const rateSchema = z.object({ daily_rate: z.number().int().min(0).max(10_000_000) }).strict();
 const quotaSchema = z.object({ monthly_quota: z.number().int().min(0).max(1_000_000_000) }).strict();
 const withdrawSchema = z.object({ user_id: z.string().uuid(), amount: z.number().int().min(1).max(1_000_000_000), period_month: periodMonth.optional(), note: z.string().trim().max(300).optional() }).strict();
-const compensationSchema = z.object({ base_salary: z.number().int().min(0).max(1_000_000_000).optional(), incentive_bps: z.number().int().min(0).max(10_000).optional(), bpjstk_monthly: z.number().int().min(0).max(100_000_000).optional() }).strict()
+const compensationSchema = z.object({ base_salary: z.number().int().min(0).max(1_000_000_000).optional(), incentive_bps: z.number().int().min(0).max(10_000).optional(), bpjstk_monthly: z.number().int().min(0).max(100_000_000).optional(), bpjstk_company_bps: z.number().int().min(0).max(10_000).optional() }).strict()
   .refine((value) => Object.keys(value).length > 0, { message: 'Isi minimal satu pengaturan.' });
 const bpjstkPaySchema = z.object({ user_id: z.string().uuid(), period_month: periodMonth }).strict();
 const summaryQuery = z.object({ period_month: periodMonth.optional() }).strict();
@@ -57,11 +57,17 @@ export async function monthlyDriverCommission(db: Database | Transaction, period
 }
 export const incentiveOf = (commission: number, bps: number): number => Math.round((commission * bps) / 10_000);
 const BPJSTK_CATEGORY = 'BPJSTK Staf';
+export const DEFAULTS = { baseSalary: 700_000, incentiveBps: 300, bpjstkMonthly: 28_400, bpjstkCompanyBps: 6000 } as const;
+/** Splits a BPJSTK total into the company's share and the part deducted from the salary; the Owner's is fully company-paid. */
+export function bpjstkSplit(total: number, companyBps: number, isOwner: boolean): { company: number; employee: number } {
+  const employee = isOwner ? 0 : Math.round((total * (10_000 - companyBps)) / 10_000);
+  return { company: total - employee, employee };
+}
 
 export function createPayrollService(db: Database, storage: FileStorage) {
   const slipView = (row: typeof payrollSlips.$inferSelect & { display_name?: string | null }) => ({
     id: row.id, slip_number: row.slipNumber, user_id: row.userId, display_name: row.display_name ?? null, period_month: row.periodMonth,
-    attendance_days: row.attendanceDays, daily_rate: row.dailyRate, base_amount: row.baseAmount, incentive_amount: row.incentiveAmount, commission_base: row.commissionBase, total_amount: row.totalAmount,
+    attendance_days: row.attendanceDays, daily_rate: row.dailyRate, base_amount: row.baseAmount, incentive_amount: row.incentiveAmount, commission_base: row.commissionBase, bpjstk_deduction: row.bpjstkDeduction, total_amount: row.totalAmount,
     status: row.status, note: row.note, pay_proof_file_id: row.payProofAssetId, paid_at: row.paidAt, void_reason: row.voidReason, created_at: row.createdAt,
   });
 
@@ -69,16 +75,16 @@ export function createPayrollService(db: Database, storage: FileStorage) {
     /** OPS_ADMIN and HRD accounts show up — the staff paid per attendance / fixed salary (Owner, 12 Okt and 2 Nov 2026). */
     async listStaff(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'staff.attendance.read.all');
-      const rows = await db.select({ user_id: users.id, display_name: users.displayName, status: users.status, daily_rate: staffProfiles.dailyRate, base_salary: staffProfiles.baseSalary, incentive_bps: staffProfiles.incentiveBps, bpjstk_monthly: staffProfiles.bpjstkMonthly, is_hrd: sql<boolean>`bool_or(${roles.code} = 'HRD')` })
+      const rows = await db.select({ user_id: users.id, display_name: users.displayName, status: users.status, daily_rate: staffProfiles.dailyRate, base_salary: staffProfiles.baseSalary, incentive_bps: staffProfiles.incentiveBps, bpjstk_monthly: staffProfiles.bpjstkMonthly, bpjstk_company_bps: staffProfiles.bpjstkCompanyBps, is_hrd: sql<boolean>`bool_or(${roles.code} = 'HRD')` })
         .from(users).innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId))
         .leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
         .where(and(inArray(roles.code, ['OPS_ADMIN', 'HRD']), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(users.deletedAt)))
-        .groupBy(users.id, users.displayName, users.status, staffProfiles.dailyRate, staffProfiles.baseSalary, staffProfiles.incentiveBps, staffProfiles.bpjstkMonthly).orderBy(users.displayName);
-      return rows.map((row) => ({ user_id: row.user_id, display_name: row.display_name, status: row.status, daily_rate: row.daily_rate ?? 0, is_hrd: row.is_hrd, base_salary: row.base_salary ?? 0, incentive_bps: row.incentive_bps ?? 300, bpjstk_monthly: row.bpjstk_monthly ?? 0 }));
+        .groupBy(users.id, users.displayName, users.status, staffProfiles.dailyRate, staffProfiles.baseSalary, staffProfiles.incentiveBps, staffProfiles.bpjstkMonthly, staffProfiles.bpjstkCompanyBps).orderBy(users.displayName);
+      return rows.map((row) => ({ user_id: row.user_id, display_name: row.display_name, status: row.status, daily_rate: row.daily_rate ?? 0, is_hrd: row.is_hrd, base_salary: row.base_salary ?? DEFAULTS.baseSalary, incentive_bps: row.incentive_bps ?? DEFAULTS.incentiveBps, bpjstk_monthly: row.bpjstk_monthly ?? DEFAULTS.bpjstkMonthly, bpjstk_company_bps: row.bpjstk_company_bps ?? DEFAULTS.bpjstkCompanyBps }));
     },
 
-    /** Owner-only, elevated. Base salary / incentive % apply to HRD accounts; the company-paid BPJSTK amount to any of
-     * OPS Admin, HRD, Admin Finance and Owner. */
+    /** Owner-only, elevated. Base salary / incentive % apply to HRD accounts; the BPJSTK total and the company's share to
+     * any of OPS Admin, HRD, Admin Finance and Owner. */
     async setCompensation(principal: Principal, userId: string, input: z.infer<typeof compensationSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'payroll.rates.manage', true);
@@ -92,15 +98,17 @@ export function createPayrollService(db: Database, storage: FileStorage) {
           ...(input.base_salary !== undefined ? { baseSalary: input.base_salary } : {}),
           ...(input.incentive_bps !== undefined ? { incentiveBps: input.incentive_bps } : {}),
           ...(input.bpjstk_monthly !== undefined ? { bpjstkMonthly: input.bpjstk_monthly } : {}),
+          ...(input.bpjstk_company_bps !== undefined ? { bpjstkCompanyBps: input.bpjstk_company_bps } : {}),
         };
         if (existing) await tx.update(staffProfiles).set({ ...patch, updatedAt: new Date() }).where(eq(staffProfiles.userId, userId));
         else await tx.insert(staffProfiles).values({ userId, ...patch });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.compensation.set', entityType: 'staff_profile', entityId: userId, before: { base_salary: existing?.baseSalary ?? 0, incentive_bps: existing?.incentiveBps ?? 300, bpjstk_monthly: existing?.bpjstkMonthly ?? 0 }, after: input });
-        return { user_id: userId, base_salary: input.base_salary ?? existing?.baseSalary ?? 0, incentive_bps: input.incentive_bps ?? existing?.incentiveBps ?? 300, bpjstk_monthly: input.bpjstk_monthly ?? existing?.bpjstkMonthly ?? 0 };
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.compensation.set', entityType: 'staff_profile', entityId: userId, before: { base_salary: existing?.baseSalary ?? DEFAULTS.baseSalary, incentive_bps: existing?.incentiveBps ?? DEFAULTS.incentiveBps, bpjstk_monthly: existing?.bpjstkMonthly ?? DEFAULTS.bpjstkMonthly, bpjstk_company_bps: existing?.bpjstkCompanyBps ?? DEFAULTS.bpjstkCompanyBps }, after: input });
+        return { user_id: userId, base_salary: input.base_salary ?? existing?.baseSalary ?? DEFAULTS.baseSalary, incentive_bps: input.incentive_bps ?? existing?.incentiveBps ?? DEFAULTS.incentiveBps, bpjstk_monthly: input.bpjstk_monthly ?? existing?.bpjstkMonthly ?? DEFAULTS.bpjstkMonthly, bpjstk_company_bps: input.bpjstk_company_bps ?? existing?.bpjstkCompanyBps ?? DEFAULTS.bpjstkCompanyBps };
       });
     },
 
-    /** Pays one person's company-borne BPJSTK for a month at their configured amount: a "BPJSTK Staf" expense + Saldo OUT. Once per person per month. */
+    /** Pays one person's whole BPJSTK for a month (company share + the part withheld from their salary) at their
+     * configured amount: a "BPJSTK Staf" expense + Saldo OUT. Once per person per month. */
     async payBpjstk(principal: Principal, input: z.infer<typeof bpjstkPaySchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'payroll.manage', true);
@@ -109,19 +117,20 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const held = await tx.select({ code: roles.code }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
           .where(and(eq(userRoles.userId, input.user_id), inArray(roles.code, [...BPJSTK_ROLES]), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt)));
         if (!held.length) throw new AppError(404, 'NOT_FOUND', 'Akun staf tidak ditemukan.');
-        const [person] = await tx.select({ displayName: users.displayName, amount: staffProfiles.bpjstkMonthly }).from(users).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id)).where(and(eq(users.id, input.user_id), isNull(users.deletedAt)));
+        const [person] = await tx.select({ displayName: users.displayName, amount: staffProfiles.bpjstkMonthly, companyBps: staffProfiles.bpjstkCompanyBps }).from(users).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id)).where(and(eq(users.id, input.user_id), isNull(users.deletedAt)));
         if (!person) throw new AppError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
-        const amount = person.amount ?? 0;
+        const amount = person.amount ?? DEFAULTS.bpjstkMonthly;
+        const split = bpjstkSplit(amount, person.companyBps ?? DEFAULTS.bpjstkCompanyBps, held.some((row) => row.code === 'OWNER'));
         if (amount <= 0) throw new AppError(422, 'NO_BPJSTK_AMOUNT', 'Nominal BPJSTK orang ini belum diatur.');
         const [dupe] = await tx.select({ id: staffBpjstkPayments.id }).from(staffBpjstkPayments).where(and(eq(staffBpjstkPayments.userId, input.user_id), eq(staffBpjstkPayments.periodMonth, input.period_month), isNull(staffBpjstkPayments.voidedAt)));
         if (dupe) throw new AppError(409, 'ALREADY_PAID', 'BPJSTK periode ini sudah dibayar.');
         const today = businessDate();
-        const [expense] = await tx.insert(operatingExpenses).values({ category: BPJSTK_CATEGORY, amount, expenseDate: today, description: 'BPJSTK ' + person.displayName + ' periode ' + input.period_month + ' (ditanggung perusahaan)', createdBy: actor.user.id }).returning();
+        const [expense] = await tx.insert(operatingExpenses).values({ category: BPJSTK_CATEGORY, amount, expenseDate: today, description: 'BPJSTK ' + person.displayName + ' periode ' + input.period_month + ' (perusahaan Rp' + split.company.toLocaleString('id-ID') + (split.employee ? ', potong gaji Rp' + split.employee.toLocaleString('id-ID') : '') + ')', createdBy: actor.user.id }).returning();
         const saldo = await findActiveSaldoAccount(tx);
         if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount, source: 'OPERATING_EXPENSE', referenceId: expense!.id, businessDate: today, description: 'BPJSTK ' + person.displayName, createdBy: actor.user.id });
-        const [row] = await tx.insert(staffBpjstkPayments).values({ userId: input.user_id, periodMonth: input.period_month, amount, paidOn: today, expenseId: expense!.id, createdBy: actor.user.id }).returning();
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.bpjstk.paid', entityType: 'staff_bpjstk_payment', entityId: row!.id, after: { user_id: input.user_id, period_month: input.period_month, amount } });
-        return { id: row!.id, user_id: input.user_id, period_month: input.period_month, amount };
+        const [row] = await tx.insert(staffBpjstkPayments).values({ userId: input.user_id, periodMonth: input.period_month, amount, employeeShare: split.employee, paidOn: today, expenseId: expense!.id, createdBy: actor.user.id }).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.bpjstk.paid', entityType: 'staff_bpjstk_payment', entityId: row!.id, after: { user_id: input.user_id, period_month: input.period_month, amount, employee_share: split.employee } });
+        return { id: row!.id, user_id: input.user_id, period_month: input.period_month, amount, company_share: split.company, employee_share: split.employee };
       });
     },
 
@@ -178,13 +187,13 @@ export function createPayrollService(db: Database, storage: FileStorage) {
     async summary(principal: Principal, query: z.infer<typeof summaryQuery>) {
       await authorize(db, principal.userId, principal.sessionId, 'payroll.manage');
       const period = query.period_month ?? businessDate().slice(0, 7);
-      const people = await db.select({ user_id: users.id, display_name: users.displayName, status: users.status, role: roles.code, daily_rate: staffProfiles.dailyRate, monthly_quota: staffProfiles.monthlyQuota, base_salary: staffProfiles.baseSalary, incentive_bps: staffProfiles.incentiveBps, bpjstk_monthly: staffProfiles.bpjstkMonthly })
+      const people = await db.select({ user_id: users.id, display_name: users.displayName, status: users.status, role: roles.code, daily_rate: staffProfiles.dailyRate, monthly_quota: staffProfiles.monthlyQuota, base_salary: staffProfiles.baseSalary, incentive_bps: staffProfiles.incentiveBps, bpjstk_monthly: staffProfiles.bpjstkMonthly, bpjstk_company_bps: staffProfiles.bpjstkCompanyBps })
         .from(users).innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId)).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
         .where(and(inArray(roles.code, [...BPJSTK_ROLES]), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(users.deletedAt)))
         .orderBy(users.displayName);
-      const byUser = new Map<string, { user_id: string; display_name: string; status: string; roles: Set<string>; daily_rate: number; monthly_quota: number; base_salary: number; incentive_bps: number; bpjstk_monthly: number }>();
+      const byUser = new Map<string, { user_id: string; display_name: string; status: string; roles: Set<string>; daily_rate: number; monthly_quota: number; base_salary: number; incentive_bps: number; bpjstk_monthly: number; bpjstk_company_bps: number }>();
       for (const row of people) {
-        const entry = byUser.get(row.user_id) ?? { user_id: row.user_id, display_name: row.display_name, status: row.status, roles: new Set<string>(), daily_rate: row.daily_rate ?? 0, monthly_quota: row.monthly_quota ?? 0, base_salary: row.base_salary ?? 0, incentive_bps: row.incentive_bps ?? 300, bpjstk_monthly: row.bpjstk_monthly ?? 0 };
+        const entry = byUser.get(row.user_id) ?? { user_id: row.user_id, display_name: row.display_name, status: row.status, roles: new Set<string>(), daily_rate: row.daily_rate ?? 0, monthly_quota: row.monthly_quota ?? 0, base_salary: row.base_salary ?? DEFAULTS.baseSalary, incentive_bps: row.incentive_bps ?? DEFAULTS.incentiveBps, bpjstk_monthly: row.bpjstk_monthly ?? DEFAULTS.bpjstkMonthly, bpjstk_company_bps: row.bpjstk_company_bps ?? DEFAULTS.bpjstkCompanyBps };
         entry.roles.add(row.role);
         byUser.set(row.user_id, entry);
       }
@@ -202,34 +211,43 @@ export function createPayrollService(db: Database, storage: FileStorage) {
       const slipMap = new Map(slips.map((r) => [r.userId, r]));
       const takenMap = new Map(taken.map((r) => [r.user_id, r.total]));
 
-      const bpjstkOf = (person: { user_id: string; bpjstk_monthly: number }) => {
+      type Person = typeof byUser extends Map<string, infer V> ? V : never;
+      const splitOf = (person: Person) => bpjstkSplit(person.bpjstk_monthly, person.bpjstk_company_bps, person.roles.has('OWNER'));
+      const bpjstkOf = (person: Person) => {
         const paid = bpjstkMap.get(person.user_id);
-        return { bpjstk_monthly: person.bpjstk_monthly, bpjstk_paid: Boolean(paid), bpjstk_payment_id: paid?.id ?? null, bpjstk_due: paid ? 0 : person.bpjstk_monthly };
+        const split = splitOf(person);
+        return { bpjstk_monthly: person.bpjstk_monthly, bpjstk_company_bps: person.roles.has('OWNER') ? 10_000 : person.bpjstk_company_bps, bpjstk_company_share: split.company, bpjstk_employee_share: split.employee,
+          bpjstk_paid: Boolean(paid), bpjstk_payment_id: paid?.id ?? null, bpjstk_due: paid ? 0 : person.bpjstk_monthly };
       };
       const rows = [...byUser.values()].map((person) => {
         const onQuota = person.roles.has('FINANCE_ADMIN') || person.roles.has('OWNER');
         if (onQuota) {
           const took = takenMap.get(person.user_id) ?? 0;
-          const remaining = Math.max(person.monthly_quota - took, 0);
+          // The employee share of BPJSTK is withheld from the quota (Admin Finance); the Owner's has none.
+          const deduction = splitOf(person).employee;
+          const net = Math.max(person.monthly_quota - deduction, 0);
+          const remaining = Math.max(net - took, 0);
           return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'QUOTA' as const, role: person.roles.has('OWNER') ? 'Owner' : 'Admin Finance',
-            total: person.monthly_quota, paid: took, due: remaining, quota: person.monthly_quota, taken: took, remaining, attendance_days: null, daily_rate: null, incentive_amount: null, slip_status: null, ...bpjstkOf(person) };
+            total: net, paid: took, due: remaining, quota: person.monthly_quota, taken: took, remaining, attendance_days: null, daily_rate: null, incentive_amount: null, slip_status: null, bpjstk_deduction: deduction, ...bpjstkOf(person) };
         }
         if (person.roles.has('HRD')) {
           const slip = slipMap.get(person.user_id);
           const attendanceDays = slip?.attendanceDays ?? dayMap.get(person.user_id) ?? 0;
           const incentive = slip ? slip.incentiveAmount : incentiveOf(commission, person.incentive_bps);
-          const total = slip ? slip.totalAmount : person.base_salary + incentive;
+          const deduction = slip ? slip.bpjstkDeduction : splitOf(person).employee;
+          const total = slip ? slip.totalAmount : Math.max(person.base_salary + incentive - deduction, 0);
           const paid = slip?.status === 'PAID' ? total : 0;
           return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'FIXED' as const, role: 'HRD',
             total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: null, base_salary: slip?.baseAmount ?? person.base_salary,
-            incentive_bps: person.incentive_bps, commission_base: slip?.commissionBase ?? commission, incentive_amount: incentive, slip_status: slip?.status ?? null, ...bpjstkOf(person) };
+            incentive_bps: person.incentive_bps, commission_base: slip?.commissionBase ?? commission, incentive_amount: incentive, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, ...bpjstkOf(person) };
         }
         const slip = slipMap.get(person.user_id);
         const attendanceDays = slip?.attendanceDays ?? dayMap.get(person.user_id) ?? 0;
-        const total = slip ? slip.totalAmount : attendanceDays * person.daily_rate;
+        const deduction = slip ? slip.bpjstkDeduction : splitOf(person).employee;
+        const total = slip ? slip.totalAmount : Math.max(attendanceDays * person.daily_rate - deduction, 0);
         const paid = slip?.status === 'PAID' ? total : 0;
         return { user_id: person.user_id, display_name: person.display_name, status: person.status, kind: 'ATTENDANCE' as const, role: 'Admin Ops',
-          total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null, ...bpjstkOf(person) };
+          total, paid, due: total - paid, quota: null, taken: null, remaining: null, attendance_days: attendanceDays, daily_rate: slip?.dailyRate ?? person.daily_rate, incentive_amount: slip?.incentiveAmount ?? 0, slip_status: slip?.status ?? null, bpjstk_deduction: deduction, ...bpjstkOf(person) };
       });
       return {
         period_month: period, pay_date: payDateOf(period), rows,
@@ -253,12 +271,16 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const period = input.period_month ?? businessDate().slice(0, 7);
         if (period > businessDate().slice(0, 7)) throw new AppError(422, 'PERIOD_FUTURE', 'Kuota bulan yang belum berjalan belum bisa diambil.');
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${'salary-quota:' + input.user_id}))`);
-        const [person] = await tx.select({ displayName: users.displayName, quota: staffProfiles.monthlyQuota }).from(users).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id)).where(and(eq(users.id, input.user_id), isNull(users.deletedAt)));
+        const [person] = await tx.select({ displayName: users.displayName, quota: staffProfiles.monthlyQuota, bpjstk: staffProfiles.bpjstkMonthly, companyBps: staffProfiles.bpjstkCompanyBps }).from(users).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id)).where(and(eq(users.id, input.user_id), isNull(users.deletedAt)));
         if (!person) throw new AppError(404, 'NOT_FOUND', 'Karyawan tidak ditemukan.');
         const quota = person.quota ?? 0;
         if (quota <= 0) throw new AppError(422, 'NO_QUOTA', 'Kuota gaji bulanan orang ini belum diatur.');
         const [took] = await tx.select({ total: sql<number>`coalesce(sum(${salaryWithdrawals.amount}), 0)::int` }).from(salaryWithdrawals).where(and(eq(salaryWithdrawals.userId, input.user_id), eq(salaryWithdrawals.periodMonth, period), isNull(salaryWithdrawals.voidedAt)));
-        const remaining = quota - (took?.total ?? 0);
+        const [ownerRole] = await tx.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
+          .where(and(eq(userRoles.userId, input.user_id), eq(roles.code, 'OWNER'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
+        // The employee share of BPJSTK is withheld from the quota (Owner, 2 Nov 2026); the Owner's own is fully company-paid.
+        const deduction = bpjstkSplit(person.bpjstk ?? DEFAULTS.bpjstkMonthly, person.companyBps ?? DEFAULTS.bpjstkCompanyBps, Boolean(ownerRole)).employee;
+        const remaining = quota - deduction - (took?.total ?? 0);
         if (input.amount > remaining) throw new AppError(422, 'QUOTA_EXCEEDED', 'Melebihi sisa kuota bulan ini. Sisa kuota: Rp' + Math.max(remaining, 0).toLocaleString('id-ID') + '.', { remaining: Math.max(remaining, 0) });
         const today = businessDate();
         const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: input.amount, expenseDate: today, description: 'Gaji ' + person.displayName + ' periode ' + period + ' (pengambilan kuota)', createdBy: actor.user.id }).returning();
@@ -333,21 +355,25 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const [hrdRole] = await tx.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
           .where(and(eq(userRoles.userId, input.user_id), eq(roles.code, 'HRD'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
         const commissionBase = hrdRole ? await monthlyDriverCommission(tx, input.period_month) : null;
-        const baseAmount = hrdRole ? (profile?.baseSalary ?? 0) : attendanceDays * dailyRate;
-        const incentiveAmount = hrdRole ? incentiveOf(commissionBase ?? 0, profile?.incentiveBps ?? 300) : input.incentive_amount;
-        const totalAmount = baseAmount + incentiveAmount;
+        const baseAmount = hrdRole ? (profile?.baseSalary ?? DEFAULTS.baseSalary) : attendanceDays * dailyRate;
+        const incentiveAmount = hrdRole ? incentiveOf(commissionBase ?? 0, profile?.incentiveBps ?? DEFAULTS.incentiveBps) : input.incentive_amount;
+        // Owner, 2 Nov 2026: the employee share of BPJSTK is withheld from the salary (an Owner is never on a slip).
+        const [ownerRole] = await tx.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
+          .where(and(eq(userRoles.userId, input.user_id), eq(roles.code, 'OWNER'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt))).limit(1);
+        const bpjstkDeduction = Math.min(bpjstkSplit(profile?.bpjstkMonthly ?? DEFAULTS.bpjstkMonthly, profile?.bpjstkCompanyBps ?? DEFAULTS.bpjstkCompanyBps, Boolean(ownerRole)).employee, baseAmount + incentiveAmount);
+        const totalAmount = baseAmount + incentiveAmount - bpjstkDeduction;
 
         if (existing) {
           const [updated] = await tx.update(payrollSlips).set({
-            attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, totalAmount, note: input.note ?? null, generatedBy: actor.user.id, updatedAt: new Date(),
+            attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, totalAmount, note: input.note ?? null, generatedBy: actor.user.id, updatedAt: new Date(),
           }).where(eq(payrollSlips.id, existing.id)).returning();
-          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.regenerated', entityType: 'payroll_slip', entityId: existing.id, after: { attendance_days: attendanceDays, total_amount: totalAmount } });
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.regenerated', entityType: 'payroll_slip', entityId: existing.id, after: { attendance_days: attendanceDays, bpjstk_deduction: bpjstkDeduction, total_amount: totalAmount } });
           return slipView({ ...updated!, display_name: staff.displayName });
         }
 
         const number = await nextNumber(tx, input.period_month);
         const [row] = await tx.insert(payrollSlips).values({
-          slipNumber: number, userId: input.user_id, periodMonth: input.period_month, attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, totalAmount, note: input.note ?? null, generatedBy: actor.user.id,
+          slipNumber: number, userId: input.user_id, periodMonth: input.period_month, attendanceDays, dailyRate: hrdRole ? 0 : dailyRate, baseAmount, incentiveAmount, commissionBase, bpjstkDeduction, totalAmount, note: input.note ?? null, generatedBy: actor.user.id,
         }).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'payroll.slip.generated', entityType: 'payroll_slip', entityId: row!.id, after: { slip_number: number, attendance_days: attendanceDays, total_amount: totalAmount } });
         return slipView({ ...row!, display_name: staff.displayName });

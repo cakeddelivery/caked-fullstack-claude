@@ -65,16 +65,32 @@ describe.skipIf(!databaseUrl)('HRD role: OPS Admin authority, base salary + 3% c
     expect((await call('PUT', '/admin/staff/' + hrd.userId + '/compensation', finance.token, { base_salary: 2_000_000 })).statusCode).toBe(403);
     const set = await call('PUT', '/admin/staff/' + hrd.userId + '/compensation', owner.token, { base_salary: 2_000_000, bpjstk_monthly: 50_000 });
     expect(set.statusCode).toBe(200);
-    expect(set.json().data).toMatchObject({ base_salary: 2_000_000, incentive_bps: 300, bpjstk_monthly: 50_000 });
+    expect(set.json().data).toMatchObject({ base_salary: 2_000_000, incentive_bps: 300, bpjstk_monthly: 50_000, bpjstk_company_bps: 6000 });
 
     const summary = await call('GET', '/admin/payroll/summary?period_month=' + period, finance.token);
     const row = summary.json().data.rows.find((r: { user_id: string }) => r.user_id === hrd.userId);
-    expect(row).toMatchObject({ kind: 'FIXED', role: 'HRD', base_salary: 2_000_000, commission_base: 1_000_000, incentive_amount: 30_000, total: 2_030_000, bpjstk_due: 50_000 });
+    expect(row).toMatchObject({ kind: 'FIXED', role: 'HRD', base_salary: 2_000_000, commission_base: 1_000_000, incentive_amount: 30_000, bpjstk_deduction: 20_000, total: 2_010_000, bpjstk_due: 50_000, bpjstk_company_share: 30_000, bpjstk_employee_share: 20_000 });
 
     const slip = await call('POST', '/admin/payroll/slips', finance.token, { user_id: hrd.userId, period_month: period, incentive_amount: 999 });
     expect(slip.statusCode).toBe(201);
-    expect(slip.json().data).toMatchObject({ base_amount: 2_000_000, incentive_amount: 30_000, commission_base: 1_000_000, total_amount: 2_030_000 });
+    expect(slip.json().data).toMatchObject({ base_amount: 2_000_000, incentive_amount: 30_000, commission_base: 1_000_000, bpjstk_deduction: 20_000, total_amount: 2_010_000 });
     // The slip is left as a DRAFT on purpose: paying it would drain the shared Saldo that other test files read concurrently.
+  });
+
+  it('defaults: HRD Gaji Pokok Rp700.000, BPJSTK Rp28.400 of which 60% company; the Owner\'s is fully company-paid', async () => {
+    const hrd = await createActor(db, 'HRD', 'HRD Defaults');
+    const period = '2026-10';
+    const rows = (await call('GET', '/admin/payroll/summary?period_month=' + period, finance.token)).json().data.rows as { user_id: string }[];
+    expect(rows.find((r) => r.user_id === hrd.userId)).toMatchObject({ base_salary: 700_000, bpjstk_monthly: 28_400, bpjstk_company_share: 17_040, bpjstk_employee_share: 11_360, bpjstk_deduction: 11_360 });
+    expect(rows.find((r) => r.user_id === owner.userId)).toMatchObject({ bpjstk_monthly: 28_400, bpjstk_company_share: 28_400, bpjstk_employee_share: 0, bpjstk_deduction: 0 });
+    expect(rows.find((r) => r.user_id === finance.userId)).toMatchObject({ bpjstk_employee_share: 11_360, bpjstk_deduction: 11_360 });
+
+    // Admin Finance: the 40% share is withheld from the monthly quota, so the full quota can no longer be drawn.
+    const fin = await createActor(db, 'FINANCE_ADMIN', 'Finance Potong BPJSTK');
+    expect((await call('PUT', '/admin/staff/' + fin.userId + '/quota', owner.token, { monthly_quota: 3_000_000 })).statusCode).toBe(200);
+    expect((await call('POST', '/admin/payroll/withdrawals', finance.token, { user_id: fin.userId, amount: 3_000_000 })).statusCode).toBe(422);
+    const rowsNow = (await call('GET', '/admin/payroll/summary', finance.token)).json().data.rows as { user_id: string }[];
+    expect(rowsNow.find((r) => r.user_id === fin.userId)).toMatchObject({ quota: 3_000_000, total: 2_988_640, remaining: 2_988_640, bpjstk_deduction: 11_360 });
   });
 
   it('sets and pays company BPJSTK for OPS Admin, once per month, and can void it', async () => {
@@ -83,12 +99,13 @@ describe.skipIf(!databaseUrl)('HRD role: OPS Admin authority, base salary + 3% c
     expect(hrdOnlyRate.statusCode).toBe(422);
 
     const period = '2026-10';
+    expect((await call('PUT', '/admin/staff/' + ops.userId + '/compensation', owner.token, { bpjstk_monthly: 0 })).statusCode).toBe(200);
     expect((await call('POST', '/admin/payroll/bpjstk', finance.token, { user_id: ops.userId, period_month: period })).statusCode).toBe(422);
-    expect((await call('PUT', '/admin/staff/' + ops.userId + '/compensation', owner.token, { bpjstk_monthly: 40_000 })).statusCode).toBe(200);
+    expect((await call('PUT', '/admin/staff/' + ops.userId + '/compensation', owner.token, { bpjstk_monthly: 40_000, bpjstk_company_bps: 7000 })).statusCode).toBe(200);
 
     const pay = await call('POST', '/admin/payroll/bpjstk', finance.token, { user_id: ops.userId, period_month: period });
     expect(pay.statusCode).toBe(201);
-    expect(pay.json().data.amount).toBe(40_000);
+    expect(pay.json().data).toMatchObject({ amount: 40_000, company_share: 28_000, employee_share: 12_000 });
     expect((await call('POST', '/admin/payroll/bpjstk', finance.token, { user_id: ops.userId, period_month: period })).statusCode).toBe(409);
 
     const summary = await call('GET', '/admin/payroll/summary?period_month=' + period, finance.token);

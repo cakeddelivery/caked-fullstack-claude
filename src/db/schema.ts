@@ -996,13 +996,16 @@ export const staffProfiles = pgTable('staff_profiles', {
   monthlyQuota: integer('monthly_quota').notNull().default(0),
   // Owner, 2 Nov 2026: HRD is paid a fixed monthly Gaji Pokok plus an incentive of `incentiveBps` (basis points,
   // 300 = 3%) of the month's total driver commission. Only meaningful for HRD accounts.
-  baseSalary: integer('base_salary').notNull().default(0),
+  baseSalary: integer('base_salary').notNull().default(700_000),
   incentiveBps: integer('incentive_bps').notNull().default(300),
-  // Company-paid BPJSTK contribution per month for OPS Admin, HRD, OPS Finance and Owner (0 = not set yet).
-  bpjstkMonthly: integer('bpjstk_monthly').notNull().default(0),
+  // Owner, 2 Nov 2026: total BPJSTK contribution per month for OPS Admin, HRD, OPS Finance and Owner (Rp28.400 now).
+  // The company bears `bpjstkCompanyBps` of it (6000 = 60%); the rest is deducted from the salary. The Owner's is
+  // always borne in full by the company.
+  bpjstkMonthly: integer('bpjstk_monthly').notNull().default(28_400),
+  bpjstkCompanyBps: integer('bpjstk_company_bps').notNull().default(6000),
   ...timestamps(),
 }, (t) => [check('staff_profiles_daily_rate_valid', sql`${t.dailyRate} >= 0`), check('staff_profiles_monthly_quota_valid', sql`${t.monthlyQuota} >= 0`),
-  check('staff_profiles_hrd_pay_valid', sql`${t.baseSalary} >= 0 and ${t.incentiveBps} between 0 and 10000 and ${t.bpjstkMonthly} >= 0`)]);
+  check('staff_profiles_hrd_pay_valid', sql`${t.baseSalary} >= 0 and ${t.incentiveBps} between 0 and 10000 and ${t.bpjstkMonthly} >= 0 and ${t.bpjstkCompanyBps} between 0 and 10000`)]);
 
 /** Company-paid BPJSTK for one staff member and month (Owner, 2 Nov 2026). Posts an OPERATING_EXPENSE (category
  * "BPJSTK Staf") + Saldo OUT; a wrong row is VOID-ed, never deleted (AGENTS.md §8.2). */
@@ -1011,6 +1014,8 @@ export const staffBpjstkPayments = pgTable('staff_bpjstk_payments', {
   userId: uuid('user_id').notNull().references(() => users.id),
   periodMonth: text('period_month').notNull(),
   amount: integer('amount').notNull(),
+  // The part deducted from the person's salary (amount - employeeShare is the company's cost).
+  employeeShare: integer('employee_share').notNull().default(0),
   paidOn: text('paid_on').notNull(),
   expenseId: uuid('expense_id').references(() => operatingExpenses.id),
   createdBy: uuid('created_by').references(() => users.id),
@@ -1106,6 +1111,8 @@ export const payrollSlips = pgTable('payroll_slips', {
   incentiveAmount: integer('incentive_amount').notNull().default(0),
   // HRD slips only: the month's total driver commission the incentive was computed from (snapshot; null otherwise).
   commissionBase: integer('commission_base'),
+  // Employee share of BPJSTK withheld from this slip (Owner, 2 Nov 2026); totalAmount is already net of it.
+  bpjstkDeduction: integer('bpjstk_deduction').notNull().default(0),
   totalAmount: integer('total_amount').notNull(),
   status: text('status').notNull().default('DRAFT'),
   note: text('note'),

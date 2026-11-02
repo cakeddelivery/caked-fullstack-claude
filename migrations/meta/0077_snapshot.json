@@ -1,5 +1,5 @@
 {
-  "id": "af126958-377c-47f0-936c-71deb6adeb3e",
+  "id": "b5442505-d4be-4c36-ad30-616ad4d17625",
   "prevId": "4c17b783-7319-493b-b80b-75f9b92c5014",
   "version": "7",
   "dialect": "postgresql",
@@ -11033,6 +11033,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "bpjstk_deduction": {
+          "name": "bpjstk_deduction",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "total_amount": {
           "name": "total_amount",
           "type": "integer",
@@ -13697,6 +13704,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "employee_share": {
+          "name": "employee_share",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "paid_on": {
           "name": "paid_on",
           "type": "text",
@@ -13879,7 +13893,7 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 0
+          "default": 700000
         },
         "incentive_bps": {
           "name": "incentive_bps",
@@ -13893,7 +13907,14 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "default": 0
+          "default": 28400
+        },
+        "bpjstk_company_bps": {
+          "name": "bpjstk_company_bps",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 6000
         },
         "created_at": {
           "name": "created_at",
@@ -13954,7 +13975,7 @@
         },
         "staff_profiles_hrd_pay_valid": {
           "name": "staff_profiles_hrd_pay_valid",
-          "value": "\"staff_profiles\".\"base_salary\" >= 0 and \"staff_profiles\".\"incentive_bps\" between 0 and 10000 and \"staff_profiles\".\"bpjstk_monthly\" >= 0"
+          "value": "\"staff_profiles\".\"base_salary\" >= 0 and \"staff_profiles\".\"incentive_bps\" between 0 and 10000 and \"staff_profiles\".\"bpjstk_monthly\" >= 0 and \"staff_profiles\".\"bpjstk_company_bps\" between 0 and 10000"
         }
       },
       "isRLSEnabled": false

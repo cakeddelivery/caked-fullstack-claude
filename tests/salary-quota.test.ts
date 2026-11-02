@@ -37,6 +37,8 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3047));
     owner = await createActor(db, 'OWNER', 'Owner Quota', { type: 'GLOBAL' }, { elevated: true });
     finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Quota', { type: 'GLOBAL' }, { elevated: true });
+    // No BPJSTK withholding in these quota figures (the split is covered in hrd-payroll.test.ts).
+    await app.inject({ method: 'PUT', url: '/api/v1/admin/staff/' + finance.userId + '/compensation', headers: { ...authHeader(owner.token), ...idem(), 'content-type': 'application/json' }, payload: JSON.stringify({ bpjstk_monthly: 0 }) });
   });
   afterAll(async () => {
     await app?.close();
@@ -99,6 +101,7 @@ describe.skipIf(!databaseUrl)('Salary quota, payroll recap, money map and reward
   it('recaps everyone for the month: Admin Ops by attendance, Admin Finance and Owner by quota, with the payday', async () => {
     const ops = await createActor(db, 'OPS_ADMIN', 'Ops Rekap');
     await call('PUT', '/admin/staff/' + ops.userId + '/rate', owner.token, { daily_rate: 70000 });
+    await call('PUT', '/admin/staff/' + ops.userId + '/compensation', owner.token, { bpjstk_monthly: 0 });
     await call('POST', '/staff/attendance/check-in', ops.token);
 
     const res = await call('GET', '/admin/payroll/summary?period_month=' + period, finance.token);
