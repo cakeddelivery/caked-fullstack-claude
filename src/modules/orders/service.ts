@@ -23,12 +23,14 @@ import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
-import { businessName, PORTAL_TOKEN_PURPOSE, queueDriverAssigned } from '../notifications/triggers.js';
+import { businessName, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
 import { placesPricing } from './places-pricing.js';
+import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
+import type { RoutePlanInput } from './contracts.js';
 import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
@@ -333,6 +335,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     ongkir_multiplier?: number | null | undefined;
     order_unit?: string | undefined;
     purchases_replace?: boolean | undefined;
+    /** A later correction (Rute changed by Ops Admin) keeps the night and out-of-hours flags the order was priced with. */
+    keep_window?: boolean | undefined;
   };
   /** Statuses in which the driver may still change the pickup charges: after Pesanan Diambil, before Completed. */
 
@@ -457,7 +461,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       round_trip: change.round_trip ?? base.round_trip ?? false,
       parking_amount: parkingTotal,
       waiting_minutes: waitingMinutes,
-      ...serviceWindow(context.hours, now),
+      ...(change.keep_window ? { night: base.night ?? false, out_of_operation: base.out_of_operation ?? false } : serviceWindow(context.hours, now)),
       ...sizeInput,
     };
     const quote = computeQuote(quoteInput, context.rates, partTiers ? { ...context.rules, partTiers } : context.rules);
@@ -478,6 +482,77 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     await tx.update(orders).set({ deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: productTotal, totalAmount: total, commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: { ...quote.snapshot, order_unit: unitNow }, updatedAt: now }).where(eq(orders.id, order.id));
     await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
     await writeAudit(tx, { correlationId: requestId, actorId: change.actorId, action: 'order.charges_settled', entityType: 'order', entityId: order.id, before: { total_amount: order.totalAmount }, after: { total_amount: total, waiting_minutes: waitingMinutes, parking_amount: change.parking_amount ?? 0 } });
+  }
+
+  /** The Rute & Ongkir Tempat of an order as it stands: the saved plan (or the default order) priced from the master data of now. */
+  async function routePlanOf(store: Store, order: typeof orders.$inferSelect, override?: { plan?: RoutePlan | undefined; regions?: Record<string, string> | undefined; route?: 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH' | undefined }) {
+    const snapshot = order.pricingSnapshot as { inputs?: Partial<QuoteInput>; service?: { code?: string } } | null;
+    const serviceCode = snapshot?.service?.code ?? 'ED_SEND';
+    let pickup = { ...(order.pickupSnapshot as PlanPickup) };
+    let destination = { ...(order.destinationSnapshot as PlanDestination) };
+    // A region picked in the section replaces the place's own; the main pickup and destination also move the ongkir inputs.
+    for (const [key, region] of Object.entries(override?.regions ?? {})) {
+      const index = Number(key.slice(1));
+      if (key[0] === 'P') {
+        if (index === 0) pickup = { ...pickup, region_name: region };
+        else if (pickup.additional?.[index - 1]) pickup = { ...pickup, additional: pickup.additional.map((place, at) => (at === index - 1 ? { ...place, region_name: region } : place)) };
+      } else if (index === 0) destination = { ...destination, region_name: region };
+      else if (destination.additional?.[index - 1]) destination = { ...destination, additional: destination.additional.map((place, at) => (at === index - 1 ? { ...place, region_name: region } : place)) };
+    }
+    const keys = stopKeys(pickup, destination);
+    const plan = normalizePlan(override?.plan ?? pickup.route_plan, keys);
+    const context = await loadPricingContext(store, order.areaId, serviceCode);
+    const view = priceRoutePlan({ pickup, destination, plan, orderTariff: snapshot?.inputs?.tariff_type ?? 'LAMKOT', orderRoute: override?.route ?? snapshot?.inputs?.route ?? 'BEDA_ARAH', rates: context.rates, rules: context.rules });
+    return { pickup, destination, plan, view, serviceCode };
+  }
+
+  /** Ops Admin checks every order whose route has two or more NO LAMKOT regions (Owner, 2 Nov 2026). */
+  async function queueRouteCheck(tx: Transaction, order: typeof orders.$inferSelect, view: Pick<RoutePlanView, 'stops'>, driverName: string, dedupeKey: string): Promise<void> {
+    const count = noLamkotStops(view);
+    if (count < 2) return;
+    await queueAdminNotice(tx, {
+      permission: 'orders.correct', template: 'ADMIN_ROUTE_CHECK', pushTitle: 'Cek Rute Order', pushBody: 'Order ' + order.orderCode + ' punya ' + count + ' region NO LAMKOT.',
+      path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey, entityType: 'order', entityId: order.id,
+      values: { nama: driverName, kode_order: order.orderCode, jumlah: String(count) },
+    });
+  }
+
+  /**
+   * Saves the order of the places, their regions and the Rute of each NO LAMKOT link, then re-prices the order. The driver may do it
+   * until the order ends; Ops Admin also after it is completed, when the commission difference is settled on the driver's saldo.
+   */
+  async function saveRoutePlan(tx: Transaction, order: typeof orders.$inferSelect, input: RoutePlanInput, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date) {
+    const keys = stopKeys(order.pickupSnapshot as PlanPickup, order.destinationSnapshot as PlanDestination);
+    if (input.order.length !== keys.length || input.order[0] !== 'P0' || new Set(input.order).size !== keys.length || input.order.some((key) => !keys.includes(key))) {
+      throw new AppError(422, 'VALIDATION_ERROR', 'Urutan tempat tidak sesuai dengan tempat di order. Muat ulang halaman lalu coba lagi.');
+    }
+    const regions = Object.fromEntries(Object.entries(input.regions ?? {}).filter(([key]) => keys.includes(key)));
+    const before = await routePlanOf(tx, order);
+    const toMainRoute = input.links ? Object.entries(input.links).find(([key]) => key.endsWith('>D0'))?.[1] : undefined;
+    const next = await routePlanOf(tx, order, { plan: { order: input.order, links: input.links ?? {} }, regions, route: toMainRoute });
+    for (const stop of next.view.stops) {
+      if (stop.region_name && !next.view.region_options.some((option) => option.name === stop.region_name)) throw new AppError(422, 'REGION_NOT_PRICED', 'Region ' + stop.region_name + ' tidak ada di Master Ongkir.', { region: stop.region_name });
+    }
+    if (input.dry_run) return { view: next.view, saved: false };
+    const { pickup, destination } = applyAmounts(next.pickup, next.destination, next.plan, next.view.amounts);
+    const snapshot = order.pricingSnapshot as { inputs?: Partial<QuoteInput> } & Record<string, unknown>;
+    const inputs = { ...(snapshot.inputs ?? {}), ...(toMainRoute ? { route: toMainRoute } : {}), ...(regions['P0'] ? { origin_region: regions['P0'] } : {}), ...(regions['D0'] ? { destination_region: regions['D0'] } : {}) };
+    const pricingSnapshot = { ...snapshot, inputs };
+    await tx.update(orders).set({ pickupSnapshot: pickup, destinationSnapshot: destination, pricingSnapshot, updatedAt: now }).where(eq(orders.id, order.id));
+    const completed = order.status === 'COMPLETED';
+    await settleOrderCharges(tx, { ...order, pickupSnapshot: pickup, destinationSnapshot: destination, pricingSnapshot }, requestId, now, { actorId: by.userId, keep_window: by.type === 'ADMIN' || completed }, null);
+    const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
+    // A completed order already paid its commission: the difference is debited or credited on each driver's saldo.
+    if (completed && after && after.commissionAmount !== order.commissionAmount) {
+      const old = new Map(commissionShares(order).map((share) => [share.driverId, share.amount]));
+      for (const share of commissionShares(after)) {
+        const difference = share.amount - (old.get(share.driverId) ?? 0);
+        if (difference !== 0) await postEntry(tx, { driverId: share.driverId, type: 'ADJUSTMENT', amount: -difference, businessDate: businessDate(now), orderId: order.id, description: 'Koreksi komisi order ' + order.orderCode + ' (rute diubah admin)', createdBy: by.userId, metadata: { reason: 'ROUTE_PLAN', commission_before: old.get(share.driverId) ?? 0, commission_after: share.amount } });
+      }
+    }
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.route_plan', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { order: next.plan.order, links: next.view.links.map((link) => link.from + '>' + link.to + ':' + link.route), regions, total_before: before.view.total, total_after: next.view.total } });
+    await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: 'order.route_plan_saved', entityType: 'order', entityId: order.id, before: { plan: before.plan, total: before.view.total, total_amount: order.totalAmount }, after: { plan: next.plan, total: next.view.total, total_amount: after?.totalAmount ?? null } });
+    return { view: next.view, saved: true };
   }
 
   const ownOrder = async (store: Store, orderId: string, driverId: string, lock = false) => {
@@ -703,6 +778,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
+        // Two or more NO LAMKOT regions on the route: Ops Admin checks the driver's Rute (Owner, 2 Nov 2026).
+        if ((input.extra_pickups.length || input.extra_destinations.length)) await queueRouteCheck(tx, order!, (await routePlanOf(tx, order!)).view, actor.user.displayName, 'route-check:' + order!.id);
 
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
@@ -1102,8 +1179,38 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const nextStatus = order.status === 'GOING_TO_CUSTOMER' ? 'PICKED_UP' : order.status;
         await tx.update(orders).set({ pickupSnapshot: nextPickup, status: nextStatus, updatedAt: now }).where(eq(orders.id, order.id));
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_added', fromStatus: order.status, toStatus: nextStatus, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { service_code: place.service_code ?? ownService, outlet_name: place.outlet_name ?? null, region_name: place.region_name ?? null, stop_amount: stopAmount } });
-        await settleOrderCharges(tx, { ...order, status: nextStatus, pickupSnapshot: nextPickup }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length }, null);
+        // Every added place is priced again by the route plan, so the new place takes its Rute from where it sits (Owner, 2 Nov 2026).
+        const planned = await routePlanOf(tx, { ...order, pickupSnapshot: nextPickup });
+        const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts);
+        await tx.update(orders).set({ pickupSnapshot: priced.pickup, destinationSnapshot: priced.destination }).where(eq(orders.id, order.id));
+        await settleOrderCharges(tx, { ...order, status: nextStatus, pickupSnapshot: priced.pickup, destinationSnapshot: priced.destination }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length }, null);
+        if (noLamkotStops(planned.view) >= 2 && noLamkotStops((await routePlanOf(tx, order)).view) < 2) await queueRouteCheck(tx, order, planned.view, actor.user.displayName, 'route-check:' + order.id + ':place:' + additional.length);
         return { order_id: order.id, extra_stops: additional.length, status: nextStatus };
+      });
+    },
+
+    /** Rute & Ongkir Tempat from the driver (Owner, 2 Nov 2026). `dry_run` only prices it, for the section's live total. */
+    async driverRoutePlan(principal: Principal, orderId: string, input: RoutePlanInput, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rute tidak dapat diubah setelah order selesai atau dibatalkan. Hubungi Admin.', { current_status: order.status });
+        const now = new Date();
+        const result = await saveRoutePlan(tx, order, input, { userId: actor.user.id, type: 'DRIVER' }, requestId, now);
+        if (result.saved) await queueRouteCheck(tx, order, result.view, actor.user.displayName, 'route-check:' + order.id + ':' + now.getTime());
+        return result.view;
+      });
+    },
+
+    /** Ops Admin checks and changes the Rute of any order, finished or not (Owner, 2 Nov 2026). */
+    async adminRoutePlan(principal: Principal, orderId: string, input: RoutePlanInput, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        if (order.status === 'CANCELLED' || order.status === 'FAILED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Order yang dibatalkan tidak dapat diubah rutenya.', { current_status: order.status });
+        const result = await saveRoutePlan(tx, order, input, { userId: actor.user.id, type: 'ADMIN' }, requestId, new Date());
+        return result.view;
       });
     },
 
@@ -1357,6 +1464,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const pickupTotal = pickupStops(pickupSnap);
     const pastPickup = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'].includes(order.status);
     const pickupStopsInfo = { picked: pickupSnap?.picked_stops ?? (pastPickup ? pickupTotal : 0), total: pickupTotal, labels: pickupLabels(pickupSnap), names: pickupNames(pickupSnap), services: [pickupSnap?.service_code ?? null, ...(pickupSnap?.additional ?? []).map((place) => place.service_code ?? null)] };
-    return { ...shaped, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Food, Shop and Send orders; Bike and Car have no added places.
+    const planCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
+    const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
+    return { ...shaped, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -72,6 +72,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const principal = await authenticate(request);
     return envelope(request, await service.setBoncengan(principal, id(request.params), boncenganSchema.parse(request.body), request.id));
   });
+  app.post('/api/v1/driver/orders/:order_id/route-plan', async (request) => envelope(request, await service.driverRoutePlan(await authenticate(request), id(request.params), routePlanSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/pickups', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.addPickupPlace(principal, id(request.params), pickupPlaceSchema.parse(request.body), request.id));
@@ -137,6 +138,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
   app.patch('/api/v1/admin/orders/:order_id', async (request) => envelope(request, await service.adminCorrect(await authenticate(request), id(request.params), correctionSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/assign-driver', async (request) => envelope(request, await service.adminAssignDriver(await authenticate(request), id(request.params), assignDriverSchema.parse(request.body).driver_id, request.id)));
+  app.post('/api/v1/admin/orders/:order_id/route-plan', async (request) => envelope(request, await service.adminRoutePlan(await authenticate(request), id(request.params), routePlanSchema.parse(request.body), request.id)));
   app.get('/api/v1/admin/orders/:order_id', async (request) => envelope(request, await service.adminDetail(await authenticate(request), id(request.params))));
 
   return service;

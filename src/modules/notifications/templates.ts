@@ -87,6 +87,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'nomor', 'kode_order', 'kategori', 'link', 'usaha'] as const,
     body: 'Keluhan baru {nomor} dari {nama} untuk order {kode_order} ({kategori}) menunggu dibalas.\nBuka keluhan: {link}\n— {usaha}',
   },
+  ADMIN_ROUTE_CHECK: {
+    label: 'Order dengan lebih dari 1 region NO LAMKOT (ke Ops Admin, untuk cek rute driver)',
+    placeholders: ['nama', 'kode_order', 'jumlah', 'link', 'usaha'] as const,
+    body: 'Order {kode_order} punya {jumlah} region NO LAMKOT. Mohon cek urutan dan Rute yang ditetapkan {nama}.\nBuka order: {link}\n— {usaha}',
+  },
   SUPPORT_REPLY: {
     label: 'Balasan keluhan (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'nomor', 'kode_order', 'link', 'usaha'] as const,

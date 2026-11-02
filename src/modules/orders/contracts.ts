@@ -115,6 +115,16 @@ export const pickupDetailsSchema = z.object({
   purchases: z.array(z.object({ service_code: stopService.optional(), place_index: z.number().int().min(0).max(20).optional(), name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
 }).strict();
 
+/** Rute & Ongkir Tempat (Owner, 2 Nov 2026): visiting order of the places, a region per place, and the Rute of each NO LAMKOT link. */
+const stopKey = z.string().regex(/^[PD]\d{1,2}$/);
+export const routePlanSchema = z.object({
+  order: z.array(stopKey).min(2).max(25),
+  regions: z.record(stopKey, z.string().trim().min(2).max(120)).optional(),
+  links: z.record(z.string().regex(/^[PD]\d{1,2}>[PD]\d{1,2}$/), z.enum(['BEDA_ARAH', 'SEARAH', 'SEJALAN'])).optional(),
+  dry_run: z.boolean().optional(),
+}).strict();
+export type RoutePlanInput = z.infer<typeof routePlanSchema>;
+
 export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional() }).strict();
 
 /** Boncengan (Owner, 21 Okt 2026): the main driver marks the second driver; null removes the boncengan. */
