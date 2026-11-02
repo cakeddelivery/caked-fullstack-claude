@@ -214,14 +214,24 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
   const orderTiers = tiers.filter((row) => row.kind !== 'ITEM');
   const familyOfService = (code: string): string | null => UNIT_GROUP[code] ?? null;
   const unitOptions = (family: string | null) => [{ value: UNIT_ALL, label: 'Semua satuan' }, ...units.filter((item) => !family || item.service_family === family).map((item) => ({ value: item.name, label: item.name }))];
+  // Layanan first as buttons, then Satuan listing only that service's satuan (Owner, 2 Nov 2026).
   function addTier(preset: Unit | null = null): void {
     const family = preset?.service_family ?? null;
-    const unit = field({ name: 'unit', label: 'Satuan', required: true, options: unitOptions(family), value: preset?.name ?? UNIT_ALL });
-    const service = field({ name: 'service_code', label: 'Layanan', required: true, options: services.filter((item) => !family || item.service_family === family).map((item) => ({ value: item.code, label: item.name })) });
+    const serviceChoices = services.filter((item) => !family || familyOfService(item.code) === family);
+    const service = field({ name: 'service_code', label: 'Layanan', required: true, buttons: true, options: serviceChoices.map((item) => ({ value: item.code, label: item.name })), value: serviceChoices[0]?.code ?? '' });
+    const unit = field({ name: 'unit', label: 'Satuan', required: true, options: unitOptions(familyOfService(service.value())), value: preset?.name ?? UNIT_ALL });
+    const fillUnits = (): void => {
+      const select = unit.input as HTMLSelectElement;
+      const keep = select.value;
+      const options = unitOptions(familyOfService(service.value()));
+      select.replaceChildren(...options.map((option) => h('option', { value: option.value }, option.label)));
+      select.value = options.some((option) => option.value === keep) ? keep : UNIT_ALL;
+    };
+    service.input.addEventListener('change', fillUnits);
     const minQty = field({ name: 'min_qty', label: 'Qty dari', type: 'number', required: true, min: 0, value: '1' });
     const maxQty = field({ name: 'max_qty', label: 'Qty sampai (kosongkan jika tak terbatas)', type: 'number', min: 0 });
     const ratio = field({ name: 'ratio_percent', label: 'Rasio (%) dari ongkir', type: 'number', required: true, min: 0, value: '0', hint: 'Ongkir dibulatkan ke atas kelipatan Rp1.000 dulu, baru dikalikan rasio ini.' });
-    drawerForm({ title: 'Tambah tingkatan qty', fields: [unit, service, minQty, maxQty, ratio], submitLabel: 'Tambah', successMessage: 'Tingkatan ditambahkan.',
+    drawerForm({ title: 'Tambah tingkatan qty', fields: [service, unit, minQty, maxQty, ratio], submitLabel: 'Tambah', successMessage: 'Tingkatan ditambahkan.',
       onSubmit: async () => { await post('admin/master/quantity-tiers', { service_code: service.value(), unit: unit.value() === UNIT_ALL ? null : unit.value(), min_qty: Number(minQty.value()), max_qty: maxQty.value() ? Number(maxQty.value()) : null, ratio_percent: num(ratio.value()) }, { idempotent: true }); reload(); } });
   }
   function editTier(row: QuantityTier): void {
@@ -295,12 +305,14 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
           badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
           h('div', { class: 'ce-actions' }, ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => editUnit(row) })] : []), button('Detail', { size: 'sm', icon: 'eye', onClick: () => openUnitDetail(row) })),
         ]))), { action: addButton('Tambah satuan', addUnit) }),
-    card('Tingkatan untuk semua satuan', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Dipakai bila satuan tidak punya tingkatan sendiri.'),
-      orderTiers.filter((row) => !row.unit).length
-        ? dataTable([{ label: 'Layanan', title: true }, { label: 'Qty', num: true }, { label: 'Rasio', num: true }, { label: 'Status' }, ...writeColumn],
-          orderTiers.filter((row) => !row.unit).map((row) => [
+    // Every quantity tier in one list, with its satuan, so a tier for one satuan shows up right after it is added (Owner, 2 Nov 2026).
+    card('Tingkatan jumlah order', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Tingkatan "Semua satuan" dipakai bila satuan tidak punya tingkatan sendiri.'),
+      orderTiers.length
+        ? dataTable([{ label: 'Layanan', title: true }, { label: 'Satuan' }, { label: 'Qty', num: true }, { label: 'Rasio', num: true }, { label: 'Status' }, ...writeColumn],
+          [...orderTiers].sort((a, b) => serviceName(a.service_code).localeCompare(serviceName(b.service_code)) || (a.unit ?? '').localeCompare(b.unit ?? '') || a.min_qty - b.min_qty).map((row) => [
             serviceName(row.service_code),
+            row.unit ?? 'Semua satuan',
             row.min_qty + '–' + (row.max_qty ?? '∞'),
             row.ratio_percent + '%',
             badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),

@@ -62,6 +62,15 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
   };
   const lines = text.slice(0, 4000).split(/\r?\n/).map(line => line.replace(/\*/g, '').replace(/^\s*[•\-]\s*/, '').trim());
   const labeled = (line: string) => line.match(/^([^:]{1,100}):\s*(.*)$/);
+  const labelOf = (raw: string): string => raw.toLowerCase().replace(/\([^)]*\)/g, '').replace(/\./g, '').replace(/\s+/g, ' ').trim();
+  const SPECIAL_LABELS = new Set(['alamat dan nama tempat pembelian', 'nama penumpang', 'jam jemput', 'pembayaran ongkir']);
+  const startsTemplateField = (line: string): boolean => {
+    if (/^ED (FOOD|BIKE|SEND|SHOP|CAR)(?: REGULER)?$/i.test(line)) return true;
+    const match = labeled(line);
+    if (!match) return false;
+    const label = labelOf(match[1]!);
+    return Boolean(labels[label]) || SPECIAL_LABELS.has(label) || /^(?:no|nomor|wa|whatsapp)(?: wa| whatsapp)?$/.test(label);
+  };
   let sendContact: 'sender' | 'recipient' = 'sender';
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index]!;
@@ -70,7 +79,7 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
     if (heading) { put('service_code', `ED_${heading[1]!.toUpperCase()}`); continue; }
     const match = labeled(line);
     if (!match) continue;
-    const label = match[1]!.toLowerCase().replace(/\([^)]*\)/g, '').replace(/\./g, '').replace(/\s+/g, ' ').trim();
+    const label = labelOf(match[1]!);
     let value = match[2]!.trim();
     if (activeService === 'ED_SEND') {
       if (label === 'nama pengirim') sendContact = 'sender';
@@ -101,7 +110,8 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
     if (!key) continue;
     if (key === 'notes' || key === 'item_description') {
       const block = value ? [value] : [];
-      while (index + 1 < lines.length && !labeled(lines[index + 1]!) && !/^[_—=-]{3,}$/.test(lines[index + 1]!)) {
+      // The block runs until the next template label, so an item line with a colon ("Es teh : 2") stays in Detail Pesanan (Owner, 2 Nov 2026).
+      while (index + 1 < lines.length && !startsTemplateField(lines[index + 1]!) && !/^[_—=-]{3,}$/.test(lines[index + 1]!)) {
         const next = lines[++index]!;
         if (next) block.push(next);
       }

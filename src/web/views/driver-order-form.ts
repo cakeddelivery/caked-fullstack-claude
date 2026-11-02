@@ -40,7 +40,8 @@ const pickupTitleFor = (serviceCode: string, family: Family): string => (service
 const STOP_LABEL: Record<Family, string> = { RIDE: 'Titik', MARKETPLACE: 'Outlet', DELIVERY: 'Titik' };
 const ADD_STOP_LABEL: Record<Family, string> = { RIDE: 'Tambah tempat', MARKETPLACE: 'Tambah Outlet/Toko', DELIVERY: 'Tambah tempat' };
 const OUTLET_LABEL = 'Nama Toko/Resto';
-const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Order', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
+// An Ed Shop place counts Jumlah Item in its own row, so the driver does not type the count twice (Owner, 2 Nov 2026).
+const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Item', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
 // Malam dan luar jam dihitung otomatis dari jam operasional (server); waktu tunggu diukur saat pickup. Hujan dan PP tetap manual.
 const CHARGE_SWITCHES = [{ code: 'RAIN', flag: 'rain', label: 'Charge hujan' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
@@ -123,12 +124,13 @@ export function suggestField<T>(options: {
   }
   function refresh(): void {
     window.clearTimeout(timer);
-    items = []; close();
+    if (items.length || !dropdown.hidden) { items = []; close(); }
     const typed = base.value();
     if (!typed) { token += 1; items = []; close(); setTone(null); options.onCleared(); return; }
     if (measure(typed) < options.minChars) { token += 1; items = []; close(); setTone(null); return; }
     const mine = ++token;
-    status.className = 'ce-hint'; status.textContent = 'Memeriksa data...';
+    // Same text on every letter: only touch the DOM when it changes, so typing stays smooth on slower phones (Owner, 2 Nov 2026).
+    if (status.textContent !== 'Memeriksa data...') { status.className = 'ce-hint'; status.textContent = 'Memeriksa data...'; }
     timer = window.setTimeout(() => {
       void options.search(typed).then((found) => {
         if (mine !== token) return;
@@ -215,7 +217,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       service_code: field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: asButtons(form.services.length), options: form.services.map((item) => ({ value: item.code, label: item.name })), value: form.services[0]?.code ?? '' }),
       tariff_type: field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' }),
       route: field({ name: 'route', label: 'Rute', required: true, buttons: true, options: [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }], value: 'BEDA_ARAH' }),
-      item_description: field({ name: 'item_description', label: 'Deskripsi barang', maxlength: 1000, capitalize: true }),
+      // Multi-line so the Detail Pesanan block from the WhatsApp chat keeps one item per line (Owner, 2 Nov 2026).
+      item_description: field({ name: 'item_description', label: 'Deskripsi barang', multiline: true, maxlength: 1000, capitalize: true }),
       order_unit: field({ name: 'order_unit', label: 'Satuan', buttons: true, options: [{ value: 'Pcs', label: 'Pcs' }], value: 'Pcs' }),
       notes: field({ name: 'notes', label: 'Catatan pengiriman', multiline: true, maxlength: 1000, capitalize: true }),
       payment_method: field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
@@ -377,7 +380,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const removeButton = button('Hapus', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => removeStop(stop) });
       const root = h('div', { class: 'ce-stop' }, h('div', { class: 'ce-row-between' }, heading, removeButton), outlet.root, address.root, region.root, service.root, quantity.root);
       // Editing an address or region by hand means it is no longer the saved outlet's own data.
-      outlet.input.addEventListener('input', () => { if (!outlet.results().length && stop.resolvedOutletId && !outlet.value()) stop.resolvedOutletId = null; repaintPurchases(); });
+      outlet.input.addEventListener('input', () => { if (!outlet.results().length && stop.resolvedOutletId && !outlet.value()) stop.resolvedOutletId = null; repaintPurchaseNames(); });
       for (const node of [region.input]) node.addEventListener('input', () => { suggestTariff(); scheduleQuote(); });
       purchase.input.addEventListener('input', () => { repaintPurchaseTotal(); scheduleQuote(); });
       quantity.input.addEventListener('input', () => { repaintOrderTotal(); scheduleQuote(); });
@@ -402,8 +405,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const total = stops.reduce((sum, stop) => sum + (Number(stop.purchase.value()) || 0), 0);
       mount(purchaseTotalRow, h('strong', null, 'Total Pembelian'), h('strong', null, rupiah(total)));
     }
+    function repaintPurchaseNames(): void {
+      stops.forEach((stop, index) => { const name = stop.outlet.value() || STOP_LABEL.MARKETPLACE + ' ' + (index + 1); if (stop.purchaseName.textContent !== name) stop.purchaseName.textContent = name; });
+    }
     function repaintPurchases(): void {
-      stops.forEach((stop, index) => { stop.purchaseName.textContent = stop.outlet.value() || STOP_LABEL.MARKETPLACE + ' ' + (index + 1); });
+      repaintPurchaseNames();
       mount(purchaseList, stops.map((stop) => stop.purchaseRow));
       repaintPurchaseTotal();
     }
@@ -503,6 +509,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     // Food and Shop count porsi/order per place and the jumlah order is the total of all places (Owner, 22 Okt 2026); Send and rides use the one field.
     // Jumlah Item is asked whenever a Shop place is on the order, whether it is the order's own service or an added place (Owner, 1 Nov 2026).
     function hasShopPlace(): boolean { return f.service_code.value() === 'ED_SHOP' || (familyNow() === 'MARKETPLACE' || f.service_code.value() === 'ED_SEND' ? stops.some((stop, index) => index > 0 && stop.service.value() === 'ED_SHOP') : false); }
+    const stopCode = (stop: Stop, index: number): string => (index === 0 ? f.service_code.value() : stop.service.value() || f.service_code.value());
+    // Jumlah Item of a Food/Shop order is the Shop rows' count; Send and rides keep the separate field.
+    const itemCountTotal = (): number => (familyNow() === 'MARKETPLACE' ? stops.reduce((sum, stop, index) => sum + (stopCode(stop, index) === 'ED_SHOP' ? Number(stop.quantity.value()) || 0 : 0), 0) : Number(item_count.value()) || 0);
     const orderCountTotal = (): number => (familyNow() === 'MARKETPLACE' ? stops.reduce((sum, stop) => sum + (Number(stop.quantity.value()) || 0), 0) : Number(order_count.value()) || 0);
     const orderTotalHint = h('small', { class: 'ce-hint', hidden: true });
     parkingChoice.root.after(orderTotalHint);
@@ -511,7 +520,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       orderTotalHint.textContent = 'Total jumlah order semua tempat: ' + orderCountTotal() + '. Charge jumlah order dihitung dari total ini.';
     }
     const pricing = () => ({
-      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: orderCountTotal(), item_count: hasShopPlace() ? Number(item_count.value()) || 0 : 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
+      service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: orderCountTotal(), item_count: hasShopPlace() ? itemCountTotal() : 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
       rain: flagValue('rain'), round_trip: flagValue('round_trip'),
     });
     const numbersOf = (slot: CheckSlot) => (slot.check ? { length_cm: slot.check.length_cm, width_cm: slot.check.width_cm, height_cm: slot.check.height_cm, weight_kg: slot.check.weight_kg } : null);

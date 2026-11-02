@@ -3,7 +3,7 @@ import { button, field, openDialog, toast, withBusy } from '../ui/components.js'
 import { cameraField } from '../ui/camera-field.js';
 import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
-import { type Family } from './order-meta.js';
+import { UNIT_GROUP, type Family } from './order-meta.js';
 import { openItemCheckDialog, type ItemCheck, type SizeTier } from './item-check-dialog.js';
 import { pickupWord, stopLabel, type ExtraPlace } from './order-extras.js';
 
@@ -22,8 +22,8 @@ export type PickupOrder = {
   /** Outlets already picked up: the popup shows the next one only (Owner, 6 Okt 2026). Not used when editing. */
   picked?: number;
   lines: { kind: string; label: string; amount: number }[]; item_description: string | null;
-  /** Satuan options for this service family (Owner master data). */
-  units?: string[];
+  /** Every active satuan from the Owner's master data; each place only lists the ones of its own service (Owner, 2 Nov 2026). */
+  units?: { service_family: string; name: string }[];
   purchases?: StoredPurchase[];
   /** Jumlah item already saved on the order (Ed Shop). */
   item_count?: number;
@@ -69,7 +69,11 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const isMarketplace = family === 'MARKETPLACE';
   const isSend = code === 'ED_SEND';
   const word = pickupWord(code, family);
-  const units = order.units?.length ? order.units : ['Pcs'];
+  const unitsFor = (service: string): string[] => {
+    const list = (order.units ?? []).filter((unit) => unit.service_family === UNIT_GROUP[service]).map((unit) => unit.name);
+    return list.length ? list : ['Pcs'];
+  };
+  const units = unitsFor(code);
 
   const nota = cameraField({ label: 'Foto nota', hint: 'Ambil foto nota langsung dari kamera.' });
   const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, value: '' });
@@ -81,8 +85,6 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // Purchases and the per-outlet parkir are Food and Shop only; a plain Send has one place and one parkir (Owner, 6 Okt 2026).
   // An Ed Send order that also stops at an Ed Shop place gets one block per place (Owner, 21 Okt 2026).
   const hasPlaces = isMarketplace || mixedServices;
-  const itemCount = field({ name: 'item_count', label: 'Jumlah Item', type: 'number', inputmode: 'numeric', min: 0, value: order.item_count ? String(order.item_count) : '', hint: 'Jumlah jenis produk yang dibeli, mis. beras, telur, tepung = 3.' });
-  itemCount.input.setAttribute('placeholder', '0');
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
   const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
   const description = field({ name: 'item_description', label: 'Deskripsi barang', multiline: true, maxlength: 1000, capitalize: true, value: order.item_description ?? '' });
@@ -112,7 +114,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   ];
   const totalRow = h('strong', null, rupiah(0));
   const refreshTotal = (): void => { totalRow.textContent = rupiah(rows.reduce((sum, row) => sum + (Number(row.amount.value) || 0), 0)); };
-  const unitSelect = (value: string): HTMLSelectElement => field({ name: 'unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value }).input as HTMLSelectElement;
+  const unitSelect = (list: string[], value: string): HTMLSelectElement => field({ name: 'unit', label: 'Satuan', options: list.map((unit) => ({ value: unit, label: unit })), value }).input as HTMLSelectElement;
   // Pickup: only the outlet the driver is going to now. Editing shows every outlet.
   const shown = editing || places.length < 2 ? places.map((_place, index) => index) : [Math.min(order.picked ?? 0, places.length - 1)];
   const showSend = isSend && (editing || shown.some((index) => places[index]!.service === 'ED_SEND'));
@@ -128,14 +130,18 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       placeParking.set(index, sendParking);
       return h('div', { class: 'ce-purchase-block' }, h('strong', { class: 'ce-purchase-outlet' }, place.label + ' · ' + (SERVICE_NAME[place.service] ?? place.service)), h('div', { class: 'ce-purchase-parking' }, sendParking.root));
     }
-    const qty = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '10000', step: '1', class: 'ce-tab-input', 'aria-label': 'Jumlah pesanan ' + place.label }) as HTMLInputElement;
+    // An Ed Shop place asks Jumlah Item in place of Jumlah Pesanan, so the driver types the count once (Owner, 2 Nov 2026).
+    const shopPlace = place.service === 'ED_SHOP';
+    const countLabel = shopPlace ? 'Jumlah Item' : 'Jumlah Pesanan';
+    const qty = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '10000', step: '1', class: 'ce-tab-input', 'aria-label': countLabel + ' ' + place.label }) as HTMLInputElement;
     // The number typed when the order was made shows again here instead of an empty field (Owner, 1 Nov 2026).
-    qty.value = previous ? String(previous.quantity) : place.quantity > 0 ? String(place.quantity) : '';
+    qty.value = previous ? String(previous.quantity) : place.quantity > 0 ? String(place.quantity) : shopPlace && order.item_count && shown.length === 1 ? String(order.item_count) : '';
     qty.placeholder = '0';
     const amount = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total pembelian ' + place.label }) as HTMLInputElement;
     amount.value = previous ? String(previous.amount) : '';
     amount.placeholder = '0';
-    const unit = unitSelect(previous?.unit && units.includes(previous.unit) ? previous.unit : units[0]!);
+    const placeUnits = unitsFor(place.service);
+    const unit = unitSelect(placeUnits, previous?.unit && placeUnits.includes(previous.unit) ? previous.unit : placeUnits[0]!);
     const parking = parkingPicker(place.parking);
     amount.addEventListener('input', refreshTotal);
     rows.push({ index, service: place.service, name, qty, unit, amount, parking });
@@ -143,7 +149,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     return h('div', { class: 'ce-purchase-block' },
       h('strong', { class: 'ce-purchase-outlet' }, place.label + (mixedServices ? ' · ' + (SERVICE_NAME[place.service] ?? place.service) : '')),
       h('div', { class: 'ce-purchase-line' },
-        h('div', { class: 'ce-field' }, h('label', null, 'Jumlah Pesanan'), qty),
+        h('div', { class: 'ce-field' }, h('label', null, countLabel), qty),
         h('div', { class: 'ce-field' }, h('label', null, 'Satuan'), unit),
         h('div', { class: 'ce-field' }, h('label', null, 'Total Pembelian'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), amount))),
       h('div', { class: 'ce-purchase-parking' }, parking.root));
@@ -155,14 +161,20 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const soloParking = hasPlaces ? null : parkingPicker(order.pickup.parking_amount ?? 0);
 
   const hasDetails = !(isMarketplace || (isSend && !showSend)) || showSend;
+  // Shop places not shown in this popup (picked up earlier) keep the count they were saved with.
+  const shopItemCount = (): number => {
+    const typed = rows.filter((row) => row.service === 'ED_SHOP');
+    const typedIndexes = new Set(typed.map((row) => row.index));
+    const earlier = places.reduce((sum, place, index) => sum + (place.service === 'ED_SHOP' && !typedIndexes.has(index) ? (stored.get(word + ' ' + (index + 1) + ' — ' + place.label)?.quantity ?? 0) : 0), 0);
+    const total = earlier + typed.reduce((sum, row) => sum + (Number(row.qty.value) || 0), 0);
+    return total > 0 ? total : order.item_count ?? 0;
+  };
   const confirm = button(editing ? 'Simpan rincian' : 'Pesanan diambil', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
     title: editing ? 'Ubah pembelian' : 'Pesanan diambil', variant: 'sheet', onClose: nota.stop,
     body: [
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total pembelian'), totalRow))) : null,
-      // Jumlah Item sits above the camera (Owner, 1 Nov 2026), and Rincian order only shows when it has something in it.
-      isShop ? h('div', { class: 'ce-card-section' }, itemCount.root) : null,
       editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian order'), h('div', { class: 'ce-stack' },
@@ -175,7 +187,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
 
   confirm.addEventListener('click', () => {
     if (required && rows.some((row) => !(Number(row.qty.value) >= 1) || !row.unit.value || !(Number(row.amount.value) > 0))) {
-      toast('Lengkapi jumlah pesanan, satuan, dan total pembelian untuk setiap outlet.', 'error');
+      toast('Lengkapi jumlah, satuan, dan total pembelian untuk setiap ' + word.toLowerCase() + '.', 'error');
       return;
     }
     // Places not shown keep their saved parkir; the shown ones take the new value.
@@ -185,7 +197,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       parking_amount: parkingTotal,
       ...(hasPlaces ? { parking_by_place: parkingByPlace } : {}),
       ...(isMarketplace || (isSend && !showSend) ? {} : { order_count: Number(count.input.value) || 0 }),
-      ...(isShop ? { item_count: Number(itemCount.input.value) || 0 } : {}),
+      // Jumlah Item is the Shop places' count: typed rows replace their saved values, places not shown keep theirs.
+      ...(isShop ? { item_count: shopItemCount() } : {}),
       ...(showSend ? { order_unit: unitField.value() } : {}),
       ...(editing && hasPlaces ? { purchases_replace: true } : {}),
       ...(!isMarketplace && !(isSend && !showSend) && description.value().trim() ? { item_description: description.value().trim() } : {}),

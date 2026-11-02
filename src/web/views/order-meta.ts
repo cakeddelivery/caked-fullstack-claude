@@ -56,3 +56,9 @@ export function nextActionLabel(next: string, family?: Family | null, serviceCod
   if (family && next === 'ARRIVED_PICKUP') return 'Tiba di Alamat ' + progressWord(serviceCode, family);
   return NEXT_ACTION_LABEL[next] ?? next;
 }
+
+/** Tambah tempat is open from Order diterima until the driver reaches the customer (Owner, 2 Nov 2026). Bike and Car have no extra places. */
+export function canAddPlace(order: { status: string; service_code?: string | null; service_family?: string | null }): boolean {
+  const mixable = order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND';
+  return mixable && !['ARRIVED_CUSTOMER', 'COMPLETED', 'CANCELLED', 'FAILED', 'WAITING_ADMIN', 'WAITING_DRIVER'].includes(order.status);
+}

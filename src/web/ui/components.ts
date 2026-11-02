@@ -104,7 +104,9 @@ export function openDialog(options: DialogOptions): DialogHandle {
   if (options.footer) root.append(h('footer', { class: 'ce-dialog-foot' }, options.footer));
   // close() is the programmatic path (a successful save, a chosen action) and never asks; the X button, a tap on
   // the backdrop and Esc go through requestClose(), which confirms first when the form holds unsaved input.
+  let persistTimer = 0;
   function close(): void {
+    window.clearTimeout(persistTimer);
     if (options.draftKey) clearDraft(options.draftKey);
     if (root.open) root.close();
   }
@@ -120,7 +122,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
   root.addEventListener('close', () => { root.remove(); options.onClose?.(); });
   root.addEventListener('cancel', (event) => {
     if (!dismissible) { event.preventDefault(); return; }
-    if (unsaved()) { event.preventDefault(); requestClose(); } else if (options.draftKey) clearDraft(options.draftKey);
+    if (unsaved()) { event.preventDefault(); requestClose(); } else if (options.draftKey) { window.clearTimeout(persistTimer); clearDraft(options.draftKey); }
   });
   root.addEventListener('click', (event) => { if (dismissible && event.target === root) requestClose(); });
   document.body.appendChild(root);
@@ -130,9 +132,11 @@ export function openDialog(options: DialogOptions): DialogHandle {
     const key = options.draftKey;
     const saved = loadDraft(key);
     if (saved && applyValues(root, saved)) toast('Draf sebelumnya dipulihkan.', 'info');
-    const persist = () => saveDraft(key, collectValues(root), true);
-    root.addEventListener('input', persist);
-    root.addEventListener('change', persist);
+    const persist = () => { window.clearTimeout(persistTimer); if (root.open) saveDraft(key, collectValues(root), true); };
+    // Saved a moment after typing stops, not on every letter: a storage write per keystroke made typing lag on phones (Owner, 2 Nov 2026).
+    const persistSoon = () => { window.clearTimeout(persistTimer); persistTimer = window.setTimeout(persist, 300); };
+    root.addEventListener('input', persistSoon);
+    root.addEventListener('change', persistSoon);
     persist();
   }
   return { root, close };
