@@ -134,8 +134,9 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     const shopPlace = place.service === 'ED_SHOP';
     const countLabel = shopPlace ? 'Jumlah Item' : 'Jumlah Pesanan';
     const qty = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '10000', step: '1', class: 'ce-tab-input', 'aria-label': countLabel + ' ' + place.label }) as HTMLInputElement;
-    // The number typed when the order was made shows again here instead of an empty field (Owner, 1 Nov 2026).
-    qty.value = previous ? String(previous.quantity) : place.quantity > 0 ? String(place.quantity) : shopPlace && order.item_count && shown.length === 1 ? String(order.item_count) : '';
+    // The number typed when the order was made shows again here instead of an empty field (Owner, 1 Nov 2026). The place's own count
+    // comes first: a purchase typed on the order form used to be saved with quantity 1, which showed 1 instead of 4 (Owner, 2 Nov 2026).
+    qty.value = place.quantity > 0 ? String(place.quantity) : previous ? String(previous.quantity) : shopPlace && order.item_count && shown.length === 1 ? String(order.item_count) : '';
     qty.placeholder = '0';
     const amount = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total Pembelian ' + place.label }) as HTMLInputElement;
     amount.value = previous ? String(previous.amount) : '';
