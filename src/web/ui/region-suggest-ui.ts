@@ -11,14 +11,20 @@ import { matchRegionSuggestion } from './region-suggestion.js';
 export function attachRegionSuggestion(address: Field, region: Field, getNames: () => readonly string[], options: { quietWhenNone?: boolean; listeners?: Set<() => void> } = {}): void {
   const box = h('div', { class: 'ce-hint', 'data-region-status': 'no-match', 'aria-live': 'polite' });
   address.root.append(box);
+  // The box is only rebuilt when what it says changes, so typing an address does not re-layout the form on every letter.
+  let painted = '';
   const update = (): void => {
+    window.clearTimeout(timer);
     const names = getNames();
-    const result = matchRegionSuggestion(address.value(), [...names]);
+    const result = matchRegionSuggestion(address.value(), names);
     box.setAttribute('data-region-status', result.status);
     const current = region.value().trim().toLocaleLowerCase('id-ID');
     const candidates = result.candidates.filter((name) => name.trim().toLocaleLowerCase('id-ID') !== current);
     const settled = result.candidates.length > 0 && candidates.length === 0;
-    if (options.quietWhenNone && (result.status === 'error' || !address.value().trim() || settled || (!candidates.length && result.status === 'no-match'))) { mount(box); box.hidden = true; return; }
+    if (options.quietWhenNone && (result.status === 'error' || !address.value().trim() || settled || (!candidates.length && result.status === 'no-match'))) { if (painted !== 'quiet') { mount(box); box.hidden = true; painted = 'quiet'; } return; }
+    const key = result.status + '|' + (settled ? 1 : 0) + '|' + candidates.join('|');
+    if (key === painted) return;
+    painted = key;
     box.hidden = false;
     const message = result.status === 'error' ? 'Data wilayah belum tersedia. Pilih wilayah secara manual.'
       : candidates.length > 1 ? 'Beberapa wilayah cocok. Pilih salah satu:'
@@ -32,7 +38,8 @@ export function attachRegionSuggestion(address: Field, region: Field, getNames: 
       update();
     } })));
   };
-  address.input.addEventListener('input', update);
+  let timer = 0;
+  address.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(update, 200); });
   address.input.addEventListener('change', update);
   region.input.addEventListener('change', update);
   options.listeners?.add(update);

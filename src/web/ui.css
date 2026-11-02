@@ -366,6 +366,7 @@ img.ce-camera { transform: none; }
    an extra stop) would overlap "Tambah tempat" (audit, 12 Okt 2026); 190px keeps a real safety margin. */
 .ce-order-form { padding-bottom: 0; }
 .ce-order-template { margin: 0; padding: var(--space-3); overflow-wrap: anywhere; white-space: pre-wrap; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-section); font: inherit; font-size: var(--text-small); }
+.ce-long-text { white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
 /* A page that hides the bottom nav (order detail) needs its sticky bar to sit at the true bottom instead of
  * leaving the space the (now invisible) nav would have occupied. */
 .ce-shell-driver.is-nav-hidden .ce-sticky-action { bottom: env(safe-area-inset-bottom); }

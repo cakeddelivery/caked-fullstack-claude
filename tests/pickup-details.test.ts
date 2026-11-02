@@ -88,6 +88,32 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     expect(detail.pickup.additional?.map((place) => place.outlet_name)).toEqual(['Warung Dua']);
   });
 
+  it('adds a Shop place on the way to the customer, sends the progress back to the new place, and stops at Tiba di Customer (Owner, 2 Nov 2026)', async () => {
+    const order = await created('ED_FOOD');
+    await toArrived(order.id);
+    await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(33), pickup_details: { purchases: [{ name: 'Outlet 1 — Warung', amount: 20000, quantity: 1, unit: 'Porsi' }] } });
+    const going = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'GOING_TO_CUSTOMER' });
+    expect(going.statusCode).toBe(200);
+    const added = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { service_code: 'ED_SHOP', outlet_name: 'Toko Tiga', address: 'Jl. Ketiga 3' });
+    expect(added.statusCode).toBe(200);
+    expect(added.json().data.status).toBe('PICKED_UP');
+    type Detail = { status: string; next_progress: string | null; pickup_stops: { picked: number; total: number; services: (string | null)[] } };
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
+    expect(detail.status).toBe('PICKED_UP');
+    expect(detail.next_progress).toBe('GOING_TO_PICKUP');
+    expect(detail.pickup_stops).toMatchObject({ picked: 1, total: 2 });
+    expect(detail.pickup_stops.services[1]).toBe('ED_SHOP');
+
+    // Visit the new place, then the customer: once there, no more places.
+    await toArrived(order.id);
+    await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(34), pickup_details: { purchases: [{ name: 'Toko 2 — Toko Tiga', amount: 15000, quantity: 3, unit: 'Pcs', service_code: 'ED_SHOP', place_index: 1 }] } });
+    await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'GOING_TO_CUSTOMER' });
+    const arrived = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'ARRIVED_CUSTOMER' });
+    expect(arrived.statusCode).toBe(200);
+    const late = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { address: 'Jl. Keempat 4' });
+    expect(late.statusCode).toBe(422);
+  });
+
   it('refuses a new outlet once the order is completed or cancelled', async () => {
     const order = await created('ED_FOOD');
     await call('POST', '/driver/orders/' + order.id + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });

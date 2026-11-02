@@ -1068,12 +1068,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       });
     },
 
-    /** A new outlet or shop on an order that is not finished yet (Owner, 5 Okt 2026). Its purchase is entered at pickup. */
+    /**
+     * A new outlet or shop on an order that is not finished yet (Owner, 5 Okt 2026). Its purchase is entered at pickup.
+     * Owner, 2 Nov 2026: allowed until Tiba di Customer, each place with its own service. A place added while the driver is
+     * already on the way to the customer sends the progress back to Pesanan diambil, so the next step is the new place.
+     */
     async addPickupPlace(principal: Principal, orderId: string, place: PickupPlace, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
-        if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Outlet tidak dapat ditambah setelah order selesai atau dibatalkan.', { current_status: order.status });
+        if ((TERMINAL as readonly string[]).includes(order.status) || order.status === 'ARRIVED_CUSTOMER') throw new AppError(422, 'ORDER_INVALID_STATE', 'Tempat tidak dapat ditambah setelah tiba di customer, selesai, atau dibatalkan.', { current_status: order.status });
+        const ownCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
+        if (ownCode === 'ED_BIKE' || ownCode === 'ED_CAR') throw new AppError(422, 'VALIDATION_ERROR', 'Tambah tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.');
         const now = new Date();
         const pickup = order.pickupSnapshot as Record<string, unknown> & { additional?: unknown[] };
         const ownService = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
@@ -1090,10 +1096,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const earlierRegions = [(pickup as { region_name?: string | null }).region_name, ...((pickup.additional as { region_name?: string | null }[] | undefined) ?? []).map((earlier) => earlier.region_name)];
         const stopAmount = extraPlaceAmount({ tariff_type: orderInputs?.tariff_type ?? 'LAMKOT', route: orderInputs?.route ?? 'BEDA_ARAH', previous_regions: earlierRegions, region: place.region_name }, context.rates, context.rules);
         const additional = [...(pickup.additional ?? []), { service_code: place.service_code ?? null, outlet_id: null, outlet_name: place.outlet_name ?? null, address: place.address, region_name: place.region_name ?? null, tariff_type: tariffType, stop_amount: stopAmount, purchase_amount: 0 }];
-        const nextPickup = { ...pickup, additional };
-        await tx.update(orders).set({ pickupSnapshot: nextPickup, updatedAt: now }).where(eq(orders.id, order.id));
-        await settleOrderCharges(tx, { ...order, pickupSnapshot: nextPickup }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length }, null);
-        return { order_id: order.id, extra_stops: additional.length };
+        // Past a pickup, the count of places already picked up is pinned so the new place is still to visit.
+        const pastPickup = order.status === 'PICKED_UP' || order.status === 'GOING_TO_CUSTOMER';
+        const nextPickup = { ...pickup, additional, ...(pastPickup ? { picked_stops: pickedStops(order) } : {}) };
+        const nextStatus = order.status === 'GOING_TO_CUSTOMER' ? 'PICKED_UP' : order.status;
+        await tx.update(orders).set({ pickupSnapshot: nextPickup, status: nextStatus, updatedAt: now }).where(eq(orders.id, order.id));
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_added', fromStatus: order.status, toStatus: nextStatus, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { service_code: place.service_code ?? ownService, outlet_name: place.outlet_name ?? null, region_name: place.region_name ?? null, stop_amount: stopAmount } });
+        await settleOrderCharges(tx, { ...order, status: nextStatus, pickupSnapshot: nextPickup }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length }, null);
+        return { order_id: order.id, extra_stops: additional.length, status: nextStatus };
       });
     },
 

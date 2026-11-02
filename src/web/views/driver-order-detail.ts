@@ -19,7 +19,7 @@ import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
 import { addressSuggestions } from '../ui/address-suggest.js';
 import { attachSearchSelect } from '../ui/search-select.js';
-import { type Family, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone, stopWord } from './order-meta.js';
+import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STEPS, STATUS_ICON, STEPS, nextActionLabel, statusLabel, statusTone, stopWord } from './order-meta.js';
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
@@ -54,6 +54,9 @@ function pickupPhotoLabel(family: Family | null): string {
 async function tryPosition(): Promise<Position | null> {
   return Promise.race([readPosition().catch(() => null), new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2500))]);
 }
+
+/** Services a place added to an open order can be (Owner, 1 Nov 2026: Food, Shop and Send mix on one order). */
+const ADD_PLACE_SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_SEND', label: 'Ed Send' }];
 
 export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orderId: string, navigate: (path: string) => void): void {
   // The bottom nav has no place here — this page's own back button and (when chatting) the message input are the
@@ -132,8 +135,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   /** Pesanan diambil opens the nota popup (mode 'pickup'); Ubah pembelian reuses it after pickup without a new nota (mode 'edit'). */
   async function openPickupFlow(order: Detail, mode: 'pickup' | 'edit' = 'pickup'): Promise<void> {
     const context = await get<{ item_size_tiers: SizeTier[]; units: { service_family: Family; name: string }[] }>('driver/order-form').then(({ data }) => data).catch(() => ({ item_size_tiers: [] as SizeTier[], units: [] as { service_family: Family; name: string }[] }));
-    const units = context.units.filter((unit) => unit.service_family === order.service_family).map((unit) => unit.name);
-    openPickupDialog({ order: { ...order, units, purchases: order.purchases ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
+    // Every satuan goes to the popup; each place lists only its own service's satuan (Owner, 2 Nov 2026). Filtering by the order's
+    // family here left Food/Shop orders with no satuan at all, so new satuan never showed on an active order.
+    openPickupDialog({ order: { ...order, units: context.units, purchases: order.purchases ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
       onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details) : submitProgress(order, 'PICKED_UP', photo, details)) });
   }
 
@@ -178,13 +182,16 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     ]);
   }
 
-  /** Tambah outlet or shop on an order that is still open. Name and region come from master data; the charge is priced on the server. */
+  /**
+   * Tambah tempat on an order that has not reached the customer yet. Name and region come from master data; the charge is
+   * priced on the server. Each place picks its own service, so one order can hold Food, Shop and Send (Owner, 2 Nov 2026).
+   */
   async function openAddPlace(order: Detail): Promise<void> {
-    const word = pickupWord(order.service_code, order.service_family);
+    const word = 'Tempat';
     const regions = await get<{ regions: { name: string; tariff_types: string[] }[] }>('driver/order-form').then(({ data }) => data.regions).catch(() => [] as { name: string; tariff_types: string[] }[]);
     type OutletHit = { id: string; name: string; address: string; region_name: string | null };
     const name = suggestField<OutletHit>({
-      name: 'outlet_name', label: word + ' (nama)', placeholder: 'Ketik nama, pilih yang ada atau buat baru', capitalize: true, minChars: 2,
+      name: 'outlet_name', label: 'Nama outlet atau toko', placeholder: 'Ketik nama, pilih yang ada atau buat baru', capitalize: true, minChars: 2,
       search: async (typed) => {
         const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed));
         return data.map((row) => ({ label: row.name, data: row }));
@@ -198,12 +205,14 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const region = field({ name: 'region_name', label: 'Region', maxlength: 120, hint: 'Pilih dari master. LAMKOT memakai Tambah Tempat; NO LAMKOT memakai ongkir region.' });
     attachRegionCombobox(region, () => regions);
     attachRegionSuggestion(address, region, () => regions.map((option) => option.name), { quietWhenNone: true });
+    const ownService = order.service_code && ADD_PLACE_SERVICES.some((option) => option.value === order.service_code) ? order.service_code : 'ED_FOOD';
+    const service = field({ name: 'service_code', label: 'Layanan tempat ini', buttons: true, required: true, options: ADD_PLACE_SERVICES, value: ownService });
     const save = button('Tambah ' + word.toLowerCase(), { variant: 'primary', icon: 'plus', full: true });
-    const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [name.root, address.root, region.root], footer: save });
+    const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [service.root, name.root, address.root, region.root], footer: save });
     save.addEventListener('click', () => {
       if (!address.value().trim()) { address.setError('Isi alamat ' + word.toLowerCase() + ' ini.'); return; }
       void withBusy(save, async () => {
-        await post('driver/orders/' + order.id + '/pickups', { ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}) }, { idempotent: true });
+        await post('driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}) }, { idempotent: true });
         dialog.close();
         toast(word + ' ditambahkan. Tagihan ikut diperbarui.', 'success');
         await load();
@@ -502,8 +511,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const name = row.name.replace(/^[^—]*— /, '');
       return h('div', null, name + ' - ' + row.quantity + ' ' + (row.unit ?? '') + ' - ' + rupiah(row.amount));
     });
+    // Barang is the Detail Pesanan from the WhatsApp chat, shown in full with its line breaks (Owner, 2 Nov 2026); the purchase rows
+    // only stand in when the order has no description.
+    if (order.item_description?.trim()) return h('div', { class: 'ce-long-text' }, order.item_description);
     if (rows.length) return h('div', { class: 'ce-stack' }, rows);
-    return order.item_description ?? '—';
+    return '—';
   }
 
   /** Boncengan (Owner, 1 Nov 2026): once the order is finished, the money of each driver — their share of ongkir and charges, the commission of that share, and what is left. */
@@ -585,8 +597,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi dibagikan pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Barang', goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
-      order.service_family === 'MARKETPLACE' && !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
-        ? h('div', { class: 'ce-actions-row' }, button('Tambah ' + pickupWord(order.service_code, order.service_family).toLowerCase(), { icon: 'plus', onClick: () => void openAddPlace(order) }))
+      // Tambah tempat stays until Tiba di Customer (Owner, 2 Nov 2026), for Food, Shop and Send orders.
+      canAddPlace(order)
+        ? h('div', { class: 'ce-actions-row' }, button('Tambah tempat', { icon: 'plus', onClick: () => void openAddPlace(order) }))
         : null,
       // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026; per outlet 6 Okt 2026).
       purchaseCard(order),
