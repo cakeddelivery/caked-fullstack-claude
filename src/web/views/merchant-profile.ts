@@ -17,13 +17,13 @@ type SettlementEntry = { id: string; kind: 'AUTO' | 'MANUAL_ADJUSTMENT'; period_
 
 const TYPE_LABEL: Record<Profile['merchant_type'], string> = { FOOD: 'Resto / Warung (Ed Food)', SHOP: 'Toko (Ed Shop)' };
 const VERIFICATION_TONE = { PENDING: 'warning', VERIFIED: 'success', REJECTED: 'danger' } as const;
-const VERIFICATION_LABEL = { PENDING: 'Menunggu verifikasi', VERIFIED: 'Terverifikasi', REJECTED: 'Ditolak' } as const;
+const VERIFICATION_LABEL = { PENDING: 'Menunggu Verifikasi', VERIFIED: 'Terverifikasi', REJECTED: 'Ditolak' } as const;
 
 function openEditProfile(profile: Profile, onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama usaha', required: true, maxlength: 120, value: profile.name, capitalize: true });
-  const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp usaha', maxlength: 160, value: profile.contact_reference ?? '', hint: 'Ditampilkan ke tim Cak Ed untuk koordinasi, bukan ke pelanggan.' });
+  const name = field({ name: 'name', label: 'Nama Usaha', required: true, maxlength: 120, value: profile.name, capitalize: true });
+  const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp Usaha', maxlength: 160, value: profile.contact_reference ?? '', hint: 'Ditampilkan Ke Tim Cak Ed Untuk Koordinasi, Bukan Ke Pelanggan.' });
   formDialog({
-    title: 'Ubah profil usaha', fields: [name, contact], submitLabel: 'Simpan', successMessage: 'Profil usaha diperbarui.',
+    title: 'Ubah Profil Usaha', fields: [name, contact], submitLabel: 'Simpan', successMessage: 'Profil Usaha Diperbarui.',
     onSubmit: async () => { await patch('merchant/profile', { name: name.value(), contact_reference: contact.value() || undefined }); onSaved(); },
   });
 }
@@ -36,19 +36,19 @@ function photoPicker(label: string): { root: HTMLElement; value: () => string } 
   input.addEventListener('change', () => {
     const file = input.files?.[0]; data = ''; preview.hidden = true;
     if (!file) return;
-    void compressImage(file, 1280, 420_000).then((dataUrl) => { data = dataUrl; preview.src = dataUrl; preview.hidden = false; }, (error: unknown) => { input.value = ''; toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'); });
+    void compressImage(file, 1280, 420_000).then((dataUrl) => { data = dataUrl; preview.src = dataUrl; preview.hidden = false; }, (error: unknown) => { input.value = ''; toast(error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.', 'error'); });
   });
   return { root: h('div', { class: 'ce-field' }, h('label', null, label), input, preview), value: () => data };
 }
 
 function openPhotoDialog(profile: Profile, onSaved: () => void): void {
-  const logo = photoPicker('Logo usaha (tampil sebagai avatar di Marketplace)');
-  const front = photoPicker('Foto depan outlet (tampil sebagai sampul toko)');
-  const submit = button('Simpan foto', { variant: 'primary', icon: 'check', full: true });
+  const logo = photoPicker('Logo Usaha (Tampil Sebagai Avatar Di Marketplace)');
+  const front = photoPicker('Foto Depan Outlet (Tampil Sebagai Sampul Toko)');
+  const submit = button('Simpan Foto', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
-    title: 'Foto usaha', variant: 'sheet',
+    title: 'Foto Usaha', variant: 'sheet',
     body: [
-      h('p', { class: 'ce-muted' }, 'Unggah logo dan/atau foto depan outlet. Keduanya ditampilkan ke pelanggan di Marketplace.'),
+      h('p', { class: 'ce-muted' }, 'Unggah Logo Dan/Atau Foto Depan Outlet. Keduanya Ditampilkan Ke Pelanggan Di Marketplace.'),
       logo.root, front.root,
     ],
     footer: submit,
@@ -58,10 +58,10 @@ function openPhotoDialog(profile: Profile, onSaved: () => void): void {
       const payload: { logo?: string; front_photo?: string } = {};
       if (logo.value()) payload.logo = logo.value();
       if (front.value()) payload.front_photo = front.value();
-      if (!payload.logo && !payload.front_photo) { toast('Unggah setidaknya logo atau foto depan.', 'error'); return; }
+      if (!payload.logo && !payload.front_photo) { toast('Unggah Setidaknya Logo Atau Foto Depan.', 'error'); return; }
       await patch('merchant/profile/photos', payload);
-      dialog.close(); toast('Foto usaha disimpan.', 'success'); onSaved();
-    }, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto tidak dapat disimpan.', 'error'));
+      dialog.close(); toast('Foto Usaha Disimpan.', 'success'); onSaved();
+    }, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto Tidak Dapat Disimpan.', 'error'));
   });
 }
 
@@ -71,16 +71,16 @@ function financeSummaryCard(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(2));
   void get<FinanceSummary>('merchant/finance-summary?days=30').then(
     ({ data }) => mount(body, keyValues([
-      ['Order selesai (30 hari)', String(data.order_count)], ['Total penjualan', rupiah(data.gross_sales)],
-      ['Biaya admin', '− ' + rupiah(data.admin_fee_total)], ['Perkiraan pendapatan bersih', rupiah(data.net_amount)],
+      ['Order Selesai (30 Hari)', String(data.order_count)], ['Total Penjualan', rupiah(data.gross_sales)],
+      ['Biaya Admin', '− ' + rupiah(data.admin_fee_total)], ['Perkiraan Pendapatan Bersih', rupiah(data.net_amount)],
     ])),
-    (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Ringkasan tidak dapat dimuat.')),
+    (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Ringkasan Tidak Dapat Dimuat.')),
   );
   return card('Ringkasan Penjualan', body);
 }
 
 const stars = (average: number): string => '★'.repeat(Math.round(average)) + '☆'.repeat(5 - Math.round(average));
-const SETTLEMENT_LABEL = { AUTO: 'Tagihan mingguan', MANUAL_ADJUSTMENT: 'Koreksi Admin Keuangan' } as const;
+const SETTLEMENT_LABEL = { AUTO: 'Tagihan Mingguan', MANUAL_ADJUSTMENT: 'Koreksi Admin Keuangan' } as const;
 
 /** Weekly billing history + running balance (Owner decision, 27 Sep 2026) — AUTO rows are the actual weekly bill,
  * MANUAL_ADJUSTMENT rows are Admin Keuangan corrections, both on one timeline so the balance is never a mystery. */
@@ -88,12 +88,12 @@ function settlementCard(): HTMLElement {
   const body = h('div', { class: 'ce-stack' }, skeleton(2));
   void get<{ balance_amount: number; entries: SettlementEntry[] }>('merchant/settlements?limit=10').then(
     ({ data }) => mount(body,
-      keyValues([['Saldo berjalan', rupiah(data.balance_amount)]]),
+      keyValues([['Saldo Berjalan', rupiah(data.balance_amount)]]),
       data.entries.length ? h('div', { class: 'ce-list' }, data.entries.map((row) => h('article', { class: 'ce-list-item' },
         h('div', null, h('strong', null, SETTLEMENT_LABEL[row.kind]), h('small', null, row.period_start && row.period_end ? dateTime(row.period_start) + ' – ' + dateTime(row.period_end) : (row.note ?? '—')), h('small', null, dateTime(row.created_at))),
-        h('strong', { class: 'ce-money' }, (row.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(row.net_amount)))))) : h('p', { class: 'ce-muted' }, 'Belum ada riwayat tagihan.'),
+        h('strong', { class: 'ce-money' }, (row.net_amount >= 0 ? '+ ' : '− ') + rupiah(Math.abs(row.net_amount)))))) : h('p', { class: 'ce-muted' }, 'Belum Ada Riwayat Tagihan.'),
     ),
-    (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.')),
+    (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.')),
   );
   return card('Tagihan Mingguan', body);
 }
@@ -111,7 +111,7 @@ function menuList(rows: HTMLElement[]): HTMLElement {
 
 /** "Saya": profil usaha, performa (rating + saldo berjalan), keuangan, dan pintu ke Toko (profil, foto, cabang, banner). */
 function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: () => void): void {
-  const logo = profile.logo_url ? h('img', { class: 'ce-store-logo-img', src: profile.logo_url, alt: 'Logo usaha' }) : h('span', { class: 'ce-store-logo-initials' }, initials(profile.name));
+  const logo = profile.logo_url ? h('img', { class: 'ce-store-logo-img', src: profile.logo_url, alt: 'Logo Usaha' }) : h('span', { class: 'ce-store-logo-initials' }, initials(profile.name));
   const rating = profile.rating_summary;
   mount(host, h('div', { class: 'ce-stack' },
     h('section', { class: 'ce-mh-profile' },
@@ -119,14 +119,14 @@ function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: ()
       h('div', null, h('strong', null, profile.name), h('small', null, TYPE_LABEL[profile.merchant_type])),
       badge(VERIFICATION_LABEL[profile.verification_status], VERIFICATION_TONE[profile.verification_status])),
     h('div', { class: 'ce-mh-tiles' },
-      h('div', { class: 'ce-mh-tile' }, h('small', null, 'Rating'), h('strong', null, rating.count > 0 ? rating.average.toFixed(1).replace('.', ',') + ' / 5,0' : 'Belum ada'), h('small', null, rating.count > 0 ? stars(rating.average) + ' · ' + rating.count + ' penilaian' : 'Menunggu penilaian pertama')),
-      h('div', { class: 'ce-mh-tile' }, h('small', null, 'Saldo berjalan'), h('strong', null, rupiah(profile.balance_amount)), h('small', null, profile.status === 'ACTIVE' ? 'Usaha aktif' : 'Usaha nonaktif'))),
+      h('div', { class: 'ce-mh-tile' }, h('small', null, 'Rating'), h('strong', null, rating.count > 0 ? rating.average.toFixed(1).replace('.', ',') + ' / 5,0' : 'Belum Ada'), h('small', null, rating.count > 0 ? stars(rating.average) + ' · ' + rating.count + ' penilaian' : 'Menunggu Penilaian Pertama')),
+      h('div', { class: 'ce-mh-tile' }, h('small', null, 'Saldo Berjalan'), h('strong', null, rupiah(profile.balance_amount)), h('small', null, profile.status === 'ACTIVE' ? 'Usaha Aktif' : 'Usaha Nonaktif'))),
     menuList([
       menuRow('Ringkasan Penjualan', () => { window.location.hash = '/ringkasan'; }),
       menuRow('Tagihan Mingguan', () => { window.location.hash = '/tagihan'; }),
       menuRow('Profil Usaha', () => openEditProfile(profile, reload)),
       menuRow('Foto Usaha', () => openPhotoDialog(profile, reload)),
-      menuRow('Cabang dan jadwal', () => { window.location.hash = '/cabang'; }),
+      menuRow('Cabang Dan Jadwal', () => { window.location.hash = '/cabang'; }),
       menuRow('Banner Iklan', () => { window.location.hash = '/banner'; }),
     ]),
     button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void app.logout(); } }),
@@ -134,11 +134,11 @@ function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: ()
 }
 
 function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): void {
-  const name = field({ name: 'name', label: 'Nama usaha', required: true, maxlength: 120, capitalize: true, placeholder: 'Mis. Warung Bu Ani' });
-  const type = field({ name: 'merchant_type', label: 'Jenis usaha', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Resto / Warung' }, { value: 'SHOP', label: 'Toko' }], value: 'FOOD' });
-  const area = field({ name: 'area_id', label: 'Area operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
-  const address = field({ name: 'address', label: 'Alamat usaha', required: true, multiline: true, maxlength: 500, capitalize: true, hint: 'Lokasi utama usaha Anda. Kalau punya lebih dari satu lokasi, cabang tambahan bisa diatur belakangan.' });
-  const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp usaha', maxlength: 160, hint: 'Untuk koordinasi dengan tim Cak Ed.' });
+  const name = field({ name: 'name', label: 'Nama Usaha', required: true, maxlength: 120, capitalize: true, placeholder: 'Mis. Warung Bu Ani' });
+  const type = field({ name: 'merchant_type', label: 'Jenis Usaha', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Resto / Warung' }, { value: 'SHOP', label: 'Toko' }], value: 'FOOD' });
+  const area = field({ name: 'area_id', label: 'Area Operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
+  const address = field({ name: 'address', label: 'Alamat Usaha', required: true, multiline: true, maxlength: 500, capitalize: true, hint: 'Lokasi Utama Usaha Anda. Kalau Punya Lebih Dari Satu Lokasi, Cabang Tambahan Bisa Diatur Belakangan.' });
+  const contact = field({ name: 'contact_reference', label: 'Nomor WhatsApp Usaha', maxlength: 160, hint: 'Untuk Koordinasi Dengan Tim Cak Ed.' });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const fields: Field[] = [name, type, area, address, contact];
   const submit = button('Buat Profil Usaha', { variant: 'primary', large: true, icon: 'check' });
@@ -149,7 +149,7 @@ function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): v
     for (const item of fields) item.setError(null);
     summary.hidden = true;
     const missing = fields.filter((item) => item.input.required && item.value() === '');
-    if (missing.length) { for (const item of missing) item.setError('Wajib diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi isian wajib.'; return; }
+    if (missing.length) { for (const item of missing) item.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi Isian Wajib.'; return; }
     void withBusy(submit, async () => {
       await post('merchant/profile', { name: name.value(), merchant_type: type.value(), area_id: area.value(), address: address.value(), contact_reference: contact.value() || undefined });
       reload();
@@ -157,7 +157,7 @@ function drawCreateForm(host: HTMLElement, areas: Area[], reload: () => void): v
   });
   mount(host, h('div', { class: 'ce-stack' },
     h('h1', { class: 'ce-page-title' }, 'Lengkapi Profil Usaha'),
-    card('Profil belum dibuat', [h('p', { class: 'ce-muted' }, 'Isi profil usaha Anda dulu sebelum mengelola produk.'), form]),
+    card('Profil Belum Dibuat', [h('p', { class: 'ce-muted' }, 'Isi Profil Usaha Anda Dulu Sebelum Mengelola Produk.'), form]),
   ));
 }
 
@@ -172,10 +172,10 @@ async function loadProfile(host: HTMLElement, draw: (profile: Profile, reload: (
         try {
           const { data: areas } = await get<Area[]>('admin/areas');
           drawCreateForm(host, areas.filter((area) => area.status === 'ACTIVE'), () => { void load(); });
-        } catch (areaError) { mount(host, errorState(areaError instanceof Error ? areaError.message : 'Data area tidak dapat dimuat.', () => { void load(); })); }
+        } catch (areaError) { mount(host, errorState(areaError instanceof Error ? areaError.message : 'Data Area Tidak Dapat Dimuat.', () => { void load(); })); }
         return;
       }
-      mount(host, errorState(error instanceof Error ? error.message : 'Profil tidak dapat dimuat.', () => { void load(); }));
+      mount(host, errorState(error instanceof Error ? error.message : 'Profil Tidak Dapat Dimuat.', () => { void load(); }));
     }
   };
   await load();

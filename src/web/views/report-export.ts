@@ -44,7 +44,7 @@ export async function reportJpg(doc: ReportDoc): Promise<Blob> {
   canvas.width = width * scale;
   canvas.height = height * scale;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Gambar tidak dapat dibuat di perangkat ini.');
+  if (!ctx) throw new Error('Gambar Tidak Dapat Dibuat Di Perangkat Ini.');
   ctx.scale(scale, scale);
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, width, height);
@@ -111,9 +111,9 @@ export async function reportJpg(doc: ReportDoc): Promise<Blob> {
 
   ctx.fillStyle = MUTED;
   ctx.font = '400 11px ' + FONT;
-  ctx.fillText('Dibuat otomatis oleh sistem ' + doc.company.name + '. Angka ini ringkasan dari data sistem, bukan laporan audit.', pad, height - 22);
+  ctx.fillText('Dibuat Otomatis Oleh Sistem ' + doc.company.name + '. Angka ini ringkasan dari data sistem, bukan laporan audit.', pad, height - 22);
 
-  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('JPG gagal dibuat.'))), 'image/jpeg', 0.92));
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('JPG Gagal Dibuat.'))), 'image/jpeg', 0.92));
 }
 
 function saveBlob(blob: Blob, filename: string): void {

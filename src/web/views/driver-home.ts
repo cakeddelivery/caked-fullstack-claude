@@ -33,12 +33,12 @@ type StayQueue = { total: number; my_position: number | null; rows: { position: 
 
 /** Antrian Stay: up to five rows around this driver's place (the driver is marked "Anda"). Names only. */
 function stayQueueCard(queue: StayQueue | null): HTMLElement {
-  if (!queue || queue.total === 0) return card('Antrian Stay', h('p', { class: 'ce-muted' }, 'Belum ada driver yang menunggu di area Anda.'));
+  if (!queue || queue.total === 0) return card('Antrian Stay', h('p', { class: 'ce-muted' }, 'Belum Ada Driver Yang Menunggu Di Area Anda.'));
   const rows = queue.rows.map((row) => h('li', { class: 'ce-queue-row' + (row.is_me ? ' is-me' : '') },
     h('span', { class: 'ce-queue-pos' }, String(row.position)),
     h('span', { class: 'ce-queue-name' }, row.name),
     row.is_me ? h('span', { class: 'ce-queue-you' }, 'Anda') : null));
-  return card('Antrian Stay', [h('ol', { class: 'ce-queue-list' }, rows), h('small', { class: 'ce-hint' }, queue.total + ' driver menunggu di area Anda.')]);
+  return card('Antrian Stay', [h('ol', { class: 'ce-queue-list' }, rows), h('small', { class: 'ce-hint' }, queue.total + ' Driver Menunggu Di Area Anda.')]);
 }
 
 export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
@@ -72,7 +72,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       latest = { data, orders: orders?.data ?? [], announcements: announcements?.data ?? [], queue: queue?.data ?? null, wallet: wallet?.data ?? null };
       redraw();
     } catch (error) {
-      mount(host, errorState(error instanceof Error ? error.message : 'Beranda tidak dapat dimuat.', () => renderDriverHome(host, app, navigate)));
+      mount(host, errorState(error instanceof Error ? error.message : 'Beranda Tidak Dapat Dimuat.', () => renderDriverHome(host, app, navigate)));
     }
   }
 
@@ -85,18 +85,18 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     openDialog({ title: 'Informasi', body: items.length
       ? h('div', { class: 'ce-list' }, items.map((item) =>
         h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => {
-          openDialog({ title: item.title, body: [h('p', null, item.body), item.image_file_id ? authImage(item.image_file_id, 'Gambar informasi') : null, h('small', { class: 'ce-hint' }, dateTime(item.created_at))] });
+          openDialog({ title: item.title, body: [h('p', null, item.body), item.image_file_id ? authImage(item.image_file_id, 'Gambar Informasi') : null, h('small', { class: 'ce-hint' }, dateTime(item.created_at))] });
           if (!item.read) markRead(item.id);
         } },
           h('div', null, h('strong', null, item.title), h('small', null, dateTime(item.created_at))),
-          !item.read ? badge('Belum dibaca', 'danger', 'alert') : null)))
-      : h('p', { class: 'ce-muted' }, 'Belum ada informasi dari admin.') });
+          !item.read ? badge('Belum Dibaca', 'danger', 'alert') : null)))
+      : h('p', { class: 'ce-muted' }, 'Belum Ada Informasi Dari Admin.') });
   }
 
   async function setStatus(target: 'ON_BID' | 'BREAK' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
     await withBusy(trigger, async () => {
       await post('driver/status', { bid_status: target });
-      toast(target === 'ON_BID' ? 'Status ON BID aktif. Siap menerima order.' : target === 'BREAK' ? 'Status BREAK. Selamat beristirahat.' : 'Status OFF BID.', 'success');
+      toast(target === 'ON_BID' ? 'Status ON BID Aktif. Siap Menerima Order.' : target === 'BREAK' ? 'Status BREAK. Selamat Beristirahat.' : 'Status OFF BID.', 'success');
       await load();
     }, (error) => {
       toast(error.message, 'error');
@@ -106,12 +106,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   function openOffBreakSheet(): void {
     const sheet = openDialog({
-      title: 'Mau OFF BID atau Break dulu?', variant: 'sheet',
+      title: 'Mau OFF BID Atau Break Dulu?', variant: 'sheet',
       body: [
-        h('p', { class: 'ce-muted' }, 'Kalau hanya istirahat sejenak, pilih Break. Status Anda tetap tercatat dan tidak dihitung sebagai ON BID.'),
-        button([h('strong', null, 'OFF BID'), h('small', null, 'Akhiri sesi kerja hari ini')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
-        button([h('strong', null, 'Break (istirahat sejenak)'), h('small', null, 'Status menjadi BREAK')], { icon: 'coffee', full: true, onClick: (_event, target) => { void setStatus('BREAK', target).then(() => sheet.close()); } }),
-        button('Batal / tetap ON BID', { variant: 'ghost', full: true, onClick: () => sheet.close() }),
+        h('p', { class: 'ce-muted' }, 'Kalau Hanya Istirahat Sejenak, Pilih Break. Status Anda Tetap Tercatat Dan Tidak Dihitung Sebagai ON BID.'),
+        button([h('strong', null, 'OFF BID'), h('small', null, 'Akhiri Sesi Kerja Hari Ini')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
+        button([h('strong', null, 'Break (Istirahat Sejenak)'), h('small', null, 'Status Menjadi BREAK')], { icon: 'coffee', full: true, onClick: (_event, target) => { void setStatus('BREAK', target).then(() => sheet.close()); } }),
+        button('Batal / Tetap ON BID', { variant: 'ghost', full: true, onClick: () => sheet.close() }),
       ],
     });
   }
@@ -120,12 +120,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const { driver, attendance, geofence } = data;
     locationReporter.sync(driver.bid_status);
     const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta' }).format(new Date()));
-    const hello = hour < 11 ? 'Selamat pagi' : hour < 15 ? 'Selamat siang' : hour < 18 ? 'Selamat sore' : 'Selamat malam';
+    const hello = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 18 ? 'Selamat Sore' : 'Selamat Malam';
     const unread = announcements.filter((item) => !item.read).length;
 
     function onToggle(control: HTMLButtonElement): void {
       if (driver.bid_status !== 'ON_BID' && driver.balance <= LOW_BALANCE_BLOCK) {
-        toast('Saldo Anda ' + rupiah(driver.balance) + ' — ON BID nonaktif sampai top-up diverifikasi.', 'error');
+        toast('Saldo Anda ' + rupiah(driver.balance) + ' — ON BID Nonaktif Sampai Top-up Diverifikasi.', 'error');
         return;
       }
       if (driver.bid_status === 'OFF_BID') {
@@ -141,46 +141,46 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       h('div', null, h('small', null, hello), h('h1', null, driver.full_name), h('small', { class: 'ce-dh-code' }, driver.driver_code + ' · ' + driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : ''))),
       h('div', { class: 'ce-dh-actions' },
         h('button', { type: 'button', class: 'ce-dh-chip' + (driver.balance <= LOW_BALANCE_WARNING ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 18 }), h('strong', null, rupiah(driver.balance))),
-        h('button', { type: 'button', class: 'ce-dh-chip', 'aria-label': score === null ? 'Rating saya, belum ada rating' : 'Rating saya ' + score.toFixed(1) + ' dari 5', onClick: () => openRatingDialog() }, icon('star', { size: 18 }), h('strong', null, score === null ? '–' : score.toFixed(1))),
-        h('button', { type: 'button', class: 'ce-dh-bell', 'aria-label': unread ? 'Informasi, ' + unread + ' belum dibaca' : 'Informasi', onClick: () => openInformation(announcements) },
+        h('button', { type: 'button', class: 'ce-dh-chip', 'aria-label': score === null ? 'Rating Saya, Belum Ada Rating' : 'Rating Saya ' + score.toFixed(1) + ' Dari 5', onClick: () => openRatingDialog() }, icon('star', { size: 18 }), h('strong', null, score === null ? '–' : score.toFixed(1))),
+        h('button', { type: 'button', class: 'ce-dh-bell', 'aria-label': unread ? 'Informasi, ' + unread + ' Belum Dibaca' : 'Informasi', onClick: () => openInformation(announcements) },
           icon('bell', { size: 20 }), unread ? h('span', { class: 'ce-dh-dot' }) : null)));
 
     const onBid = driver.bid_status === 'ON_BID';
     const statusCard = h('section', { class: 'ce-dh-status', 'aria-label': 'Status ON/OFF BID' },
       h('div', null, h('small', null, 'Status'), h('strong', null, driver.bid_status === 'ON_BID' ? 'ON BID' : driver.bid_status === 'BREAK' ? 'BREAK' : 'OFF BID'),
-        h('small', null, onBid ? 'Siap menerima order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' order aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang istirahat' : 'Belum menerima order')),
+        h('small', null, onBid ? 'Siap Menerima Order' + (driver.active_order_count > 0 ? ' · ' + driver.active_order_count + ' Order Aktif' : '') : driver.bid_status === 'BREAK' ? 'Sedang Istirahat' : 'Belum Menerima Order')),
       // Owner, 28 Okt 2026: an ON/OFF BID switch (neon orange when ON, grey when OFF) instead of the Aktifkan/Matikan button.
       h('button', { type: 'button', role: 'switch', class: 'ce-dh-switch', 'aria-checked': String(onBid), 'aria-label': 'Status ON BID', onClick: (event: MouseEvent) => onToggle(event.currentTarget as HTMLButtonElement) }, h('span', { class: 'ce-dh-switch-knob' })));
 
     const lowBalanceWarning = driver.balance > LOW_BALANCE_WARNING ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance <= LOW_BALANCE_BLOCK ? 'danger' : 'warning'), role: 'alert' },
       icon('alert', { size: 18 }),
       h('span', null, driver.balance <= LOW_BALANCE_BLOCK
-        ? 'Saldo Anda ' + rupiah(driver.balance) + ' — ON BID dinonaktifkan sampai top-up diverifikasi. Segera top-up saldo.'
-        : 'Saldo Anda tinggal ' + rupiah(driver.balance) + '. Segera top-up; saat saldo Rp7.000 atau kurang, ON BID otomatis berhenti (BREAK).'));
+        ? 'Saldo Anda ' + rupiah(driver.balance) + ' — ON BID Dinonaktifkan Sampai Top-up Diverifikasi. Segera Top-up Saldo.'
+        : 'Saldo Anda Tinggal ' + rupiah(driver.balance) + '. Segera top-up; saat saldo Rp7.000 atau kurang, ON BID otomatis berhenti (BREAK).'));
 
     const firstOrder = activeOrders[0];
-    const orderCardNode = h('section', { class: 'ce-dh-card ce-dh-order', 'aria-label': 'Order aktif' },
-      h('div', { class: 'ce-row-between' }, h('strong', null, 'Order aktif'),
+    const orderCardNode = h('section', { class: 'ce-dh-card ce-dh-order', 'aria-label': 'Order Aktif' },
+      h('div', { class: 'ce-row-between' }, h('strong', null, 'Order Aktif'),
         firstOrder ? h('span', { class: 'ce-dh-pill' }, STATUS_LABEL[firstOrder.status] ?? firstOrder.status) : null,
-        !firstOrder ? h('span', { class: 'ce-dh-pill is-off' }, onBid ? 'Menunggu order' : 'Tidak ada') : null),
+        !firstOrder ? h('span', { class: 'ce-dh-pill is-off' }, onBid ? 'Menunggu Order' : 'Tidak Ada') : null),
       firstOrder
         ? [
           h('div', { class: 'ce-dh-route' },
             h('div', null, h('i', { class: 'ce-dh-dot-a' }), h('span', null, h('small', null, 'Pelanggan'), h('strong', null, firstOrder.customer_name))),
             h('div', null, h('i', { class: 'ce-dh-dot-b' }), h('span', null, h('small', null, 'Antar'), h('strong', null, firstOrder.destination.address)))),
           h('div', { class: 'ce-dh-total' }, h('small', null, firstOrder.order_code), h('strong', null, rupiah(firstOrder.total_amount))),
-          h('button', { type: 'button', class: 'ce-dh-primary', onClick: () => navigate('/order/' + firstOrder.id) }, firstOrder.next_progress ? 'Lanjutkan order' : 'Lihat order'),
-          activeOrders.length > 1 ? h('button', { type: 'button', class: 'ce-dh-link', onClick: () => navigate('/riwayat') }, 'Lihat semua order aktif (' + driver.active_order_count + ')') : null,
+          h('button', { type: 'button', class: 'ce-dh-primary', onClick: () => navigate('/order/' + firstOrder.id) }, firstOrder.next_progress ? 'Lanjutkan Order' : 'Lihat Order'),
+          activeOrders.length > 1 ? h('button', { type: 'button', class: 'ce-dh-link', onClick: () => navigate('/riwayat') }, 'Lihat Semua Order Aktif (' + driver.active_order_count + ')') : null,
         ]
-        : h('p', { class: 'ce-muted' }, onBid ? 'Belum ada order aktif.' : 'Aktifkan ON BID untuk mulai menerima order.'));
+        : h('p', { class: 'ce-muted' }, onBid ? 'Belum Ada Order Aktif.' : 'Aktifkan ON BID Untuk Mulai Menerima Order.'));
 
-    const today = h('section', { class: 'ce-dh-today', 'aria-label': 'Hari ini' },
-      h('div', { class: 'ce-dh-card' }, h('small', null, 'Order selesai hari ini'), h('strong', null, String(wallet ? wallet.today.completed_orders : driver.completed_order_count))),
-      h('button', { type: 'button', class: 'ce-dh-card', onClick: () => navigate('/saldo') }, h('small', null, wallet ? 'Omset hari ini' : 'Saldo'), h('strong', null, rupiah(wallet ? wallet.today.omset : driver.balance))));
+    const today = h('section', { class: 'ce-dh-today', 'aria-label': 'Hari Ini' },
+      h('div', { class: 'ce-dh-card' }, h('small', null, 'Order Selesai Hari Ini'), h('strong', null, String(wallet ? wallet.today.completed_orders : driver.completed_order_count))),
+      h('button', { type: 'button', class: 'ce-dh-card', onClick: () => navigate('/saldo') }, h('small', null, wallet ? 'Omset Hari Ini' : 'Saldo'), h('strong', null, rupiah(wallet ? wallet.today.omset : driver.balance))));
 
     // Owner, 21 Okt 2026 (poin 23): only drivers an Admin designated see the Collect data outlet entry.
     const collect = driver.data_collector
-      ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/collect') }, icon('pin', { size: 20 }), h('span', null, h('strong', null, 'Collect data outlet'), h('small', null, 'Catat outlet Food dan Shop baru')), icon('chevron', { size: 18 }))
+      ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/collect') }, icon('pin', { size: 20 }), h('span', null, h('strong', null, 'Collect Data Outlet'), h('small', null, 'Catat Outlet Food Dan Shop Baru')), icon('chevron', { size: 18 }))
       : null;
     mount(host, h('div', { class: 'ce-stack ce-dh' }, header, statusCard, lowBalanceWarning, orderCardNode, today, collect, stayQueueCard(queue)));
   }

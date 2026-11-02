@@ -11,7 +11,7 @@ type Proposal = {
 };
 
 const STATUS: Record<Proposal['status'], { label: string; tone: Tone }> = {
-  PENDING: { label: 'Menunggu keputusan', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'neutral' },
+  PENDING: { label: 'Menunggu Keputusan', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'neutral' },
 };
 const FILTERS: { key: Proposal['status'] | 'ALL'; label: string }[] = [{ key: 'PENDING', label: 'Menunggu' }, { key: 'APPROVED', label: 'Disetujui' }, { key: 'REJECTED', label: 'Ditolak' }, { key: 'ALL', label: 'Semua' }];
 
@@ -24,19 +24,19 @@ const FILTERS: { key: Proposal['status'] | 'ALL'; label: string }[] = [{ key: 'P
  */
 export function renderOwnerAiActions(host: HTMLElement, _app: AppContext): void {
   const listHost = h('div', { class: 'ce-stack' }, skeleton(3));
-  const filters = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring status' });
+  const filters = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring Status' });
   let filter: (typeof FILTERS)[number]['key'] = 'PENDING';
 
   function openDecide(row: Proposal): void {
-    const note = field({ name: 'note', label: 'Catatan keputusan', required: true, multiline: true, maxlength: 500, hint: 'Wajib diisi — alasan persetujuan atau penolakan.' });
+    const note = field({ name: 'note', label: 'Catatan Keputusan', required: true, multiline: true, maxlength: 500, hint: 'Wajib Diisi — Alasan Persetujuan Atau Penolakan.' });
     const approve = button('Setujui', { variant: 'primary', icon: 'check' });
     const reject = button('Tolak', { variant: 'danger', icon: 'cross' });
     const decide = (decision: 'APPROVE' | 'REJECT') => {
       note.setError(null);
-      if (note.value().trim().length < 3) { note.setError('Tulis alasan keputusan (minimal 3 karakter).'); return; }
+      if (note.value().trim().length < 3) { note.setError('Tulis Alasan Keputusan (Minimal 3 Karakter).'); return; }
       void withBusy(decision === 'APPROVE' ? approve : reject, async () => {
         await post('admin/ai-actions/' + row.id + '/decide', { decision, note: note.value().trim() });
-        toast(decision === 'APPROVE' ? 'Aksi AI disetujui.' : 'Aksi AI ditolak.', 'success');
+        toast(decision === 'APPROVE' ? 'Aksi AI Disetujui.' : 'Aksi AI Ditolak.', 'success');
         dialog.close();
         await load();
       }, (error) => toast(friendlyError(error), 'error'));
@@ -47,11 +47,11 @@ export function renderOwnerAiActions(host: HTMLElement, _app: AppContext): void 
       title: row.agent_key + ' — ' + row.tool_key, variant: 'sheet',
       body: h('div', { class: 'ce-stack' },
         keyValues([
-          ['Target', row.target_type + (row.target_id ? ' · ' + row.target_id : ' (tidak spesifik)')],
-          ['Aksi yang diusulkan', row.proposed_action],
-          ['Data yang akan berubah', h('pre', { class: 'ce-block', style: 'white-space: pre-wrap; padding: 12px; border-radius: 12px; background: var(--surface-section); font-size: var(--text-caption);' }, JSON.stringify(row.data_change, null, 2))],
+          ['Target', row.target_type + (row.target_id ? ' · ' + row.target_id : ' (Tidak Spesifik)')],
+          ['Aksi Yang Diusulkan', row.proposed_action],
+          ['Data Yang Akan Berubah', h('pre', { class: 'ce-block', style: 'white-space: pre-wrap; padding: 12px; border-radius: 12px; background: var(--surface-section); font-size: var(--text-caption);' }, JSON.stringify(row.data_change, null, 2))],
           ['Dampak', row.impact],
-          ['Bukti / alasan', row.evidence],
+          ['Bukti / Alasan', row.evidence],
         ]),
         note.root),
       footer: h('div', { class: 'ce-sticky-action-row' }, reject, approve),
@@ -64,11 +64,11 @@ export function renderOwnerAiActions(host: HTMLElement, _app: AppContext): void 
       body: h('div', { class: 'ce-stack' },
         badge(STATUS[row.status].label, STATUS[row.status].tone),
         keyValues([
-          ['Target', row.target_type + (row.target_id ? ' · ' + row.target_id : ' (tidak spesifik)')],
-          ['Aksi yang diusulkan', row.proposed_action],
+          ['Target', row.target_type + (row.target_id ? ' · ' + row.target_id : ' (Tidak Spesifik)')],
+          ['Aksi Yang Diusulkan', row.proposed_action],
           ['Dampak', row.impact],
-          ['Bukti / alasan', row.evidence],
-          ...(row.decision_note ? [['Catatan keputusan', row.decision_note] as const] : []),
+          ['Bukti / Alasan', row.evidence],
+          ...(row.decision_note ? [['Catatan Keputusan', row.decision_note] as const] : []),
         ]),
         row.decided_at ? h('small', { class: 'ce-hint' }, 'Diputuskan ' + dateTime(row.decided_at)) : null),
     });
@@ -78,9 +78,9 @@ export function renderOwnerAiActions(host: HTMLElement, _app: AppContext): void 
     mount(filters, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === filter), onClick: () => { filter = item.key; void load(); } }, item.label)));
     try {
       const { data } = await get<Proposal[]>('admin/ai-actions' + (filter === 'ALL' ? '' : '?status=' + filter));
-      if (!data.length) { mount(listHost, emptyState('shield', 'Tidak ada aksi AI', filter === 'PENDING' ? 'Tidak ada aksi AI yang menunggu keputusan saat ini.' : 'Belum ada riwayat untuk saringan ini.')); return; }
+      if (!data.length) { mount(listHost, emptyState('shield', 'Tidak Ada Aksi AI', filter === 'PENDING' ? 'Tidak Ada Aksi AI Yang Menunggu Keputusan Saat Ini.' : 'Belum Ada Riwayat Untuk Saringan Ini.')); return; }
       mount(listHost, dataTable(
-        [{ label: 'Agent', title: true }, { label: 'Tool' }, { label: 'Aksi yang diusulkan' }, { label: 'Status' }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],
+        [{ label: 'Agent', title: true }, { label: 'Tool' }, { label: 'Aksi Yang Diusulkan' }, { label: 'Status' }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],
         data.map((row) => [
           h('strong', null, row.agent_key),
           h('code', null, row.tool_key),
@@ -93,12 +93,12 @@ export function renderOwnerAiActions(host: HTMLElement, _app: AppContext): void 
         ]),
       ));
     } catch (error) {
-      mount(listHost, errorState(error instanceof Error ? error.message : 'Daftar aksi AI belum dapat dimuat.', () => { void load(); }));
+      mount(listHost, errorState(error instanceof Error ? error.message : 'Daftar Aksi AI Belum Dapat Dimuat.', () => { void load(); }));
     }
   }
 
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Aksi AI', 'Setiap aksi AI berisiko tinggi (AGENTS.md §7.4) berhenti di sini sampai disetujui — belum ada yang membutuhkannya hari ini, tapi alurnya sudah siap.'),
-    card('Antrean aksi AI', h('div', { class: 'ce-stack' }, filters, listHost))));
+    pageHead('Aksi AI', 'Setiap Aksi AI Berisiko Tinggi (AGENTS.md §7.4) Berhenti Di Sini Sampai Disetujui — Belum Ada Yang Membutuhkannya Hari Ini, Tapi Alurnya Sudah Siap.'),
+    card('Antrean Aksi AI', h('div', { class: 'ce-stack' }, filters, listHost))));
   void load();
 }

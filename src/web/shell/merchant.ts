@@ -23,11 +23,11 @@ const ITEMS: NavItem[] = [
  * larger hero), the page body, and a five-item bottom navigation. */
 export function mountMerchantShell(root: HTMLElement, app: AppContext): () => void {
   const title = h('h1', { class: 'ce-mh-bar-title' });
-  const back = h('button', { type: 'button', class: 'ce-mh-back', 'aria-label': 'Kembali ke Saya', onClick: () => router.navigate('/saya') }, icon('back', { size: 20 }));
+  const back = h('button', { type: 'button', class: 'ce-mh-back', 'aria-label': 'Kembali Ke Saya', onClick: () => router.navigate('/saya') }, icon('back', { size: 20 }));
   const bar = h('header', { class: 'ce-mh-hero ce-mh-bar' }, back, title);
   const body = h('div', { class: 'ce-mh-body' });
   const content = h('div', { class: 'ce-driver-content ce-mh', id: 'main', tabindex: -1 }, bar, body);
-  const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-merchant', 'aria-label': 'Navigasi utama' });
+  const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-merchant', 'aria-label': 'Navigasi Utama' });
   const buttons = new Map<string, HTMLButtonElement>();
 
   /** `tab` is the bottom-nav item to highlight; `heading` null means the page draws its own hero (Beranda). */
@@ -59,7 +59,7 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/banner': (_route, host) => { renderMerchantPromotions(page(host, '/promosi', 'Promosi'), app, 'banner'); },
       '/saya': (_route, host) => { renderMerchantMe(page(host, '/saya', 'Saya'), app); },
       '/profil': (_route, host) => { renderMerchantMe(page(host, '/saya', 'Saya'), app); },
-      '/cabang': (_route, host) => { renderMerchantBranches(page(host, '/saya', 'Cabang dan Jadwal', true), app); },
+      '/cabang': (_route, host) => { renderMerchantBranches(page(host, '/saya', 'Cabang Dan Jadwal', true), app); },
       '/ringkasan': (_route, host) => { renderMerchantSales(page(host, '/saya', 'Ringkasan Penjualan', true)); },
       '/tagihan': (_route, host) => { renderMerchantBills(page(host, '/saya', 'Tagihan Mingguan', true)); },
     },

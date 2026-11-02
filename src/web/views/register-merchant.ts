@@ -19,13 +19,13 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   const idempotencyKey = crypto.randomUUID();
   const text = {
     owner_name: field({ name: 'owner_name', label: 'Nama Pemilik', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
-    whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Dihubungi Admin Cak Ed. Harus nomor yang belum dipakai akun lain, termasuk akun driver.' }),
-    email: field({ name: 'email', label: 'Email Akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk dengan Google. Harus email yang belum dipakai akun lain, termasuk akun driver.' }),
-    outlet_name: field({ name: 'outlet_name', label: 'Nama Outlet', required: true, maxlength: 120, capitalize: true, hint: 'Setiap outlet punya pendaftaran sendiri dengan nama berbeda.' }),
+    whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Dihubungi Admin Cak Ed. Harus Nomor Yang Belum Dipakai Akun Lain, Termasuk Akun Driver.' }),
+    email: field({ name: 'email', label: 'Email Akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai Untuk Masuk Dengan Google. Harus Email Yang Belum Dipakai Akun Lain, Termasuk Akun Driver.' }),
+    outlet_name: field({ name: 'outlet_name', label: 'Nama Outlet', required: true, maxlength: 120, capitalize: true, hint: 'Setiap Outlet Punya Pendaftaran Sendiri Dengan Nama Berbeda.' }),
     merchant_type: field({ name: 'merchant_type', label: 'Jenis Usaha', required: true, buttons: true, options: TYPES }),
     address_text: field({ name: 'address_text', label: 'Alamat Outlet', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.', capitalize: true }),
-    contact_reference: field({ name: 'contact_reference', label: 'Kontak Outlet (Opsional)', maxlength: 160, hint: 'Nomor atau nama yang bisa dihubungi driver saat menjemput pesanan.', capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar', hint: 'Pilih Dari Daftar Desa/Kelurahan Cak Ed. Yang Berlabel LAMKOT Tampil Paling Atas.', capitalize: true }),
+    contact_reference: field({ name: 'contact_reference', label: 'Kontak Outlet (Opsional)', maxlength: 160, hint: 'Nomor Atau Nama Yang Bisa Dihubungi Driver Saat Menjemput Pesanan.', capitalize: true }),
   };
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(text.region_name, () => regionOptions);
@@ -44,11 +44,11 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
       const chosen = claimOutletId === item.id;
       return h('div', { class: 'ce-claim-row' + (chosen ? ' is-chosen' : '') },
         h('div', null, h('strong', null, item.name), h('small', null, item.address + (item.region_name ? ' · ' + item.region_name : ''))),
-        button(chosen ? 'Dipilih' : 'Ya, ini outlet saya', { size: 'sm', variant: chosen ? 'primary' : 'secondary', ...(chosen ? { icon: 'check' as const } : {}), onClick: () => { claimOutletId = chosen ? null : item.id; drawMatches(items); } }));
+        button(chosen ? 'Dipilih' : 'Ya, Ini Outlet Saya', { size: 'sm', variant: chosen ? 'primary' : 'secondary', ...(chosen ? { icon: 'check' as const } : {}), onClick: () => { claimOutletId = chosen ? null : item.id; drawMatches(items); } }));
     });
     mount(matchHost, h('div', { class: 'ce-claim' },
-      h('strong', null, 'Outlet ini mungkin sudah ada di data Cak Ed'),
-      h('small', null, 'Driver kami pernah mendata outlet berikut. Jika ini outlet Anda, pilih "Ya, ini outlet saya" dan Admin akan menghubungkannya ke akun Anda. Jika bukan, abaikan saja.'),
+      h('strong', null, 'Outlet Ini Mungkin Sudah Ada Di Data Cak Ed'),
+      h('small', null, 'Driver Kami Pernah Mendata Outlet Berikut. Jika Ini Outlet Anda, Pilih "Ya, Ini Outlet Saya" Dan Admin Akan Menghubungkannya Ke Akun Anda. Jika Bukan, Abaikan Saja.'),
       rows));
   };
   const loadMatches = (): void => {
@@ -69,34 +69,34 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
   const categoryHost = h('div', { class: 'ce-stack' });
   const renderCategories = (type: string): void => {
     category = null;
-    if (!type) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Pilih jenis usaha dulu untuk melihat kategori.')); return; }
-    mount(categoryHost, h('p', { class: 'ce-muted' }, 'Memuat kategori…'));
+    if (!type) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Pilih Jenis Usaha Dulu Untuk Melihat Kategori.')); return; }
+    mount(categoryHost, h('p', { class: 'ce-muted' }, 'Memuat Kategori…'));
     void get<Category[]>('public/merchant-categories?merchant_type=' + type, { anonymous: true }).then(({ data }) => {
       if (text.merchant_type.value() !== type) return;
-      if (!data.length) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Belum ada kategori untuk jenis usaha ini. Hubungi Admin Cak Ed.')); return; }
+      if (!data.length) { mount(categoryHost, h('p', { class: 'ce-muted' }, 'Belum Ada Kategori Untuk Jenis Usaha Ini. Hubungi Admin Cak Ed.')); return; }
       category = field({ name: 'category_id', label: 'Kategori Usaha', required: true, buttons: true, options: data.map((item) => ({ value: item.id, label: item.name })) });
       mount(categoryHost, category.root);
-    }, () => { mount(categoryHost, h('p', { class: 'ce-inline-notice ce-inline-notice-danger' }, 'Kategori belum dapat dimuat. Muat ulang halaman.')); });
+    }, () => { mount(categoryHost, h('p', { class: 'ce-inline-notice ce-inline-notice-danger' }, 'Kategori Belum Dapat Dimuat. Muat Ulang Halaman.')); });
   };
   text.merchant_type.input.addEventListener('change', () => { renderCategories(text.merchant_type.value()); loadMatches(); });
   renderCategories('');
 
-  const logo: PhotoField = photoField('logo', 'Logo Outlet', { required: true, hint: 'Logo dipakai sebagai identitas outlet di Marketplace. JPG atau PNG.' });
-  const front: PhotoField = photoField('front_photo', 'Foto Depan Outlet/Toko', { required: true, hint: 'Foto depan dipakai sebagai sampul toko di Marketplace dan membantu driver menemukan tempatnya. JPG atau PNG.' });
+  const logo: PhotoField = photoField('logo', 'Logo Outlet', { required: true, hint: 'Logo Dipakai Sebagai Identitas Outlet Di Marketplace. JPG Atau PNG.' });
+  const front: PhotoField = photoField('front_photo', 'Foto Depan Outlet/Toko', { required: true, hint: 'Foto Depan Dipakai Sebagai Sampul Toko Di Marketplace Dan Membantu Driver Menemukan Tempatnya. JPG Atau PNG.' });
 
   // The pin needs the map style from the server, so it appears once that answer arrives.
-  const pinHost = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat peta…'));
+  const pinHost = h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Memuat Peta…'));
   let pin: LocationPickerField | null = null;
   void get<MapConfig>('public/map-config', { anonymous: true }).then(({ data }) => {
-    pin = locationPicker({ label: 'Pin Lokasi Outlet (Opsional)', hint: 'Geser peta sampai titik di tengah tepat di outlet. Mulai dari lokasi HP Anda.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null });
+    pin = locationPicker({ label: 'Pin Lokasi Outlet (Opsional)', hint: 'Geser Peta Sampai Titik Di Tengah Tepat Di Outlet. Mulai Dari Lokasi HP Anda.', styleUrl: data?.style_url ?? null, attribution: data?.attribution ?? null });
     mount(pinHost, pin.root);
-  }, () => { pin = locationPicker({ label: 'Pin Lokasi Outlet (Opsional)', hint: 'Peta belum tersedia.', styleUrl: null, attribution: null }); mount(pinHost, pin.root); });
+  }, () => { pin = locationPicker({ label: 'Pin Lokasi Outlet (Opsional)', hint: 'Peta Belum Tersedia.', styleUrl: null, attribution: null }); mount(pinHost, pin.root); });
 
   const consentId = 'f-consent';
   const consentError = h('small', { id: consentId + '-error', class: 'ce-field-error' });
   const consentInput = h('input', { id: consentId, name: 'consent', type: 'checkbox', required: true, 'aria-describedby': consentId + '-error' });
   const consent: Field = {
-    root: h('div', { class: 'ce-field ce-field-consent' }, h('label', { for: consentId }, consentInput, ' Saya sudah membaca dan menyetujui hal di atas.'), consentError),
+    root: h('div', { class: 'ce-field ce-field-consent' }, h('label', { for: consentId }, consentInput, ' Saya Sudah Membaca Dan Menyetujui Hal Di Atas.'), consentError),
     input: consentInput, name: 'consent', value: () => (consentInput.checked ? 'true' : ''),
     setError(message) { consentError.textContent = message ?? ''; },
   };
@@ -110,7 +110,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     card('Data Pemilik', [text.owner_name.root, text.whatsapp_number.root, text.email.root]),
     card('Data Outlet', [text.outlet_name.root, matchHost, text.merchant_type.root, categoryHost, text.address_text.root, text.region_name.root, text.contact_reference.root]),
     card('Logo, Foto, Dan Lokasi', [logo.root, front.root, pinHost]),
-    card('Persetujuan', [h('p', { class: 'ce-muted' }, 'Data yang Anda kirim hanya dipakai Admin Cak Ed untuk memverifikasi outlet. Setelah disetujui, Anda masuk ke Portal Merchant dengan akun Google memakai email di atas.'), consent.root]),
+    card('Persetujuan', [h('p', { class: 'ce-muted' }, 'Data Yang Anda Kirim Hanya Dipakai Admin Cak Ed Untuk Memverifikasi Outlet. Setelah Disetujui, Anda Masuk Ke Portal Merchant Dengan Akun Google Memakai Email Di Atas.'), consent.root]),
     submit,
   );
 
@@ -121,9 +121,9 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     for (const item of fields) item.setError(null);
     const missing = fields.filter((item) => item.input.required && item.value() === '');
     if (missing.length) {
-      for (const item of missing) item.setError(item === consent ? 'Wajib dicentang.' : 'Wajib diisi.');
+      for (const item of missing) item.setError(item === consent ? 'Wajib Dicentang.' : 'Wajib Diisi.');
       summary.hidden = false;
-      summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
+      summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib Yang Ditandai.';
       missing[0]!.input.focus();
       return;
     }
@@ -131,9 +131,9 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     if (regionOptions.length) {
       const known = findRegion(regionOptions, typedRegion);
       if (!known) {
-        text.region_name.setError('Pilih Desa/Kelurahan dari daftar.');
+        text.region_name.setError('Pilih Desa/Kelurahan Dari Daftar.');
         summary.hidden = false;
-        summary.textContent = 'Desa/Kelurahan harus dipilih dari daftar.';
+        summary.textContent = 'Desa/Kelurahan Harus Dipilih Dari Daftar.';
         text.region_name.input.focus();
         return;
       }
@@ -151,19 +151,19 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     void withBusy(submit, async () => {
       await post('public/merchant-applications', body, { anonymous: true, idempotencyKey });
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
-        brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data outlet Anda.'),
+        brandHeader('PENDAFTARAN TERKIRIM', 'Terima Kasih. Tim Cak Ed Akan Memeriksa Data Outlet Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi pendaftaran. Setelah disetujui, masuk dengan akun Google yang sama dengan email yang Anda daftarkan.')),
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin Memverifikasi Pendaftaran. Setelah Disetujui, Masuk Dengan Akun Google Yang Sama Dengan Email Yang Anda Daftarkan.')),
           portalLinkButton('merchant'), button(options.backLabel ?? 'Kembali Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
-      if (showIssues(required(), error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }
+      if (showIssues(required(), error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; }
       else { summary.hidden = false; summary.textContent = error.message; toast(error.message, 'error'); }
     });
   });
 
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
-      brandHeader('Daftar jadi merchant', 'Isi data pemilik dan outlet. Pendaftaran diperiksa Admin sebelum akun dibuat.'),
+      brandHeader('Daftar Jadi Merchant', 'Isi Data Pemilik Dan Outlet. Pendaftaran Diperiksa Admin Sebelum Akun Dibuat.'),
       h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
-    h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Satu email dan satu nomor WhatsApp hanya untuk satu akun Merchant.')));
+    h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Satu Email Dan Satu Nomor WhatsApp Hanya Untuk Satu Akun Merchant.')));
 }

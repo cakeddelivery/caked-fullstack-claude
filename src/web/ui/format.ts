@@ -24,3 +24,8 @@ export const clock = (value: unknown): string => {
 /** Operational day key in Asia/Jakarta, YYYY-MM-DD. */
 export const dayKey = (value: Date = new Date()): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(value);
+/** Title Case for system-generated labels (fee lines, charges, discounts): every word starts with a capital letter; words that are already capitalised or abbreviations stay as they are. */
+export const titleCase = (value: string): string =>
+  value.replace(/(^|[\s(\/])([a-zà-ÿ])/g, (_match, pre: string, letter: string) => pre + letter.toUpperCase());
+/** Product lines carry the Merchant's own product name, so only the fee, charge and discount lines are title-cased. */
+export const lineLabel = (line: { kind?: string; label: string }): string => (line.kind === 'PRODUCT' ? line.label : titleCase(line.label));

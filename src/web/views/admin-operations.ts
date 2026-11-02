@@ -27,62 +27,62 @@ const minutesText = (minutes: number): string => (minutes < 60 ? minutes + ' men
 export function renderAdminOperations(host: HTMLElement, _app: AppContext, navigate: (path: string) => void): void {
   const root = h('div', { class: 'ce-stack' });
   mount(host, root);
-  mount(root, pageHead('Dashboard Operasional', 'Alur order, beban driver, dan merchant yang sedang ramai.'), skeleton(5));
+  mount(root, pageHead('Dashboard Operasional', 'Alur Order, Beban Driver, Dan Merchant Yang Sedang Ramai.'), skeleton(5));
 
   async function load(): Promise<void> {
     try {
       const { data } = await get<Dashboard>('admin/operations/dashboard');
       const notices: HTMLElement[] = [];
-      if (data.slow_orders.length) notices.push(h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }), h('span', null, data.slow_orders.length + ' order aktif belum ada progres lebih dari ' + data.slow_order_minutes + ' menit.'), button('Lihat order', { icon: 'package', onClick: () => navigate('/order') })));
-      if (data.drivers.blocked_by_balance > 0) notices.push(h('div', { class: 'ce-inline-notice', role: 'status' }, icon('wallet', { size: 18 }), h('span', null, data.drivers.blocked_by_balance + ' driver bersaldo minus tidak dapat ON BID atau membuat order. Top-up ditangani Finance.')));
+      if (data.slow_orders.length) notices.push(h('div', { class: 'ce-inline-notice ce-inline-notice-warning', role: 'status' }, icon('alert', { size: 18 }), h('span', null, data.slow_orders.length + ' Order Aktif Belum Ada Progres Lebih Dari ' + data.slow_order_minutes + ' menit.'), button('Lihat Order', { icon: 'package', onClick: () => navigate('/order') })));
+      if (data.drivers.blocked_by_balance > 0) notices.push(h('div', { class: 'ce-inline-notice', role: 'status' }, icon('wallet', { size: 18 }), h('span', null, data.drivers.blocked_by_balance + ' Driver Bersaldo Minus Tidak Dapat ON BID Atau Membuat Order. Top-up Ditangani Finance.')));
 
       const stageRows = STAGES.filter((stage) => (data.orders.active_by_status[stage] ?? 0) > 0);
       const other = Object.entries(data.orders.active_by_status).filter(([status]) => !(STAGES as readonly string[]).includes(status));
 
       mount(root,
-        pageHead('Dashboard Operasional', 'Alur order, beban driver, dan merchant yang sedang ramai.', button('Muat ulang', { icon: 'refresh', onClick: () => { void load(); } })),
+        pageHead('Dashboard Operasional', 'Alur Order, Beban Driver, Dan Merchant Yang Sedang Ramai.', button('Muat Ulang', { icon: 'refresh', onClick: () => { void load(); } })),
         ...notices,
-        card('Order hari ini · ' + data.business_date, h('div', { class: 'ce-stat-grid' }, stat('Order dibuat', String(data.orders.created_today)), stat('Sedang berjalan', String(data.orders.active_now)), stat('Selesai', String(data.orders.completed_today)), stat('Dibatalkan', String(data.orders.cancelled_today)))),
+        card('Order Hari Ini · ' + data.business_date, h('div', { class: 'ce-stat-grid' }, stat('Order Dibuat', String(data.orders.created_today)), stat('Sedang Berjalan', String(data.orders.active_now)), stat('Selesai', String(data.orders.completed_today)), stat('Dibatalkan', String(data.orders.cancelled_today)))),
         h('div', { class: 'ce-split-even' },
-          card('Driver', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-stat-grid' }, stat('Total driver ON', String(data.drivers.on_bid), 'STAY + ON PROGRESS'), stat('STAY', String(data.drivers.stay), 'Antrean menunggu order'), stat('ON PROGRESS', String(data.drivers.on_progress)), stat('BREAK', String(data.drivers.on_break)), stat('OFF BID', String(data.drivers.off_bid)), stat('Saldo minus', String(data.drivers.blocked_by_balance), 'Tidak dapat ON BID')),
+          card('Driver', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-stat-grid' }, stat('Total Driver ON', String(data.drivers.on_bid), 'STAY + ON PROGRESS'), stat('STAY', String(data.drivers.stay), 'Antrean Menunggu Order'), stat('ON PROGRESS', String(data.drivers.on_progress)), stat('BREAK', String(data.drivers.on_break)), stat('OFF BID', String(data.drivers.off_bid)), stat('Saldo Minus', String(data.drivers.blocked_by_balance), 'Tidak Dapat ON BID')),
             button('Buka Live Tracking', { icon: 'radar', onClick: () => navigate('/live') }))),
-          card('Merchant (outlet dan toko)', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-stat-grid' }, stat('Outlet aktif', String(data.merchants.active_outlets)), stat('Produk aktif', String(data.merchants.active_products)), stat('Order dari outlet', String(data.merchants.orders_from_outlets_today), 'Hari ini')),
+          card('Merchant (Outlet Dan Toko)', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-stat-grid' }, stat('Outlet Aktif', String(data.merchants.active_outlets)), stat('Produk Aktif', String(data.merchants.active_products)), stat('Order Dari Outlet', String(data.merchants.orders_from_outlets_today), 'Hari Ini')),
             data.merchants.top_outlets_today.length
-              ? dataTable([{ label: 'Outlet', title: true }, { label: 'Order hari ini', num: true }, { label: 'Aksi', action: true }],
+              ? dataTable([{ label: 'Outlet', title: true }, { label: 'Order Hari Ini', num: true }, { label: 'Aksi', action: true }],
                 data.merchants.top_outlets_today.map((row, index) => [
-                  h('div', null, h('strong', null, row.name ?? 'Tanpa nama'), index === 0 ? badge('Teramai', 'brand') : null),
+                  h('div', null, h('strong', null, row.name ?? 'Tanpa Nama'), index === 0 ? badge('Teramai', 'brand') : null),
                   String(row.orders),
-                  button('Buka outlet', { size: 'sm', onClick: () => navigate('/master?tab=outlets') }),
+                  button('Buka Outlet', { size: 'sm', onClick: () => navigate('/master?tab=outlets') }),
                 ]))
-              : h('p', { class: 'ce-muted' }, 'Belum ada order dari outlet hari ini. Order yang memilih outlet saat dibuat akan dihitung di sini.')))),
-        card('Order yang sedang berjalan menurut tahap', stageRows.length || other.length
+              : h('p', { class: 'ce-muted' }, 'Belum Ada Order Dari Outlet Hari Ini. Order Yang Memilih Outlet Saat Dibuat Akan Dihitung Di Sini.')))),
+        card('Order Yang Sedang Berjalan Menurut Tahap', stageRows.length || other.length
           ? h('div', { class: 'ce-stat-grid' }, [...stageRows.map((stage) => stat(STATUS_LABEL[stage] ?? stage, String(data.orders.active_by_status[stage]))), ...other.map(([status, total]) => stat(STATUS_LABEL[status] ?? status, String(total)))])
-          : emptyState('package', 'Tidak ada order berjalan', 'Order yang dibuat driver akan muncul di sini lengkap dengan tahapnya.')),
-        card('Batas waktu tiap tahap', h('div', { class: 'ce-stack' },
-          h('p', { class: 'ce-muted' }, 'Order aktif yang berada di satu tahap lebih lama dari batasnya ditandai. Rata-rata dan 90% order dihitung dari order hari ini yang sudah melewati tahap itu.'),
-          dataTable([{ label: 'Tahap', title: true }, { label: 'Batas', num: true }, { label: 'Aktif', num: true }, { label: 'Terlambat', num: true }, { label: 'Rata-rata hari ini', num: true }, { label: '90% order selesai dalam', num: true }],
+          : emptyState('package', 'Tidak Ada Order Berjalan', 'Order Yang Dibuat Driver Akan Muncul Di Sini Lengkap Dengan Tahapnya.')),
+        card('Batas Waktu Tiap Tahap', h('div', { class: 'ce-stack' },
+          h('p', { class: 'ce-muted' }, 'Order Aktif Yang Berada Di Satu Tahap Lebih Lama Dari Batasnya Ditandai. Rata-rata Dan 90% Order Dihitung Dari Order Hari Ini Yang Sudah Melewati Tahap Itu.'),
+          dataTable([{ label: 'Tahap', title: true }, { label: 'Batas', num: true }, { label: 'Aktif', num: true }, { label: 'Terlambat', num: true }, { label: 'Rata-rata Hari Ini', num: true }, { label: '90% Order Selesai Dalam', num: true }],
             data.sla.stages.map((stage) => [
               h('strong', null, STATUS_LABEL[stage.status] ?? stage.status),
               stage.threshold_minutes + ' menit',
               String(stage.active),
               stage.late ? badge(stage.late + (stage.urgent ? ' · ' + stage.urgent + ' mendesak' : ''), stage.urgent ? 'danger' : 'warning') : '0',
-              stage.average_minutes_today === null ? '—' : Math.round(stage.average_minutes_today) + ' menit (' + stage.samples_today + ' order)',
+              stage.average_minutes_today === null ? '—' : Math.round(stage.average_minutes_today) + ' Menit (' + stage.samples_today + ' order)',
               stage.p90_minutes_today === null ? '—' : Math.round(stage.p90_minutes_today) + ' menit',
             ])))),
-        card('Order yang perlu perhatian', data.sla.breaches.length
+        card('Order Yang Perlu Perhatian', data.sla.breaches.length
           ? dataTable([{ label: 'Order', title: true }, { label: 'Masalah' }, { label: 'Driver' }, { label: 'Sudah' }, { label: 'Aksi', action: true }],
             data.sla.breaches.map((row) => [
               h('div', null, h('strong', null, row.order_code), h('small', { class: 'ce-hint ce-block' }, row.customer_name)),
               h('div', null, badge(row.reason, row.severity === 'urgent' ? 'danger' : 'warning'), h('small', { class: 'ce-hint ce-block' }, STATUS_LABEL[row.status] ?? row.status)),
-              row.driver_name ? h('div', null, row.driver_name, h('small', { class: 'ce-hint ce-block' }, row.driver_code ?? '')) : h('span', { class: 'ce-muted' }, 'Tanpa driver'),
+              row.driver_name ? h('div', null, row.driver_name, h('small', { class: 'ce-hint ce-block' }, row.driver_code ?? '')) : h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
               h('span', null, minutesText(row.minutes_in_status), h('small', { class: 'ce-hint ce-block' }, 'batas ' + row.threshold_minutes + ' menit')),
               h('div', { class: 'ce-stack' },
-                button('Lihat order', { size: 'sm', icon: 'package', onClick: () => navigate('/order?q=' + encodeURIComponent(row.order_code)) }),
-                row.driver_whatsapp ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: waLink(row.driver_whatsapp), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', { size: 14 }), ' Hubungi driver') : null),
+                button('Lihat Order', { size: 'sm', icon: 'package', onClick: () => navigate('/order?q=' + encodeURIComponent(row.order_code)) }),
+                row.driver_whatsapp ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: waLink(row.driver_whatsapp), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', { size: 14 }), ' Hubungi Driver') : null),
             ]))
-          : emptyState('check', 'Semua order berjalan lancar', 'Order yang melewati batas waktu tahapnya akan tampil di sini.')),
+          : emptyState('check', 'Semua Order Berjalan Lancar', 'Order Yang Melewati Batas Waktu Tahapnya Akan Tampil Di Sini.')),
         h('p', { class: 'ce-muted' }, 'Diperbarui ' + clock(data.generated_at) + '. Angka uang dan saldo driver ada di menu Keuangan.'));
-    } catch (error) { mount(root, errorState(error instanceof Error ? error.message : 'Dashboard operasional tidak dapat dimuat.', () => { mount(root, skeleton(5)); void load(); })); }
+    } catch (error) { mount(root, errorState(error instanceof Error ? error.message : 'Dashboard Operasional Tidak Dapat Dimuat.', () => { mount(root, skeleton(5)); void load(); })); }
   }
   void load();
 }

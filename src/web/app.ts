@@ -11,7 +11,7 @@ import { portalKind, portalName, registrationRoute } from './ui/portal.js';
 
 document.title = portalName();
 const root = document.getElementById('app');
-if (!root) throw new Error('App container missing');
+if (!root) throw new Error('App Container Missing');
 
 let teardown: (() => void) | null = null;
 
@@ -21,17 +21,17 @@ function reset(): void {
 }
 
 const GOOGLE_ERROR_MESSAGES: Record<string, string> = {
-  google_denied: 'Masuk dengan Google dibatalkan.',
-  GOOGLE_NOT_REGISTERED: 'Akun Google ini belum terdaftar di Cak Ed. Gunakan akun Google dengan email yang didaftarkan ke Admin.',
-  APPLICATION_PENDING: 'Pendaftaran Anda sedang diverifikasi Admin. Anda dapat masuk setelah disetujui.',
-  STAFF_OTP_DISABLED: 'Driver dan Admin masuk memakai akun Google.',
-  GOOGLE_DISABLED: 'Masuk dengan Google belum diaktifkan di server ini.',
-  GOOGLE_ALREADY_LINKED: 'Akun Google ini sudah tertaut ke akun Cak Ed lain.',
-  PORTAL_NOT_ALLOWED: 'Akun ini tidak dapat masuk di portal ini. Gunakan portal yang sesuai dengan peran Anda.',
-  GOOGLE_MISMATCH: 'Akun Google ini berbeda dari akun Google yang terdaftar untuk akun Cak Ed Anda.',
-  INVALID_STATE: 'Tautan masuk Google tidak valid. Coba lagi.',
-  STATE_EXPIRED: 'Tautan masuk Google sudah kedaluwarsa. Coba lagi.',
-  PROVIDER_ERROR: 'Google tidak dapat dihubungi. Coba lagi.',
+  google_denied: 'Masuk Dengan Google Dibatalkan.',
+  GOOGLE_NOT_REGISTERED: 'Akun Google Ini Belum Terdaftar Di Cak Ed. Gunakan Akun Google Dengan Email Yang Didaftarkan Ke Admin.',
+  APPLICATION_PENDING: 'Pendaftaran Anda Sedang Diverifikasi Admin. Anda Dapat Masuk Setelah Disetujui.',
+  STAFF_OTP_DISABLED: 'Driver Dan Admin Masuk Memakai Akun Google.',
+  GOOGLE_DISABLED: 'Masuk Dengan Google Belum Diaktifkan Di Server Ini.',
+  GOOGLE_ALREADY_LINKED: 'Akun Google Ini Sudah Tertaut Ke Akun Cak Ed Lain.',
+  PORTAL_NOT_ALLOWED: 'Akun Ini Tidak Dapat Masuk Di Portal Ini. Gunakan Portal Yang Sesuai Dengan Peran Anda.',
+  GOOGLE_MISMATCH: 'Akun Google Ini Berbeda Dari Akun Google Yang Terdaftar Untuk Akun Cak Ed Anda.',
+  INVALID_STATE: 'Tautan Masuk Google Tidak Valid. Coba Lagi.',
+  STATE_EXPIRED: 'Tautan Masuk Google Sudah Kedaluwarsa. Coba Lagi.',
+  PROVIDER_ERROR: 'Google Tidak Dapat Dihubungi. Coba Lagi.',
 };
 
 /** A failed Google step-up leaves the person signed in and comes back as `?stepup_error=`; read it once, then clear it. */
@@ -39,13 +39,13 @@ function takeStepUpError(): string | undefined {
   const code = new URLSearchParams(window.location.search).get('stepup_error');
   if (!code) return undefined;
   window.history.replaceState(null, '', window.location.pathname + window.location.hash);
-  return GOOGLE_ERROR_MESSAGES[code] ?? 'Konfirmasi Google gagal. Coba lagi.';
+  return GOOGLE_ERROR_MESSAGES[code] ?? 'Konfirmasi Google Gagal. Coba Lagi.';
 }
 
 /** Reads the one-shot `?error=` Google's callback may redirect back with, before the URL is cleared. */
 function googleErrorNotice(): string | undefined {
   const code = new URLSearchParams(window.location.search).get('error');
-  return code ? (GOOGLE_ERROR_MESSAGES[code] ?? 'Masuk dengan Google gagal. Coba lagi.') : undefined;
+  return code ? (GOOGLE_ERROR_MESSAGES[code] ?? 'Masuk Dengan Google Gagal. Coba Lagi.') : undefined;
 }
 
 function showLogin(notice?: string): void {
@@ -58,7 +58,7 @@ function showLogin(notice?: string): void {
 
 /** On the customer host the registration pages are entered from the marketplace and lead back to it; elsewhere back means the login page. */
 const backFromRegister = (): void => { if (portalKind() === 'app') window.location.href = '/'; else showLogin(); };
-const backLabelOption = portalKind() === 'app' ? { backLabel: 'Kembali ke Marketplace' } : {};
+const backLabelOption = portalKind() === 'app' ? { backLabel: 'Kembali Ke Marketplace' } : {};
 
 function showRegister(kind: 'driver' | 'merchant' = 'driver'): void {
   reset();
@@ -71,7 +71,7 @@ async function logout(): Promise<void> {
   try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
   clearOfflineQueue();
   credentials.announceLogout();
-  showLogin('Anda berhasil keluar. Sesi telah dicabut.');
+  showLogin('Anda Berhasil Keluar. Sesi Telah Dicabut.');
 }
 
 async function enter(): Promise<void> {
@@ -82,7 +82,7 @@ async function enter(): Promise<void> {
   const kind = shellFor(identity);
   if (kind === 'none') {
     mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, h('div', { class: 'ce-auth-body' },
-      card('Akun belum memiliki akses portal', h('p', { class: 'ce-muted' }, 'Akun ini belum memiliki peran driver atau admin. Hubungi admin Cak Ed. Pelanggan cukup memakai link invoice dari driver.')),
+      card('Akun Belum Memiliki Akses Portal', h('p', { class: 'ce-muted' }, 'Akun Ini Belum Memiliki Peran Driver Atau Admin. Hubungi Admin Cak Ed. Pelanggan Cukup Memakai Link Invoice Dari Driver.')),
       button('Keluar', { onClick: () => { void logout(); } })))));
     return;
   }
@@ -95,17 +95,17 @@ async function enter(): Promise<void> {
     : (await import('./shell/admin.js')).mountAdminShell(root!, app);
 }
 
-onSessionExpired(() => showLogin('Sesi berakhir. Masuk kembali untuk melanjutkan.'));
+onSessionExpired(() => showLogin('Sesi Berakhir. Masuk Kembali Untuk Melanjutkan.'));
 
 function showLoading(): void {
   reset();
-  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader(portalName().toUpperCase(), 'Memuat sesi Anda…'))));
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader(portalName().toUpperCase(), 'Memuat Sesi Anda…'))));
 }
 
 function showUnreachable(): void {
   reset();
-  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader(portalName().toUpperCase(), 'Tidak dapat terhubung ke layanan.'),
-    h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Sesi Anda masih tersimpan. Periksa koneksi internet lalu coba lagi.'), button('Coba lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader(portalName().toUpperCase(), 'Tidak Dapat Terhubung Ke Layanan.'),
+    h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Sesi Anda Masih Tersimpan. Periksa Koneksi Internet Lalu Coba Lagi.'), button('Coba Lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
 }
 
 /** Reopening the app, or reloading it, restores the session from the refresh cookie instead of asking for a new OTP. */
@@ -123,7 +123,7 @@ async function boot(): Promise<void> {
 }
 
 // A thin banner tells people why nothing loads when the phone loses signal.
-const offlineBanner = h('div', { class: 'ce-offline', role: 'status', hidden: true }, 'Tidak ada koneksi internet. Aksi baru belum dapat dikirim sampai tersambung kembali.');
+const offlineBanner = h('div', { class: 'ce-offline', role: 'status', hidden: true }, 'Tidak Ada Koneksi Internet. Aksi Baru Belum Dapat Dikirim Sampai Tersambung Kembali.');
 const queueChip = h('button', { type: 'button', class: 'ce-offline-queue', hidden: true }) as HTMLButtonElement;
 queueChip.addEventListener('click', () => openQueuePanel());
 document.body.append(offlineBanner, queueChip);
@@ -136,7 +136,7 @@ syncOnline();
 subscribe((items) => {
   queueChip.hidden = items.length === 0;
   const conflicts = items.filter((item) => item.status === 'conflict').length;
-  queueChip.textContent = conflicts ? conflicts + ' perlu ditinjau' : items.length + ' menunggu sinkron';
+  queueChip.textContent = conflicts ? conflicts + ' Perlu Ditinjau' : items.length + ' Menunggu Sinkron';
   queueChip.classList.toggle('is-conflict', conflicts > 0);
 });
 
@@ -144,15 +144,15 @@ function openQueuePanel(): void {
   const body = h('div', { class: 'ce-stack' });
   const paint = () => mount(body, list().map((item) => queueRow(item, paint)));
   paint();
-  openDialog({ title: 'Antrian offline', body });
+  openDialog({ title: 'Antrian Offline', body });
 }
 
 function queueRow(item: QueuedAction, onChange: () => void): HTMLElement {
   return h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, item.label), h('br', null),
-      h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal disinkronkan.' : 'Menunggu koneksi untuk dikirim otomatis.')),
+      h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal Disinkronkan.' : 'Menunggu Koneksi Untuk Dikirim Otomatis.')),
     item.status === 'conflict'
-      ? h('div', { class: 'ce-row' }, button('Coba lagi', { icon: 'refresh', size: 'sm', onClick: () => { retry(item.id); onChange(); } }), button('Buang', { icon: 'x', variant: 'ghost', size: 'sm', onClick: () => { discard(item.id); onChange(); } }))
+      ? h('div', { class: 'ce-row' }, button('Coba Lagi', { icon: 'refresh', size: 'sm', onClick: () => { retry(item.id); onChange(); } }), button('Buang', { icon: 'x', variant: 'ghost', size: 'sm', onClick: () => { discard(item.id); onChange(); } }))
       : button('Buang', { icon: 'x', variant: 'ghost', size: 'sm', onClick: () => { discard(item.id); onChange(); } }));
 }
 

@@ -16,9 +16,9 @@ const GROUP: Record<SearchHit['type'], { label: string; icon: IconName }> = { or
 
 function timeAgo(value: string): string {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(value).getTime()) / 1000));
-  if (seconds < 60) return 'baru saja';
-  if (seconds < 3600) return Math.round(seconds / 60) + ' menit lalu';
-  if (seconds < 86_400) return Math.round(seconds / 3600) + ' jam lalu';
+  if (seconds < 60) return 'Baru Saja';
+  if (seconds < 3600) return Math.round(seconds / 60) + ' Menit Lalu';
+  if (seconds < 86_400) return Math.round(seconds / 3600) + ' Jam Lalu';
   return dateTime(value);
 }
 
@@ -36,7 +36,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
   // ---- Search ------------------------------------------------------------------------------------------------
   const searchable = can('orders.read.all') || can('drivers.read.all');
   if (searchable) {
-    const input = h('input', { type: 'search', class: 'ce-search-input', placeholder: 'Cari order, pelanggan, atau driver…', 'aria-label': 'Cari order, pelanggan, atau driver', autocomplete: 'off', maxlength: 80 }) as HTMLInputElement;
+    const input = h('input', { type: 'search', class: 'ce-search-input', placeholder: 'Cari Order, Pelanggan, Atau Driver…', 'aria-label': 'Cari Order, Pelanggan, Atau Driver', autocomplete: 'off', maxlength: 80 }) as HTMLInputElement;
     const results = h('div', { class: 'ce-search-results', role: 'listbox', hidden: true });
     const box = h('div', { class: 'ce-search' }, icon('search', { size: 18 }), input, results);
     let debounce = 0; let token = 0; let hits: SearchHit[] = [];
@@ -55,7 +55,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
             const group = hits.filter((hit) => hit.type === type);
             return group.length ? [h('div', { class: 'ce-search-group' }, GROUP[type].label), ...group.map((hit) => h('button', { type: 'button', role: 'option', class: 'ce-search-hit', onClick: () => go(hit) }, icon(GROUP[type].icon, { size: 18 }), h('span', null, h('strong', null, hit.title), h('small', null, hit.detail))))] : [];
           })
-          : [h('p', { class: 'ce-search-empty' }, 'Tidak ada hasil untuk "' + query + '".')]);
+          : [h('p', { class: 'ce-search-empty' }, 'Tidak Ada Hasil Untuk "' + query + '".')]);
         results.hidden = false;
       } catch { close(); }
     }
@@ -72,31 +72,31 @@ export function createAdminTools(options: { can: (permission: string) => boolean
 
   // ---- Order manual --------------------------------------------------------------------------------------------
   if (can('orders.correct')) {
-    root.append(h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-topbar-order', 'aria-label': 'Order manual', onClick: () => openAdminOrderDialog(navigate, () => { void load(); }) }, icon('plus', { size: 18 }), h('span', { class: 'ce-topbar-label' }, 'Order manual')));
+    root.append(h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-topbar-order', 'aria-label': 'Order Manual', onClick: () => openAdminOrderDialog(navigate, () => { void load(); }) }, icon('plus', { size: 18 }), h('span', { class: 'ce-topbar-label' }, 'Order Manual')));
   }
 
   // ---- Bell ----------------------------------------------------------------------------------------------------
   const badgeNode = h('span', { class: 'ce-bell-badge', hidden: true });
   const bell = h('button', { type: 'button', class: 'ce-bell', 'aria-label': 'Notifikasi', 'aria-expanded': 'false', 'aria-haspopup': 'dialog' }, icon('bell', { size: 20 }), badgeNode) as HTMLButtonElement;
   const panelList = h('div', { class: 'ce-bell-list' });
-  const filters = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring notifikasi' });
+  const filters = h('div', { class: 'ce-pills', role: 'group', 'aria-label': 'Saring Notifikasi' });
   const live = h('small', { class: 'ce-muted', role: 'status' }, 'Memuat…');
   const panel = h('section', { class: 'ce-bell-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Notifikasi', hidden: true },
     h('header', { class: 'ce-bell-head' }, h('strong', null, 'Notifikasi'), live), filters, panelList);
   const wrap = h('div', { class: 'ce-bell-wrap' }, bell, panel);
   let feed: Feed | null = null; let filter: (typeof FILTERS)[number]['key'] = 'ALL'; let highlight = new Set<string>(); let known: Set<string> | null = null; let open = false;
 
-  const setBadge = (count: number) => { badgeNode.hidden = count <= 0; badgeNode.textContent = count > 99 ? '99+' : String(count); bell.setAttribute('aria-label', count > 0 ? 'Notifikasi, ' + count + ' belum dibaca' : 'Notifikasi'); };
+  const setBadge = (count: number) => { badgeNode.hidden = count <= 0; badgeNode.textContent = count > 99 ? '99+' : String(count); bell.setAttribute('aria-label', count > 0 ? 'Notifikasi, ' + count + ' Belum Dibaca' : 'Notifikasi'); };
   function paint(): void {
     if (!feed) return;
     mount(filters, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === filter), onClick: () => { filter = item.key; paint(); } }, item.label)));
     const rows = feed.items.filter((item) => filter === 'ALL' || item.source === filter);
-    live.textContent = 'Diperbarui otomatis tiap ' + POLL_MS / 1000 + ' detik';
+    live.textContent = 'Diperbarui Otomatis Tiap ' + POLL_MS / 1000 + ' detik';
     mount(panelList, rows.length
       ? rows.map((item) => h('button', { type: 'button', class: 'ce-bell-item' + (highlight.has(item.id) || (!open && item.unread) ? ' is-unread' : ''), onClick: () => { setOpen(false); navigate(item.path); } },
         h('span', { class: 'ce-bell-icon ce-bell-' + item.source.toLowerCase() }, icon(SOURCE[item.source].icon, { size: 18 })),
         h('span', { class: 'ce-bell-text' }, h('strong', null, item.title), h('span', null, item.body), h('small', null, SOURCE[item.source].label + ' · ' + timeAgo(item.at)))))
-      : [h('p', { class: 'ce-search-empty' }, 'Belum ada notifikasi untuk saringan ini.')]);
+      : [h('p', { class: 'ce-search-empty' }, 'Belum Ada Notifikasi Untuk Saringan Ini.')]);
   }
   async function load(): Promise<void> {
     try {
@@ -108,7 +108,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
       setBadge(open ? 0 : data.unread);
       for (const item of fresh.slice(0, 2)) toast(item.title + ' — ' + item.body, 'info');
       paint();
-    } catch { live.textContent = 'Notifikasi tidak dapat dimuat sekarang.'; }
+    } catch { live.textContent = 'Notifikasi Tidak Dapat Dimuat Sekarang.'; }
   }
   // Focusable rows inside the panel, in DOM order — used both for the initial focus on open and for trapping Tab.
   const panelFocusables = (): HTMLElement[] => Array.from(panel.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);

@@ -41,19 +41,19 @@ export function cameraField(options: { label: string; hint: string; allowGallery
       open.hidden = true; take.hidden = false;
       note.textContent = options.hint;
     } catch {
-      note.textContent = 'Kamera tidak bisa dibuka. Izinkan akses kamera untuk situs ini di browser, lalu coba lagi.' + (options.allowGallery ? ' Anda juga bisa memilih foto dari galeri.' : '');
+      note.textContent = 'Kamera Tidak Bisa Dibuka. Izinkan Akses Kamera Untuk Situs Ini Di Browser, Lalu Coba Lagi.' + (options.allowGallery ? ' Anda Juga Bisa Memilih Foto Dari Galeri.' : '');
       open.hidden = false;
     }
   }
 
   // The camera opens by itself once the field is on screen (Owner, 6 Okt 2026); this button only appears when the browser refused it.
-  const open = button('Coba lagi', { icon: 'camera', variant: 'secondary', full: true, onClick: () => { void startCamera(); } });
+  const open = button('Coba Lagi', { icon: 'camera', variant: 'secondary', full: true, onClick: () => { void startCamera(); } });
   open.hidden = true;
-  const take = button('Ambil foto', { icon: 'camera', variant: 'primary', full: true, onClick: () => {
-    if (!video.videoWidth) { toast('Kamera belum siap. Tunggu sebentar.', 'info'); return; }
+  const take = button('Ambil Foto', { icon: 'camera', variant: 'primary', full: true, onClick: () => {
+    if (!video.videoWidth) { toast('Kamera Belum Siap. Tunggu Sebentar.', 'info'); return; }
     showPhoto(frameToDataUrl(video));
   } });
-  const retake = button('Ulangi foto', { icon: 'refresh', variant: 'ghost', full: true, onClick: () => {
+  const retake = button('Ulangi Foto', { icon: 'refresh', variant: 'ghost', full: true, onClick: () => {
     photo = ''; preview.hidden = true; retake.hidden = true;
     if (gallery) gallery.hidden = false;
     void startCamera();
@@ -68,14 +68,14 @@ export function cameraField(options: { label: string; hint: string; allowGallery
   let gallery: HTMLButtonElement | null = null;
   const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', hidden: true });
   if (options.allowGallery) {
-    gallery = button('Pilih dari galeri', { icon: 'upload', variant: 'ghost', full: true, onClick: () => picker.click() });
+    gallery = button('Pilih Dari Galeri', { icon: 'upload', variant: 'ghost', full: true, onClick: () => picker.click() });
     picker.addEventListener('change', () => {
       const file = picker.files?.[0];
       if (!file) return;
       stop();
       void compressImage(file, 1280, 420_000).then(showPhoto, (error: unknown) => {
         picker.value = '';
-        toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error');
+        toast(error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.', 'error');
       });
     });
   }

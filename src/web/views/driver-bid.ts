@@ -22,7 +22,7 @@ export async function switchOnBid(trigger: HTMLButtonElement | null, onDone: () 
   const setOn = () => {
     void withBusy(trigger, async () => {
       await post('driver/status', { bid_status: 'ON_BID' });
-      toast('Status ON BID aktif. Siap menerima order.', 'success');
+      toast('Status ON BID Aktif. Siap Menerima Order.', 'success');
       onDone();
     }, (error) => {
       toast(error.message, 'error');

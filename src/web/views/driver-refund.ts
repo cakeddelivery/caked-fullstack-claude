@@ -10,8 +10,8 @@ export type RefundRequest = {
 };
 
 export const REFUND_STATUS: Record<string, { label: string; tone: Tone }> = {
-  SUBMITTED: { label: 'Menunggu diproses', tone: 'warning' }, CANCELLED: { label: 'Dibatalkan', tone: 'neutral' },
-  APPROVED: { label: 'Disetujui dan dibayar', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' },
+  SUBMITTED: { label: 'Menunggu Diproses', tone: 'warning' }, CANCELLED: { label: 'Dibatalkan', tone: 'neutral' },
+  APPROVED: { label: 'Disetujui Dan Dibayar', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' },
 };
 
 export function refundRow(request: RefundRequest): HTMLElement {
@@ -19,16 +19,16 @@ export function refundRow(request: RefundRequest): HTMLElement {
   return h('article', { class: 'ce-list-item' },
     h('div', null, h('strong', null, request.request_number), h('small', null, dateTime(request.submitted_at)),
       request.review_note ? h('small', null, 'Catatan: ' + request.review_note) : null, badge(status.label, status.tone),
-      request.pay_proof_file_id ? h('div', { class: 'ce-doc-grid' }, authImage(request.pay_proof_file_id, 'Bukti transfer ' + request.request_number)) : null),
+      request.pay_proof_file_id ? h('div', { class: 'ce-doc-grid' }, authImage(request.pay_proof_file_id, 'Bukti Transfer ' + request.request_number)) : null),
     h('strong', { class: 'ce-money' }, rupiah(request.paid_amount ?? request.amount)));
 }
 
 function openSubmit(balance: number, onDone: () => void): void {
-  const reason = field({ name: 'reason', label: 'Alasan resign (opsional)', multiline: true, maxlength: 300, capitalize: true });
+  const reason = field({ name: 'reason', label: 'Alasan Resign (Opsional)', multiline: true, maxlength: 300, capitalize: true });
   const key = crypto.randomUUID();
   formDialog({
-    title: 'Ajukan resign dan refund saldo', fields: [reason], submitLabel: 'Ajukan', successMessage: 'Pengajuan terkirim. Admin Keuangan akan memverifikasi dan mentransfer saldo Anda.',
-    intro: 'Saldo Anda saat ini ' + rupiah(balance) + ' akan dicairkan ke rekening Anda setelah Admin Keuangan memverifikasi. Anda otomatis OFF BID dan tidak bisa menerima order baru selama pengajuan ini diproses — batalkan kapan saja sebelum diproses kalau berubah pikiran.',
+    title: 'Ajukan Resign Dan Refund Saldo', fields: [reason], submitLabel: 'Ajukan', successMessage: 'Pengajuan Terkirim. Admin Keuangan Akan Memverifikasi Dan Mentransfer Saldo Anda.',
+    intro: 'Saldo Anda Saat Ini ' + rupiah(balance) + ' Akan Dicairkan Ke Rekening Anda Setelah Admin Keuangan Memverifikasi. Anda Otomatis OFF BID Dan Tidak Bisa Menerima Order Baru Selama Pengajuan Ini Diproses — Batalkan Kapan Saja Sebelum Diproses Kalau Berubah Pikiran.',
     onSubmit: async () => { await post('driver/refund-requests', reason.value() ? { reason: reason.value() } : {}, { idempotencyKey: key }); onDone(); },
   });
 }
@@ -42,15 +42,15 @@ export function refundSection(wallet: { balance: number }, onChanged: () => void
       const { data } = await get<RefundRequest[]>('driver/refund-requests?limit=5');
       const pending = data.find((row) => row.status === 'SUBMITTED');
       if (pending) {
-        mount(host, card('Pengajuan resign & refund saldo', [
-          h('p', { class: 'ce-muted' }, 'Pengajuan ' + pending.request_number + ' sedang menunggu Admin Keuangan — Anda OFF BID sampai diproses atau dibatalkan.'),
-          h('div', { class: 'ce-row-between' }, h('span', null, 'Nominal diajukan'), h('strong', { class: 'ce-money' }, rupiah(pending.amount))),
-          button('Batalkan pengajuan', { variant: 'secondary', icon: 'cross', full: true, onClick: (_event, target) => {
+        mount(host, card('Pengajuan Resign & Refund Saldo', [
+          h('p', { class: 'ce-muted' }, 'Pengajuan ' + pending.request_number + ' Sedang Menunggu Admin Keuangan — Anda OFF BID Sampai Diproses Atau Dibatalkan.'),
+          h('div', { class: 'ce-row-between' }, h('span', null, 'Nominal Diajukan'), h('strong', { class: 'ce-money' }, rupiah(pending.amount))),
+          button('Batalkan Pengajuan', { variant: 'secondary', icon: 'cross', full: true, onClick: (_event, target) => {
             void (async () => {
-              if (!(await confirmDialog('Batalkan pengajuan', 'Pengajuan resign dan refund saldo ini dibatalkan. Anda bisa ON BID kembali seperti biasa.', 'Batalkan', true))) return;
+              if (!(await confirmDialog('Batalkan Pengajuan', 'Pengajuan Resign Dan Refund Saldo Ini Dibatalkan. Anda Bisa ON BID Kembali Seperti Biasa.', 'Batalkan', true))) return;
               await withBusy(target, async () => {
                 await post('driver/refund-requests/' + pending.id + '/cancel', {});
-                toast('Pengajuan dibatalkan.', 'success');
+                toast('Pengajuan Dibatalkan.', 'success');
                 await load();
                 onChanged();
               });
@@ -60,9 +60,9 @@ export function refundSection(wallet: { balance: number }, onChanged: () => void
         return;
       }
       if (wallet.balance <= 0) { mount(host); return; }
-      mount(host, card('Mau resign?', [
-        h('p', { class: 'ce-muted' }, 'Ajukan refund saldo Anda yang masih tersisa, diverifikasi Admin Keuangan sebelum ditransfer.'),
-        button('Ajukan resign dan refund saldo', { variant: 'secondary', icon: 'wallet', full: true, onClick: () => openSubmit(wallet.balance, () => { void load(); onChanged(); }) }),
+      mount(host, card('Mau Resign?', [
+        h('p', { class: 'ce-muted' }, 'Ajukan Refund Saldo Anda Yang Masih Tersisa, Diverifikasi Admin Keuangan Sebelum Ditransfer.'),
+        button('Ajukan Resign Dan Refund Saldo', { variant: 'secondary', icon: 'wallet', full: true, onClick: () => openSubmit(wallet.balance, () => { void load(); onChanged(); }) }),
       ]));
     } catch { mount(host); }
   }
@@ -77,10 +77,10 @@ export function resignPanel(): HTMLElement {
   async function load(): Promise<void> {
     try {
       const { data } = await get<{ balance: number }>('driver/wallet');
-      mount(root, refundSection({ balance: data.balance }, () => { void load(); }), h('h2', { class: 'ce-section-title' }, 'Riwayat pengajuan'), history);
+      mount(root, refundSection({ balance: data.balance }, () => { void load(); }), h('h2', { class: 'ce-section-title' }, 'Riwayat Pengajuan'), history);
       const rows = await get<RefundRequest[]>('driver/refund-requests?limit=15');
-      mount(history, rows.data.length ? rows.data.map(refundRow) : h('p', { class: 'ce-muted' }, 'Belum ada pengajuan resign dan refund saldo.'));
-    } catch (error) { mount(root, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Data tidak dapat dimuat.')); }
+      mount(history, rows.data.length ? rows.data.map(refundRow) : h('p', { class: 'ce-muted' }, 'Belum Ada Pengajuan Resign Dan Refund Saldo.'));
+    } catch (error) { mount(root, h('p', { class: 'ce-muted' }, error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   }
   void load();
   return root;

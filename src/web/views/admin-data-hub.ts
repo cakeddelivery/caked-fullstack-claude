@@ -16,7 +16,7 @@ export function dataHubSections(app: AppContext): HubSection[] {
   return [
     ...(can('masterdata.read') ? [...masterSections(app), ...catalogSections(app)] : []),
     ...(can('catalog.manage') ? bannerSections(app) : []),
-    ...(IMPORT_PERMISSIONS.some(can) ? [{ id: 'import', label: 'Impor massal', group: 'Sistem & Tampilan', icon: 'upload' as const, render: (panel: HTMLElement) => { renderAdminImport(panel, app, true); } }] : []),
+    ...(IMPORT_PERMISSIONS.some(can) ? [{ id: 'import', label: 'Impor Massal', group: 'Sistem & Tampilan', icon: 'upload' as const, render: (panel: HTMLElement) => { renderAdminImport(panel, app, true); } }] : []),
     ...(can('masterdata.read') ? settingsSections(app) : []),
   ];
 }
@@ -24,7 +24,7 @@ export function dataHubSections(app: AppContext): HubSection[] {
 /** Master Data hub: tariffs and services, operating areas, catalogue, banner ads, bulk import and settings, on one page. */
 export function renderAdminDataHub(host: HTMLElement, app: AppContext, initial?: string): void {
   const sections = dataHubSections(app);
-  if (!sections.length) { host.replaceChildren(emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka master data.')); return; }
+  if (!sections.length) { host.replaceChildren(emptyState('shield', 'Akses Tidak Tersedia', 'Peran Akun Anda Tidak Memiliki Izin Untuk Membuka Master Data.')); return; }
   // Phone: Menu > Master Data lists every section; a section opens as its own full page with a way back, no dropdown (Owner, 27 Okt 2026).
-  renderHub(host, { title: 'Master Data', subtitle: 'Tarif, layanan, katalog, banner, impor, dan pengaturan Cak Ed dalam satu tempat.', sections, phoneMenu: { path: '/menu/master-data', label: 'Master Data' }, inSidebar: true, ...(initial ? { initial } : {}) });
+  renderHub(host, { title: 'Master Data', subtitle: 'Tarif, Layanan, Katalog, Banner, Impor, Dan Pengaturan Cak Ed Dalam Satu Tempat.', sections, phoneMenu: { path: '/menu/master-data', label: 'Master Data' }, inSidebar: true, ...(initial ? { initial } : {}) });
 }

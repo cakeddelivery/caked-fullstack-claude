@@ -13,15 +13,15 @@ type OrderRow = {
 };
 
 const root = document.getElementById('app');
-if (!root) throw new Error('App container missing');
+if (!root) throw new Error('App Container Missing');
 
 function showLoading(): void {
-  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('RIWAYAT ORDER', 'Memuat sesi Anda…'))));
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('RIWAYAT ORDER', 'Memuat Sesi Anda…'))));
 }
 
 function showUnreachable(): void {
-  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('RIWAYAT ORDER', 'Tidak dapat terhubung ke layanan.'),
-    h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Periksa koneksi internet lalu coba lagi.'), button('Coba lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
+  mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, brandHeader('RIWAYAT ORDER', 'Tidak Dapat Terhubung Ke Layanan.'),
+    h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Periksa Koneksi Internet Lalu Coba Lagi.'), button('Coba Lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
 }
 
 /** WhatsApp OTP is frozen: say so and point to what still works, instead of a form whose code will never arrive. */
@@ -29,10 +29,10 @@ function showFrozen(): void {
   const company = companyUrl();
   mount(root!, h('main', { class: 'ce-auth', id: 'main' },
     h('section', { class: 'ce-auth-card' },
-      brandHeader('RIWAYAT ORDER CAK ED', 'Masuk dengan kode WhatsApp sedang dinonaktifkan sementara.'),
+      brandHeader('RIWAYAT ORDER CAK ED', 'Masuk Dengan Kode WhatsApp Sedang Dinonaktifkan Sementara.'),
       h('div', { class: 'ce-auth-body' },
-        h('p', { class: 'ce-muted' }, 'Untuk melihat pesanan Anda, buka link invoice yang dikirim admin atau driver, lalu tekan Lihat riwayat pesanan saya di bagian bawah invoice. Atau hubungi Cak Ed.'),
-        h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/' }, 'Kembali ke Marketplace'),
+        h('p', { class: 'ce-muted' }, 'Untuk Melihat Pesanan Anda, Buka Link Invoice Yang Dikirim Admin Atau Driver, Lalu Tekan Lihat Riwayat Pesanan Saya Di Bagian Bawah Invoice. Atau Hubungi Cak Ed.'),
+        h('a', { class: 'ce-btn ce-btn-primary ce-btn-full', href: '/' }, 'Kembali Ke Marketplace'),
         company ? h('a', { class: 'ce-btn ce-btn-ghost ce-btn-full', href: company }, 'Hubungi Cak Ed') : null))));
 }
 
@@ -43,7 +43,7 @@ function showLogin(notice?: string): void {
   const flow = otpFlow('whatsapp', noticeEl, async () => { await showHistory(); });
   mount(root!, h('main', { class: 'ce-auth', id: 'main' },
     h('section', { class: 'ce-auth-card' },
-      brandHeader('RIWAYAT ORDER CAK ED', 'Masuk dengan nomor WhatsApp Anda untuk melihat riwayat pesanan.'),
+      brandHeader('RIWAYAT ORDER CAK ED', 'Masuk Dengan Nomor WhatsApp Anda Untuk Melihat Riwayat Pesanan.'),
       h('div', { class: 'ce-auth-body' }, noticeEl, flow.requestForm, flow.verifyForm)),
   ));
   flow.focus();
@@ -52,7 +52,7 @@ function showLogin(notice?: string): void {
 async function logout(): Promise<void> {
   try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
   credentials.announceLogout();
-  showLogin('Anda berhasil keluar.');
+  showLogin('Anda Berhasil Keluar.');
 }
 
 function orderRow(row: OrderRow, open: (id: string) => void): HTMLElement {
@@ -68,9 +68,9 @@ function orderRow(row: OrderRow, open: (id: string) => void): HTMLElement {
 async function showHistory(): Promise<void> {
   let scope: 'active' | 'history' = 'active';
   let cursor: string | null = null;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter order' });
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter Order' });
   const list = h('div', { class: 'ce-list' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, value === 'active' ? 'Aktif' : 'Riwayat')));
 
@@ -78,7 +78,7 @@ async function showHistory(): Promise<void> {
     try {
       const { data } = await post<{ portal_url: string }>('customer/orders/' + orderId + '/portal-link', {});
       window.location.href = data.portal_url;
-    } catch (error) { toast(error instanceof Error ? error.message : 'Tidak dapat membuka order ini.', 'error'); }
+    } catch (error) { toast(error instanceof Error ? error.message : 'Tidak Dapat Membuka Order Ini.', 'error'); }
   }
 
   async function load(append: boolean): Promise<void> {
@@ -86,12 +86,12 @@ async function showHistory(): Promise<void> {
     try {
       const { data, page } = await get<OrderRow[]>('customer/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum ada order aktif' : 'Belum ada riwayat', 'Pesanan Anda akan muncul di sini.'));
+      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Aktif' : 'Belum Ada Riwayat', 'Pesanan Anda Akan Muncul Di Sini.'));
       for (const row of data) list.append(orderRow(row, (id) => { void openOrder(id); }));
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   mount(root!, h('div', { class: 'ce-portal' },
@@ -102,7 +102,7 @@ async function showHistory(): Promise<void> {
   void load(false);
 }
 
-onSessionExpired(() => showLogin('Sesi berakhir. Masuk kembali untuk melanjutkan.'));
+onSessionExpired(() => showLogin('Sesi Berakhir. Masuk Kembali Untuk Melanjutkan.'));
 
 async function boot(): Promise<void> {
   showLoading();

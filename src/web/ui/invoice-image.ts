@@ -1,4 +1,4 @@
-import { dateTime, rupiah } from './format.js';
+import { dateTime, lineLabel, rupiah } from './format.js';
 
 export type InvoiceBranding = { business_name: string; tagline: string | null; company_address: string | null; company_phone: string | null; logo_url: string | null };
 export type InvoiceLine = { kind: string; label: string; amount: number };
@@ -165,7 +165,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   scratch.width = width * scale;
   scratch.height = maxHeight * scale;
   const ctx = scratch.getContext('2d');
-  if (!ctx) throw new Error('Peramban tidak mendukung pembuatan gambar.');
+  if (!ctx) throw new Error('Peramban Tidak Mendukung Pembuatan Gambar.');
   ctx.scale(scale, scale);
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
@@ -239,7 +239,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
     ctx.fillText(fit(ctx, pillText, pillW - 42), pillX + 34, y + 31);
   }
   ctx.fillStyle = MUTED; ctx.font = '12px sans-serif';
-  ctx.fillText('Nomor invoice', x0 + 64, y + 14);
+  ctx.fillText('Nomor Invoice', x0 + 64, y + 14);
   ctx.fillStyle = INK; ctx.font = '800 21px sans-serif';
   ctx.fillText(fit(ctx, data.invoice_number, pillX - x0 - (data.payment_verified ? 64 : 74)), x0 + 64, y + 37);
   ctx.fillStyle = MUTED; ctx.font = '12px sans-serif';
@@ -247,7 +247,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   y += 52 + 14;
 
   // Customer and service.
-  const pairs: [string, string][] = [['Atas nama', data.customer_name]];
+  const pairs: [string, string][] = [['Atas Nama', data.customer_name]];
   if (data.service_name) pairs.push(['Layanan', data.service_name]);
   ctx.fillStyle = TINT;
   roundRect(ctx, x0, y, innerW, 56, 14); ctx.fill();
@@ -261,8 +261,8 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
 
   // Pickup and destination: two full-width rows so the whole address is readable.
   const places: { label: string; text: string; color: string }[] = [];
-  if (data.pickup_address) places.push({ label: 'Ambil di', text: data.pickup_address, color: PRIMARY });
-  if (data.destination_address) places.push({ label: 'Antar ke', text: data.destination_address, color: ORANGE });
+  if (data.pickup_address) places.push({ label: 'Ambil Di', text: data.pickup_address, color: PRIMARY });
+  if (data.destination_address) places.push({ label: 'Antar Ke', text: data.destination_address, color: ORANGE });
   if (places.length) {
     ctx.font = '600 14px sans-serif';
     const textW = innerW - 32 - 40;
@@ -303,7 +303,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.fillStyle = PRIMARY;
   roundRect(ctx, x0, feeTop, feeW, 40, 12); ctx.fill();
   ctx.fillRect(x0, feeTop + 20, feeW, 20);
-  ctx.fillStyle = '#ffffff'; ctx.font = '800 15px sans-serif'; ctx.fillText('Rincian biaya', x0 + 16, feeTop + 26);
+  ctx.fillStyle = '#ffffff'; ctx.font = '800 15px sans-serif'; ctx.fillText('Rincian Biaya', x0 + 16, feeTop + 26);
   let fy = feeTop + 40;
   data.lines.forEach((line, index) => {
     const discount = line.kind === 'DISCOUNT';
@@ -311,7 +311,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
     ctx.font = '700 15px sans-serif';
     const amountW = ctx.measureText(amount).width;
     ctx.font = (discount ? '700' : '400') + ' 14px sans-serif';
-    const labelLines = wrap(ctx, line.label, feeW - 32 - amountW - 14, 2);
+    const labelLines = wrap(ctx, lineLabel(line), feeW - 32 - amountW - 14, 2);
     const rowH = Math.max(42, 22 + labelLines.length * 18);
     if (index > 0) dotted(ctx, x0 + 14, fy, x0 + feeW - 14, fy);
     ctx.fillStyle = discount ? ORANGE_INK : MUTED;
@@ -327,7 +327,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   fy += 6;
   ctx.fillStyle = SOFT;
   roundRect(ctx, x0 + 8, fy, feeW - 16, 58, 12); ctx.fill();
-  ctx.fillStyle = INK; ctx.font = '700 15px sans-serif'; ctx.fillText('Total tagihan', x0 + 22, fy + 35);
+  ctx.fillStyle = INK; ctx.font = '700 15px sans-serif'; ctx.fillText('Total Tagihan', x0 + 22, fy + 35);
   ctx.fillStyle = PRIMARY; ctx.font = '800 26px sans-serif'; ctx.textAlign = 'right';
   ctx.fillText(rupiah(data.total_amount), x0 + feeW - 22, fy + 38);
   ctx.textAlign = 'left';
@@ -338,7 +338,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
 
   // Payment line, plus who pays the ongkir when the order says so.
   const payLines = [data.payment_label + ' · ' + data.payment_status_label + (data.driver_name ? ' · Driver ' + data.driver_name : '')];
-  if (data.delivery_fee_payer) payLines.push('Pembayar ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'));
+  if (data.delivery_fee_payer) payLines.push('Pembayar Ongkir: ' + (data.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'));
   ctx.font = '13px sans-serif';
   const stampW = data.payment_verified ? 104 : 0;
   const payRows = payLines.flatMap((text) => wrap(ctx, text, innerW - 32 - stampW, 3));
@@ -353,7 +353,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   // Transfer proof.
   if (proof) {
     ctx.fillStyle = INK; ctx.font = '800 14px sans-serif';
-    ctx.fillText('Bukti transfer', x0, y + 16);
+    ctx.fillText('Bukti Transfer', x0, y + 16);
     const maxW = innerW;
     const maxH = 300;
     const ratio = Math.min(maxW / proof.naturalWidth, maxH / proof.naturalHeight);
@@ -388,7 +388,7 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   ctx.bezierCurveTo(cardX + 35, y + 14, cardX + 41, y + 24, cardX + 28, y + 33);
   ctx.fill();
   ctx.fillStyle = MUTED; ctx.font = '13px sans-serif';
-  const thanks = 'Terima kasih sudah memakai ';
+  const thanks = 'Terima Kasih Sudah Memakai ';
   const thanksW = ctx.measureText(thanks).width;
   const brandText = fit(ctx, name.toUpperCase(), cardW - 64 - thanksW);
   ctx.fillText(thanks, cardX + 54, y + 30);
@@ -419,12 +419,12 @@ export async function downloadInvoiceImage(data: InvoiceImageData, branding: Inv
   output.width = width * scale;
   output.height = Math.ceil(height * scale);
   const out = output.getContext('2d');
-  if (!out) throw new Error('Peramban tidak mendukung pembuatan gambar.');
+  if (!out) throw new Error('Peramban Tidak Mendukung Pembuatan Gambar.');
   out.drawImage(scratch, 0, 0, output.width, output.height, 0, 0, output.width, output.height);
 
   return new Promise((resolve, reject) => {
     output.toBlob((blob) => {
-      if (!blob) { reject(new Error('Gambar tidak dapat dibuat.')); return; }
+      if (!blob) { reject(new Error('Gambar Tidak Dapat Dibuat.')); return; }
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;

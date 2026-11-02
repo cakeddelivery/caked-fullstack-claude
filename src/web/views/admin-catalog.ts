@@ -37,10 +37,10 @@ function withRegionList(region: Field): () => RegionOption[] {
 async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<void> {
   const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
   const area = withValue(field({ name: 'area_id', label: 'Area', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) }), outlet?.area_id ?? areas[0]?.id ?? '');
-  const name = field({ name: 'name', label: 'Nama outlet / toko', required: true, maxlength: 120, value: outlet?.name ?? '', capitalize: true });
-  const family = field({ name: 'service_family', label: 'Jenis usaha', maxlength: 40, value: outlet?.service_family ?? '', placeholder: 'Mis. FOOD, TOKO' });
+  const name = field({ name: 'name', label: 'Nama Outlet / Toko', required: true, maxlength: 120, value: outlet?.name ?? '', capitalize: true });
+  const family = field({ name: 'service_family', label: 'Jenis Usaha', maxlength: 40, value: outlet?.service_family ?? '', placeholder: 'Mis. FOOD, TOKO' });
   const address = field({ name: 'address', label: 'Alamat', required: true, multiline: true, maxlength: 500, value: outlet?.address ?? '', capitalize: true });
-  const region = field({ name: 'region_name', label: 'Region ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai sebagai region asal saat driver memilih outlet ini.', capitalize: true, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar' });
+  const region = field({ name: 'region_name', label: 'Region Ongkir', maxlength: 120, value: outlet?.region_name ?? '', hint: 'Dipakai Sebagai Region Asal Saat Driver Memilih Outlet Ini.', capitalize: true, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar' });
   withRegionList(region);
   const latitude = field({ name: 'latitude', label: 'Latitude', type: 'number', value: outlet?.latitude === null || outlet?.latitude === undefined ? '' : String(outlet.latitude) });
   const longitude = field({ name: 'longitude', label: 'Longitude', type: 'number', value: outlet?.longitude === null || outlet?.longitude === undefined ? '' : String(outlet.longitude) });
@@ -48,7 +48,7 @@ async function openOutlet(outlet: Outlet | null, onSaved: () => void): Promise<v
   const status = withValue(field({ name: 'status', label: 'Status', options: STATUS_OPTIONS }), outlet?.status ?? 'ACTIVE');
   const fields = outlet ? [name, family, address, region, latitude, longitude, maps, status] : [area, name, family, address, region, latitude, longitude, maps];
   drawerForm({
-    title: outlet ? 'Ubah outlet' : 'Tambah outlet', fields, submitLabel: 'Simpan', successMessage: 'Outlet disimpan.',
+    title: outlet ? 'Ubah Outlet' : 'Tambah Outlet', fields, submitLabel: 'Simpan', successMessage: 'Outlet Disimpan.',
     onSubmit: async () => {
       const body = {
         name: name.value(), address: address.value(), ...(optional(family.value()) ? { service_family: family.value() } : {}), ...(optional(region.value()) ? { region_name: region.value() } : {}),
@@ -64,10 +64,10 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
   let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
   let cursor: string | null = null;
   let rows: Outlet[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau alamat', type: 'search', placeholder: 'Ketik kata kunci…' });
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status outlet' });
+  const search = field({ name: 'q', label: 'Cari Nama Atau Alamat', type: 'search', placeholder: 'Ketik Kata Kunci…' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Outlet' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, value === 'ACTIVE' ? 'Aktif' : 'Nonaktif')));
   let timer = 0;
@@ -80,13 +80,13 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
       const { data, page } = await get<Outlet[]>('admin/outlets?status=' + status + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
       if (!rows.length) {
-        mount(list, emptyState('pin', 'Belum ada outlet', 'Outlet langganan mempercepat pengisian alamat jemput oleh driver.'));
+        mount(list, emptyState('pin', 'Belum Ada Outlet', 'Outlet Langganan Mempercepat Pengisian Alamat Jemput Oleh Driver.'));
       } else {
-        const columns = [{ label: 'Nama', title: true }, { label: 'Alamat' }, { label: 'Region' }, { label: 'Jenis usaha' }, { label: 'Status' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
+        const columns = [{ label: 'Nama', title: true }, { label: 'Alamat' }, { label: 'Region' }, { label: 'Jenis Usaha' }, { label: 'Status' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
         mount(list, dataTable(columns, rows.map((row) => [
           h('strong', null, row.name),
           h('span', { class: 'ce-cell-clip' }, row.address),
-          row.region_name ?? h('span', { class: 'ce-muted' }, 'Tanpa region'),
+          row.region_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Region'),
           row.service_family ?? '—',
           activeBadge(row.status === 'ACTIVE'),
           ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => { void openOutlet(row, () => { void load(false); }); } })] : []),
@@ -95,9 +95,9 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Outlet dan toko', 'Outlet langganan dipakai driver untuk mengisi alamat jemput dengan cepat.', canWrite ? button('Tambah outlet', { variant: 'primary', icon: 'plus', onClick: () => { void openOutlet(null, () => { void load(false); }); } }) : null),
+  mount(host, pageHead('Outlet Dan Toko', 'Outlet Langganan Dipakai Driver Untuk Mengisi Alamat Jemput Dengan Cepat.', canWrite ? button('Tambah Outlet', { variant: 'primary', icon: 'plus', onClick: () => { void openOutlet(null, () => { void load(false); }); } }) : null),
     h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more);
   drawTabs();
   void load(false);
@@ -106,18 +106,18 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
 // ---- Products ---------------------------------------------------------------------------------
 
 function openProduct(product: Product | null, onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama produk', required: true, maxlength: 160, value: product?.name ?? '', capitalize: true });
+  const name = field({ name: 'name', label: 'Nama Produk', required: true, maxlength: 160, value: product?.name ?? '', capitalize: true });
   const type = withValue(field({ name: 'product_type', label: 'Jenis', required: true, options: TYPE_OPTIONS }), product?.product_type ?? 'GOODS');
   const category = field({ name: 'category', label: 'Kategori', maxlength: 60, value: product?.category ?? '', capitalize: true });
   const sku = field({ name: 'sku', label: 'SKU', maxlength: 40, value: product?.sku ?? '' });
   const unit = field({ name: 'unit', label: 'Satuan', required: true, maxlength: 20, value: product?.unit ?? 'Pcs', capitalize: true });
   const price = field({ name: 'price', label: 'Harga (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 0, value: product ? String(product.price) : '' });
   const description = field({ name: 'description', label: 'Deskripsi', multiline: true, maxlength: 500, value: product?.description ?? '', capitalize: true });
-  const order = field({ name: 'sort_order', label: 'Urutan tampil', type: 'number', min: 0, inputmode: 'numeric', value: String(product?.sort_order ?? 0) });
+  const order = field({ name: 'sort_order', label: 'Urutan Tampil', type: 'number', min: 0, inputmode: 'numeric', value: String(product?.sort_order ?? 0) });
   const status = withValue(field({ name: 'status', label: 'Status', options: STATUS_OPTIONS }), product?.status ?? 'ACTIVE');
   drawerForm({
-    title: product ? 'Ubah produk' : 'Tambah produk', fields: [name, type, category, sku, unit, price, description, order, status], submitLabel: 'Simpan', successMessage: 'Produk disimpan.',
-    intro: 'Perubahan harga tidak mengubah order yang sudah dibuat.',
+    title: product ? 'Ubah Produk' : 'Tambah Produk', fields: [name, type, category, sku, unit, price, description, order, status], submitLabel: 'Simpan', successMessage: 'Produk Disimpan.',
+    intro: 'Perubahan Harga Tidak Mengubah Order Yang Sudah Dibuat.',
     onSubmit: async () => {
       const body = {
         name: name.value(), product_type: type.value(), unit: unit.value(), price: Number(price.value()), sort_order: Number(order.value() || 0), status: status.value(),
@@ -133,10 +133,10 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
   let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
   let cursor: string | null = null;
   let rows: Product[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau SKU', type: 'search', placeholder: 'Ketik kata kunci…' });
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status produk' });
+  const search = field({ name: 'q', label: 'Cari Nama Atau SKU', type: 'search', placeholder: 'Ketik Kata Kunci…' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Produk' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, value === 'ACTIVE' ? 'Aktif' : 'Nonaktif')));
   let timer = 0;
@@ -149,7 +149,7 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
       const { data, page } = await get<Product[]>('admin/products?status=' + status + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
       if (!rows.length) {
-        mount(list, emptyState('package', 'Belum ada produk', 'Produk katalog dipilih driver saat membuat order dan harganya dihitung server.'));
+        mount(list, emptyState('package', 'Belum Ada Produk', 'Produk Katalog Dipilih Driver Saat Membuat Order Dan Harganya Dihitung Server.'));
       } else {
         const columns = [{ label: 'Nama', title: true }, { label: 'Jenis' }, { label: 'Kategori' }, { label: 'Satuan' }, { label: 'Harga', num: true }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
         mount(list, dataTable(columns, rows.map((row) => [
@@ -164,9 +164,9 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Produk', 'Katalog produk untuk toko dan merchant yang aktif.', canWrite ? button('Tambah produk', { variant: 'primary', icon: 'plus', onClick: () => openProduct(null, () => { void load(false); }) }) : null),
+  mount(host, pageHead('Produk', 'Katalog Produk Untuk Toko Dan Merchant Yang Aktif.', canWrite ? button('Tambah Produk', { variant: 'primary', icon: 'plus', onClick: () => openProduct(null, () => { void load(false); }) }) : null),
     h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more);
   drawTabs();
   void load(false);
@@ -177,15 +177,15 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
 // their customers' ongkir) — only an Admin, from Master Ongkir, exactly like an outlet's region_name.
 
 function openBranchRegion(branch: MerchantBranch, onSaved: () => void): void {
-  const region = field({ name: 'region_name', label: 'Region ongkir', required: true, maxlength: 120, value: branch.region_name ?? '', hint: 'Dipakai sebagai region asal saat menghitung ongkir order Marketplace dari cabang ini.', capitalize: true, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar' });
+  const region = field({ name: 'region_name', label: 'Region Ongkir', required: true, maxlength: 120, value: branch.region_name ?? '', hint: 'Dipakai Sebagai Region Asal Saat Menghitung Ongkir Order Marketplace Dari Cabang Ini.', capitalize: true, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar' });
   const regions = withRegionList(region);
-  const tariff = withValue(field({ name: 'tariff_type', label: 'Jenis tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT (dalam kota)' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT (luar kota)' }] }), branch.tariff_type ?? 'LAMKOT');
+  const tariff = withValue(field({ name: 'tariff_type', label: 'Jenis Tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT (Dalam Kota)' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT (Luar Kota)' }] }), branch.tariff_type ?? 'LAMKOT');
   drawerForm({
-    title: 'Region ongkir · ' + branch.name, fields: [region, tariff], submitLabel: 'Simpan', successMessage: 'Region cabang tersimpan.',
-    intro: 'Cabang ini milik ' + branch.merchant_name + '. Region dan tarif menentukan ongkir order Marketplace yang berasal dari sini.',
+    title: 'Region Ongkir · ' + branch.name, fields: [region, tariff], submitLabel: 'Simpan', successMessage: 'Region Cabang Tersimpan.',
+    intro: 'Cabang Ini Milik ' + branch.merchant_name + '. Region dan tarif menentukan ongkir order Marketplace yang berasal dari sini.',
     onSubmit: async () => {
       const known = regions().length ? findRegion(regions(), region.value()) : undefined;
-      if (regions().length && !known) { region.setError('Pilih region dari daftar.'); throw new Error('Pilih region ongkir dari daftar.'); }
+      if (regions().length && !known) { region.setError('Pilih Region Dari Daftar.'); throw new Error('Pilih Region Ongkir Dari Daftar.'); }
       await patch('admin/merchant-branches/' + branch.id + '/region', { region_name: known?.name ?? region.value(), tariff_type: tariff.value() }); onSaved();
     },
   });
@@ -195,12 +195,12 @@ function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
   let onlyNeedsRegion = true;
   let cursor: string | null = null;
   let rows: MerchantBranch[] = [];
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter cabang merchant' });
-  const search = field({ name: 'q', label: 'Cari cabang atau merchant', maxlength: 80, placeholder: 'Nama cabang, merchant, atau alamat' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Cabang Merchant' });
+  const search = field({ name: 'q', label: 'Cari Cabang Atau Merchant', maxlength: 80, placeholder: 'Nama Cabang, Merchant, Atau Alamat' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, [[true, 'Perlu region'], [false, 'Semua cabang']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(onlyNeedsRegion === value), onClick: () => { onlyNeedsRegion = value as boolean; drawTabs(); void load(false); } }, label as string)));
+  const drawTabs = () => mount(tabs, [[true, 'Perlu Region'], [false, 'Semua Cabang']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(onlyNeedsRegion === value), onClick: () => { onlyNeedsRegion = value as boolean; drawTabs(); void load(false); } }, label as string)));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
@@ -209,26 +209,26 @@ function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
       const { data, page } = await get<MerchantBranch[]>('admin/merchant-branches?' + params);
       rows = append ? rows.concat(data) : data;
       if (!rows.length) {
-        mount(list, emptyState('pin', search.value() ? 'Tidak ada hasil' : onlyNeedsRegion ? 'Semua cabang sudah punya region' : 'Belum ada cabang Merchant', search.value() ? 'Coba kata kunci lain.' : onlyNeedsRegion ? 'Tidak ada cabang Merchant yang menunggu region ongkir.' : 'Cabang muncul di sini setelah pemilik Merchant membuat profil.'));
+        mount(list, emptyState('pin', search.value() ? 'Tidak Ada Hasil' : onlyNeedsRegion ? 'Semua Cabang Sudah Punya Region' : 'Belum Ada Cabang Merchant', search.value() ? 'Coba Kata Kunci Lain.' : onlyNeedsRegion ? 'Tidak Ada Cabang Merchant Yang Menunggu Region Ongkir.' : 'Cabang Muncul Di Sini Setelah Pemilik Merchant Membuat Profil.'));
       } else {
-        const columns = [{ label: 'Cabang', title: true }, { label: 'Merchant' }, { label: 'Alamat' }, { label: 'Region dan tarif' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
+        const columns = [{ label: 'Cabang', title: true }, { label: 'Merchant' }, { label: 'Alamat' }, { label: 'Region Dan Tarif' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
         mount(list, dataTable(columns, rows.map((row) => {
           const cells: Child[] = [
             h('strong', null, row.name), row.merchant_name, h('span', { class: 'ce-cell-clip' }, row.address),
-            row.region_name ? row.region_name + ' · ' + (row.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') : h('span', { class: 'ce-muted' }, 'Belum ada region'),
+            row.region_name ? row.region_name + ' · ' + (row.tariff_type === 'NO_LAMKOT' ? 'NO LAMKOT' : 'LAMKOT') : h('span', { class: 'ce-muted' }, 'Belum Ada Region'),
           ];
-          if (canWrite) cells.push(button(row.region_name ? 'Ubah' : 'Atur region', { size: 'sm', onClick: () => openBranchRegion(row, () => { void load(false); }) }));
+          if (canWrite) cells.push(button(row.region_name ? 'Ubah' : 'Atur Region', { size: 'sm', onClick: () => openBranchRegion(row, () => { void load(false); }) }));
           return cells;
         })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   const searchForm = h('div', { class: 'ce-toolbar-search' }, search.root);
   search.input.addEventListener('keydown', (event) => { if ((event as KeyboardEvent).key === 'Enter') { event.preventDefault(); void load(false); } });
-  mount(host, pageHead('Cabang Merchant', 'Atur region ongkir tiap cabang. Merchant tidak bisa mengubahnya sendiri.'),
+  mount(host, pageHead('Cabang Merchant', 'Atur Region Ongkir Tiap Cabang. Merchant Tidak Bisa Mengubahnya Sendiri.'),
     h('div', { class: 'ce-toolbar' }, tabs, searchForm), list, more);
   drawTabs();
   void load(false);
@@ -239,10 +239,10 @@ export function catalogSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
   const group = 'Katalog Merchant';
   return [
-    { id: 'outlets', label: 'Outlet dan toko', group, icon: 'shop', render: (panel) => { outletsTab(panel, canWrite); } },
+    { id: 'outlets', label: 'Outlet Dan Toko', group, icon: 'shop', render: (panel) => { outletsTab(panel, canWrite); } },
     { id: 'products', label: 'Produk', group, icon: 'package', render: (panel) => { productsTab(panel, canWrite); } },
     { id: 'merchant-applications', label: 'Pendaftaran Merchant', group, icon: 'shield', render: (panel) => { merchantApplicationsTab(panel, canWrite); } },
     { id: 'merchant-branches', label: 'Cabang Merchant', group, icon: 'pin', render: (panel) => { merchantBranchesTab(panel, canWrite); } },
-    { id: 'merchant-categories', label: 'Kategori merchant', group, icon: 'sliders', render: (panel) => { merchantCategoriesTab(panel, canWrite); } },
+    { id: 'merchant-categories', label: 'Kategori Merchant', group, icon: 'sliders', render: (panel) => { merchantCategoriesTab(panel, canWrite); } },
   ];
 }

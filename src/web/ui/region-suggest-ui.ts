@@ -26,11 +26,11 @@ export function attachRegionSuggestion(address: Field, region: Field, getNames: 
     if (key === painted) return;
     painted = key;
     box.hidden = false;
-    const message = result.status === 'error' ? 'Data wilayah belum tersedia. Pilih wilayah secara manual.'
-      : candidates.length > 1 ? 'Beberapa wilayah cocok. Pilih salah satu:'
-      : candidates.length ? 'Saran wilayah — ketuk untuk memakai:'
-      : settled ? 'Wilayah sesuai dengan alamat.'
-      : 'Wilayah belum cocok. Pilih dari master wilayah.';
+    const message = result.status === 'error' ? 'Data Wilayah Belum Tersedia. Pilih Wilayah Secara Manual.'
+      : candidates.length > 1 ? 'Beberapa Wilayah Cocok. Pilih Salah Satu:'
+      : candidates.length ? 'Saran Wilayah — Ketuk Untuk Memakai:'
+      : settled ? 'Wilayah Sesuai Dengan Alamat.'
+      : 'Wilayah Belum Cocok. Pilih Dari Master Wilayah.';
     mount(box, h('span', null, message), ...candidates.map((name) => button(name, { variant: 'secondary', size: 'sm', onClick: () => {
       region.input.value = name;
       region.input.dispatchEvent(new Event('input', { bubbles: true }));

@@ -25,7 +25,7 @@ describe('formatted Indonesian mobile drafts', () => {
   it('keeps public statuses provider-neutral and clipboard icon replacement non-destructive', () => {
     const source = readFileSync('src/web/views/driver-order-form.ts', 'utf8');
     expect(source).not.toContain('KelontongAI');
-    expect(source).toContain('Saran Agent Cak Ed diterima');
+    expect(source).toContain('Saran Agent Cak Ed Diterima');
     expect(source).not.toContain('area.value + text');
     expect(source).toContain('navigator.clipboard?.readText');
     expect(readFileSync('src/modules/orders/parser.ts', 'utf8')).not.toContain('KelontongAI');

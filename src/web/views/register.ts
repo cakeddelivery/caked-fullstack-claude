@@ -24,7 +24,7 @@ export function photoField(name: string, label: string, options: { required?: bo
     if (!file) return;
     void compressImage(file).then(
       (result) => { dataUrl = result; preview.src = result; preview.hidden = false; },
-      (error: unknown) => { input.value = ''; errorNode.textContent = error instanceof Error ? error.message : 'Foto tidak dapat diproses.'; },
+      (error: unknown) => { input.value = ''; errorNode.textContent = error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.'; },
     );
   });
   const root = h('div', { class: 'ce-field' }, h('label', { for: id }, label, options.required ? h('span', { class: 'ce-required' }, ' *') : null), input, preview, h('small', { id: id + '-hint', class: 'ce-hint' }, options.hint), errorNode);
@@ -41,7 +41,7 @@ function consentField(): Field & { input: HTMLInputElement } {
   const errorNode = h('small', { id: id + '-error', class: 'ce-field-error' });
   const input = h('input', { id, name: 'consent', type: 'checkbox', required: true, 'aria-describedby': id + '-error' });
   const root = h('div', { class: 'ce-field ce-field-consent' },
-    h('label', { for: id }, input, ' Saya sudah membaca dan menyetujui hal di atas.'),
+    h('label', { for: id }, input, ' Saya Sudah Membaca Dan Menyetujui Hal Di Atas.'),
     errorNode);
   return { root, input, name: 'consent', value: () => (input.checked ? 'true' : ''), setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
 }
@@ -51,14 +51,14 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
 
   const text = {
     full_name: field({ name: 'full_name', label: 'Nama Lengkap', required: true, autocomplete: 'name', maxlength: 120, capitalize: true }),
-    whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor aktif yang dihubungi Admin Cak Ed. Satu nomor hanya untuk satu akun.' }),
-    email: field({ name: 'email', label: 'Email Akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai untuk masuk ke Portal Driver dengan Google.' }),
+    whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp', type: 'tel', required: true, autocomplete: 'tel', inputmode: 'tel', placeholder: 'Contoh: 081234567890', hint: 'Nomor Aktif Yang Dihubungi Admin Cak Ed. Satu Nomor Hanya Untuk Satu Akun.' }),
+    email: field({ name: 'email', label: 'Email Akun Google', type: 'email', required: true, autocomplete: 'email', maxlength: 160, hint: 'Dipakai Untuk Masuk Ke Portal Driver Dengan Google.' }),
     nik: field({ name: 'nik', label: 'NIK (16 Digit)', required: true, inputmode: 'numeric', maxlength: 16, minlength: 16 }),
     gender: field({ name: 'gender', label: 'Jenis Kelamin', required: true, options: GENDER, buttons: true }),
     birth_date: field({ name: 'birth_date', label: 'Tanggal Lahir', type: 'date', required: true }),
     education: field({ name: 'education', label: 'Pendidikan Terakhir', options: EDUCATION, hint: 'Opsional.' }),
     address_text: field({ name: 'address_text', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik huruf pertama, lalu pilih dari daftar', hint: 'Pilih dari daftar Desa/Kelurahan Cak Ed. Yang berlabel LAMKOT tampil paling atas.', capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar', hint: 'Pilih Dari Daftar Desa/Kelurahan Cak Ed. Yang Berlabel LAMKOT Tampil Paling Atas.', capitalize: true }),
     vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek Dan Tipe Motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125', capitalize: true }),
     plate_number: field({ name: 'plate_number', label: 'Nomor Plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
     vehicle_year: field({ name: 'vehicle_year', label: 'Tahun Pembuatan', type: 'number', required: true, inputmode: 'numeric', min: 1990 }),
@@ -68,11 +68,11 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     platform_name: field({ name: 'platform_name', label: 'Sebutkan Nama Delivery Lokal / Ojek Online Nya', maxlength: 120, capitalize: true }),
   };
   const photos = {
-    selfie_photo: photoField('selfie_photo', 'Foto Selfie', { required: true, camera: true, hint: 'Wajah terlihat jelas, tanpa masker atau kacamata gelap.' }),
-    sim_photo: photoField('sim_photo', 'Foto SIM', { required: true, hint: 'Seluruh kartu terlihat dan terbaca.' }),
-    stnk_photo: photoField('stnk_photo', 'Foto STNK', { required: true, hint: 'Seluruh dokumen terlihat dan terbaca.' }),
-    vehicle_photo: photoField('vehicle_photo', 'Foto Motor', { required: true, hint: 'Tampak samping, plat nomor terlihat.' }),
-    ktp_photo: photoField('ktp_photo', 'Foto KTP', { required: true, hint: 'Seluruh kartu terlihat dan terbaca.' }),
+    selfie_photo: photoField('selfie_photo', 'Foto Selfie', { required: true, camera: true, hint: 'Wajah Terlihat Jelas, Tanpa Masker Atau Kacamata Gelap.' }),
+    sim_photo: photoField('sim_photo', 'Foto SIM', { required: true, hint: 'Seluruh Kartu Terlihat Dan Terbaca.' }),
+    stnk_photo: photoField('stnk_photo', 'Foto STNK', { required: true, hint: 'Seluruh Dokumen Terlihat Dan Terbaca.' }),
+    vehicle_photo: photoField('vehicle_photo', 'Foto Motor', { required: true, hint: 'Tampak Samping, Plat Nomor Terlihat.' }),
+    ktp_photo: photoField('ktp_photo', 'Foto KTP', { required: true, hint: 'Seluruh Kartu Terlihat Dan Terbaca.' }),
   };
   const consent = consentField();
   let regionOptions: RegionOption[] = [];
@@ -97,7 +97,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
   const back = button('Kembali', { variant: 'ghost', full: true });
   // Three steps as in the design (Data diri, Kendaraan, Berkas); the server still receives one application.
   const steps: { label: string; fields: Field[]; nodes: HTMLElement[] }[] = [
-    { label: 'Data diri', fields: [text.full_name, text.whatsapp_number, text.email, text.nik, text.gender, text.birth_date, text.education, text.address_text, text.region_name],
+    { label: 'Data Diri', fields: [text.full_name, text.whatsapp_number, text.email, text.nik, text.gender, text.birth_date, text.education, text.address_text, text.region_name],
       nodes: [card('Data Diri', [text.full_name.root, text.whatsapp_number.root, text.email.root, text.nik.root, text.gender.root, text.birth_date.root, text.education.root]), card('Alamat', [text.address_text.root, text.region_name.root])] },
     { label: 'Kendaraan', fields: [text.vehicle_brand_model, text.plate_number, text.vehicle_year, text.sim_expires_on, text.stnk_expires_on],
       nodes: [card('Kendaraan Dan Dokumen', [text.vehicle_brand_model.root, text.plate_number.root, text.vehicle_year.root, text.sim_expires_on.root, text.stnk_expires_on.root])] },
@@ -105,12 +105,12 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
       nodes: [card('Foto Dokumen', [...Object.values(photos).map((item) => item.root), text.platform_experience.root, text.platform_name.root]),
         card('Persetujuan', [
           h('p', { class: 'ce-muted' },
-            'Data pribadi dan dokumen yang Anda kirim hanya dipakai untuk verifikasi mitra driver. Setelah disetujui dan Anda mulai bertugas, lokasi GPS dibagikan ke admin operasional selama status ON BID atau BREAK, dan berhenti dibagikan begitu Anda OFF BID.'),
+            'Data Pribadi Dan Dokumen Yang Anda Kirim Hanya Dipakai Untuk Verifikasi Mitra Driver. Setelah Disetujui Dan Anda Mulai Bertugas, Lokasi GPS Dibagikan Ke Admin Operasional Selama Status ON BID Atau BREAK, Dan Berhenti Dibagikan Begitu Anda OFF BID.'),
           consent.root,
         ])] },
   ];
   let step = 0;
-  const chips = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Langkah pendaftaran' });
+  const chips = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Langkah Pendaftaran' });
   const panels = steps.map((item) => h('div', { class: 'ce-stack' }, item.nodes));
   const actions = h('div', { class: 'ce-stack' }, next, submit, back);
   function showStep(index: number): void {
@@ -128,9 +128,9 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     const missing = steps[index]!.fields.filter((item) => item.input.required && item.value() === '');
     for (const item of steps[index]!.fields) item.setError(null);
     if (!missing.length) return true;
-    for (const item of missing) item.setError(item === consent ? 'Wajib dicentang.' : 'Wajib diisi.');
+    for (const item of missing) item.setError(item === consent ? 'Wajib Dicentang.' : 'Wajib Diisi.');
     summary.hidden = false;
-    summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
+    summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib Yang Ditandai.';
     missing[0]!.input.focus();
     return false;
   }
@@ -156,9 +156,9 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     for (const item of all) item.setError(null);
     const missing = all.filter((item) => item.input.required && item.value() === '');
     if (missing.length) {
-      for (const item of missing) item.setError(item === consent ? 'Wajib dicentang.' : 'Wajib diisi.');
+      for (const item of missing) item.setError(item === consent ? 'Wajib Dicentang.' : 'Wajib Diisi.');
       summary.hidden = false;
-      summary.textContent = 'Lengkapi ' + missing.length + ' isian wajib yang ditandai.';
+      summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib Yang Ditandai.';
       missing[0]!.input.focus();
       return;
     }
@@ -166,9 +166,9 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     if (regionOptions.length) {
       const known = findRegion(regionOptions, typedRegion);
       if (!known) {
-        text.region_name.setError('Pilih Desa/Kelurahan dari daftar.');
+        text.region_name.setError('Pilih Desa/Kelurahan Dari Daftar.');
         summary.hidden = false;
-        summary.textContent = 'Desa/Kelurahan harus dipilih dari daftar.';
+        summary.textContent = 'Desa/Kelurahan Harus Dipilih Dari Daftar.';
         text.region_name.input.focus();
         return;
       }
@@ -177,19 +177,19 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     void withBusy(submit, async () => {
       await post('public/driver-applications', collect(), { anonymous: true, idempotencyKey, timeoutMs: 90_000 });
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
-        brandHeader('PENDAFTARAN TERKIRIM', 'Terima kasih. Tim Cak Ed akan memeriksa data Anda.'),
+        brandHeader('PENDAFTARAN TERKIRIM', 'Terima Kasih. Tim Cak Ed Akan Memeriksa Data Anda.'),
         h('div', { class: 'ce-auth-body' },
-          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin memverifikasi dokumen Anda. Setelah disetujui, masuk ke Portal Driver Cak Ed dengan akun Google yang sama dengan email yang Anda daftarkan.')),
+          card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin Memverifikasi Dokumen Anda. Setelah Disetujui, Masuk Ke Portal Driver Cak Ed Dengan Akun Google Yang Sama Dengan Email Yang Anda Daftarkan.')),
           portalLinkButton('driver'), button(options.backLabel ?? 'Kembali Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
-      if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.'; }
+      if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; }
       else toast(error.message, 'error');
     });
   });
 
   mount(root, h('main', { class: 'ce-auth ce-auth-wide', id: 'main' },
     h('section', { class: 'ce-auth-card' },
-      brandHeader('Daftar jadi driver', 'Isi data dan unggah dokumen. Data Anda hanya dipakai untuk verifikasi mitra.'),
+      brandHeader('Daftar Jadi Driver', 'Isi Data Dan Unggah Dokumen. Data Anda Hanya Dipakai Untuk Verifikasi Mitra.'),
       h('div', { class: 'ce-auth-body' }, form, button(options.backLabel ?? 'Sudah Punya Akun? Masuk', { variant: 'ghost', full: true, onClick: options.onBack }))),
-    h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Dokumen disimpan privat dan hanya dilihat admin yang berwenang.')));
+    h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Dokumen Disimpan Privat Dan Hanya Dilihat Admin Yang Berwenang.')));
 }

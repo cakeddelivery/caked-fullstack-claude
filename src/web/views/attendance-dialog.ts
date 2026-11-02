@@ -19,22 +19,22 @@ export function distanceMeters(a: { latitude: number; longitude: number }, b: { 
 
 export function readPosition(): Promise<Position> {
   return new Promise((resolve, reject) => {
-    if (!('geolocation' in navigator)) { reject(new Error('Perangkat ini tidak mendukung GPS.')); return; }
+    if (!('geolocation' in navigator)) { reject(new Error('Perangkat Ini Tidak Mendukung GPS.')); return; }
     navigator.geolocation.getCurrentPosition(
       (result) => resolve({ latitude: result.coords.latitude, longitude: result.coords.longitude, accuracy_m: Math.round(result.coords.accuracy) }),
-      (error) => reject(new Error(error.code === error.PERMISSION_DENIED ? 'Izin lokasi ditolak. Aktifkan izin lokasi di pengaturan peramban.' : 'Lokasi belum tersedia. Coba lagi di tempat terbuka.')),
+      (error) => reject(new Error(error.code === error.PERMISSION_DENIED ? 'Izin Lokasi Ditolak. Aktifkan Izin Lokasi Di Pengaturan Peramban.' : 'Lokasi Belum Tersedia. Coba Lagi Di Tempat Terbuka.')),
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 30_000 },
     );
   });
 }
 
 export function describeDistance(geofence: Geofence, position: Position | null): { text: string; inside: boolean | null } {
-  if (!geofence) return { text: 'Geofence belum diatur untuk area Anda.', inside: null };
-  if (!position) return { text: 'Lokasi belum diperiksa.', inside: null };
+  if (!geofence) return { text: 'Geofence Belum Diatur Untuk Area Anda.', inside: null };
+  if (!position) return { text: 'Lokasi Belum Diperiksa.', inside: null };
   const distance = distanceMeters(position, { latitude: Number(geofence.latitude), longitude: Number(geofence.longitude) });
   const inside = distance <= geofence.radius_m;
   const km = (value: number) => (value / 1000).toFixed(1) + ' km';
-  return { text: (inside ? 'Dalam jangkauan ' : 'Di luar jangkauan ') + geofence.name + ' (' + km(distance) + ' / ' + km(geofence.radius_m) + ')', inside };
+  return { text: (inside ? 'Dalam Jangkauan ' : 'Di Luar Jangkauan ') + geofence.name + ' (' + km(distance) + ' / ' + km(geofence.radius_m) + ')', inside };
 }
 
 /** Live selfie + GPS. The camera falls back to a file picker where the browser refuses camera access. */
@@ -47,16 +47,16 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   let stream: MediaStream | null = null;
 
   const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
-  const preview = h('img', { class: 'ce-camera', alt: 'Hasil foto absensi', hidden: true });
-  const cameraNote = h('small', { class: 'ce-hint' }, 'Menyalakan kamera…');
+  const preview = h('img', { class: 'ce-camera', alt: 'Hasil Foto Absensi', hidden: true });
+  const cameraNote = h('small', { class: 'ce-hint' }, 'Menyalakan Kamera…');
   const dresscodeNote = h('p', { class: 'ce-inline-notice', role: 'status', hidden: true });
-  const locationNote = h('p', { class: 'ce-location', role: 'status' }, icon('pin', { size: 16 }), h('span', null, 'Mengambil lokasi…'));
-  const note = field({ name: 'location_note', label: 'Catatan lokasi (opsional)', maxlength: 300, capitalize: true });
-  const capture = button('Ambil foto', { icon: 'camera', variant: 'primary', full: true });
-  const retake = button('Foto ulang', { icon: 'refresh', full: true });
+  const locationNote = h('p', { class: 'ce-location', role: 'status' }, icon('pin', { size: 16 }), h('span', null, 'Mengambil Lokasi…'));
+  const note = field({ name: 'location_note', label: 'Catatan Lokasi (Opsional)', maxlength: 300, capitalize: true });
+  const capture = button('Ambil Foto', { icon: 'camera', variant: 'primary', full: true });
+  const retake = button('Foto Ulang', { icon: 'refresh', full: true });
   retake.hidden = true;
   const picker = h('input', { type: 'file', accept: 'image/jpeg,image/png', capture: 'user', hidden: true });
-  const submit = button(isIn ? 'Kirim absen masuk' : 'Kirim absen pulang', { variant: 'primary', icon: 'check', full: true });
+  const submit = button(isIn ? 'Kirim Absen Masuk' : 'Kirim Absen Pulang', { variant: 'primary', icon: 'check', full: true });
   submit.disabled = true;
 
   const stop = () => { stream?.getTracks().forEach((track) => track.stop()); stream = null; };
@@ -73,13 +73,13 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
       purplePercent = percent;
       dresscodeNote.hidden = false;
       dresscodeNote.textContent = percent >= DRESSCODE_FULL_PERCENT
-        ? 'Jaket terdeteksi (ungu ' + percent + '%). Hari ini dihitung memakai jaket.'
-        : 'Jaket belum terdeteksi (ungu ' + percent + '%, perlu ' + DRESSCODE_FULL_PERCENT + '%). Pakai jaket/seragam Cak Ed dan pastikan terlihat jelas di foto agar hari ini dihitung berjaket di nilai Profesionalitas.';
+        ? 'Jaket Terdeteksi (Ungu ' + percent + '%). Hari Ini Dihitung Memakai Jaket.'
+        : 'Jaket Belum Terdeteksi (Ungu ' + percent + '%, Perlu ' + DRESSCODE_FULL_PERCENT + '%). Pakai Jaket/Seragam Cak Ed Dan Pastikan Terlihat Jelas Di Foto Agar Hari Ini Dihitung Berjaket Di Nilai Profesionalitas.';
     }, () => undefined);
   };
 
   const dialog = openDialog({
-    title: isIn ? 'Absen masuk' : 'Absen pulang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo),
+    title: isIn ? 'Absen Masuk' : 'Absen Pulang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo),
     body: [
       h('div', { class: 'ce-camera-frame ce-camera-frame-portrait' }, video, preview),
       cameraNote, capture, retake, picker, dresscodeNote,
@@ -92,29 +92,29 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   async function startCamera(): Promise<void> {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
-      video.srcObject = stream; video.hidden = false; cameraNote.textContent = 'Arahkan wajah ke kamera lalu ambil foto.';
+      video.srcObject = stream; video.hidden = false; cameraNote.textContent = 'Arahkan Wajah Ke Kamera Lalu Ambil Foto.';
     } catch {
-      cameraNote.textContent = 'Kamera tidak dapat dipakai. Pilih foto dari kamera perangkat.';
-      if (capture.lastChild) capture.lastChild.textContent = 'Buka kamera perangkat';
+      cameraNote.textContent = 'Kamera Tidak Dapat Dipakai. Pilih Foto Dari Kamera Perangkat.';
+      if (capture.lastChild) capture.lastChild.textContent = 'Buka Kamera Perangkat';
       capture.dataset.fallback = 'true';
     }
   }
   async function locate(): Promise<void> {
     const setText = (text: string) => { locationNote.lastElementChild!.textContent = text; };
-    try { position = await readPosition(); setText(describeDistance(options.geofence, position).text + ' · akurasi ±' + position.accuracy_m + ' m'); }
-    catch (error) { position = null; setText(error instanceof Error ? error.message : 'Lokasi tidak tersedia.'); }
+    try { position = await readPosition(); setText(describeDistance(options.geofence, position).text + ' · Akurasi ±' + position.accuracy_m + ' m'); }
+    catch (error) { position = null; setText(error instanceof Error ? error.message : 'Lokasi Tidak Tersedia.'); }
     refresh();
   }
 
   capture.addEventListener('click', () => {
     if (capture.dataset.fallback === 'true') { picker.click(); return; }
-    if (!video.videoWidth) { toast('Kamera belum siap. Tunggu sebentar.', 'info'); return; }
+    if (!video.videoWidth) { toast('Kamera Belum Siap. Tunggu Sebentar.', 'info'); return; }
     showPhoto(frameToDataUrl(video)); stop();
   });
   picker.addEventListener('change', () => {
     const file = picker.files?.[0];
     if (!file) return;
-    void compressImage(file, 960, 300_000).then(showPhoto, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto tidak dapat diproses.', 'error'));
+    void compressImage(file, 960, 300_000).then(showPhoto, (error: unknown) => toast(error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.', 'error'));
   });
   retake.addEventListener('click', () => {
     photo = ''; purplePercent = null; dresscodeNote.hidden = true; preview.hidden = true; retake.hidden = true; capture.hidden = false; refresh();
@@ -123,7 +123,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   submit.addEventListener('click', () => {
     void withBusy(submit, async () => {
       await post('driver/attendance', { type: options.type, photo, ...(isIn && purplePercent !== null ? { dresscode_purple_percent: purplePercent } : {}), ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(note.value() ? { location_note: note.value() } : {}) }, { idempotencyKey, timeoutMs: 45_000 });
-      toast(isIn ? 'Absen masuk tercatat.' : 'Absen pulang tercatat.', 'success');
+      toast(isIn ? 'Absen Masuk Tercatat.' : 'Absen Pulang Tercatat.', 'success');
       dialog.close();
       options.onDone();
     });

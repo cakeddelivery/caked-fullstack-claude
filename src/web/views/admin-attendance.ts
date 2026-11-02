@@ -11,7 +11,7 @@ type Row = {
   location_note: string | null; driver_id: string; driver_code: string; full_name: string;
 };
 const GEOFENCE: Record<string, { label: string; tone: Tone }> = {
-  INSIDE: { label: 'Dalam jangkauan', tone: 'success' }, OUTSIDE: { label: 'Di luar jangkauan', tone: 'danger' }, UNKNOWN: { label: 'Lokasi tidak diketahui', tone: 'warning' }, DISABLED: { label: 'Geofence nonaktif', tone: 'neutral' },
+  INSIDE: { label: 'Dalam Jangkauan', tone: 'success' }, OUTSIDE: { label: 'Di Luar Jangkauan', tone: 'danger' }, UNKNOWN: { label: 'Lokasi Tidak Diketahui', tone: 'warning' }, DISABLED: { label: 'Geofence Nonaktif', tone: 'neutral' },
 };
 
 export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void {
@@ -21,7 +21,7 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
   date.input.value = today;
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   date.input.addEventListener('change', () => { void load(false); });
 
@@ -31,7 +31,7 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
       const { data, page } = await get<Row[]>('admin/attendance?limit=' + pageSize(20) + '&date=' + encodeURIComponent(date.value() || today) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
       if (!rows.length) {
-        mount(list, emptyState('history', 'Belum ada absensi', 'Tidak ada catatan absensi pada tanggal ini.'));
+        mount(list, emptyState('history', 'Belum Ada Absensi', 'Tidak Ada Catatan Absensi Pada Tanggal Ini.'));
       } else {
         mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Jenis' }, { label: 'Waktu' }, { label: 'Lokasi' }, { label: 'Dresscode' }, { label: 'Foto', action: true }],
           rows.map((row) => {
@@ -42,18 +42,18 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
               row.type === 'CHECK_IN' ? 'Masuk' : 'Pulang',
               clock(row.occurred_at),
               h('div', { class: 'ce-badges' }, badge(geo.label, geo.tone, 'pin'), row.distance_m !== null ? badge(row.distance_m + ' m', 'info', 'route') : null),
-              row.type === 'CHECK_IN' && row.dresscode_purple_percent !== null ? badge((row.dresscode_purple_percent >= 40 ? 'Berjaket' : 'Tanpa jaket') + ' · ungu ' + row.dresscode_purple_percent + '%', row.dresscode_purple_percent >= 40 ? 'success' : 'warning', 'shield') : '—',
-              row.photo_file_id ? h('div', { class: 'ce-thumb' }, authImage(row.photo_file_id, 'Selfie absensi')) : '—',
+              row.type === 'CHECK_IN' && row.dresscode_purple_percent !== null ? badge((row.dresscode_purple_percent >= 40 ? 'Berjaket' : 'Tanpa Jaket') + ' · Ungu ' + row.dresscode_purple_percent + '%', row.dresscode_purple_percent >= 40 ? 'success' : 'warning', 'shield') : '—',
+              row.photo_file_id ? h('div', { class: 'ce-thumb' }, authImage(row.photo_file_id, 'Selfie Absensi')) : '—',
             ];
           })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Riwayat Absensi', 'Absensi masuk dan pulang driver pada tanggal yang dipilih.'),
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Riwayat Absensi', 'Absensi Masuk Dan Pulang Driver Pada Tanggal Yang Dipilih.'),
     h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, date.root)), list, more));
   void load(false);
 }

@@ -16,23 +16,23 @@ type MoneyMap = {
   separate_accounts: { transfer_claims: { name: string; balance: number }[] };
 };
 
-const TYPE_LABEL: Record<string, string> = { SALDO: 'Saldo (kas perusahaan)', PASS_THROUGH: 'Klaim TF (pass-through)' };
+const TYPE_LABEL: Record<string, string> = { SALDO: 'Saldo (Kas Perusahaan)', PASS_THROUGH: 'Klaim TF (Pass-through)' };
 const SOURCE_LABEL: Record<string, string> = {
-  OPENING_BALANCE: 'Saldo awal', DRIVER_DEPOSIT: 'Top-up driver', OPERATING_EXPENSE: 'Biaya operasional', OPERATING_EXPENSE_REVERSAL: 'Pembatalan biaya',
-  CLAIM_RECEIVED: 'Transfer pelanggan (klaim TF)', CLAIM_PAYOUT: 'Bayar klaim TF ke driver', OTHER_INCOME: 'Pemasukan', OTHER_INCOME_REVERSAL: 'Pembatalan pemasukan', MANUAL: 'Koreksi manual',
+  OPENING_BALANCE: 'Saldo Awal', DRIVER_DEPOSIT: 'Top-up Driver', OPERATING_EXPENSE: 'Biaya Operasional', OPERATING_EXPENSE_REVERSAL: 'Pembatalan Biaya',
+  CLAIM_RECEIVED: 'Transfer Pelanggan (Klaim TF)', CLAIM_PAYOUT: 'Bayar Klaim TF Ke Driver', OTHER_INCOME: 'Pemasukan', OTHER_INCOME_REVERSAL: 'Pembatalan Pemasukan', MANUAL: 'Koreksi Manual',
 };
 /** Add and edit forms open as a drawer so the list stays the main thing on the page. */
 const drawerForm = (options: Parameters<typeof formDialog>[0]) => formDialog({ ...options, variant: 'drawer' });
 
 function openAccountDialog(onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama rekening', required: true, placeholder: 'mis. BRI CV Pradipta', capitalize: true });
-  const type = field({ name: 'type', label: 'Tipe', required: true, options: [{ value: 'SALDO', label: 'Saldo (kas perusahaan)' }, { value: 'PASS_THROUGH', label: 'Klaim TF (pass-through)' }] });
-  const bankName = field({ name: 'bank_name', label: 'Nama bank', placeholder: 'mis. BRI', capitalize: true });
-  const accountNumber = field({ name: 'account_number', label: 'Nomor rekening' });
-  const openingBalance = field({ name: 'opening_balance', label: 'Saldo awal (Rp)', type: 'number', min: 0, value: '0' });
+  const name = field({ name: 'name', label: 'Nama Rekening', required: true, placeholder: 'Mis. BRI CV Pradipta', capitalize: true });
+  const type = field({ name: 'type', label: 'Tipe', required: true, options: [{ value: 'SALDO', label: 'Saldo (Kas Perusahaan)' }, { value: 'PASS_THROUGH', label: 'Klaim TF (Pass-through)' }] });
+  const bankName = field({ name: 'bank_name', label: 'Nama Bank', placeholder: 'Mis. BRI', capitalize: true });
+  const accountNumber = field({ name: 'account_number', label: 'Nomor Rekening' });
+  const openingBalance = field({ name: 'opening_balance', label: 'Saldo Awal (Rp)', type: 'number', min: 0, value: '0' });
   drawerForm({
-    title: 'Tambah rekening', fields: [name, type, bankName, accountNumber, openingBalance], submitLabel: 'Simpan', successMessage: 'Rekening ditambahkan.',
-    intro: 'Rekening Saldo hanya boleh satu aktif — dipakai untuk top-up driver dan biaya operasional. Rekening Klaim TF bisa lebih dari satu, dipakai untuk lacak transfer pelanggan yang diteruskan ke driver.',
+    title: 'Tambah Rekening', fields: [name, type, bankName, accountNumber, openingBalance], submitLabel: 'Simpan', successMessage: 'Rekening Ditambahkan.',
+    intro: 'Rekening Saldo Hanya Boleh Satu Aktif — Dipakai Untuk Top-up Driver Dan Biaya Operasional. Rekening Klaim TF Bisa Lebih Dari Satu, Dipakai Untuk Lacak Transfer Pelanggan Yang Diteruskan Ke Driver.',
     onSubmit: async () => {
       await post('admin/accounts', { name: name.value(), type: type.value(), bank_name: bankName.value() || undefined, account_number: accountNumber.value() || undefined, opening_balance: Number(openingBalance.value()) || 0 });
       onSaved();
@@ -41,14 +41,14 @@ function openAccountDialog(onSaved: () => void): void {
 }
 
 function openEditDialog(account: Account, onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama rekening', required: true, value: account.name, capitalize: true });
-  const bankName = field({ name: 'bank_name', label: 'Nama bank', value: account.bank_name ?? '', capitalize: true });
-  const accountNumber = field({ name: 'account_number', label: 'Nomor rekening', value: account.account_number ?? '' });
-  const openingBalance = field({ name: 'opening_balance', label: 'Saldo awal (Rp)', type: 'number', min: 0, value: String(account.opening_balance) });
+  const name = field({ name: 'name', label: 'Nama Rekening', required: true, value: account.name, capitalize: true });
+  const bankName = field({ name: 'bank_name', label: 'Nama Bank', value: account.bank_name ?? '', capitalize: true });
+  const accountNumber = field({ name: 'account_number', label: 'Nomor Rekening', value: account.account_number ?? '' });
+  const openingBalance = field({ name: 'opening_balance', label: 'Saldo Awal (Rp)', type: 'number', min: 0, value: String(account.opening_balance) });
   const status = field({ name: 'status', label: 'Status', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] });
   status.input.value = account.status;
   drawerForm({
-    title: 'Ubah rekening', fields: [name, bankName, accountNumber, openingBalance, status], submitLabel: 'Simpan', successMessage: 'Rekening diperbarui.',
+    title: 'Ubah Rekening', fields: [name, bankName, accountNumber, openingBalance, status], submitLabel: 'Simpan', successMessage: 'Rekening Diperbarui.',
     onSubmit: async () => {
       await put('admin/accounts/' + account.id, { name: name.value(), bank_name: bankName.value() || null, account_number: accountNumber.value() || null, opening_balance: Number(openingBalance.value()) || 0, status: status.value() });
       onSaved();
@@ -59,9 +59,9 @@ function openEditDialog(account: Account, onSaved: () => void): void {
 function openManualEntryDialog(account: Account, onSaved: () => void): void {
   const direction = field({ name: 'direction', label: 'Arah', required: true, options: [{ value: 'IN', label: 'Masuk' }, { value: 'OUT', label: 'Keluar' }] });
   const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
-  const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, placeholder: 'mis. biaya admin bank, koreksi selisih', capitalize: true });
+  const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, placeholder: 'Mis. Biaya Admin Bank, Koreksi Selisih', capitalize: true });
   drawerForm({
-    title: 'Koreksi manual — ' + account.name, fields: [direction, amount, reason], submitLabel: 'Simpan', successMessage: 'Koreksi tercatat.',
+    title: 'Koreksi Manual — ' + account.name, fields: [direction, amount, reason], submitLabel: 'Simpan', successMessage: 'Koreksi Tercatat.',
     onSubmit: async () => {
       await post('admin/accounts/' + account.id + '/manual-entry', { direction: direction.value(), amount: Number(amount.value()), reason: reason.value() });
       onSaved();
@@ -74,30 +74,30 @@ function openManualEntryDialog(account: Account, onSaved: () => void): void {
  * changes the ledger itself. A real difference is still fixed the existing way, with "Koreksi manual". */
 function openReconcile(account: Account, onSaved: () => void): void {
   const history = h('div', { class: 'ce-stack' }, skeleton(2));
-  const actualBalance = field({ name: 'actual_balance', label: 'Saldo riil di rekening bank (Rp)', type: 'number', required: true, min: 0, hint: 'Lihat langsung dari mutasi/aplikasi bank, lalu masukkan angkanya di sini.' });
-  const note = field({ name: 'note', label: 'Catatan (opsional)', multiline: true, maxlength: 300 });
-  const submit = button('Simpan crosscheck', { variant: 'primary', icon: 'check', type: 'submit' });
+  const actualBalance = field({ name: 'actual_balance', label: 'Saldo Riil Di Rekening Bank (Rp)', type: 'number', required: true, min: 0, hint: 'Lihat Langsung Dari Mutasi/Aplikasi Bank, Lalu Masukkan Angkanya Di Sini.' });
+  const note = field({ name: 'note', label: 'Catatan (Opsional)', multiline: true, maxlength: 300 });
+  const submit = button('Simpan Crosscheck', { variant: 'primary', icon: 'check', type: 'submit' });
   const form = h('form', { class: 'ce-form', novalidate: true,
     onSubmit: (event: Event) => {
       event.preventDefault();
       void withBusy(submit, async () => {
         const value = Number(actualBalance.value());
-        if (!Number.isInteger(value) || value < 0) { actualBalance.setError('Masukkan angka saldo yang valid.'); return; }
+        if (!Number.isInteger(value) || value < 0) { actualBalance.setError('Masukkan Angka Saldo Yang Valid.'); return; }
         await post('admin/accounts/' + account.id + '/reconciliations', { actual_balance: value, note: note.value() || undefined });
-        toast('Crosscheck tersimpan.', 'success');
+        toast('Crosscheck Tersimpan.', 'success');
         actualBalance.input.value = ''; note.input.value = '';
         onSaved();
         void loadHistory();
       });
     },
-  }, h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo ledger saat ini (realtime)'), h('strong', { class: 'ce-money' }, rupiah(account.balance))),
+  }, h('div', { class: 'ce-row-between' }, h('span', null, 'Saldo Ledger Saat Ini (Realtime)'), h('strong', { class: 'ce-money' }, rupiah(account.balance))),
   actualBalance.root, note.root, h('div', { class: 'ce-dialog-foot' }, submit));
 
   async function loadHistory(): Promise<void> {
     mount(history, skeleton(2));
     try {
       const { data } = await get<Reconciliation[]>('admin/accounts/' + account.id + '/reconciliations?limit=20');
-      if (!data.length) { mount(history, emptyState('history', 'Belum ada crosscheck', 'Riwayat crosscheck saldo akan muncul di sini setelah disimpan.')); return; }
+      if (!data.length) { mount(history, emptyState('history', 'Belum Ada Crosscheck', 'Riwayat Crosscheck Saldo Akan Muncul Di Sini Setelah Disimpan.')); return; }
       mount(history, dataTable([{ label: 'Tanggal' }, { label: 'Ledger', num: true }, { label: 'Riil', num: true }, { label: 'Selisih', num: true }, { label: 'Catatan', title: true }],
         data.map((row) => [
           row.business_date,
@@ -106,11 +106,11 @@ function openReconcile(account: Account, onSaved: () => void): void {
           h('strong', { class: row.difference === 0 ? '' : row.difference > 0 ? 'ce-money-in' : 'ce-money-out' }, (row.difference > 0 ? '+ ' : row.difference < 0 ? '- ' : '') + rupiah(Math.abs(row.difference))),
           h('div', null, row.note ?? '—', row.created_by ? h('small', { class: 'ce-hint ce-block' }, row.created_by) : null),
         ])));
-    } catch (error) { mount(history, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void loadHistory(); })); }
+    } catch (error) { mount(history, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void loadHistory(); })); }
   }
 
-  openDialog({ title: 'Crosscheck saldo — ' + account.name, variant: 'drawer', guard: false,
-    body: h('div', { class: 'ce-stack' }, form, h('h3', { class: 'ce-section-title' }, 'Riwayat crosscheck'), history) });
+  openDialog({ title: 'Crosscheck Saldo — ' + account.name, variant: 'drawer', guard: false,
+    body: h('div', { class: 'ce-stack' }, form, h('h3', { class: 'ce-section-title' }, 'Riwayat Crosscheck'), history) });
   void loadHistory();
 }
 
@@ -122,14 +122,14 @@ function openHistory(account: Account): void {
     mount(body, skeleton(3));
     try {
       const { data } = await get<AccountTx[]>('admin/accounts/' + account.id + '/transactions?limit=50');
-      if (!data.length) { mount(body, emptyState('history', 'Belum ada mutasi', 'Mutasi otomatis muncul saat ada top-up, biaya operasional, atau klaim TF yang melibatkan rekening ini.')); return; }
+      if (!data.length) { mount(body, emptyState('history', 'Belum Ada Mutasi', 'Mutasi Otomatis Muncul Saat Ada Top-up, Biaya Operasional, Atau Klaim TF Yang Melibatkan Rekening Ini.')); return; }
       mount(body, dataTable([{ label: 'Keterangan', title: true }, { label: 'Tanggal' }, { label: 'Jumlah', num: true }],
         data.map((row) => [
           h('div', null, h('strong', null, SOURCE_LABEL[row.source] ?? row.source), row.description ? h('small', { class: 'ce-hint ce-block' }, row.description) : null, row.created_by ? h('small', { class: 'ce-hint ce-block' }, row.created_by) : null),
           row.business_date,
           h('strong', { class: row.direction === 'IN' ? 'ce-money-in' : 'ce-money-out' }, (row.direction === 'IN' ? '+ ' : '- ') + rupiah(row.amount)),
         ])));
-    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void load(); })); }
+    } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void load(); })); }
   }
   void load();
 }
@@ -141,19 +141,19 @@ async function loadMoneyMap(host: HTMLElement, accounts: Account[], canManage: b
     const { data } = await get<MoneyMap>('admin/accounts/money-map');
     const saldo = accounts.find((account) => account.type === 'SALDO' && account.status === 'ACTIVE');
     const check = data.last_check;
-    mount(host, card('Peta uang di rekening', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Uang di rekening Saldo dibagi menurut pemiliknya. Angka acuan memakai saldo riil bank bila sudah dicek hari ini, kalau belum memakai saldo catatan aplikasi.'),
+    mount(host, card('Peta Uang Di Rekening', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Uang Di Rekening Saldo Dibagi Menurut Pemiliknya. Angka Acuan Memakai Saldo Riil Bank Bila Sudah Dicek Hari Ini, Kalau Belum Memakai Saldo Catatan Aplikasi.'),
       kpiGrid([
-        kpiCard('purple', 'wallet', data.reference_source === 'ACTUAL' ? 'Saldo riil rekening (dicek hari ini)' : 'Saldo catatan aplikasi', rupiah(data.reference_balance), data.reference_source === 'ACTUAL' ? 'Dari mutasi bank' : 'Belum dicek dengan bank hari ini'),
-        kpiCard('orange', 'file', 'Sudah ada pemiliknya', rupiah(data.plotted_total), 'Driver, Merchant, BPJS, kuota gaji'),
-        kpiCard(data.shortfall ? 'skin' : 'mint', data.shortfall ? 'alert' : 'shield', data.shortfall ? 'Uang rekening KURANG' : 'Uang bebas milik perusahaan', rupiah(Math.abs(data.company_free_money)), data.shortfall ? 'Kewajiban lebih besar dari saldo rekening' : 'Sisa setelah kewajiban')]),
+        kpiCard('purple', 'wallet', data.reference_source === 'ACTUAL' ? 'Saldo Riil Rekening (Dicek Hari Ini)' : 'Saldo Catatan Aplikasi', rupiah(data.reference_balance), data.reference_source === 'ACTUAL' ? 'Dari Mutasi Bank' : 'Belum Dicek Dengan Bank Hari Ini'),
+        kpiCard('orange', 'file', 'Sudah Ada Pemiliknya', rupiah(data.plotted_total), 'Driver, Merchant, BPJS, Kuota Gaji'),
+        kpiCard(data.shortfall ? 'skin' : 'mint', data.shortfall ? 'alert' : 'shield', data.shortfall ? 'Uang Rekening KURANG' : 'Uang Bebas Milik Perusahaan', rupiah(Math.abs(data.company_free_money)), data.shortfall ? 'Kewajiban Lebih Besar Dari Saldo Rekening' : 'Sisa Setelah Kewajiban')]),
       dataTable([{ label: 'Bagian', title: true }, { label: 'Jumlah', num: true }],
         [...data.components.map((part) => [h('div', null, h('strong', null, part.label), h('small', { class: 'ce-hint ce-block' }, part.note)), rupiah(part.amount)]),
-          [h('strong', null, 'Uang bebas milik perusahaan'), h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money)))]]),
-      data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana titipan Klaim TF ada di rekening terpisah dan tidak termasuk hitungan di atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
-      check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan terakhir ' + check.business_date + ': saldo riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', cocok dengan catatan aplikasi.' : ', selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' dari catatan aplikasi. Periksa mutasi, lalu gunakan Koreksi bila perlu.')) : h('p', { class: 'ce-muted' }, 'Belum pernah dicek dengan saldo bank.'),
-      saldo && canManage ? button('Catat saldo riil bank', { variant: 'primary', icon: 'check', onClick: () => openReconcile(saldo, reload) }) : null)));
-  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Peta uang tidak dapat dimuat.', () => { void loadMoneyMap(host, accounts, canManage, reload); })); }
+          [h('strong', null, 'Uang Bebas Milik Perusahaan'), h('strong', { class: data.shortfall ? 'ce-money-out' : '' }, (data.shortfall ? '- ' : '') + rupiah(Math.abs(data.company_free_money)))]]),
+      data.separate_accounts.transfer_claims.length ? h('p', { class: 'ce-muted' }, 'Dana Titipan Klaim TF Ada Di Rekening Terpisah Dan Tidak Termasuk Hitungan Di Atas: ' + data.separate_accounts.transfer_claims.map((item) => item.name + ' ' + rupiah(item.balance)).join(', ') + '.') : null,
+      check ? h('p', { class: check.difference === 0 ? 'ce-muted' : 'ce-money-out' }, 'Pengecekan Terakhir ' + check.business_date + ': Saldo Riil ' + rupiah(check.actual_balance) + (check.difference === 0 ? ', Cocok Dengan Catatan Aplikasi.' : ', Selisih ' + (check.difference > 0 ? '+ ' : '- ') + rupiah(Math.abs(check.difference)) + ' Dari Catatan Aplikasi. Periksa Mutasi, Lalu Gunakan Koreksi Bila Perlu.')) : h('p', { class: 'ce-muted' }, 'Belum Pernah Dicek Dengan Saldo Bank.'),
+      saldo && canManage ? button('Catat Saldo Riil Bank', { variant: 'primary', icon: 'check', onClick: () => openReconcile(saldo, reload) }) : null)));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Peta Uang Tidak Dapat Dimuat.', () => { void loadMoneyMap(host, accounts, canManage, reload); })); }
 }
 
 /** Owner/Finance view of the real company bank accounts — the Saldo account (driver top-ups, opex) and Klaim TF pass-through accounts, kept separate per the Owner's actual business model. */
@@ -167,12 +167,12 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
     try {
       const { data } = await get<Account[]>('admin/accounts');
       void loadMoneyMap(moneyMap, data, canManage, () => { void load(); });
-      if (!data.length) { mount(list, emptyState('wallet', 'Belum ada rekening', 'Tambah rekening Saldo dan/atau rekening Klaim TF untuk mulai mencatat mutasi.')); return; }
-      mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank dan nomor' }, { label: 'Saldo berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
+      if (!data.length) { mount(list, emptyState('wallet', 'Belum Ada Rekening', 'Tambah Rekening Saldo Dan/Atau Rekening Klaim TF Untuk Mulai Mencatat Mutasi.')); return; }
+      mount(list, dataTable([{ label: 'Rekening', title: true }, { label: 'Tipe' }, { label: 'Bank Dan Nomor' }, { label: 'Saldo Berjalan', num: true }, { label: 'Status' }, { label: 'Aksi', action: true }],
         data.map((account) => [
           h('strong', null, account.name),
           badge(TYPE_LABEL[account.type] ?? account.type, account.type === 'SALDO' ? 'brand' : 'info' as Tone),
-          [account.bank_name, account.account_number].filter(Boolean).join(' · ') || h('span', { class: 'ce-muted' }, 'Belum ada info bank'),
+          [account.bank_name, account.account_number].filter(Boolean).join(' · ') || h('span', { class: 'ce-muted' }, 'Belum Ada Info Bank'),
           h('strong', null, rupiah(account.balance)),
           account.status === 'ACTIVE' ? badge('Aktif', 'success') : badge('Nonaktif', 'neutral'),
           h('div', { class: 'ce-actions' },
@@ -181,13 +181,13 @@ export function renderAdminAccounts(host: HTMLElement, app: AppContext, embedded
             canManage ? button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openEditDialog(account, () => { void load(); }) }) : null,
             canManage ? button('Koreksi', { size: 'sm', icon: 'file', onClick: () => openManualEntryDialog(account, () => { void load(); }) }) : null),
         ])));
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
   mount(host, h('div', { class: 'ce-stack' },
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Rekening'),
-    pageHead('Rekening', 'Rekening Saldo adalah kas riil perusahaan (top-up driver masuk, biaya operasional keluar). Rekening Klaim TF hanya tempat lewat uang pelanggan sebelum diteruskan ke driver — bukan uang perusahaan.',
-      canManage ? button('Tambah rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
+    pageHead('Rekening', 'Rekening Saldo Adalah Kas Riil Perusahaan (Top-up Driver Masuk, Biaya Operasional Keluar). Rekening Klaim TF Hanya Tempat Lewat Uang Pelanggan Sebelum Diteruskan Ke Driver — Bukan Uang Perusahaan.',
+      canManage ? button('Tambah Rekening', { variant: 'primary', icon: 'plus', onClick: () => openAccountDialog(() => { void load(); }) }) : null),
     moneyMap, list));
   void load();
 }

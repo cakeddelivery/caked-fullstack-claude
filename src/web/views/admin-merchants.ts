@@ -15,21 +15,21 @@ type MerchantOutlet = {
 type Listing = { counts: Record<'ALL' | ClaimStatus, number>; items: MerchantOutlet[] };
 
 const FILTERS: { value: 'ALL' | ClaimStatus; label: string }[] = [
-  { value: 'ALL', label: 'Semua' }, { value: 'UNCLAIMED', label: 'Belum diklaim' }, { value: 'CLAIM_PENDING', label: 'Menunggu klaim' }, { value: 'CLAIMED', label: 'Sudah diklaim' }, { value: 'INACTIVE', label: 'Nonaktif' },
+  { value: 'ALL', label: 'Semua' }, { value: 'UNCLAIMED', label: 'Belum Diklaim' }, { value: 'CLAIM_PENDING', label: 'Menunggu Klaim' }, { value: 'CLAIMED', label: 'Sudah Diklaim' }, { value: 'INACTIVE', label: 'Nonaktif' },
 ];
 const CLAIM: Record<ClaimStatus, { label: string; tone: Tone }> = {
-  UNCLAIMED: { label: 'Belum diklaim', tone: 'neutral' }, CLAIM_PENDING: { label: 'Menunggu klaim', tone: 'warning' }, CLAIMED: { label: 'Sudah diklaim', tone: 'success' }, INACTIVE: { label: 'Nonaktif', tone: 'danger' },
+  UNCLAIMED: { label: 'Belum Diklaim', tone: 'neutral' }, CLAIM_PENDING: { label: 'Menunggu Klaim', tone: 'warning' }, CLAIMED: { label: 'Sudah Diklaim', tone: 'success' }, INACTIVE: { label: 'Nonaktif', tone: 'danger' },
 };
 const FAMILY: Record<string, string> = { FOOD: 'Ed Food', SHOP: 'Ed Shop' };
 
 function editOutlet(outlet: MerchantOutlet, onSaved: () => void): void {
-  const open = field({ name: 'open_time', label: 'Jam buka (WIB)', options: halfHourOptions(outlet.open_time ?? ''), placeholder: 'Belum diisi', value: outlet.open_time ?? '', hint: 'Pilih jam dan menit (per 30 menit). Kosongkan kedua jam bila belum diketahui.' });
-  const close = field({ name: 'close_time', label: 'Jam tutup (WIB)', options: halfHourOptions(outlet.close_time ?? ''), placeholder: 'Belum diisi', value: outlet.close_time ?? '', hint: 'Pilih jam dan menit; 24:00 untuk tengah malam.' });
-  const wa = field({ name: 'whatsapp_number', label: 'WhatsApp outlet (menerima pesanan driver)', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.whatsapp_number ?? '' });
-  const owner = field({ name: 'owner_whatsapp', label: 'WhatsApp penanggung jawab / pemilik', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.owner_whatsapp ?? '' });
+  const open = field({ name: 'open_time', label: 'Jam Buka (WIB)', options: halfHourOptions(outlet.open_time ?? ''), placeholder: 'Belum Diisi', value: outlet.open_time ?? '', hint: 'Pilih Jam Dan Menit (Per 30 Menit). Kosongkan Kedua Jam Bila Belum Diketahui.' });
+  const close = field({ name: 'close_time', label: 'Jam Tutup (WIB)', options: halfHourOptions(outlet.close_time ?? ''), placeholder: 'Belum Diisi', value: outlet.close_time ?? '', hint: 'Pilih Jam Dan Menit; 24:00 Untuk Tengah Malam.' });
+  const wa = field({ name: 'whatsapp_number', label: 'WhatsApp Outlet (Menerima Pesanan Driver)', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.whatsapp_number ?? '' });
+  const owner = field({ name: 'owner_whatsapp', label: 'WhatsApp Penanggung Jawab / Pemilik', type: 'tel', inputmode: 'tel', maxlength: 24, value: outlet.owner_whatsapp ?? '' });
   const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: outlet.status });
   formDialog({
-    title: 'Ubah ' + outlet.name, fields: [open, close, wa, owner, status], submitLabel: 'Simpan', successMessage: 'Data outlet disimpan.', variant: 'drawer',
+    title: 'Ubah ' + outlet.name, fields: [open, close, wa, owner, status], submitLabel: 'Simpan', successMessage: 'Data Outlet Disimpan.', variant: 'drawer',
     onSubmit: async () => {
       const hours = open.value().trim() || close.value().trim() ? { open_time: open.value().trim(), close_time: close.value().trim() } : { open_time: null, close_time: null };
       await patch('admin/outlets/' + outlet.id, { ...hours, whatsapp_number: wa.value().trim() || null, owner_whatsapp: owner.value().trim() || null, status: status.value() });
@@ -42,13 +42,13 @@ function outletCard(outlet: MerchantOutlet, canEdit: boolean, onSaved: () => voi
   const claim = CLAIM[outlet.claim_status];
   const closed = outlet.open_now === false;
   const media = h('div', { class: 'ce-outlet-media' + (closed ? ' is-closed' : '') },
-    outlet.front_photo_file_id ? authImage(outlet.front_photo_file_id, 'Tampak depan ' + outlet.name) : h('div', { class: 'ce-outlet-nophoto' }, icon('shop', { size: 28 })),
+    outlet.front_photo_file_id ? authImage(outlet.front_photo_file_id, 'Tampak Depan ' + outlet.name) : h('div', { class: 'ce-outlet-nophoto' }, icon('shop', { size: 28 })),
     closed ? h('span', { class: 'ce-outlet-closed' }, 'Tutup') : null);
   const hours = outlet.open_time && outlet.close_time
     ? h('p', { class: 'ce-outlet-hours' + (outlet.open_now ? ' is-open' : '') }, icon('history', { size: 14 }), h('span', null, 'Buka ' + outlet.open_time + ' – ' + outlet.close_time + ' WIB'))
-    : h('p', { class: 'ce-outlet-hours' }, icon('history', { size: 14 }), h('span', null, 'Jam operasional belum diisi'));
+    : h('p', { class: 'ce-outlet-hours' }, icon('history', { size: 14 }), h('span', null, 'Jam Operasional Belum Diisi'));
   // Only the numbers that exist are shown, on one line, instead of two lines of dashes.
-  const contacts = [outlet.whatsapp_number ? 'WA outlet ' + outlet.whatsapp_number : '', outlet.owner_whatsapp ? 'WA pemilik ' + outlet.owner_whatsapp : ''].filter(Boolean);
+  const contacts = [outlet.whatsapp_number ? 'WA Outlet ' + outlet.whatsapp_number : '', outlet.owner_whatsapp ? 'WA Pemilik ' + outlet.owner_whatsapp : ''].filter(Boolean);
   return h('article', { class: 'ce-outlet' },
     media,
     h('div', { class: 'ce-outlet-body' },
@@ -58,7 +58,7 @@ function outletCard(outlet: MerchantOutlet, canEdit: boolean, onSaved: () => voi
       hours,
       contacts.length ? h('p', { class: 'ce-outlet-meta' }, contacts.join(' · ')) : null,
       outlet.merchant_name ? h('p', { class: 'ce-outlet-meta' }, 'Merchant: ' + outlet.merchant_name) : null,
-      outlet.collector_name ? h('small', { class: 'ce-hint' }, 'Dikumpulkan oleh ' + outlet.collector_name) : null,
+      outlet.collector_name ? h('small', { class: 'ce-hint' }, 'Dikumpulkan Oleh ' + outlet.collector_name) : null,
       h('div', { class: 'ce-outlet-actions' },
         outlet.maps_url ? h('a', { class: 'ce-btn ce-btn-sm ce-btn-secondary', href: outlet.maps_url, target: '_blank', rel: 'noreferrer' }, 'Peta') : null,
         canEdit ? button('Ubah', { size: 'sm', onClick: () => editOutlet(outlet, onSaved) }) : null)));
@@ -66,8 +66,8 @@ function outletCard(outlet: MerchantOutlet, canEdit: boolean, onSaved: () => voi
 
 function outletsTab(panel: HTMLElement, canEdit: boolean): void {
   let filter: 'ALL' | ClaimStatus = 'ALL';
-  const search = field({ name: 'q', label: 'Cari outlet', type: 'search', placeholder: 'Nama atau alamat…' });
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Kategori status outlet' });
+  const search = field({ name: 'q', label: 'Cari Outlet', type: 'search', placeholder: 'Nama Atau Alamat…' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Kategori Status Outlet' });
   const list = h('div', { class: 'ce-stack' });
   let timer: number | undefined;
   async function load(): Promise<void> {
@@ -78,11 +78,11 @@ function outletsTab(panel: HTMLElement, canEdit: boolean): void {
       mount(tabs, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(filter === item.value), onClick: () => { filter = item.value; void load(); } }, item.label + ' (' + data.counts[item.value] + ')')));
       mount(list, data.items.length
         ? h('div', { class: 'ce-outlet-grid' }, data.items.map((item) => outletCard(item, canEdit, () => { void load(); })))
-        : emptyState('shop', 'Belum ada outlet', 'Outlet hasil collect data driver akan tampil di sini.'));
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data outlet tidak dapat dimuat.', () => { void load(); })); }
+        : emptyState('shop', 'Belum Ada Outlet', 'Outlet Hasil Collect Data Driver Akan Tampil Di Sini.'));
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Outlet Tidak Dapat Dimuat.', () => { void load(); })); }
   }
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(); }, 300); });
-  mount(panel, pageHead('Daftar Outlet', 'Outlet hasil collect data, dikelompokkan menurut status klaim pemilik.'), h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list);
+  mount(panel, pageHead('Daftar Outlet', 'Outlet Hasil Collect Data, Dikelompokkan Menurut Status Klaim Pemilik.'), h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list);
   void load();
 }
 

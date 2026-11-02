@@ -24,10 +24,10 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
   const originalViewport = viewport?.getAttribute('content') ?? null;
   viewport?.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no');
   const content = h('div', { class: 'ce-driver-content', id: 'main', tabindex: -1 });
-  const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi utama' });
+  const nav = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-driver', 'aria-label': 'Navigasi Utama' });
   const buttons = new Map<string, HTMLButtonElement>();
 
-  const fab = h('button', { type: 'button', class: 'ce-fab', 'aria-label': 'Order baru', onClick: () => router.navigate('/order-baru') }, icon('plus', { size: 32 }));
+  const fab = h('button', { type: 'button', class: 'ce-fab', 'aria-label': 'Order Baru', onClick: () => router.navigate('/order-baru') }, icon('plus', { size: 32 }));
 
   function paint(item: NavItem, active: boolean): void {
     const node = buttons.get(item.path)!;

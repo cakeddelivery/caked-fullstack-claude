@@ -30,7 +30,7 @@ export type PickupOrder = {
 };
 
 const SERVICE_NAME: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed Shop', ED_SEND: 'Ed Send' };
-const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
+const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal Lain' }];
 const FIXED_PARKING = new Set(['0', '2000', '3000', '5000']);
 const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Order', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
 
@@ -39,7 +39,7 @@ function parkingPicker(initial = 0): { root: HTMLElement; amount: () => number }
   const known = FIXED_PARKING.has(String(initial));
   const choice = field({ name: 'parking', label: 'Parkir', buttons: true, options: PARKING_OPTIONS, value: known ? String(initial) : 'custom' });
   const customTab = choice.root.querySelector('[data-value="custom"]') as HTMLElement;
-  const amountInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal parkir lain (Rp)', class: 'ce-tab ce-tab-input' }) as HTMLInputElement;
+  const amountInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal Parkir Lain (Rp)', class: 'ce-tab ce-tab-input' }) as HTMLInputElement;
   if (!known && initial > 0) { amountInput.value = String(initial); customTab.replaceWith(amountInput); }
   choice.input.addEventListener('change', () => {
     const picked = choice.value() === 'custom';
@@ -75,7 +75,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   };
   const units = unitsFor(code);
 
-  const nota = cameraField({ label: 'Foto nota', hint: 'Ambil foto nota langsung dari kamera.' });
+  const nota = cameraField({ label: 'Foto Nota', hint: 'Ambil Foto Nota Langsung Dari Kamera.' });
   const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, value: '' });
   count.input.setAttribute('placeholder', '0');
   // Ed Shop has two counts (Owner, 21 Okt 2026): Jumlah Item = kinds of product bought, charged per item above the master limit.
@@ -87,18 +87,18 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const hasPlaces = isMarketplace || mixedServices;
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
   const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
-  const description = field({ name: 'item_description', label: 'Deskripsi barang', multiline: true, maxlength: 1000, capitalize: true, value: order.item_description ?? '' });
+  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, value: order.item_description ?? '' });
 
   // Validasi Barang for Ed Send: the same camera check the form used to show, now done at pickup.
   let check: ItemCheck | null = null;
-  const checkSummary = h('small', { class: 'ce-hint' }, 'Belum divalidasi.');
+  const checkSummary = h('small', { class: 'ce-hint' }, 'Belum Divalidasi.');
   const checkButton = button('Validasi Barang', { variant: 'secondary', icon: 'camera', full: true, onClick: () => {
     openItemCheckDialog({ tiers: options.tiers, initial: check, onSaved: (saved) => {
       check = saved;
       checkSummary.textContent = 'Tervalidasi: ' + saved.size_class.toLowerCase() + ' · ' + saved.length_cm + '×' + saved.width_cm + '×' + saved.height_cm + ' cm · ' + saved.weight_kg + ' kg';
       // Gemini's suggestion, shown for comparison only. The measured size above is what gets charged.
       void post<{ size_class: string; confidence: number; reason: string }>('driver/item-check/assess', { photo: saved.photo }).then(({ data }) => {
-        checkSummary.textContent += ' · Saran AI: ' + data.size_class.toLowerCase() + ' (' + Math.round(data.confidence * 100) + '%) — ' + data.reason + ' Keputusan tetap di Anda.';
+        checkSummary.textContent += ' · Saran AI: ' + data.size_class.toLowerCase() + ' (' + Math.round(data.confidence * 100) + '%) — ' + data.reason + ' Keputusan Tetap Di Anda.';
       }, () => undefined);
     } });
   } });
@@ -137,7 +137,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     // The number typed when the order was made shows again here instead of an empty field (Owner, 1 Nov 2026).
     qty.value = previous ? String(previous.quantity) : place.quantity > 0 ? String(place.quantity) : shopPlace && order.item_count && shown.length === 1 ? String(order.item_count) : '';
     qty.placeholder = '0';
-    const amount = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total pembelian ' + place.label }) as HTMLInputElement;
+    const amount = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total Pembelian ' + place.label }) as HTMLInputElement;
     amount.value = previous ? String(previous.amount) : '';
     amount.placeholder = '0';
     const placeUnits = unitsFor(place.service);
@@ -169,15 +169,15 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     const total = earlier + typed.reduce((sum, row) => sum + (Number(row.qty.value) || 0), 0);
     return total > 0 ? total : order.item_count ?? 0;
   };
-  const confirm = button(editing ? 'Simpan rincian' : 'Pesanan diambil', { variant: 'primary', icon: 'check', full: true });
+  const confirm = button(editing ? 'Simpan Rincian' : 'Pesanan Diambil', { variant: 'primary', icon: 'check', full: true });
   const dialog = openDialog({
-    title: editing ? 'Ubah pembelian' : 'Pesanan diambil', variant: 'sheet', onClose: nota.stop,
+    title: editing ? 'Ubah Pembelian' : 'Pesanan Diambil', variant: 'sheet', onClose: nota.stop,
     body: [
-      hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Total pembelian'), totalRow))) : null,
+      hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
+        h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), totalRow))) : null,
       editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
-      hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian order'), h('div', { class: 'ce-stack' },
+      hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' },
         isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
         isMarketplace || (isSend && !showSend) ? null : description.root,
         showSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)) : null,
@@ -187,7 +187,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
 
   confirm.addEventListener('click', () => {
     if (required && rows.some((row) => !(Number(row.qty.value) >= 1) || !row.unit.value || !(Number(row.amount.value) > 0))) {
-      toast('Lengkapi jumlah, satuan, dan total pembelian untuk setiap ' + word.toLowerCase() + '.', 'error');
+      toast('Lengkapi Jumlah, Satuan, Dan Total Pembelian Untuk Setiap ' + word.toLowerCase() + '.', 'error');
       return;
     }
     // Places not shown keep their saved parkir; the shown ones take the new value.
@@ -211,7 +211,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
         nota.stop();
         dialog.close();
       } catch (error) {
-        toast(error instanceof Error ? error.message : 'Pesanan belum dapat diproses.', 'error');
+        toast(error instanceof Error ? error.message : 'Pesanan Belum Dapat Diproses.', 'error');
         throw error;
       }
     }).catch(() => undefined);

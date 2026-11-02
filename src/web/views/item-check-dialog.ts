@@ -10,9 +10,9 @@ export type ItemSizeHint = { volumetric_kg: number; dimension_charge: number; we
 
 const VOLUMETRIC_DIVISOR = 6000;
 const SIZE_CLASSES: { value: SizeClass; label: string; hint: string }[] = [
-  { value: 'KECIL', label: 'Kecil', hint: 'Muat di pangkuan atau jok depan, lebih kecil dari separuh jok belakang motor.' },
-  { value: 'SEDANG', label: 'Sedang', hint: 'Memenuhi jok belakang motor, masih aman diikat tanpa menutupi lampu.' },
-  { value: 'BESAR', label: 'Besar', hint: 'Melebihi jok belakang motor atau menutupi sebagian badan motor.' },
+  { value: 'KECIL', label: 'Kecil', hint: 'Muat Di Pangkuan Atau Jok Depan, Lebih Kecil Dari Separuh Jok Belakang Motor.' },
+  { value: 'SEDANG', label: 'Sedang', hint: 'Memenuhi Jok Belakang Motor, Masih Aman Diikat Tanpa Menutupi Lampu.' },
+  { value: 'BESAR', label: 'Besar', hint: 'Melebihi Jok Belakang Motor Atau Menutupi Sebagian Badan Motor.' },
 ];
 
 /** Mirrors computeItemSize in src/modules/pricing/item-size.ts: the server recomputes and is the only source of the real charge. */
@@ -22,7 +22,7 @@ export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: nu
     const own = tiers.filter((tier) => tier.kind === kind);
     if (!own.length) return { amount: 0, error: null };
     const ceiling = Math.max(...own.map((tier) => tier.max_value));
-    if (value > ceiling) return { amount: 0, error: (kind === 'DIMENSION' ? 'Berat volumetrik ' + volumetric + ' kg' : 'Berat ' + value + ' kg') + ' melebihi batas ' + ceiling + ' untuk Ed Send. Hubungi Admin.' };
+    if (value > ceiling) return { amount: 0, error: (kind === 'DIMENSION' ? 'Berat Volumetrik ' + volumetric + ' kg' : 'Berat ' + value + ' kg') + ' Melebihi Batas ' + ceiling + ' Untuk Ed Send. Hubungi Admin.' };
     const tier = own.find((row) => value >= row.min_value && (value < row.max_value || (value === ceiling && row.max_value === ceiling)));
     return { amount: tier?.amount ?? 0, error: null };
   };
@@ -39,27 +39,27 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   let stream: MediaStream | null = null;
 
   const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
-  const preview = h('img', { class: 'ce-camera', alt: 'Foto barang di atas motor', hidden: true });
-  const cameraNote = h('small', { class: 'ce-hint' }, 'Letakkan barang di atas motor lalu foto, supaya ukurannya bisa dibandingkan.');
-  const capture = button('Ambil foto barang', { icon: 'camera', variant: 'primary', full: true });
-  const retake = button('Foto ulang', { icon: 'refresh', full: true });
+  const preview = h('img', { class: 'ce-camera', alt: 'Foto Barang Di Atas Motor', hidden: true });
+  const cameraNote = h('small', { class: 'ce-hint' }, 'Letakkan Barang Di Atas Motor Lalu Foto, Supaya Ukurannya Bisa Dibandingkan.');
+  const capture = button('Ambil Foto Barang', { icon: 'camera', variant: 'primary', full: true });
+  const retake = button('Foto Ulang', { icon: 'refresh', full: true });
   retake.hidden = true;
 
   const sizeButtons = SIZE_CLASSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'data-value': item.value, 'aria-pressed': 'false', onClick: () => { sizeClass = item.value; paintSize(); refresh(); } }, item.label));
-  const sizeHint = h('small', { class: 'ce-hint' }, 'Pilih ukuran barang dibanding motor Anda.');
-  const length = field({ name: 'length_cm', label: 'Panjang (cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.length_cm) } : {}) });
-  const width = field({ name: 'width_cm', label: 'Lebar (cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.width_cm) } : {}) });
-  const height = field({ name: 'height_cm', label: 'Tinggi (cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.height_cm) } : {}) });
-  const weight = field({ name: 'weight_kg', label: 'Berat (kg)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.weight_kg) } : {}) });
-  const result = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi panjang, lebar, tinggi, dan berat untuk melihat charge.');
+  const sizeHint = h('small', { class: 'ce-hint' }, 'Pilih Ukuran Barang Dibanding Motor Anda.');
+  const length = field({ name: 'length_cm', label: 'Panjang (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.length_cm) } : {}) });
+  const width = field({ name: 'width_cm', label: 'Lebar (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.width_cm) } : {}) });
+  const height = field({ name: 'height_cm', label: 'Tinggi (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.height_cm) } : {}) });
+  const weight = field({ name: 'weight_kg', label: 'Berat (Kg)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.weight_kg) } : {}) });
+  const result = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.');
   let body: HTMLElement | null = null;
-  const save = button('Simpan validasi', { variant: 'primary', icon: 'check', full: true });
+  const save = button('Simpan Validasi', { variant: 'primary', icon: 'check', full: true });
   save.disabled = true;
 
   const numbers = () => ({ length_cm: Number(length.value()) || 0, width_cm: Number(width.value()) || 0, height_cm: Number(height.value()) || 0, weight_kg: Number(weight.value()) || 0 });
   function paintSize(): void {
     for (const node of sizeButtons) node.setAttribute('aria-pressed', String(node.dataset.value === sizeClass));
-    sizeHint.textContent = SIZE_CLASSES.find((item) => item.value === sizeClass)?.hint ?? 'Pilih ukuran barang dibanding motor Anda.';
+    sizeHint.textContent = SIZE_CLASSES.find((item) => item.value === sizeClass)?.hint ?? 'Pilih Ukuran Barang Dibanding Motor Anda.';
   }
   function refresh(): void {
     // Rewriting the charge text changes the height under the cursor: keep the sheet where the person is typing.
@@ -70,13 +70,13 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   function paint(): void {
     const values = numbers();
     const complete = values.length_cm > 0 && values.width_cm > 0 && values.height_cm > 0 && values.weight_kg > 0;
-    if (!complete) { mount(result, 'Isi panjang, lebar, tinggi, dan berat untuk melihat charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
+    if (!complete) { mount(result, 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
     const hint = itemSizeHint(options.tiers, values);
     result.className = 'ce-inline-notice' + (hint.error ? ' ce-inline-notice-danger' : '');
     mount(result, hint.error ?? [
       h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
       h('div', null, 'Berat: ' + values.weight_kg + ' kg → ' + rupiah(hint.weight_charge)),
-      h('strong', null, 'Charge berlaku (yang terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'DIMENSION' ? ' · dari dimensi' : ' · dari berat')),
+      h('strong', null, 'Charge Berlaku (Yang Terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'DIMENSION' ? ' · Dari Dimensi' : ' · Dari Berat')),
     ]);
     save.disabled = Boolean(hint.error) || !photo || !sizeClass;
   }
@@ -90,12 +90,12 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
       video.srcObject = stream; video.hidden = false;
     } catch {
       // Camera only: no gallery or device file picker. The owner must allow the camera, then retry.
-      cameraNote.textContent = 'Kamera tidak bisa dibuka. Izinkan akses kamera untuk situs ini di browser, lalu ketuk Ambil foto barang lagi.';
+      cameraNote.textContent = 'Kamera Tidak Bisa Dibuka. Izinkan Akses Kamera Untuk Situs Ini Di Browser, Lalu Ketuk Ambil Foto Barang Lagi.';
     }
   }
   capture.addEventListener('click', () => {
     if (!stream) { void startCamera(); return; }
-    if (!video.videoWidth) { toast('Kamera belum siap. Tunggu sebentar.', 'info'); return; }
+    if (!video.videoWidth) { toast('Kamera Belum Siap. Tunggu Sebentar.', 'info'); return; }
     showPhoto(frameToDataUrl(video)); stop();
   });
   retake.addEventListener('click', () => {
@@ -107,7 +107,7 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     title: 'Validasi Barang', variant: 'sheet', onClose: stop, dirty: () => Boolean(photo) && !options.initial,
     body: [
       h('div', { class: 'ce-camera-frame ce-camera-frame-compact' }, video, preview), cameraNote, capture, retake,
-      h('div', { class: 'ce-field' }, h('label', null, 'Ukuran dibanding motor', h('span', { class: 'ce-required' }, ' *')), h('div', { class: 'ce-tabs', role: 'group' }, sizeButtons), sizeHint),
+      h('div', { class: 'ce-field' }, h('label', null, 'Ukuran Dibanding Motor', h('span', { class: 'ce-required' }, ' *')), h('div', { class: 'ce-tabs', role: 'group' }, sizeButtons), sizeHint),
       h('div', { class: 'ce-three' }, length.root, width.root, height.root),
       weight.root, result,
     ],

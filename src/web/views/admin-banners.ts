@@ -12,21 +12,21 @@ type Submission = {
   status: 'SUBMITTED' | 'APPROVED' | 'REJECTED'; rejection_reason: string | null; starts_at: string | null; ends_at: string | null;
   banner_image_id: string; payment_proof_id: string; created_at: string;
 };
-const STATUS: Record<Submission['status'], { label: string; tone: Tone }> = { SUBMITTED: { label: 'Menunggu verifikasi', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
+const STATUS: Record<Submission['status'], { label: string; tone: Tone }> = { SUBMITTED: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
 const withValue = (item: Field, value: string): Field => { item.input.value = value; return item; };
 /** Add and edit forms open as a drawer so the list stays the main thing on the page. */
 const drawerForm = (options: Parameters<typeof formDialog>[0]) => formDialog({ ...options, variant: 'drawer' });
 
 function openPlacement(placement: Placement | null, onSaved: () => void): void {
-  const name = field({ name: 'name', label: 'Nama penempatan', required: true, maxlength: 120, value: placement?.name ?? '', capitalize: true, hint: 'Mis. "Banner Utama Beranda 7 Hari".' });
-  const description = field({ name: 'description', label: 'Deskripsi (opsional)', multiline: true, maxlength: 500, value: placement?.description ?? '' });
+  const name = field({ name: 'name', label: 'Nama Penempatan', required: true, maxlength: 120, value: placement?.name ?? '', capitalize: true, hint: 'Mis. "Banner Utama Beranda 7 Hari".' });
+  const description = field({ name: 'description', label: 'Deskripsi (Opsional)', multiline: true, maxlength: 500, value: placement?.description ?? '' });
   const price = field({ name: 'price', label: 'Harga (Rp)', type: 'number', required: true, min: 0, value: String(placement?.price ?? '') });
-  const duration = field({ name: 'duration_days', label: 'Durasi tayang (hari)', type: 'number', required: true, min: 1, value: String(placement?.duration_days ?? '') });
+  const duration = field({ name: 'duration_days', label: 'Durasi Tayang (Hari)', type: 'number', required: true, min: 1, value: String(placement?.duration_days ?? '') });
   const status = placement ? withValue(field({ name: 'status', label: 'Status', buttons: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] }), placement.status) : null;
   const fields = [name, description, price, duration, status].filter((item): item is Field => item !== null);
   drawerForm({
-    title: placement ? 'Ubah opsi penempatan' : 'Tambah opsi penempatan', fields, submitLabel: 'Simpan', successMessage: 'Opsi penempatan disimpan.',
+    title: placement ? 'Ubah Opsi Penempatan' : 'Tambah Opsi Penempatan', fields, submitLabel: 'Simpan', successMessage: 'Opsi Penempatan Disimpan.',
     onSubmit: async () => {
       const body = { name: name.value(), description: description.value() || undefined, price: Number(price.value()), duration_days: Number(duration.value()) };
       if (placement) await patch('admin/banner-placements/' + placement.id, { ...body, status: status?.value() });
@@ -39,8 +39,8 @@ function openPlacement(placement: Placement | null, onSaved: () => void): void {
 async function renderPlacements(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<Placement[]>('admin/banner-placements');
   const reload = () => { void renderPlacements(host, canWrite); };
-  const add = canWrite ? button('Tambah opsi penempatan', { variant: 'primary', icon: 'plus', onClick: () => openPlacement(null, reload) }) : null;
-  mount(host, pageHead('Opsi penempatan', 'Pilihan tempat dan durasi banner yang bisa diajukan Merchant.', add),
+  const add = canWrite ? button('Tambah Opsi Penempatan', { variant: 'primary', icon: 'plus', onClick: () => openPlacement(null, reload) }) : null;
+  mount(host, pageHead('Opsi Penempatan', 'Pilihan Tempat Dan Durasi Banner Yang Bisa Diajukan Merchant.', add),
     data.length
       ? dataTable([{ label: 'Penempatan', title: true }, { label: 'Harga', num: true }, { label: 'Durasi' }, { label: 'Status' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])],
         data.map((row) => [
@@ -50,20 +50,20 @@ async function renderPlacements(host: HTMLElement, canWrite: boolean): Promise<v
           badge(row.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', row.status === 'ACTIVE' ? 'success' : 'neutral'),
           ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => openPlacement(row, reload) })] : []),
         ]))
-      : emptyState('star', 'Belum ada opsi penempatan', 'Tambahkan opsi agar Merchant bisa mengajukan banner.', add ?? undefined));
+      : emptyState('star', 'Belum Ada Opsi Penempatan', 'Tambahkan Opsi Agar Merchant Bisa Mengajukan Banner.', add ?? undefined));
 }
 
 function openSubmission(row: Submission, canReview: boolean, onDecided: () => void): void {
-  const reason = field({ name: 'reason', label: 'Alasan penolakan', multiline: true, maxlength: 300, hint: 'Wajib diisi saat menolak.', capitalize: true });
+  const reason = field({ name: 'reason', label: 'Alasan Penolakan', multiline: true, maxlength: 300, hint: 'Wajib Diisi Saat Menolak.', capitalize: true });
   const decide = (decision: 'APPROVE' | 'REJECT') => (_event: MouseEvent, target: HTMLButtonElement) => {
     reason.setError(null);
-    if (decision === 'REJECT' && reason.value().trim().length < 3) { reason.setError('Tulis alasan penolakan (minimal 3 karakter).'); reason.input.focus(); return; }
+    if (decision === 'REJECT' && reason.value().trim().length < 3) { reason.setError('Tulis Alasan Penolakan (Minimal 3 Karakter).'); reason.input.focus(); return; }
     void (async () => {
-      if (!(await confirmDialog(decision === 'APPROVE' ? 'Setujui banner' : 'Tolak banner', decision === 'APPROVE' ? 'Banner akan langsung tayang di Marketplace.' : 'Merchant akan diminta mengunggah ulang bukti transfer.', decision === 'APPROVE' ? 'Setujui' : 'Tolak', decision === 'REJECT'))) return;
+      if (!(await confirmDialog(decision === 'APPROVE' ? 'Setujui Banner' : 'Tolak Banner', decision === 'APPROVE' ? 'Banner Akan Langsung Tayang Di Marketplace.' : 'Merchant Akan Diminta Mengunggah Ulang Bukti Transfer.', decision === 'APPROVE' ? 'Setujui' : 'Tolak', decision === 'REJECT'))) return;
       await withBusy(target, async () => {
         if (decision === 'APPROVE') await post('admin/banner-submissions/' + row.id + '/approve', {});
         else await post('admin/banner-submissions/' + row.id + '/reject', { reason: reason.value() });
-        toast(decision === 'APPROVE' ? 'Banner disetujui dan tayang.' : 'Pengajuan ditolak.', 'success');
+        toast(decision === 'APPROVE' ? 'Banner Disetujui Dan Tayang.' : 'Pengajuan Ditolak.', 'success');
         dialog.close();
         onDecided();
       });
@@ -75,8 +75,8 @@ function openSubmission(row: Submission, canReview: boolean, onDecided: () => vo
     body: h('div', { class: 'ce-stack' },
       h('div', { class: 'ce-badges' }, badge(status.label, status.tone)),
       keyValues([['Penempatan', row.placement_name ?? '—'], ['Harga', rupiah(row.price_amount)], ['Durasi', row.duration_days + ' hari'], ['Diajukan', dateTime(row.created_at)]]),
-      card('Gambar banner', authImage(row.banner_image_id, 'Gambar banner')),
-      card('Bukti transfer', authImage(row.payment_proof_id, 'Bukti transfer')),
+      card('Gambar Banner', authImage(row.banner_image_id, 'Gambar Banner')),
+      card('Bukti Transfer', authImage(row.payment_proof_id, 'Bukti Transfer')),
       row.status !== 'SUBMITTED' ? card('Hasil', keyValues([['Status', status.label], ['Alasan', row.rejection_reason ?? '—']])) : null,
       row.status === 'SUBMITTED' && canReview ? card('Keputusan', h('div', { class: 'ce-form' }, reason.root, button('Setujui', { variant: 'primary', icon: 'check', onClick: decide('APPROVE') }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: decide('REJECT') }))) : null),
   });
@@ -84,13 +84,13 @@ function openSubmission(row: Submission, canReview: boolean, onDecided: () => vo
 
 async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise<void> {
   let status: Submission['status'] = 'SUBMITTED';
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter status pengajuan' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Pengajuan' });
   const list = h('div', { class: 'ce-stack' });
   const drawTabs = () => mount(tabs, (['SUBMITTED', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, STATUS[value].label)));
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     const { data } = await get<Submission[]>('admin/banner-submissions?status=' + status);
-    if (!data.length) { mount(list, emptyState('shield', 'Tidak ada pengajuan', status === 'SUBMITTED' ? 'Semua pengajuan sudah diverifikasi.' : 'Belum ada data pada status ini.')); return; }
+    if (!data.length) { mount(list, emptyState('shield', 'Tidak Ada Pengajuan', status === 'SUBMITTED' ? 'Semua Pengajuan Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.')); return; }
     mount(list, dataTable(
       [{ label: 'Merchant', title: true }, { label: 'Penempatan' }, { label: 'Harga', num: true }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],
       data.map((row) => [
@@ -102,7 +102,7 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
       ]),
     ));
   }
-  mount(host, pageHead('Pengajuan Merchant', 'Banner dari Merchant. Setujui setelah bukti transfer dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list);
+  mount(host, pageHead('Pengajuan Merchant', 'Banner Dari Merchant. Setujui Setelah Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list);
   drawTabs();
   void load();
 }
@@ -111,7 +111,7 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
 export function bannerSections(app: AppContext): HubSection[] {
   const canWrite = app.identity.permissions.includes('catalog.manage');
   return [
-    { id: 'banner-placements', label: 'Opsi penempatan', group: 'Sistem & Tampilan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
+    { id: 'banner-placements', label: 'Opsi Penempatan', group: 'Sistem & Tampilan', icon: 'camera', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderPlacements(body, canWrite); mount(panel, body); } },
     { id: 'banner-submissions', label: 'Pengajuan Merchant', group: 'Sistem & Tampilan', icon: 'shop', render: async (panel) => { const body = h('div', { class: 'ce-stack' }); await renderSubmissions(body, canWrite); mount(panel, body); } },
   ];
 }
