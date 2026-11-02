@@ -339,12 +339,12 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
     /** Marks the caller's own live session ELEVATED after a fresh Google re-login (replaces the emailed step-up code). Lasts for the rest of the access window, like the code flow. */
-    async elevateSession(userId: string, sessionId: string, requestId: string) {
+    async elevateSession(userId: string, sessionId: string, requestId: string, method: 'GOOGLE' | 'PIN' = 'GOOGLE') {
       return db.transaction(async (tx) => {
         const [session] = await tx.select().from(sessions).where(eq(sessions.id, sessionId)).for('update');
         if (!session || session.userId !== userId || session.kind !== 'ACCOUNT' || session.revokedAt || session.expiresAt <= new Date()) throw unauthorized();
         await tx.update(sessions).set({ verificationLevel: 'ELEVATED', elevatedUntil: session.expiresAt }).where(eq(sessions.id, sessionId));
-        await audit(tx, requestId, 'auth.step_up.verified', 'session', sessionId, userId, { verification_level: 'ELEVATED', elevated_until: session.expiresAt, method: 'GOOGLE' }, { verification_level: session.verificationLevel, elevated_until: session.elevatedUntil });
+        await audit(tx, requestId, 'auth.step_up.verified', 'session', sessionId, userId, { verification_level: 'ELEVATED', elevated_until: session.expiresAt, method }, { verification_level: session.verificationLevel, elevated_until: session.elevatedUntil });
         return { verification_level: 'ELEVATED' as const, elevated_until: session.expiresAt };
       });
     },

@@ -121,45 +121,14 @@ function stepUpControls(app: AppContext, otpUi: HTMLElement, options: { onMode?:
   return slot;
 }
 
-/** Extra verification before sensitive approvals: Owner by OTP, or any staff account by a fresh Google login. */
+/** Extra verification before sensitive approvals, by 6-digit PIN. Gone from Profil Saya once the session is verified (Owner, 2 Nov 2026). */
 function stepUpPanel(app: AppContext): HTMLElement | null {
   const isOwner = app.identity.roles.some((grant) => grant.role === 'OWNER' && grant.scope.toUpperCase() === 'GLOBAL');
   const isStaff = app.identity.roles.some((grant) => ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'].includes(grant.role));
-  if (!isStaff) return null;
-  const elevated = app.identity.verification_level === 'ELEVATED' && Date.parse(app.identity.elevated_until ?? '') > Date.now();
-  let challengeId = '';
-  const code = field({ name: 'code', label: 'Kode OTP verifikasi tambahan', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, minlength: 6 });
-  const form = h('form', { class: 'ce-form', hidden: true, novalidate: true }, code.root);
-  const verify = button('Aktifkan akses sensitif', { variant: 'primary', type: 'submit' });
-  form.append(verify);
-  const request = button('Kirim OTP verifikasi tambahan', {
-    icon: 'key',
-    onClick: (_event, target) => {
-      void withBusy(target, async () => {
-        const { data } = await post<{ challenge_id: string }>('auth/step-up/request', {});
-        challengeId = data.challenge_id;
-        form.hidden = false;
-        code.input.focus();
-        toast('OTP verifikasi tambahan dikirim ke email Anda.', 'success');
-      });
-    },
-  });
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    code.setError(null);
-    if (!/^\d{6}$/.test(code.value())) { code.setError('Kode OTP terdiri dari 6 digit angka.'); return; }
-    void withBusy(verify, async () => {
-      await post('auth/step-up/verify', { challenge_id: challengeId, code: code.value() });
-      code.input.value = '';
-      toast('Verifikasi tambahan berhasil.', 'success');
-      await app.reloadIdentity();
-    }, (error) => code.setError(error.message));
-  });
-  const panel = card(isOwner ? 'Verifikasi tambahan Owner' : 'Verifikasi tambahan', [
-    h('p', { class: 'ce-muted' }, elevated ? 'Akses sensitif aktif sampai ' + dateTime(app.identity.elevated_until) + '.' : 'Untuk aksi sensitif, verifikasi ulang dengan login ulang Google, atau OTP email bila diaktifkan. Berlaku untuk sesi ini.'),
-    stepUpControls(app, h('div', { class: 'ce-stack' }, request, form), { onMode: (googleOnly) => { panel.hidden = !googleOnly && !isOwner; } }),
+  if (!isStaff || isElevated(app)) return null;
+  return card(isOwner ? 'Verifikasi tambahan Owner' : 'Verifikasi tambahan', [
+    selfStepUpForm(app, 'Untuk aksi sensitif, masukkan PIN 6 digit. Berlaku untuk sesi ini.', () => { void app.reloadIdentity(); }),
   ]);
-  return panel;
 }
 
 export function isElevated(app: AppContext): boolean {
@@ -183,8 +152,108 @@ export function openStepUpPopup(app: AppContext, onVerified?: () => void): void 
   popup.root.classList.add('ce-step-up-popup');
 }
 
-/** Self step-up (any non-guest account, not just Owner) — shared by the Google-account and email-login panels, both of which change something sensitive about how the account signs in. */
+type PinStatus = { has_pin: boolean };
+
+/** A 6-digit numeric field with an eye button so the PIN can be checked while typing (Owner, 2 Nov 2026). */
+function pinField(name: string, label: string, autocomplete: string): { root: HTMLElement; input: HTMLInputElement; value: () => string; setError: (message: string | null) => void } {
+  const f = field({ name, label, type: 'password', required: true, inputmode: 'numeric', autocomplete, maxlength: 6, minlength: 6, pattern: '[0-9]{6}' });
+  const input = f.input as HTMLInputElement;
+  const eye = h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', 'aria-label': 'Tampilkan PIN', 'aria-pressed': 'false', onClick: () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    eye.setAttribute('aria-pressed', String(show));
+    eye.setAttribute('aria-label', show ? 'Sembunyikan PIN' : 'Tampilkan PIN');
+  } }, icon('eye', { size: 18 }));
+  input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 6); });
+  const row = h('div', { class: 'ce-pin-row' });
+  input.replaceWith(row);
+  row.append(input, eye);
+  return { root: f.root, input, value: () => input.value, setError: f.setError };
+}
+
+/** Create the 6-digit PIN (needs the session to be elevated already) — also used to change a PIN when `withCurrent` is set. */
+function pinCreateForm(app: AppContext, options: { withCurrent: boolean; onDone: () => void }): HTMLElement {
+  const current = options.withCurrent ? pinField('current_pin', 'PIN saat ini', 'current-password') : null;
+  const next = pinField('new_pin', options.withCurrent ? 'PIN baru' : 'Buat PIN 6 digit', 'new-password');
+  const confirm = pinField('confirm_pin', 'Ulangi PIN', 'new-password');
+  const submit = button(options.withCurrent ? 'Ganti PIN' : 'Simpan PIN', { variant: 'primary', type: 'submit', full: true });
+  const form = h('form', { class: 'ce-form', novalidate: true }, current?.root ?? null, next.root, confirm.root, submit);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    for (const item of [current, next, confirm]) item?.setError(null);
+    if (current && !/^\d{6}$/.test(current.value())) { current.setError('PIN terdiri dari 6 digit angka.'); return; }
+    if (!/^\d{6}$/.test(next.value())) { next.setError('PIN terdiri dari 6 digit angka.'); return; }
+    if (next.value() !== confirm.value()) { confirm.setError('PIN tidak sama.'); return; }
+    void withBusy(submit, async () => {
+      await put('auth/step-up-pin', { new_pin: next.value(), ...(current ? { current_pin: current.value() } : {}) });
+      toast('PIN tersimpan.', 'success');
+      await app.reloadIdentity();
+      options.onDone();
+    }, (error) => next.setError(error.message));
+  });
+  return form;
+}
+
+/** Verifikasi tambahan with the 6-digit PIN; first time (no PIN yet) the person verifies once the old way and then makes a PIN. */
 function selfStepUpForm(app: AppContext, hint: string, onVerified: () => void): HTMLElement {
+  const slot = h('div', { class: 'ce-stack' }, skeleton(1));
+  function showPin(): void {
+    const pin = pinField('step_up_pin', 'PIN verifikasi', 'current-password');
+    const submit = button('Verifikasi', { variant: 'primary', type: 'submit', full: true });
+    const form = h('form', { class: 'ce-form', novalidate: true }, pin.root, submit);
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      pin.setError(null);
+      if (!/^\d{6}$/.test(pin.value())) { pin.setError('PIN terdiri dari 6 digit angka.'); return; }
+      void withBusy(submit, async () => {
+        await post('auth/step-up-pin/verify', { pin: pin.value() });
+        pin.input.value = '';
+        toast('Verifikasi tambahan berhasil.', 'success');
+        await app.reloadIdentity();
+        onVerified();
+      }, (error) => { pin.input.value = ''; pin.setError(error.message); });
+    });
+    const forgot = h('div', { class: 'ce-stack' });
+    const forgotBtn = button('Lupa PIN?', { variant: 'ghost', onClick: () => {
+      forgotBtn.hidden = true;
+      mount(forgot, h('p', { class: 'ce-muted' }, 'Verifikasi dulu dengan cara lama, lalu buat PIN baru.'), legacyStepUpForm(app, '', () => {
+        void (async () => { await request('DELETE', 'auth/step-up-pin'); showCreate(); })().catch((error: Error) => toast(error.message, 'error'));
+      }));
+    } });
+    mount(slot, h('p', { class: 'ce-muted' }, hint), form, forgotBtn, forgot);
+    pin.input.focus();
+  }
+  function showCreate(): void {
+    mount(slot, h('p', { class: 'ce-muted' }, 'Buat PIN 6 digit untuk Verifikasi tambahan. PIN ini yang dipakai berikutnya, tidak perlu Google lagi.'), pinCreateForm(app, { withCurrent: false, onDone: onVerified }));
+  }
+  void get<PinStatus>('auth/step-up-pin').then(({ data }) => {
+    if (data.has_pin) { showPin(); return; }
+    if (isElevated(app)) { showCreate(); return; }
+    mount(slot, h('p', { class: 'ce-muted' }, 'Belum ada PIN. Verifikasi sekali dengan cara lama, lalu buat PIN 6 digit.'), legacyStepUpForm(app, '', showCreate));
+  }).catch((error: Error) => mount(slot, errorState(error.message, () => onVerified())));
+  return slot;
+}
+
+/** Pengaturan, "PIN Verifikasi": change the PIN (needs the current one), or create it when there is none yet. */
+function pinSettingsPanel(app: AppContext): HTMLElement {
+  const body = h('div', { class: 'ce-stack' }, skeleton(1));
+  const panel = card('PIN Verifikasi', body);
+  function render(): void {
+    mount(body, skeleton(1));
+    void get<PinStatus>('auth/step-up-pin').then(({ data }) => {
+      if (data.has_pin) {
+        mount(body, h('p', null, badge('PIN sudah diatur', 'success')), h('p', { class: 'ce-muted' }, 'PIN 6 digit dipakai untuk Verifikasi tambahan. Lupa PIN? Buka Verifikasi tambahan lalu pilih Lupa PIN.'), pinCreateForm(app, { withCurrent: true, onDone: render }));
+      } else {
+        mount(body, h('p', null, badge('Belum diatur', 'warning')), selfStepUpForm(app, 'Buat PIN 6 digit untuk Verifikasi tambahan.', render));
+      }
+    }).catch((error: Error) => mount(body, errorState(error.message, render)));
+  }
+  render();
+  return panel;
+}
+
+/** Old check (Google re-login or emailed code). Since 2 Nov 2026 only the bootstrap for the first PIN and the "Lupa PIN" fallback. Shared by the Google-account and email-login panels, both of which change something sensitive about how the account signs in. */
+function legacyStepUpForm(app: AppContext, hint: string, onVerified: () => void): HTMLElement {
   let challengeId = '';
   const code = field({ name: 'code', label: 'Kode OTP verifikasi tambahan', required: true, inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, minlength: 6 });
   const form = h('form', { class: 'ce-form', hidden: true, novalidate: true }, code.root);
@@ -388,10 +457,11 @@ function pushNotificationCard(): HTMLElement {
   return card('Notifikasi Push', [status, enableBtn]);
 }
 
-type SettingsKey = 'push' | 'email' | 'password' | 'sessions' | 'google' | 'devices';
+type SettingsKey = 'push' | 'email' | 'pin' | 'password' | 'sessions' | 'google' | 'devices';
 const SETTINGS_MENU: { key: SettingsKey; label: string; icon: IconName }[] = [
   { key: 'push', label: 'Notifikasi Push', icon: 'bell' },
   { key: 'email', label: 'Email Login', icon: 'key' },
+  { key: 'pin', label: 'PIN Verifikasi', icon: 'key' },
   { key: 'password', label: 'Kata Sandi', icon: 'shield' },
   { key: 'sessions', label: 'Sesi Aktif dan Riwayat', icon: 'history' },
   { key: 'google', label: 'Akun Google', icon: 'shield' },
@@ -411,6 +481,7 @@ export function renderAccountSettings(host: HTMLElement, app: AppContext, onBack
   function settingsDetail(key: SettingsKey): HTMLElement {
     if (key === 'push') return pushNotificationCard();
     if (key === 'email') return emailLoginPanel(app);
+    if (key === 'pin') return pinSettingsPanel(app);
     if (key === 'password') return passwordPanel(app);
     if (key === 'google') return googleAccountPanel(app);
     if (!entriesLoaded) { entriesLoaded = true; entryList('sessions', app, sessions); entryList('devices', app, devices); }

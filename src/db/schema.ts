@@ -1736,6 +1736,17 @@ export const userPasswords = pgTable('user_passwords', {
   createdAt: time('created_at').notNull().defaultNow(),
 });
 
+// ---- PIN verifikasi tambahan 6 digit (Owner, 2 Nov 2026): pengganti login ulang Google untuk aksi sensitif ----------
+/** One scrypt-hashed 6-digit PIN per account; five wrong attempts lock it for a while. Replaces Google re-login as the everyday step-up. */
+export const userStepUpPins = pgTable('user_step_up_pins', {
+  userId: uuid('user_id').primaryKey().references(() => users.id),
+  pinHash: text('pin_hash').notNull(),
+  failedAttempts: integer('failed_attempts').notNull().default(0),
+  lockedUntil: time('locked_until'),
+  updatedAt: time('updated_at').notNull().defaultNow(),
+  createdAt: time('created_at').notNull().defaultNow(),
+});
+
 // ---- Customer support from the invoice page (AC-CUS-012; Owner, 25 Okt 2026) ---------------------------------
 export const SUPPORT_CATEGORIES = ['KETERLAMBATAN', 'BARANG', 'DRIVER', 'PEMBAYARAN', 'LAINNYA'] as const;
 export const SUPPORT_STATUSES = ['OPEN', 'IN_PROGRESS', 'RESOLVED'] as const;

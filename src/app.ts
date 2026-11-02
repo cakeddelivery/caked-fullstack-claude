@@ -13,6 +13,7 @@ import { createCustomerOtpGuard, defaultCustomerOtpLimits } from './modules/auth
 import { createStepUpService, createSelfStepUpService } from './modules/auth/step-up.js';
 import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/auth/google.js';
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
+import { createStepUpPinService, registerStepUpPinRoutes } from './modules/auth/step-up-pin.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
 import { renderHtml } from './shared/share-meta.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
@@ -253,6 +254,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   registerGoogleAuthRoutes(app, googleAuth, config, authenticate, () => messaging.whatsappOtpAllowed());
   registerPasswordRoutes(app, createPasswordAuthService(resources.db, config, service), config, authenticate);
+  registerStepUpPinRoutes(app, createStepUpPinService(resources.db, config, service), authenticate);
   registerRbacRoutes(app, resources.db, authenticate);
   registerStaffAccountRoutes(app, resources.db, authenticate);
   registerPersonDataRoutes(app, resources.db, authenticate);

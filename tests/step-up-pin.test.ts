@@ -1,0 +1,73 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq } from 'drizzle-orm';
+import type { InjectOptions } from 'fastify';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { userStepUpPins } from '../src/db/schema.js';
+import { isWeakPin } from '../src/modules/auth/step-up-pin.js';
+import { authHeader, createActor, issueSession, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+
+describe('PIN weakness rules', () => {
+  it('refuses repeated and sequential PINs only', () => {
+    for (const weak of ['000000', '111111', '123456', '654321', '234567']) expect(isWeakPin(weak)).toBe(true);
+    for (const fine of ['482913', '123457', '135791']) expect(isWeakPin(fine)).toBe(false);
+  });
+});
+
+describe.skipIf(!databaseUrl)('Verifikasi tambahan dengan PIN 6 digit (PostgreSQL integration)', () => {
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let clientNumber = 0;
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    app = await buildApp(testConfig(databaseUrl!, '/tmp/step-up-pin-test', 3096));
+  });
+  afterAll(async () => { await app.close(); await resources.client.end(); });
+
+  const inject = (options: InjectOptions) => app.inject({ ...options, remoteAddress: `127.0.6.${++clientNumber % 250}` });
+  const setPin = (token: string, new_pin: string, current_pin?: string) => inject({ method: 'PUT', url: '/api/v1/auth/step-up-pin', headers: authHeader(token), payload: { new_pin, ...(current_pin ? { current_pin } : {}) } });
+  const verify = (token: string, pin: string) => inject({ method: 'POST', url: '/api/v1/auth/step-up-pin/verify', headers: authHeader(token), payload: { pin } });
+
+  it('needs an elevated session to create the first PIN, then elevates a plain session with that PIN', async () => {
+    const actor = await createActor(resources.db, 'OWNER', 'Owner PIN', { type: 'GLOBAL' });
+    expect((await setPin(actor.token, '482913')).json().error.code).toBe('ELEVATION_REQUIRED');
+    const elevated = await issueSession(resources.db, actor.userId, { elevated: true });
+    expect((await inject({ url: '/api/v1/auth/step-up-pin', headers: authHeader(elevated) })).json().data).toEqual({ has_pin: false });
+    expect((await setPin(elevated, '123456')).json().error.code).toBe('PIN_TOO_WEAK');
+    expect((await setPin(elevated, '12345')).statusCode).toBe(400);
+    expect((await setPin(elevated, '482913')).statusCode).toBe(200);
+    const [stored] = await resources.db.select().from(userStepUpPins).where(eq(userStepUpPins.userId, actor.userId));
+    expect(stored?.pinHash).not.toContain('482913');
+
+    const plain = await issueSession(resources.db, actor.userId);
+    expect((await verify(plain, '111222')).json().error.code).toBe('PIN_INVALID');
+    const ok = await verify(plain, '482913');
+    expect(ok.statusCode).toBe(200);
+    const me = await inject({ url: '/api/v1/auth/me', headers: authHeader(plain) });
+    expect(me.json().data.verification_level).toBe('ELEVATED');
+  });
+
+  it('needs the current PIN to change it and locks after five wrong tries', async () => {
+    const actor = await createActor(resources.db, 'OPS_ADMIN', 'Admin PIN', { type: 'GLOBAL' }, { elevated: true });
+    expect((await setPin(actor.token, '482913')).statusCode).toBe(200);
+    expect((await setPin(actor.token, '735192')).json().error.code).toBe('CURRENT_PIN_REQUIRED');
+    expect((await setPin(actor.token, '735192', '000111')).json().error.code).toBe('PIN_INVALID');
+    expect((await setPin(actor.token, '735192', '482913')).statusCode).toBe(200);
+    const plain = await issueSession(resources.db, actor.userId);
+    expect((await verify(plain, '482913')).statusCode).toBe(401);
+    for (let i = 0; i < 3; i++) expect((await verify(plain, '999000')).statusCode).toBe(401);
+    expect((await verify(plain, '999000')).statusCode).toBe(401);
+    expect((await verify(plain, '735192')).statusCode).toBe(429);
+  });
+
+  it('lets a forgotten PIN be removed only from an elevated session', async () => {
+    const actor = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance PIN', { type: 'GLOBAL' }, { elevated: true });
+    expect((await setPin(actor.token, '482913')).statusCode).toBe(200);
+    const plain = await issueSession(resources.db, actor.userId);
+    expect((await inject({ method: 'DELETE', url: '/api/v1/auth/step-up-pin', headers: authHeader(plain) })).json().error.code).toBe('ELEVATION_REQUIRED');
+    expect((await inject({ method: 'DELETE', url: '/api/v1/auth/step-up-pin', headers: authHeader(actor.token) })).statusCode).toBe(200);
+    expect((await inject({ url: '/api/v1/auth/step-up-pin', headers: authHeader(plain) })).json().data).toEqual({ has_pin: false });
+  });
+});
