@@ -179,6 +179,20 @@ function capitalizeOnBlur(input: HTMLInputElement | HTMLTextAreaElement): void {
 }
 export type Field = { root: HTMLElement; input: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; name: string; value(): string; setError(message: string | null): void };
 
+/** Owner, 2 Nov 2026: password boxes get an eye button to check what was typed (not for write-only tokens, which opt out with autocomplete="off"). */
+function withRevealToggle(input: Field['input'], options: FieldOptions): HTMLElement {
+  if (options.type !== 'password' || options.autocomplete === 'off' || !(input instanceof HTMLInputElement)) return input;
+  const toggle = h('button', { type: 'button', class: 'ce-password-toggle', 'aria-label': 'Tampilkan kata sandi', 'aria-pressed': 'false' }, icon('eye', { size: 20 }));
+  toggle.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    toggle.setAttribute('aria-pressed', String(show));
+    toggle.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+    toggle.replaceChildren(icon(show ? 'eye-off' : 'eye', { size: 20 }));
+  });
+  return h('div', { class: 'ce-password-wrap' }, input, toggle);
+}
+
 export function field(options: FieldOptions): Field {
   const id = 'f-' + options.name + '-' + Math.random().toString(36).slice(2, 7);
   const hintId = id + '-hint';
@@ -223,7 +237,7 @@ export function field(options: FieldOptions): Field {
     'div',
     { class: 'ce-field' },
     h('label', { for: id }, options.label, options.required ? h('span', { class: 'ce-required' }, ' *') : null),
-    buttonGroup ?? input,
+    buttonGroup ?? withRevealToggle(input, options),
     buttonGroup ? input : null,
     options.hint ? h('small', { id: hintId, class: 'ce-hint' }, options.hint) : null,
     error,

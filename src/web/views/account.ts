@@ -332,7 +332,7 @@ function passwordPanel(app: AppContext): HTMLElement {
       return;
     }
     const current = status.has_password ? field({ name: 'current_password', label: 'Kata sandi saat ini', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 }) : null;
-    const next = field({ name: 'new_password', label: 'Kata sandi baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128, minlength: 10, hint: 'Minimal 10 karakter. Jangan sama dengan email atau nomor WhatsApp.' });
+    const next = field({ name: 'new_password', label: 'Kata sandi baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128, minlength: 8, hint: 'Minimal 8 karakter, berisi huruf dan angka. Jangan sama dengan email atau nomor WhatsApp.' });
     const confirm = field({ name: 'confirm_password', label: 'Ulangi kata sandi baru', type: 'password', required: true, autocomplete: 'new-password', maxlength: 128 });
     const fields = [...(current ? [current] : []), next, confirm];
     const submit = button(status.has_password ? 'Ganti kata sandi' : 'Simpan kata sandi', { variant: 'primary', type: 'submit', full: true });
@@ -341,7 +341,8 @@ function passwordPanel(app: AppContext): HTMLElement {
       event.preventDefault();
       for (const item of fields) item.setError(null);
       if (current && !current.value()) { current.setError('Isi kata sandi saat ini, atau hapus kata sandi bila lupa.'); return; }
-      if (next.value().length < 10) { next.setError('Kata sandi minimal 10 karakter.'); return; }
+      if (next.value().length < 8) { next.setError('Kata sandi minimal 8 karakter.'); return; }
+      if (!/[A-Za-z]/.test(next.value()) || !/\d/.test(next.value())) { next.setError('Kata sandi harus memuat huruf dan angka.'); return; }
       if (next.value() !== confirm.value()) { confirm.setError('Kata sandi tidak sama.'); return; }
       void withBusy(submit, async () => {
         await put('auth/password', { new_password: next.value(), ...(current ? { current_password: current.value() } : {}) });

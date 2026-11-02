@@ -32,17 +32,21 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
 
   it('needs an elevated session to set a password, then signs the account in with its email and that password', async () => {
     const actor = await accountWithEmail('OPS_ADMIN');
-    expect((await setPassword(actor.token, 'kata-sandi-panjang')).json().error.code).toBe('ELEVATION_REQUIRED');
+    expect((await setPassword(actor.token, 'kata-sandi-panjang1')).json().error.code).toBe('ELEVATION_REQUIRED');
 
     const elevated = await issueSession(resources.db, actor.userId, { elevated: true });
     expect((await inject({ url: '/api/v1/auth/password', headers: authHeader(elevated) })).json().data).toMatchObject({ has_password: false, username: actor.email });
     expect((await setPassword(elevated, 'pendek')).statusCode).toBe(400);
+    // Owner, 2 Nov 2026: at least 8 characters with letters and digits.
+    expect((await setPassword(elevated, 'abc1234')).statusCode).toBe(400);
+    expect((await setPassword(elevated, 'hurufsaja')).statusCode).toBe(400);
+    expect((await setPassword(elevated, '1234567890')).statusCode).toBe(400);
     expect((await setPassword(elevated, actor.email)).json().error.code).toBe('PASSWORD_TOO_WEAK');
-    expect((await setPassword(elevated, 'kata-sandi-panjang')).statusCode).toBe(200);
+    expect((await setPassword(elevated, 'kata-sandi-panjang1')).statusCode).toBe(200);
     const [stored] = await resources.db.select().from(userPasswords).where(eq(userPasswords.userId, actor.userId));
-    expect(stored?.passwordHash).not.toContain('kata-sandi-panjang');
+    expect(stored?.passwordHash).not.toContain('kata-sandi-panjang1');
 
-    const ok = await login(actor.email.toUpperCase(), 'kata-sandi-panjang');
+    const ok = await login(actor.email.toUpperCase(), 'kata-sandi-panjang1');
     expect(ok.statusCode).toBe(200);
     expect(ok.json().data.user_id).toBe(actor.userId);
     expect(ok.json().data.session.access_token).toBeTruthy();
@@ -60,23 +64,23 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     await resources.db.update(drivers).set({ username: nama }).where(eq(drivers.id, driver.driverId));
     const [row] = await resources.db.select().from(users).where(eq(users.id, driver.userId));
     const elevated = await issueSession(resources.db, driver.userId, { elevated: true });
-    expect((await setPassword(elevated, 'kata-sandi-panjang')).statusCode).toBe(200);
+    expect((await setPassword(elevated, 'kata-sandi-panjang1')).statusCode).toBe(200);
 
     const identifiers = [email, nama.toUpperCase(), row!.whatsappNumber, '0' + row!.whatsappNumber.slice(3)];
     for (const identifier of identifiers) {
-      const res = await login(identifier, 'kata-sandi-panjang');
+      const res = await login(identifier, 'kata-sandi-panjang1');
       expect(res.statusCode, identifier).toBe(200);
       expect(res.json().data.user_id).toBe(driver.userId);
     }
     expect((await login(nama, 'salah-salah-salah')).statusCode).toBe(401);
-    expect((await login('tidak-ada-' + randomUUID().slice(0, 8), 'kata-sandi-panjang')).statusCode).toBe(401);
+    expect((await login('tidak-ada-' + randomUUID().slice(0, 8), 'kata-sandi-panjang1')).statusCode).toBe(401);
     const status = await inject({ url: '/api/v1/auth/password', headers: authHeader(elevated) });
     expect(status.json().data).toMatchObject({ nama_stay: nama, whatsapp_number: row!.whatsappNumber });
   });
 
   it('answers wrong passwords and unknown emails identically, and locks the account after five failures', async () => {
     const actor = await accountWithEmail('FINANCE_ADMIN', { elevated: true });
-    await setPassword(actor.token, 'kata-sandi-panjang');
+    await setPassword(actor.token, 'kata-sandi-panjang1');
     const unknown = await login('tidak-ada-' + randomUUID() + '@example.com', 'apa-saja-123456');
     const wrong = await login(actor.email, 'salah-salah-salah');
     expect(unknown.statusCode).toBe(401);
@@ -85,34 +89,34 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     expect(wrong.json().error.message).toBe(unknown.json().error.message);
 
     for (let attempt = 0; attempt < 4; attempt += 1) expect((await login(actor.email, 'salah-lagi-lagi')).statusCode).toBe(401);
-    expect((await login(actor.email, 'kata-sandi-panjang')).statusCode).toBe(429);
+    expect((await login(actor.email, 'kata-sandi-panjang1')).statusCode).toBe(429);
     await resources.db.update(userPasswords).set({ lockedUntil: new Date(Date.now() - 1000) }).where(eq(userPasswords.userId, actor.userId));
-    expect((await login(actor.email, 'kata-sandi-panjang')).statusCode).toBe(200);
+    expect((await login(actor.email, 'kata-sandi-panjang1')).statusCode).toBe(200);
   });
 
   it('requires the current password to change it, and lets a forgotten one be removed with an elevated session', async () => {
     const actor = await accountWithEmail('OWNER', { elevated: true });
-    await setPassword(actor.token, 'kata-sandi-panjang');
+    await setPassword(actor.token, 'kata-sandi-panjang1');
     expect((await setPassword(actor.token, 'kata-sandi-baru-1')).json().error.code).toBe('CURRENT_PASSWORD_REQUIRED');
     expect((await setPassword(actor.token, 'kata-sandi-baru-1', 'bukan-yang-benar')).statusCode).toBe(401);
-    expect((await setPassword(actor.token, 'kata-sandi-baru-1', 'kata-sandi-panjang')).statusCode).toBe(200);
-    expect((await login(actor.email, 'kata-sandi-panjang')).statusCode).toBe(401);
+    expect((await setPassword(actor.token, 'kata-sandi-baru-1', 'kata-sandi-panjang1')).statusCode).toBe(200);
+    expect((await login(actor.email, 'kata-sandi-panjang1')).statusCode).toBe(401);
     expect((await login(actor.email, 'kata-sandi-baru-1')).statusCode).toBe(200);
 
     const notElevated = await issueSession(resources.db, actor.userId);
     expect((await inject({ method: 'DELETE', url: '/api/v1/auth/password', headers: authHeader(notElevated) })).statusCode).toBe(403);
     expect((await inject({ method: 'DELETE', url: '/api/v1/auth/password', headers: authHeader(actor.token) })).json().data).toEqual({ has_password: false });
     expect((await login(actor.email, 'kata-sandi-baru-1')).statusCode).toBe(401);
-    expect((await setPassword(actor.token, 'kata-sandi-ketiga')).statusCode).toBe(200);
+    expect((await setPassword(actor.token, 'kata-sandi-ketiga3')).statusCode).toBe(200);
   });
 
   it('elevates the session when the account re-enters its password, and refuses a wrong one', async () => {
     const actor = await accountWithEmail('DRIVER', { elevated: true });
-    await setPassword(actor.token, 'kata-sandi-panjang');
+    await setPassword(actor.token, 'kata-sandi-panjang1');
     const plain = await issueSession(resources.db, actor.userId);
     expect((await inject({ method: 'POST', url: '/api/v1/auth/password/step-up', headers: authHeader(plain), payload: { password: 'salah-salah' } })).statusCode).toBe(401);
     expect((await inject({ url: '/api/v1/auth/me', headers: authHeader(plain) })).json().data.verification_level).toBe('VERIFIED');
-    const ok = await inject({ method: 'POST', url: '/api/v1/auth/password/step-up', headers: authHeader(plain), payload: { password: 'kata-sandi-panjang' } });
+    const ok = await inject({ method: 'POST', url: '/api/v1/auth/password/step-up', headers: authHeader(plain), payload: { password: 'kata-sandi-panjang1' } });
     expect(ok.statusCode).toBe(200);
     expect((await inject({ url: '/api/v1/auth/me', headers: authHeader(plain) })).json().data.verification_level).toBe('ELEVATED');
   });
@@ -122,21 +126,21 @@ describe.skipIf(!databaseUrl)('Password sign-in, the fallback when Google is una
     const email = 'cust-' + randomUUID() + '@example.com';
     await resources.db.update(users).set({ email }).where(eq(users.id, customer.userId));
     const elevated = await issueSession(resources.db, customer.userId, { elevated: true });
-    expect((await setPassword(elevated, 'kata-sandi-panjang')).statusCode).toBe(403);
+    expect((await setPassword(elevated, 'kata-sandi-panjang1')).statusCode).toBe(403);
     await resources.db.insert(userPasswords).values({ userId: customer.userId, passwordHash: 'aa:bb' });
-    expect((await login(email, 'kata-sandi-panjang')).statusCode).toBe(401);
+    expect((await login(email, 'kata-sandi-panjang1')).statusCode).toBe(401);
   });
 
   it('signs a Merchant in with a password, and switches off entirely when the server disables it', async () => {
     const merchant = await accountWithEmail('MERCHANT', { elevated: true });
-    await setPassword(merchant.token, 'kata-sandi-panjang');
-    expect((await login(merchant.email, 'kata-sandi-panjang')).statusCode).toBe(200);
+    await setPassword(merchant.token, 'kata-sandi-panjang1');
+    expect((await login(merchant.email, 'kata-sandi-panjang1')).statusCode).toBe(200);
     expect((await inject({ url: '/api/v1/auth/capabilities' })).json().data.password_login).toBe(true);
 
     const disabled = await buildApp({ ...testConfig(databaseUrl!, '/tmp/password-login-off', 3094), passwordLoginEnabled: false });
     try {
       expect((await disabled.inject({ url: '/api/v1/auth/capabilities' })).json().data.password_login).toBe(false);
-      const res = await disabled.inject({ method: 'POST', url: '/api/v1/auth/password/login', payload: { email: merchant.email, password: 'kata-sandi-panjang', device } });
+      const res = await disabled.inject({ method: 'POST', url: '/api/v1/auth/password/login', payload: { email: merchant.email, password: 'kata-sandi-panjang1', device } });
       expect(res.statusCode).toBe(503);
     } finally { await disabled.close(); }
   });
