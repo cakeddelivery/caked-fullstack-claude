@@ -147,6 +147,9 @@ it('does not count a purchase twice when the pickup popup confirms an outlet typ
     const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_FOOD'), pickup: { address: 'Jl. Pertama 1', outlet_name: 'Warung', purchase_amount: 40000, quantity: 3 }, extra_pickups: [{ address: 'Jl. Kedua 2', outlet_name: 'Kedai', purchase_amount: 25000, quantity: 4 }] });
     expect(res.statusCode).toBe(201);
     const order = res.json().data as { id: string };
+    // The count typed on the form is kept on the purchase too, so the pickup popup shows 3 and 4, not 1 (Owner, 2 Nov 2026).
+    const created = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { purchases: { name: string; quantity: number }[] };
+    expect(created.purchases.map((row) => row.quantity).sort()).toEqual([3, 4]);
     await toArrived(order.id);
     const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(32), pickup_details: { purchases: [
       { name: 'Outlet 1 — Warung', amount: 40000, quantity: 3, unit: 'Porsi', place_index: 0 }, { name: 'Outlet 2 — Kedai', amount: 25000, quantity: 4, unit: 'Porsi', place_index: 1 }] } });

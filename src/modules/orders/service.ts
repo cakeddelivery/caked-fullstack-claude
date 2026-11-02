@@ -721,8 +721,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // A place can be a different service than the order's own only for Food and Shop (Owner, 21 Okt 2026); the ongkir stays one.
         if (![input.pickup.service_code, ...input.extra_pickups.map((stop) => stop.service_code)].every((code) => placeServiceAllowed(input.service_code, code))) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan berbeda per tempat hanya untuk Ed Food, Ed Shop, dan Ed Send.', [{ field: 'extra_pickups', code: 'invalid_enum_value' }]);
         const purchases = [
-          { name: input.pickup.outlet_name ?? outlet?.name ?? pickupAddress, amount: input.pickup.purchase_amount ?? 0, service_code: input.pickup.service_code ?? null },
-          ...input.extra_pickups.map((stop) => ({ name: stop.outlet_name ?? stop.address, amount: stop.purchase_amount ?? 0, service_code: stop.service_code ?? null })),
+          { name: input.pickup.outlet_name ?? outlet?.name ?? pickupAddress, amount: input.pickup.purchase_amount ?? 0, service_code: input.pickup.service_code ?? null, quantity: input.pickup.quantity || 1 },
+          ...input.extra_pickups.map((stop) => ({ name: stop.outlet_name ?? stop.address, amount: stop.purchase_amount ?? 0, service_code: stop.service_code ?? null, quantity: stop.quantity || 1 })),
         ].filter((row) => row.amount > 0);
         const purchaseSubtotal = purchases.reduce((sum, row) => sum + row.amount, 0);
         const productSubtotal = productLines.reduce((sum, line) => sum + line.amount, 0) + purchaseSubtotal;
@@ -784,7 +784,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
         if (productLines.length) await tx.insert(orderItems).values(productLines.map((line) => ({ orderId: order!.id, productId: line.product.id, nameSnapshot: line.product.name, productType: line.product.productType, quantity: line.quantity, unitPrice: line.product.price, subtotal: line.amount })));
-        if (purchases.length) await tx.insert(orderItems).values(purchases.map((row) => ({ orderId: order!.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: 1, serviceCode: row.service_code, unitPrice: row.amount, subtotal: row.amount })));
+        if (purchases.length) await tx.insert(orderItems).values(purchases.map((row) => ({ orderId: order!.id, productId: null, nameSnapshot: row.name, productType: 'PURCHASE', quantity: row.quantity, serviceCode: row.service_code, unitPrice: Math.round(row.amount / row.quantity), subtotal: row.amount })));
         for (const [recipientIndex, check] of itemChecks.entries()) {
           const checkSize = sizes[recipientIndex];
           if (!check || !checkSize) continue;
