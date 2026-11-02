@@ -26,8 +26,10 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
     return reply.code(result.status).send(result.body ?? envelope(request, null));
   };
 
-  // Public registration: heavy body (photos), strict rate limit, idempotent so a flaky phone cannot double-submit.
-  app.post('/api/v1/public/driver-applications', { bodyLimit: 4_500_000, config: { rateLimit: { max: 5, timeWindow: '1 hour' } } }, async (request, reply) => {
+  // Public registration: heavy body (photos), idempotent so a flaky phone cannot double-submit. The per-IP budget counts every
+  // attempt (validation errors, retries after a slow upload) and mobile carriers put many applicants behind one shared IP, so
+  // 5/hour locked out real applicants. Duplicate NIK/WA checks and the body limit are the real abuse controls.
+  app.post('/api/v1/public/driver-applications', { bodyLimit: 4_500_000, config: { rateLimit: { max: 40, timeWindow: '1 hour' } } }, async (request, reply) => {
     const input = applicationSchema.parse(request.body);
     const result = await withIdempotency(db, { actorKey: 'public', path: '/public/driver-applications', key: idempotencyKey(request), payload: safeHash(JSON.stringify(input)) }, async () => ({
       status: 201,
