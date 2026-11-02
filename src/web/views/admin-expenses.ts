@@ -18,17 +18,17 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
   const list = h('div', { class: 'ce-stack' });
 
   function addExpense(): void {
-    const category = field({ name: 'category', label: 'Kategori', required: true, placeholder: 'Pilih atau ketik kategori', capitalize: true });
+    const category = field({ name: 'category', label: 'Kategori', required: true, placeholder: 'Pilih Atau Ketik Kategori', capitalize: true });
     category.input.setAttribute('list', 'expense-categories');
     category.root.append(h('datalist', { id: 'expense-categories' }, CATEGORIES.map((c) => h('option', { value: c }))));
     const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
     const date = field({ name: 'expense_date', label: 'Tanggal', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
-    const description = field({ name: 'description', label: 'Deskripsi (opsional)', multiline: true, capitalize: true });
+    const description = field({ name: 'description', label: 'Deskripsi (Opsional)', multiline: true, capitalize: true });
 
-    formDialog({ title: 'Catat pengeluaran baru', fields: [category, amount, date, description], submitLabel: 'Simpan pengeluaran', successMessage: 'Pengeluaran tersimpan.', variant: 'drawer',
+    formDialog({ title: 'Catat Pengeluaran Baru', fields: [category, amount, date, description], submitLabel: 'Simpan Pengeluaran', successMessage: 'Pengeluaran Tersimpan.', variant: 'drawer',
       onSubmit: async () => {
         const value = Number(amount.value());
-        if (!category.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi kategori, nominal, dan tanggal.', 422, 'VALIDATION');
+        if (!category.value() || !value || value <= 0 || !date.value()) throw new ApiError('Lengkapi Kategori, Nominal, Dan Tanggal.', 422, 'VALIDATION');
         await post('admin/expenses', { category: category.value(), amount: value, expense_date: date.value(), description: description.value() || undefined });
         await load();
       } });
@@ -36,9 +36,9 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
 
   /** VOID (AGENTS.md §8.2): the entry stays on record with its reason; the Saldo mutation is reversed; reports skip it. */
   function voidExpense(row: Expense): void {
-    const reason = field({ name: 'reason', label: 'Alasan pembatalan', required: true, multiline: true, minlength: 3, maxlength: 300, capitalize: true, hint: 'Tercatat permanen di riwayat. Saldo dikembalikan otomatis.' });
-    formDialog({ title: 'Batalkan pengeluaran', fields: [reason], submitLabel: 'Batalkan pengeluaran', successMessage: 'Pengeluaran dibatalkan (VOID).', variant: 'drawer',
-      intro: 'Pengeluaran "' + row.category + '" ' + rupiah(row.amount) + ' akan dibatalkan. Data tetap tersimpan, tidak dihitung di laporan, dan tidak bisa dibatalkan kembali.',
+    const reason = field({ name: 'reason', label: 'Alasan Pembatalan', required: true, multiline: true, minlength: 3, maxlength: 300, capitalize: true, hint: 'Tercatat Permanen Di Riwayat. Saldo Dikembalikan Otomatis.' });
+    formDialog({ title: 'Batalkan Pengeluaran', fields: [reason], submitLabel: 'Batalkan Pengeluaran', successMessage: 'Pengeluaran Dibatalkan (VOID).', variant: 'drawer',
+      intro: 'Pengeluaran "' + row.category + '" ' + rupiah(row.amount) + ' Akan Dibatalkan. Data Tetap Tersimpan, Tidak Dihitung Di Laporan, Dan Tidak Bisa Dibatalkan Kembali.',
       onSubmit: async () => { await post('admin/expenses/' + row.id + '/void', { reason: reason.value() }); await load(); } });
   }
 
@@ -46,9 +46,9 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
     mount(list, skeleton(3));
     try {
       const { data } = await get<Expense[]>('admin/expenses?limit=100');
-      if (!data.length) { mount(list, emptyState('file', 'Belum ada pengeluaran', 'Catat pengeluaran pertama agar laporan Laba Rugi dan Arus Kas lengkap.', button('Catat pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense }))); return; }
+      if (!data.length) { mount(list, emptyState('file', 'Belum Ada Pengeluaran', 'Catat Pengeluaran Pertama Agar Laporan Laba Rugi Dan Arus Kas Lengkap.', button('Catat Pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense }))); return; }
       mount(list, dataTable(
-        [{ label: 'Kategori', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Status' }, { label: 'Dicatat oleh' }, { label: 'Aksi', action: true }],
+        [{ label: 'Kategori', title: true }, { label: 'Tanggal' }, { label: 'Deskripsi' }, { label: 'Nominal', num: true }, { label: 'Status' }, { label: 'Dicatat Oleh' }, { label: 'Aksi', action: true }],
         data.map((row) => [
           h('strong', null, row.category),
           shortDate(row.expense_date),
@@ -59,12 +59,12 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
           row.voided ? '—' : button('Batalkan', { size: 'sm', variant: 'danger', onClick: () => voidExpense(row) }),
         ]),
       ));
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
   mount(host, h('div', { class: 'ce-stack' },
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Pengeluaran'),
-    pageHead('Pengeluaran', 'Catat manual pengeluaran perusahaan (gaji, sewa, listrik, dll.), dipakai untuk laporan Laba Rugi, Arus Kas, dan Neraca.', button('Catat pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense })),
+    pageHead('Pengeluaran', 'Catat Manual Pengeluaran Perusahaan (Gaji, Sewa, Listrik, Dll.), Dipakai Untuk Laporan Laba Rugi, Arus Kas, Dan Neraca.', button('Catat Pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense })),
     list));
   void load();
 }

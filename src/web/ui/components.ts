@@ -56,7 +56,7 @@ export async function withBusy<T>(target: HTMLButtonElement | null, work: () => 
   if (target) { target.disabled = true; target.setAttribute('aria-busy', 'true'); target.classList.add('is-busy'); }
   try { return await work(); }
   catch (error) {
-    const failure = error instanceof ApiError ? error : new ApiError('Terjadi kesalahan tak terduga.', 0, 'UNEXPECTED');
+    const failure = error instanceof ApiError ? error : new ApiError('Terjadi Kesalahan Tak Terduga.', 0, 'UNEXPECTED');
     if (onError) onError(failure); else toast(failure.message, 'error');
     return undefined;
   } finally {
@@ -73,7 +73,7 @@ export function emptyState(iconName: IconName, title: string, text: string, acti
 }
 
 export function errorState(message: string, retry?: () => void): HTMLElement {
-  return h('div', { class: 'ce-empty ce-empty-error', role: 'alert' }, icon('alert', { size: 32 }), h('strong', null, 'Gagal memuat'), h('p', null, message), retry ? button('Coba lagi', { icon: 'refresh', onClick: retry }) : null);
+  return h('div', { class: 'ce-empty ce-empty-error', role: 'alert' }, icon('alert', { size: 32 }), h('strong', null, 'Gagal Memuat'), h('p', null, message), retry ? button('Coba Lagi', { icon: 'refresh', onClick: retry }) : null);
 }
 
 // ---- Overlays ---------------------------------------------------------------------------
@@ -117,7 +117,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
     if (!unsaved()) { close(); return; }
     if (asking) return;
     asking = true;
-    void confirmDialog('Tutup form ini?', 'Data yang sudah Anda isi belum tersimpan dan akan hilang jika form ditutup.', 'Ya, tutup form', true).then((discard) => { asking = false; if (discard) close(); });
+    void confirmDialog('Tutup Form Ini?', 'Data Yang Sudah Anda Isi Belum Tersimpan Dan Akan Hilang Jika Form Ditutup.', 'Ya, Tutup Form', true).then((discard) => { asking = false; if (discard) close(); });
   }
   root.addEventListener('close', () => { root.remove(); options.onClose?.(); });
   root.addEventListener('cancel', (event) => {
@@ -131,7 +131,7 @@ export function openDialog(options: DialogOptions): DialogHandle {
   if (options.draftKey) {
     const key = options.draftKey;
     const saved = loadDraft(key);
-    if (saved && applyValues(root, saved)) toast('Draf sebelumnya dipulihkan.', 'info');
+    if (saved && applyValues(root, saved)) toast('Draf Sebelumnya Dipulihkan.', 'info');
     const persist = () => { window.clearTimeout(persistTimer); if (root.open) saveDraft(key, collectValues(root), true); };
     // Saved a moment after typing stops, not on every letter: a storage write per keystroke made typing lag on phones (Owner, 2 Nov 2026).
     const persistSoon = () => { window.clearTimeout(persistTimer); persistTimer = window.setTimeout(persist, 300); };
@@ -186,12 +186,12 @@ export type Field = { root: HTMLElement; input: HTMLInputElement | HTMLTextAreaE
 /** Owner, 2 Nov 2026: password boxes get an eye button to check what was typed (not for write-only tokens, which opt out with autocomplete="off"). */
 function withRevealToggle(input: Field['input'], options: FieldOptions): HTMLElement {
   if (options.type !== 'password' || options.autocomplete === 'off' || !(input instanceof HTMLInputElement)) return input;
-  const toggle = h('button', { type: 'button', class: 'ce-password-toggle', 'aria-label': 'Tampilkan kata sandi', 'aria-pressed': 'false' }, icon('eye', { size: 20 }));
+  const toggle = h('button', { type: 'button', class: 'ce-password-toggle', 'aria-label': 'Tampilkan Kata Sandi', 'aria-pressed': 'false' }, icon('eye', { size: 20 }));
   toggle.addEventListener('click', () => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
     toggle.setAttribute('aria-pressed', String(show));
-    toggle.setAttribute('aria-label', show ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi');
+    toggle.setAttribute('aria-label', show ? 'Sembunyikan Kata Sandi' : 'Tampilkan Kata Sandi');
     toggle.replaceChildren(icon(show ? 'eye-off' : 'eye', { size: 20 }));
   });
   return h('div', { class: 'ce-password-wrap' }, input, toggle);
@@ -257,8 +257,8 @@ export function field(options: FieldOptions): Field {
 }
 
 const ISSUE_TEXT: Record<string, string> = {
-  invalid_type: 'Isian belum lengkap atau tidak sesuai.', too_small: 'Isian terlalu pendek atau terlalu kecil.', too_big: 'Isian terlalu panjang atau terlalu besar.',
-  invalid_string: 'Format isian tidak sesuai.', invalid_enum_value: 'Pilihan tidak valid.', unrecognized_keys: 'Isian tidak dikenali.',
+  invalid_type: 'Isian Belum Lengkap Atau Tidak Sesuai.', too_small: 'Isian Terlalu Pendek Atau Terlalu Kecil.', too_big: 'Isian Terlalu Panjang Atau Terlalu Besar.',
+  invalid_string: 'Format Isian Tidak Sesuai.', invalid_enum_value: 'Pilihan Tidak Valid.', unrecognized_keys: 'Isian Tidak Dikenali.',
 };
 
 /** Puts server validation messages under the matching field and returns whether any field matched. */
@@ -268,7 +268,7 @@ export function showIssues(fields: readonly Field[], error: ApiError): boolean {
   for (const issue of error.issues) {
     const match = fields.find((item) => item.name === issue.field);
     if (!match) continue;
-    match.setError(ISSUE_TEXT[issue.code] ?? 'Periksa kembali isian ini.');
+    match.setError(ISSUE_TEXT[issue.code] ?? 'Periksa Kembali Isian Ini.');
     first ??= match;
   }
   first?.input.focus();
@@ -336,7 +336,7 @@ export function progressBar(percent: number, label: string): HTMLElement {
 
 /** The verification popup opens by itself (see api.ts); the message only tells what to do next. */
 export function friendlyError(error: ApiError): string {
-  return error.code === 'ELEVATION_REQUIRED' ? 'Verifikasi tambahan diperlukan. Selesaikan verifikasi di popup, lalu ulangi aksi ini.' : error.message;
+  return error.code === 'ELEVATION_REQUIRED' ? 'Verifikasi Tambahan Diperlukan. Selesaikan Verifikasi Di Popup, Lalu Ulangi Aksi Ini.' : error.message;
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */

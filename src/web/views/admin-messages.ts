@@ -7,10 +7,10 @@ import { pageSize } from '../ui/paging.js';
 
 type Message = { id: string; kind: string; recipient: string; status: 'PENDING' | 'SENT' | 'FAILED' | 'EXPIRED'; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null; can_retry: boolean };
 
-const KIND_LABEL: Record<string, string> = { ORDER_ASSIGNED: 'Link invoice ke pelanggan', DEPOSIT_APPROVED: 'Top-up diverifikasi ke driver', CLAIM_PAID: 'Klaim TF dibayar ke driver' };
+const KIND_LABEL: Record<string, string> = { ORDER_ASSIGNED: 'Link Invoice Ke Pelanggan', DEPOSIT_APPROVED: 'Top-up Diverifikasi Ke Driver', CLAIM_PAID: 'Klaim TF Dibayar Ke Driver' };
 type TemplateItem = { code: string; label: string; placeholders: string[]; body: string; is_custom: boolean };
 const STATUS: Record<string, { label: string; tone: Tone }> = {
-  FAILED: { label: 'Gagal', tone: 'danger' }, PENDING: { label: 'Menunggu kirim', tone: 'warning' }, SENT: { label: 'Terkirim', tone: 'success' }, EXPIRED: { label: 'Kedaluwarsa', tone: 'neutral' },
+  FAILED: { label: 'Gagal', tone: 'danger' }, PENDING: { label: 'Menunggu Kirim', tone: 'warning' }, SENT: { label: 'Terkirim', tone: 'success' }, EXPIRED: { label: 'Kedaluwarsa', tone: 'neutral' },
 };
 
 /** Support view of the WhatsApp outbox: what is queued, what went out, what failed and why. Message text is not shown or kept after delivery. */
@@ -18,9 +18,9 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
   let status: Message['status'] = 'FAILED';
   let cursor: string | null = null;
   let rows: Message[] = [];
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status pesan' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Pesan' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['FAILED', 'PENDING', 'SENT', 'EXPIRED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, STATUS[value]!.label)));
 
@@ -30,7 +30,7 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
       const { data, page } = await get<Message[]>('admin/notifications?status=' + status + '&limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
       if (!rows.length) {
-        mount(list, emptyState('bell', 'Tidak ada pesan', status === 'FAILED' ? 'Tidak ada pesan gagal. Semua terkirim dengan baik.' : 'Belum ada pesan pada status ini.'));
+        mount(list, emptyState('bell', 'Tidak Ada Pesan', status === 'FAILED' ? 'Tidak Ada Pesan Gagal. Semua Terkirim Dengan Baik.' : 'Belum Ada Pesan Pada Status Ini.'));
       } else {
         mount(list, dataTable([{ label: 'Pesan', title: true }, { label: 'Penerima' }, { label: 'Dibuat' }, { label: 'Status' }, { label: 'Percobaan' }, { label: 'Aksi', action: true }],
           rows.map((row) => {
@@ -40,21 +40,21 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
               row.recipient,
               dateTime(row.created_at),
               badge(info.label, info.tone),
-              row.status === 'SENT' ? 'Terkirim ' + dateTime(row.sent_at) : row.attempts + 'x' + (row.next_attempt_at ? ' · berikutnya ' + dateTime(row.next_attempt_at) : ''),
-              row.can_retry ? button('Kirim ulang', { size: 'sm', icon: 'refresh', onClick: (_event, target) => { void withBusy(target, async () => { await post('admin/notifications/' + row.id + '/retry', {}); toast('Pesan dijadwalkan ulang.', 'success'); await load(false); }); } }) : '—',
+              row.status === 'SENT' ? 'Terkirim ' + dateTime(row.sent_at) : row.attempts + 'x' + (row.next_attempt_at ? ' · Berikutnya ' + dateTime(row.next_attempt_at) : ''),
+              row.can_retry ? button('Kirim Ulang', { size: 'sm', icon: 'refresh', onClick: (_event, target) => { void withBusy(target, async () => { await post('admin/notifications/' + row.id + '/retry', {}); toast('Pesan Dijadwalkan Ulang.', 'success'); await load(false); }); } }) : '—',
             ];
           })));
       }
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   // Template pesan ke pelanggan (Owner only, 6 Okt 2026): the text the automatic messages use. Other roles get no template card.
   const templatesHost = h('div', { class: 'ce-stack' });
   function editTemplate(item: TemplateItem): void {
-    const text = field({ name: 'body', label: 'Teks pesan', multiline: true, required: true, maxlength: 1000, value: item.body, hint: 'Isi dalam kurung kurawal diganti otomatis: ' + item.placeholders.map((key) => '{' + key + '}').join(' ') + '.' });
+    const text = field({ name: 'body', label: 'Teks Pesan', multiline: true, required: true, maxlength: 1000, value: item.body, hint: 'Isi Dalam Kurung Kurawal Diganti Otomatis: ' + item.placeholders.map((key) => '{' + key + '}').join(' ') + '.' });
     const save = button('Simpan', { variant: 'primary', icon: 'check', full: true });
     const dialog = openDialog({ title: 'Ubah · ' + item.label, variant: 'drawer', body: [text.root], footer: save });
     save.addEventListener('click', () => {
@@ -62,10 +62,10 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
         try {
           await put('admin/message-templates/' + item.code, { body: text.value() });
           dialog.close();
-          toast('Template disimpan.', 'success');
+          toast('Template Disimpan.', 'success');
           await loadTemplates();
         } catch (error) {
-          toast(error instanceof Error ? error.message : 'Template belum tersimpan.', 'error');
+          toast(error instanceof Error ? error.message : 'Template Belum Tersimpan.', 'error');
         }
       });
     });
@@ -73,8 +73,8 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
   async function loadTemplates(): Promise<void> {
     try {
       const { data } = await get<TemplateItem[]>('admin/message-templates');
-      templatesHost.replaceChildren(card('Template pesan ke pelanggan', h('div', { class: 'ce-stack' },
-        h('p', { class: 'ce-muted' }, 'Teks ini dipakai saat pesan otomatis dikirim ke pelanggan.'),
+      templatesHost.replaceChildren(card('Template Pesan Ke Pelanggan', h('div', { class: 'ce-stack' },
+        h('p', { class: 'ce-muted' }, 'Teks Ini Dipakai Saat Pesan Otomatis Dikirim Ke Pelanggan.'),
         ...data.map((item) => h('div', { class: 'ce-row-between' },
           h('div', null, h('strong', null, item.label), h('small', { class: 'ce-hint ce-block' }, item.body.length > 120 ? item.body.slice(0, 120) + '…' : item.body)),
           button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => editTemplate(item) }))))));
@@ -84,7 +84,7 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
     }
   }
 
-  mount(host, pageHead('Pesan WhatsApp', 'Invoice pelanggan dan kabar untuk driver dikirim otomatis. Pesan yang gagal dicoba ulang beberapa kali; jika tetap gagal, periksa apakah perangkat WhatsApp di Fonnte masih terhubung lalu kirim ulang.'),
+  mount(host, pageHead('Pesan WhatsApp', 'Invoice Pelanggan Dan Kabar Untuk Driver Dikirim Otomatis. Pesan Yang Gagal Dicoba Ulang Beberapa Kali; Jika Tetap Gagal, Periksa Apakah Perangkat WhatsApp Di Fonnte Masih Terhubung Lalu Kirim Ulang.'),
     templatesHost, h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);

@@ -11,7 +11,7 @@ import { badge, button, capitalizeWords, card, errorState, field, openDialog, sk
 import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
 import { h, mount } from '../ui/dom.js';
 import { cameraField } from '../ui/camera-field.js';
-import { localPhone, rupiah } from '../ui/format.js';
+import { lineLabel, localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { enqueue } from '../ui/offline-queue.js';
 import { attachRegionCombobox, type RegionLoad } from '../ui/region-combobox.js';
@@ -38,13 +38,13 @@ const PICKUP_LABEL: Record<Family, string> = { RIDE: 'Alamat Jemput', MARKETPLAC
 /** The address title follows the service: Food is an Outlet, Shop is a Toko (Owner, 5 Okt 2026). */
 const pickupTitleFor = (serviceCode: string, family: Family): string => (serviceCode === 'ED_FOOD' ? 'Alamat Outlet' : serviceCode === 'ED_SHOP' ? 'Alamat Toko' : PICKUP_LABEL[family]);
 const STOP_LABEL: Record<Family, string> = { RIDE: 'Titik', MARKETPLACE: 'Outlet', DELIVERY: 'Titik' };
-const ADD_STOP_LABEL: Record<Family, string> = { RIDE: 'Tambah tempat', MARKETPLACE: 'Tambah Outlet/Toko', DELIVERY: 'Tambah tempat' };
+const ADD_STOP_LABEL: Record<Family, string> = { RIDE: 'Tambah Tempat', MARKETPLACE: 'Tambah Outlet/Toko', DELIVERY: 'Tambah Tempat' };
 const OUTLET_LABEL = 'Nama Toko/Resto';
 // An Ed Shop place counts Jumlah Item in its own row, so the driver does not type the count twice (Owner, 2 Nov 2026).
 const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Item', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
 // Malam dan luar jam dihitung otomatis dari jam operasional (server); waktu tunggu diukur saat pickup. Hujan dan PP tetap manual.
-const CHARGE_SWITCHES = [{ code: 'RAIN', flag: 'rain', label: 'Charge hujan' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
-const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal lain' }];
+const CHARGE_SWITCHES = [{ code: 'RAIN', flag: 'rain', label: 'Charge Hujan' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
+const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal Lain' }];
 const MAX_STOPS = 10;
 
 
@@ -130,7 +130,7 @@ export function suggestField<T>(options: {
     if (measure(typed) < options.minChars) { token += 1; items = []; close(); setTone(null); return; }
     const mine = ++token;
     // Same text on every letter: only touch the DOM when it changes, so typing stays smooth on slower phones (Owner, 2 Nov 2026).
-    if (status.textContent !== 'Memeriksa data...') { status.className = 'ce-hint'; status.textContent = 'Memeriksa data...'; }
+    if (status.textContent !== 'Memeriksa data...') { status.className = 'ce-hint'; status.textContent = 'Memeriksa Data...'; }
     timer = window.setTimeout(() => {
       void options.search(typed).then((found) => {
         if (mine !== token) return;
@@ -139,7 +139,7 @@ export function suggestField<T>(options: {
         if (exact) { setTone('found'); items = []; options.onMatch(exact, false); }
         else setTone(found.length === 0 ? 'new' : null);
         paint();
-      }, () => { if (mine === token) { items = []; close(); status.className = 'ce-hint'; status.textContent = 'Gagal memeriksa data. Coba lagi.'; } });
+      }, () => { if (mine === token) { items = []; close(); status.className = 'ce-hint'; status.textContent = 'Gagal Memeriksa Data. Coba Lagi.'; } });
     }, 250);
   }
   base.input.addEventListener('input', refresh);
@@ -159,7 +159,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
   // the list is filled in place once it arrives.
   const extras: Extras = { outlets: [] };
   void get<Outlet[]>('driver/outlets').then((result) => { extras.outlets.push(...result.data); }, () => undefined);
-  void get<FormData>('driver/order-form').then(({ data }) => draw(data, extras), (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form tidak dapat dimuat.', () => renderDriverOrderForm(host, app, navigate))));
+  void get<FormData>('driver/order-form').then(({ data }) => draw(data, extras), (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form Tidak Dapat Dimuat.', () => renderDriverOrderForm(host, app, navigate))));
 
   function draw(form: FormData, extras: Extras): void {
     const regionNames = new Set(form.regions.map((region) => region.name.trim().toLowerCase()));
@@ -201,27 +201,27 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const toggle: HTMLButtonElement = h('button', { type: 'button', role: 'switch', class: 'ce-switch', 'aria-checked': 'false', 'aria-label': 'Status ON BID', onClick: () => {
         void switchOnBid(toggle, () => { finished = true; dialog.close(); renderDriverOrderForm(host, app, navigate); });
       } }, h('span', { class: 'ce-switch-knob' }));
-      const dialog = openDialog({ title: 'ON BID diperlukan', body: h('div', { class: 'ce-stack ce-bid-popup' },
-        h('p', { class: 'ce-muted' }, 'Silahkan ON dulu sebelum mengerjakan Order'),
+      const dialog = openDialog({ title: 'ON BID Diperlukan', body: h('div', { class: 'ce-stack ce-bid-popup' },
+        h('p', { class: 'ce-muted' }, 'Silahkan ON Dulu Sebelum Mengerjakan Order'),
         h('div', { class: 'ce-bid-toggle' }, toggle)), onClose: () => { if (!finished) navigate('/beranda'); } });
       return;
     }
 
     const asButtons = (count: number) => count > 0 && count <= 6;
     const f = {
-      customer_name: field({ name: 'customer_name', label: 'Nama pelanggan', required: true, maxlength: 120, capitalize: true }),
-      recipient_name: field({ name: 'recipient_name', label: 'Nama penerima', maxlength: 120, capitalize: true }),
-      recipient_whatsapp: field({ name: 'recipient_whatsapp', label: 'WhatsApp penerima (opsional)', type: 'tel', maxlength: 30, inputmode: 'tel' }),
-      destination_address: addressSuggestions(field({ name: 'destination.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true })),
-      destination_region: field({ name: 'destination.region_name', label: 'Region tujuan', required: true, maxlength: 120, capitalize: true }),
-      service_code: field({ name: 'service_code', label: 'Jenis layanan', required: true, buttons: asButtons(form.services.length), options: form.services.map((item) => ({ value: item.code, label: item.name })), value: form.services[0]?.code ?? '' }),
-      tariff_type: field({ name: 'tariff_type', label: 'Tipe tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' }),
-      route: field({ name: 'route', label: 'Rute', required: true, buttons: true, options: [{ value: 'BEDA_ARAH', label: 'Beda arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }], value: 'BEDA_ARAH' }),
+      customer_name: field({ name: 'customer_name', label: 'Nama Pelanggan', required: true, maxlength: 120, capitalize: true }),
+      recipient_name: field({ name: 'recipient_name', label: 'Nama Penerima', maxlength: 120, capitalize: true }),
+      recipient_whatsapp: field({ name: 'recipient_whatsapp', label: 'WhatsApp Penerima (Opsional)', type: 'tel', maxlength: 30, inputmode: 'tel' }),
+      destination_address: addressSuggestions(field({ name: 'destination.address', label: 'Alamat Tujuan', required: true, multiline: true, maxlength: 500, capitalize: true })),
+      destination_region: field({ name: 'destination.region_name', label: 'Region Tujuan', required: true, maxlength: 120, capitalize: true }),
+      service_code: field({ name: 'service_code', label: 'Jenis Layanan', required: true, buttons: asButtons(form.services.length), options: form.services.map((item) => ({ value: item.code, label: item.name })), value: form.services[0]?.code ?? '' }),
+      tariff_type: field({ name: 'tariff_type', label: 'Tipe Tarif', required: true, buttons: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }], value: 'LAMKOT' }),
+      route: field({ name: 'route', label: 'Rute', required: true, buttons: true, options: [{ value: 'BEDA_ARAH', label: 'Beda Arah' }, { value: 'SEARAH', label: 'Searah' }, { value: 'SEJALAN', label: 'Sejalan' }], value: 'BEDA_ARAH' }),
       // Multi-line so the Detail Pesanan block from the WhatsApp chat keeps one item per line (Owner, 2 Nov 2026).
-      item_description: field({ name: 'item_description', label: 'Deskripsi barang', multiline: true, maxlength: 1000, capitalize: true }),
+      item_description: field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true }),
       order_unit: field({ name: 'order_unit', label: 'Satuan', buttons: true, options: [{ value: 'Pcs', label: 'Pcs' }], value: 'Pcs' }),
-      notes: field({ name: 'notes', label: 'Catatan pengiriman', multiline: true, maxlength: 1000, capitalize: true }),
-      payment_method: field({ name: 'payment_method', label: 'Metode pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
+      notes: field({ name: 'notes', label: 'Catatan Pengiriman', multiline: true, maxlength: 1000, capitalize: true }),
+      payment_method: field({ name: 'payment_method', label: 'Metode Pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Tunai (COD)' }, { value: 'BANK_TRANSFER', label: 'Transfer' }], value: 'CASH_COD' }),
     };
     const order_count = stepperField({ name: 'order_count', label: 'Jumlah Pesanan', value: 0, max: 10000 });
     // Ed Shop only (Owner, 21 Okt 2026): kinds of product bought, charged per item above the master limit.
@@ -230,7 +230,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const parkingChoice = field({ name: 'parking', label: 'Parkir', buttons: true, options: PARKING_OPTIONS, value: '0' });
     // "Nominal lain" is a tab; while it is picked, the tab itself becomes the amount input. Any other tab puts it back.
     const customTab = parkingChoice.root.querySelector('[data-value="custom"]') as HTMLElement;
-    const parkingInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal parkir lain (Rp)', class: 'ce-tab ce-tab-input' }) as HTMLInputElement;
+    const parkingInput = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '50000', step: '1000', placeholder: 'Rp', 'aria-label': 'Nominal Parkir Lain (Rp)', class: 'ce-tab ce-tab-input' }) as HTMLInputElement;
     parkingInput.addEventListener('input', () => { if (!parserWriting) draftGuard.edit('parking_amount'); scheduleQuote(); });
     parkingChoice.input.addEventListener('change', () => {
       const picked = parkingChoice.value() === 'custom';
@@ -259,14 +259,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         hint.className = 'ce-hint';
         if (!value) { hint.textContent = explain; return; }
         const known = forceKnown ?? regionNames.has(value.toLowerCase());
-        hint.textContent = known ? 'Wilayah sudah ada di master data.' : 'Wilayah belum ada di Master Ongkir. Periksa ejaan atau hubungi admin.';
+        hint.textContent = known ? 'Wilayah Sudah Ada Di Master Data.' : 'Wilayah Belum Ada Di Master Ongkir. Periksa Ejaan Atau Hubungi Admin.';
         hint.classList.add(known ? 'ce-hint-success' : 'ce-hint-info');
       };
       fld.input.addEventListener('input', () => update());
       regionLoad.listeners.add(() => update());
       return update;
     }
-    const destinationRegionStatus = regionStatus(f.destination_region, 'Ketik atau pilih dari daftar tarif aktif. Ongkir tujuan dihitung dari master data region ini.');
+    const destinationRegionStatus = regionStatus(f.destination_region, 'Ketik Atau Pilih Dari Daftar Tarif Aktif. Ongkir Tujuan Dihitung Dari Master Data Region Ini.');
 
     function syncByTariff(): void {
       f.route.root.hidden = f.tariff_type.value() !== 'NO_LAMKOT';
@@ -302,7 +302,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       makeSwitch(item.code, item.flag, item.label)));
 
     // Transfer proof: the driver may take it with the camera or pick it from the gallery (Owner decision, 4 Okt 2026).
-    const proofCamera = cameraField({ label: 'Bukti transfer', hint: 'Foto bukti transfer pelanggan (JPG/PNG). Ambil dari kamera atau pilih dari galeri.', allowGallery: true });
+    const proofCamera = cameraField({ label: 'Bukti Transfer', hint: 'Foto Bukti Transfer Pelanggan (JPG/PNG). Ambil Dari Kamera Atau Pilih Dari Galeri.', allowGallery: true });
     const proofField = proofCamera.root;
     proofField.hidden = true;
     f.payment_method.input.addEventListener('change', () => { proofField.hidden = f.payment_method.value() !== 'BANK_TRANSFER'; if (proofField.hidden) proofCamera.stop(); });
@@ -312,7 +312,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const statBlock = (target: HTMLElement, label: string, value: string) => mount(target, h('span', { class: 'ce-stat-label' }, label), h('span', { class: 'ce-stat-value' }, value));
     // The charge breakdown is always visible under Pembelian (Owner, 4 Okt 2026), not hidden behind a fold.
     const chargeBox = h('div', { class: 'ce-quote', 'aria-live': 'polite' });
-    const chargeCard = card('Rincian Charge dan Biaya Tambahan', h('div', { class: 'ce-stack' }, parkingChoice.root, chargeBox));
+    const chargeCard = card('Rincian Charge Dan Biaya Tambahan', h('div', { class: 'ce-stack' }, parkingChoice.root, chargeBox));
     const submit = button('PROSES ORDER', { variant: 'primary', large: true, icon: 'check' });
 
     // ---- Alamat: one block per place on the route (Tambah Outlet/Toko) ------------------------------------
@@ -341,13 +341,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       stopSeq = Math.max(stopSeq, id);
       const stopRef: { current: Stop | null } = { current: null };
       const outlet = suggestField<Outlet>({
-        name: 'stop' + id + '.outlet', label: OUTLET_LABEL, placeholder: 'Ketik nama, pilih yang ada atau buat baru', capitalize: true, minChars: 2,
+        name: 'stop' + id + '.outlet', label: OUTLET_LABEL, placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
         search: async (typed) => {
           const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed));
           return data.map((row) => ({ label: row.name, data: extras.outlets.find((known) => known.id === row.id) ?? { id: row.id, name: row.name, address: '', region_name: null } }));
         },
         isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
-        foundText: 'Toko ditemukan.', newText: 'Outlet baru — belum ada di master data.',
+        foundText: 'Toko Ditemukan.', newText: 'Outlet Baru — Belum Ada Di Master Data.',
         onMatch: (item) => {
           const stop = stopRef.current;
           if (!stop || !host.isConnected) return;
@@ -363,14 +363,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         },
       });
       const address = addressSuggestions(field({ name: 'stop' + id + '.address', label: pickupTitleFor(f.service_code.value(), familyNow()), required: true, multiline: true, maxlength: 500, capitalize: true }));
-      const region = field({ name: 'stop' + id + '.region', label: 'Region asal', maxlength: 120, capitalize: true });
+      const region = field({ name: 'stop' + id + '.region', label: 'Region Asal', maxlength: 120, capitalize: true });
       attachRegionCombobox(region, () => form.regions, regionLoad);
       regionSuggestion(address, region);
-      const regionUpdate = regionStatus(region, 'Ketik atau pilih region asal pengambilan barang.');
+      const regionUpdate = regionStatus(region, 'Ketik Atau Pilih Region Asal Pengambilan Barang.');
       // Each extra outlet or shop can be a different service (Food + Shop on one order, Owner 21 Okt 2026); the charges are priced per service at pickup.
-      const service = field({ name: 'stop' + id + '.service', label: 'Layanan tempat ini', buttons: true, options: [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }], value: '' });
+      const service = field({ name: 'stop' + id + '.service', label: 'Layanan Tempat Ini', buttons: true, options: [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SEND', label: 'Ed Send' }, { value: 'ED_SHOP', label: 'Ed Shop' }], value: '' });
       service.root.hidden = true;
-      const purchase = stepperField({ name: 'stop' + id + '.purchase', label: 'Total pembelian', value: 0, step: 1000, money: true, max: 100_000_000 });
+      const purchase = stepperField({ name: 'stop' + id + '.purchase', label: 'Total Pembelian', value: 0, step: 1000, money: true, max: 100_000_000 });
       // Porsi (Food) or order (Shop) at this place; the jumlah order of the whole order is the total over all places (Owner, 22 Okt 2026).
       const quantity = stepperField({ name: 'stop' + id + '.quantity', label: 'Jumlah Pesanan', value: 0, max: 10000 });
       quantity.root.hidden = true;
@@ -413,15 +413,15 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       mount(purchaseList, stops.map((stop) => stop.purchaseRow));
       repaintPurchaseTotal();
     }
-    const addStopButton = button('Tambah tempat', { icon: 'plus', full: true, onClick: () => { if (stops.length >= MAX_STOPS) { toast('Maksimal ' + MAX_STOPS + ' tempat per order.', 'info'); return; } addStop(); paintStops(); scheduleQuote(); saveNow(); } });
+    const addStopButton = button('Tambah Tempat', { icon: 'plus', full: true, onClick: () => { if (stops.length >= MAX_STOPS) { toast('Maksimal ' + MAX_STOPS + ' Tempat Per Order.', 'info'); return; } addStop(); paintStops(); scheduleQuote(); saveNow(); } });
     const pickupCardTitle = h('h3', null, PICKUP_LABEL.RIDE);
     const pickupCard = h('section', { class: 'ce-card' }, h('header', { class: 'ce-card-head' }, pickupCardTitle), h('div', { class: 'ce-card-body' }, stopsHost, addStopButton));
-    const purchaseCard = card('Pembelian', h('div', { class: 'ce-stack' }, purchaseList, purchaseTotalRow, h('small', { class: 'ce-hint' }, 'Total pembelian semua outlet ditagihkan ke pelanggan. Komisi tetap dari ongkos kirim.')));
+    const purchaseCard = card('Pembelian', h('div', { class: 'ce-stack' }, purchaseList, purchaseTotalRow, h('small', { class: 'ce-hint' }, 'Total Pembelian Semua Outlet Ditagihkan Ke Pelanggan. Komisi Tetap Dari Ongkos Kirim.')));
 
     function paintStops(): void {
       const family = familyNow();
       pickupCardTitle.textContent = pickupTitleFor(f.service_code.value(), family);
-      addStopButton.lastChild!.textContent = f.service_code.value() === 'ED_SEND' ? 'Tambah alamat asal' : ADD_STOP_LABEL[family];
+      addStopButton.lastChild!.textContent = f.service_code.value() === 'ED_SEND' ? 'Tambah Alamat Asal' : ADD_STOP_LABEL[family];
       stops.forEach((stop, index) => {
         stop.heading.textContent = STOP_LABEL[family] + ' ' + (index + 1);
         stop.heading.hidden = stops.length === 1;
@@ -462,9 +462,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       slot.summary.hidden = !check;
       if (!check) return;
       const hint = slot.hint ?? itemSizeHint(form.item_size_tiers, check);
-      mount(slot.summary, h('div', null, 'Barang tervalidasi: ' + check.size_class.toLowerCase() + ' · ' + check.length_cm + '×' + check.width_cm + '×' + check.height_cm + ' cm · ' + check.weight_kg + ' kg'),
-        h('strong', null, 'Charge ukuran/berat: ' + rupiah(hint.charge)),
-        button('Hapus validasi', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { slot.check = null; slot.hint = null; drawCheckSlot(slot); scheduleQuote(); } }));
+      mount(slot.summary, h('div', null, 'Barang Tervalidasi: ' + check.size_class.toLowerCase() + ' · ' + check.length_cm + '×' + check.width_cm + '×' + check.height_cm + ' cm · ' + check.weight_kg + ' kg'),
+        h('strong', null, 'Charge Ukuran/Berat: ' + rupiah(hint.charge)),
+        button('Hapus Validasi', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { slot.check = null; slot.hint = null; drawCheckSlot(slot); scheduleQuote(); } }));
     }
     const mainCheck = makeCheckSlot();
     type Recipient = { id: number; name: Field; phone: Field; address: Field; region: Field; slot: CheckSlot; root: HTMLElement; heading: HTMLElement };
@@ -477,13 +477,13 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const mainRecipientHeading = h('strong', { class: 'ce-stop-title', hidden: true }, 'Penerima 1');
     function addRecipient(id = recipientSeq += 1): Recipient {
       recipientSeq = Math.max(recipientSeq, id);
-      const name = field({ name: 'rcpt' + id + '.name', label: 'Nama penerima', maxlength: 120, capitalize: true });
-      const phone = field({ name: 'rcpt' + id + '.whatsapp', label: 'WhatsApp penerima (opsional)', type: 'tel', maxlength: 30, inputmode: 'tel' });
-      const address = addressSuggestions(field({ name: 'rcpt' + id + '.address', label: 'Alamat tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
-      const region = field({ name: 'rcpt' + id + '.region', label: 'Region tujuan', required: true, maxlength: 120, capitalize: true });
+      const name = field({ name: 'rcpt' + id + '.name', label: 'Nama Penerima', maxlength: 120, capitalize: true });
+      const phone = field({ name: 'rcpt' + id + '.whatsapp', label: 'WhatsApp Penerima (Opsional)', type: 'tel', maxlength: 30, inputmode: 'tel' });
+      const address = addressSuggestions(field({ name: 'rcpt' + id + '.address', label: 'Alamat Tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
+      const region = field({ name: 'rcpt' + id + '.region', label: 'Region Tujuan', required: true, maxlength: 120, capitalize: true });
       attachRegionCombobox(region, () => form.regions, regionLoad);
       regionSuggestion(address, region);
-      regionStatus(region, 'Ketik atau pilih dari daftar tarif aktif. Ongkir tempat ini dihitung dari master data region ini.');
+      regionStatus(region, 'Ketik Atau Pilih Dari Daftar Tarif Aktif. Ongkir Tempat Ini Dihitung Dari Master Data Region Ini.');
       const slot = makeCheckSlot();
       const heading = h('strong', { class: 'ce-stop-title' });
       const removeButton = button('Hapus', { variant: 'ghost', size: 'sm', icon: 'x', onClick: () => { recipients.splice(recipients.indexOf(item), 1); paintRecipients(); suggestTariff(); scheduleQuote(); saveNow(); } });
@@ -498,8 +498,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       recipients.forEach((item, index) => { item.heading.textContent = 'Penerima ' + (index + 2); });
       mount(recipientsHost, recipients.map((item) => item.root));
     }
-    const addRecipientButton = button('Tambah tempat', { icon: 'plus', full: true, onClick: () => {
-      if (recipients.length >= MAX_RECIPIENTS) { toast('Maksimal ' + (MAX_RECIPIENTS + 1) + ' penerima per order.', 'info'); return; }
+    const addRecipientButton = button('Tambah Tempat', { icon: 'plus', full: true, onClick: () => {
+      if (recipients.length >= MAX_RECIPIENTS) { toast('Maksimal ' + (MAX_RECIPIENTS + 1) + ' Penerima Per Order.', 'info'); return; }
       addRecipient(); paintRecipients(); scheduleQuote(); saveNow();
     } });
 
@@ -517,7 +517,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     parkingChoice.root.after(orderTotalHint);
     function repaintOrderTotal(): void {
       orderTotalHint.hidden = familyNow() !== 'MARKETPLACE';
-      orderTotalHint.textContent = 'Total jumlah order semua tempat: ' + orderCountTotal() + '. Charge jumlah order dihitung dari total ini.';
+      orderTotalHint.textContent = 'Total Jumlah Order Semua Tempat: ' + orderCountTotal() + '. Charge jumlah order dihitung dari total ini.';
     }
     const pricing = () => ({
       service_code: f.service_code.value(), tariff_type: f.tariff_type.value(), route: f.route.value(), order_count: orderCountTotal(), item_count: hasShopPlace() ? itemCountTotal() : 0, extra_stops: stops.length - 1, waiting_minutes: 0, parking_amount: parkingAmount(),
@@ -532,15 +532,15 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         // Without a destination the server cannot quote delivery yet, but the item-size charge is already known locally.
         const itemCharge = checkSlots().reduce((sum, slot) => sum + (slot.hint && !slot.hint.error ? slot.hint.charge : 0), 0);
         statBlock(stats.pembelian, 'Pembelian', rupiah(purchaseTotal())); statBlock(stats.ongkir, 'Ongkir', rupiah(0)); statBlock(stats.charge, 'Charge', rupiah(itemCharge)); statBlock(stats.tagihan, 'Tagihan', rupiah(purchaseTotal() + itemCharge));
-        mount(box, h('small', { class: 'ce-hint' }, 'Isi region tujuan untuk melihat estimasi ongkir.'));
+        mount(box, h('small', { class: 'ce-hint' }, 'Isi Region Tujuan Untuk Melihat Estimasi Ongkir.'));
       } else if ('lines' in quote) {
         statBlock(stats.pembelian, 'Pembelian', rupiah(quote.product_subtotal ?? 0));
         statBlock(stats.ongkir, 'Ongkir', rupiah(quote.delivery_fee));
         statBlock(stats.charge, 'Charge', rupiah(quote.additional_charge));
         statBlock(stats.tagihan, 'Tagihan', rupiah(quote.total_amount));
-        mount(box, ...quote.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, line.label), h('strong', null, rupiah(line.amount)))),
-          h('div', { class: 'ce-quote-total' }, h('span', null, 'Total tagihan pelanggan'), h('strong', null, rupiah(quote.total_amount))),
-          h('small', { class: 'ce-hint' }, 'Komisi Anda ' + quote.commission_percent + '% dari ongkos kirim = ' + rupiah(quote.commission_amount) + '. Angka final dihitung ulang server saat order dibuat.'));
+        mount(box, ...quote.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, lineLabel(line)), h('strong', null, rupiah(line.amount)))),
+          h('div', { class: 'ce-quote-total' }, h('span', null, 'Total Tagihan Pelanggan'), h('strong', null, rupiah(quote.total_amount))),
+          h('small', { class: 'ce-hint' }, 'Komisi Anda ' + quote.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(quote.commission_amount) + '. Angka final dihitung ulang server saat order dibuat.'));
         for (const [code, node] of switchAmount) { const line = quote.lines.find((item) => item.code === code); node.textContent = line ? '+' + rupiah(line.amount) : '—'; }
       } else mount(box, h('div', { class: 'ce-quote-error' }, icon('alert', { size: 16 }), quote.message));
     }
@@ -588,7 +588,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       scheduleQuote();
     };
     const customerPhone = suggestField<CustomerHit>({
-      name: 'customer_whatsapp', label: 'Nomor WhatsApp pelanggan', type: 'tel', inputmode: 'tel', required: true, placeholder: 'Contoh: 081234567890', maxlength: 20,
+      name: 'customer_whatsapp', label: 'Nomor WhatsApp Pelanggan', type: 'tel', inputmode: 'tel', required: true, placeholder: 'Contoh: 081234567890', maxlength: 20,
       measure: (typed) => typed.replace(/\D/g, '').length, minChars: 4,
       search: async (typed) => {
         const { data } = await get<CustomerHit[]>('driver/customers/search?q=' + encodeURIComponent(typed));
@@ -600,10 +600,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       onMatch: (item) => fillCustomer(item.data),
       onCleared: clearCustomerFields,
     });
-    const otherName = field({ name: 'other_customer_name', label: 'Nama pelanggan yang memesan', maxlength: 120, capitalize: true });
-    const otherPhone = field({ name: 'other_customer_whatsapp', label: 'Nomor WhatsApp pelanggan yang memesan', type: 'tel', inputmode: 'tel', maxlength: 30 });
+    const otherName = field({ name: 'other_customer_name', label: 'Nama Pelanggan Yang Memesan', maxlength: 120, capitalize: true });
+    const otherPhone = field({ name: 'other_customer_whatsapp', label: 'Nomor WhatsApp Pelanggan Yang Memesan', type: 'tel', inputmode: 'tel', maxlength: 30 });
     const deliveryFeePayer = field({ name: 'delivery_fee_payer', label: 'Pembayaran Ongkir', buttons: true, options: [{ value: 'SENDER', label: 'Pengirim' }, { value: 'RECIPIENT', label: 'Penerima' }] });
-    const roleField = (send: boolean) => field({ name: 'customer_role', label: 'Pelanggan (pemilik riwayat, reward, dan invoice)', required: true, buttons: true,
+    const roleField = (send: boolean) => field({ name: 'customer_role', label: 'Pelanggan (Pemilik Riwayat, Reward, Dan Invoice)', required: true, buttons: true,
       options: send ? [{ value: 'SENDER', label: 'Pengirim' }, { value: 'RECIPIENT', label: 'Penerima' }, { value: 'OTHER', label: 'Lainnya' }] : [{ value: 'CUSTOMER', label: 'Pelanggan' }, { value: 'OTHER', label: 'Lainnya' }],
       value: send ? 'SENDER' : 'CUSTOMER' });
     let roleIsSend = f.service_code.value() === 'ED_SEND';
@@ -618,7 +618,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     otherPhone.input.addEventListener('input', scheduleQuote);
     recipientPhone.input.addEventListener('input', scheduleQuote);
 
-    const parseText = field({ name: 'chat', label: 'Chat pelanggan', multiline: true, maxlength: 4000, placeholder: 'Tempel chat WhatsApp pelanggan di sini…' });
+    const parseText = field({ name: 'chat', label: 'Chat Pelanggan', multiline: true, maxlength: 4000, placeholder: 'Tempel Chat WhatsApp Pelanggan Di Sini…' });
     const parseNote = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
     // Parsing runs by itself once chat is pasted (Owner, 6 Okt 2026): no separate "Isi form otomatis" button.
     const runParse = (): void => {
@@ -626,7 +626,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       parseText.setError(null);
       const generation = draftGuard.begin();
       pendingRegionApplications = [];
-      if (text.length < 10) { parseText.setError('Tempel chat minimal 10 karakter.'); return; }
+      if (text.length < 10) { parseText.setError('Tempel Chat Minimal 10 Karakter.'); return; }
       {
         const classification = detectOrderService(text, form.services.map(service => service.code));
         const manuallyEditedService = draftGuard.protected('service_code') ? f.service_code.value() : null;
@@ -670,19 +670,19 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const explicitDraft = activeService ? { ...localOrderDraft(text, activeService), service_code: activeService } : {};
         if (!activeService) {
           parseNote.hidden = false;
-          mount(parseNote, h('span', {}, classification.conflict ? 'Jenis layanan bertentangan. Pilih layanan dulu; saran tidak diterapkan.' : 'Jenis layanan belum jelas. Pilih layanan dulu agar field sesuai form layanan.'));
+          mount(parseNote, h('span', {}, classification.conflict ? 'Jenis Layanan Bertentangan. Pilih Layanan Dulu; Saran Tidak Diterapkan.' : 'Jenis Layanan Belum Jelas. Pilih Layanan Dulu Agar Field Sesuai Form Layanan.'));
           return;
         }
         applyDraft(explicitDraft);
         parseNote.hidden = false;
-        mount(parseNote, h('span', {}, 'Saran Agent Cak Ed diterima. Periksa semua isian dan lengkapi yang belum pasti sebelum membuat order.'));
+        mount(parseNote, h('span', {}, 'Saran Agent Cak Ed Diterima. Periksa Semua Isian Dan Lengkapi Yang Belum Pasti Sebelum Membuat Order.'));
         return;
       }
     };
     // Tempel sits to the right of the chat box: it pastes the clipboard into the box (Owner, 5 Okt 2026).
-    const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel chat dari papan klip', onClick: () => {
-      if (!navigator.clipboard?.readText) { toast('Tidak dapat membaca papan klip. Tekan lama pada kotak chat lalu pilih Tempel.', 'info'); return; }
-      void navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = text.slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); runParse(); }, () => toast('Tidak bisa membaca papan klip. Tekan lama kolom chat lalu pilih Tempel.', 'info'));
+    const pasteChat = button('', { variant: 'ghost', icon: 'paste', label: 'Tempel Chat Dari Papan Klip', onClick: () => {
+      if (!navigator.clipboard?.readText) { toast('Tidak Dapat Membaca Papan Klip. Tekan Lama Pada Kotak Chat Lalu Pilih Tempel.', 'info'); return; }
+      void navigator.clipboard.readText().then((text) => { const area = parseText.input as HTMLTextAreaElement; area.value = text.slice(0, 4000); area.dispatchEvent(new Event('input', { bubbles: true })); area.focus(); runParse(); }, () => toast('Tidak Bisa Membaca Papan Klip. Tekan Lama Kolom Chat Lalu Pilih Tempel.', 'info'));
     } });
     // A paste into the box (long-press Tempel) parses straight away too.
     parseText.input.addEventListener('input', (event) => { if ((event as InputEvent).inputType === 'insertFromPaste') setTimeout(() => runParse(), 0); });
@@ -691,7 +691,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     parseText.input.replaceWith(pasteBox);
     pasteBox.prepend(parseText.input);
     const chatRow = h('div', { class: 'ce-paste-field' }, parseText.root);
-    const parserCard = card('Isi dari chat pelanggan', [chatRow, parseNote]);
+    const parserCard = card('Isi Dari Chat Pelanggan', [chatRow, parseNote]);
 
     // Which parts of the charge section apply depends on the service.
     const countLabel = order_count.root.querySelector('label');
@@ -722,9 +722,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         else if (!item.input.required) star?.remove();
       }
       const phoneLabel = customerPhone.root.querySelector('label');
-      if (phoneLabel) phoneLabel.firstChild!.textContent = send ? 'Nomor WhatsApp pengirim' : 'Nomor WhatsApp pelanggan';
+      if (phoneLabel) phoneLabel.firstChild!.textContent = send ? 'Nomor WhatsApp Pengirim' : 'Nomor WhatsApp Pelanggan';
       const nameLabel = f.customer_name.root.querySelector('label');
-      if (nameLabel) nameLabel.firstChild!.textContent = send ? 'Nama pengirim' : 'Nama pelanggan';
+      if (nameLabel) nameLabel.firstChild!.textContent = send ? 'Nama Pengirim' : 'Nama Pelanggan';
       // Ed Send (Owner, 22 Okt 2026): Pelanggan holds the customer role, sender and pickup address(es); Penerima holds the recipient(s) and destination(s).
       if (send) {
         customerCardBody.replaceChildren(customerRole.root, otherName.root, otherPhone.root, customerPhone.root, f.customer_name.root, stopsHost, addStopButton);
@@ -766,7 +766,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     // A function, not a static array: f.order_unit is replaced whenever the service family changes (fresh button options), so this must always read the current one.
     const allFields = (): Field[] => [customerPhone, f.customer_name, customerRole, recipientName, recipientPhone, otherName, otherPhone, deliveryFeePayer, f.destination_address, f.destination_region, ...activeRecipients().flatMap((item) => [item.address, item.region]), f.service_code, f.tariff_type, f.route, ...stops.map((stop) => stop.address), order_count, f.order_unit, parkingChoice, f.item_description, f.notes, f.payment_method];
     const extrasFold = h('details', { class: 'ce-fold ce-fold-card' },
-      h('summary', null, 'Detail barang & charge khusus'),
+      h('summary', null, 'Detail Barang & Charge Khusus'),
       h('div', { class: 'ce-stack' },
         f.item_description.root,
         h('div', { class: 'ce-two' }, order_count.root, f.order_unit.root),
@@ -774,8 +774,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         flags));
     // Satuan, jumlah, deskripsi, charge hujan dan PP diisi nanti di popup Pesanan diambil dan kartu charge (Owner, 1 Nov 2026); field tetap ada agar parser, draf, dan kirim order tidak berubah.
     extrasFold.hidden = true;
-    const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf order sebelumnya dipulihkan.'),
-      button('Mulai dari awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
+    const draftNotice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true }, h('span', null, 'Draf Order Sebelumnya Dipulihkan.'),
+      button('Mulai Dari Awal', { variant: 'ghost', size: 'sm', onClick: () => { clearDraft(DRAFT_KEY); renderDriverOrderForm(host, app, navigate); } }));
     const destinationFields = h('div', { class: 'ce-stack' }, f.destination_address.root, f.destination_region.root);
     const customerCard = card('Pelanggan', [customerPhone.root, f.customer_name.root, customerRole.root, f.recipient_name.root, f.recipient_whatsapp.root, otherName.root, otherPhone.root, destinationFields]);
     const customerCardBody = customerCard.querySelector('.ce-card-body')!;
@@ -846,9 +846,9 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const missing = all.filter((item) => item.input.required && !item.root.hidden && !item.root.closest('[hidden]') && item.value() === '');
       const needsProof = f.payment_method.value() === 'BANK_TRANSFER' && !proofCamera.value();
       if (missing.length || needsProof) {
-        for (const item of missing) item.setError('Wajib diisi.');
+        for (const item of missing) item.setError('Wajib Diisi.');
         summary.hidden = false;
-        summary.textContent = needsProof && !missing.length ? 'Unggah bukti transfer terlebih dahulu.' : 'Lengkapi ' + (missing.length + (needsProof ? 1 : 0)) + ' isian wajib yang ditandai merah.';
+        summary.textContent = needsProof && !missing.length ? 'Unggah Bukti Transfer Terlebih Dahulu.' : 'Lengkapi ' + (missing.length + (needsProof ? 1 : 0)) + ' Isian Wajib Yang Ditandai Merah.';
         // The first problem in page order is shown in the middle of the screen, above the sticky bar (Owner, 22 Okt 2026).
         const targets: HTMLElement[] = [...missing.map((item) => item.root), ...(needsProof ? [proofField] : [])];
         const first = targets.sort((left, right) => (left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0]!;
@@ -867,17 +867,17 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         });
       } catch (error) {
         summary.hidden = false;
-        summary.textContent = error instanceof Error ? error.message : 'Periksa data pelanggan dan pembayar ongkir.';
+        summary.textContent = error instanceof Error ? error.message : 'Periksa Data Pelanggan Dan Pembayar Ongkir.';
         const problem = error instanceof PartyFieldError ? all.find((item) => item.name === error.field) : undefined;
-        if (problem) { problem.setError(error instanceof Error ? error.message : 'Periksa isian ini.'); revealProblem(problem.root, problem); }
+        if (problem) { problem.setError(error instanceof Error ? error.message : 'Periksa Isian Ini.'); revealProblem(problem.root, problem); }
         else summary.scrollIntoView({ block: 'center', behavior: 'smooth' });
         return;
       }
       const extras = activeRecipients();
       for (const item of extras) {
         if (item.phone.value() && !draftWhatsapp(item.phone.value())) {
-          item.phone.setError('Nomor WhatsApp tidak valid. Kosongkan jika tidak ada.');
-          summary.hidden = false; summary.textContent = 'Periksa nomor WhatsApp penerima.';
+          item.phone.setError('Nomor WhatsApp Tidak Valid. Kosongkan Jika Tidak Ada.');
+          summary.hidden = false; summary.textContent = 'Periksa Nomor WhatsApp Penerima.';
           revealProblem(item.phone.root, item.phone);
           return;
         }
@@ -887,7 +887,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       // A brand-new outlet only gets an id from the server (driver/outlets/resolve), so offline drafting is limited
       // to existing outlets or no outlet at all (AC-DRV-007's "limited" offline mode, not full offline-first).
       if (!navigator.onLine && namedStops.length) {
-        summary.hidden = false; summary.textContent = 'Outlet baru memerlukan koneksi internet untuk disimpan. Pilih outlet yang sudah pernah dipakai, atau coba lagi setelah online.';
+        summary.hidden = false; summary.textContent = 'Outlet Baru Memerlukan Koneksi Internet Untuk Disimpan. Pilih Outlet Yang Sudah Pernah Dipakai, Atau Coba Lagi Setelah Online.';
         return;
       }
       void withBusy(submit, async () => {
@@ -939,7 +939,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       }, (error) => {
         // Server field names use dots (destination.address); match them to the labelled inputs.
         if (showIssues(all, error)) {
-          summary.hidden = false; summary.textContent = 'Periksa isian yang ditandai merah.';
+          summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.';
           const bad = formNode.querySelector<HTMLElement>('[aria-invalid="true"]');
           if (bad) revealProblem(bad.closest<HTMLElement>('.ce-field') ?? bad);
           return;
@@ -952,10 +952,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
      * until the queue flushes, so this is deliberately a different, more limited screen than drawDone. */
     function drawQueued(customerName: string): void {
       mount(host, h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-success' }, icon('history', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order disimpan, menunggu koneksi'),
-          h('p', { class: 'ce-muted' }, 'Order untuk ' + customerName + ' akan dikirim otomatis begitu perangkat tersambung internet kembali. Kode order dan link invoice baru tersedia setelah terkirim — pantau lewat lencana "Antrian offline".')),
+        h('div', { class: 'ce-success' }, icon('history', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order Disimpan, Menunggu Koneksi'),
+          h('p', { class: 'ce-muted' }, 'Order Untuk ' + customerName + ' Akan Dikirim Otomatis Begitu Perangkat Tersambung Internet Kembali. Kode Order Dan Link Invoice Baru Tersedia Setelah Terkirim — Pantau Lewat Lencana "Antrian Offline".')),
         button('Ke Beranda', { variant: 'primary', full: true, icon: 'home', onClick: () => navigate('/beranda') }),
-        button('Buat order lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) })));
+        button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) })));
     }
 
     function drawDone(order: Created): void {
@@ -963,11 +963,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const message = order.portal_message;
       const family = familyNow();
       mount(host, h('div', { class: 'ce-stack' },
-        h('div', { class: 'ce-success' }, icon('check', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order dibuat'), h('p', { class: 'ce-muted' }, order.order_code + ' · Invoice ' + order.invoice.number + ' · ' + rupiah(order.total_amount))),
-        card('Kirim invoice ke pelanggan', shareLinkRow(link, message, order.customer_whatsapp, 'Link berlaku sampai ' + new Date(order.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.')),
-        button('Buka order', { variant: 'primary', full: true, icon: 'route', onClick: () => navigate('/order/' + order.id) }),
-        button('Buat order lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) }),
-        badge('Progress order dimulai dari Menuju ' + PICKUP_LABEL[family], 'info', 'progress')));
+        h('div', { class: 'ce-success' }, icon('check', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order Dibuat'), h('p', { class: 'ce-muted' }, order.order_code + ' · Invoice ' + order.invoice.number + ' · ' + rupiah(order.total_amount))),
+        card('Kirim Invoice Ke Pelanggan', shareLinkRow(link, message, order.customer_whatsapp, 'Link Berlaku Sampai ' + new Date(order.portal_expires_at).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta' }) + '. Simpan atau kirim sekarang; link ini hanya ditampilkan sekali.')),
+        button('Buka Order', { variant: 'primary', full: true, icon: 'route', onClick: () => navigate('/order/' + order.id) }),
+        button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) }),
+        badge('Progress Order Dimulai Dari Menuju ' + PICKUP_LABEL[family], 'info', 'progress')));
     }
 
     // ---- First paint (restoring a saved draft if there is one) --------------------------------------------

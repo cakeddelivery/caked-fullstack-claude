@@ -24,14 +24,14 @@ type PickerMap = {
 export function locationPicker(options: { label: string; hint: string; styleUrl: string | null; attribution: string | null }): LocationPickerField {
   let current: LatLng | null = null;
   let map: PickerMap | null = null;
-  const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik lokasi belum dipilih.');
+  const status = h('small', { class: 'ce-hint', role: 'status' }, 'Titik Lokasi Belum Dipilih.');
   const errorNode = h('small', { class: 'ce-field-error' });
   const hidden = h('input', { type: 'hidden', name: 'pin' }) as HTMLInputElement;
 
   const setCurrent = (point: LatLng | null): void => {
     current = point;
     hidden.value = point ? point.latitude.toFixed(6) + ',' + point.longitude.toFixed(6) : '';
-    status.textContent = point ? 'Titik: ' + point.latitude.toFixed(6) + ', ' + point.longitude.toFixed(6) : 'Titik lokasi belum dipilih.';
+    status.textContent = point ? 'Titik: ' + point.latitude.toFixed(6) + ', ' + point.longitude.toFixed(6) : 'Titik Lokasi Belum Dipilih.';
   };
 
   const mapHost = h('div', { class: 'ce-location-map' });
@@ -53,15 +53,15 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
   };
 
   const useMyLocation = (): void => {
-    if (!navigator.geolocation) { status.textContent = 'Lokasi tidak tersedia di perangkat ini. Isi koordinat secara manual.'; numbers.hidden = false; return; }
-    status.textContent = 'Mencari lokasi Anda…';
+    if (!navigator.geolocation) { status.textContent = 'Lokasi Tidak Tersedia Di Perangkat Ini. Isi Koordinat Secara Manual.'; numbers.hidden = false; return; }
+    status.textContent = 'Mencari Lokasi Anda…';
     navigator.geolocation.getCurrentPosition(
       (position) => moveTo({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
-      () => { status.textContent = 'Lokasi belum diizinkan. Geser peta ke posisi outlet, atau isi koordinat.'; },
+      () => { status.textContent = 'Lokasi Belum Diizinkan. Geser Peta Ke Posisi Outlet, Atau Isi Koordinat.'; },
       { enableHighAccuracy: true, timeout: 12_000, maximumAge: 60_000 },
     );
   };
-  const locateButton = button('Pakai lokasi saya', { variant: 'secondary', icon: 'pin', full: true, onClick: () => useMyLocation() });
+  const locateButton = button('Pakai Lokasi Saya', { variant: 'secondary', icon: 'pin', full: true, onClick: () => useMyLocation() });
 
   // Start at the phone's location; without permission the map still opens at the fallback centre.
   const start = async (): Promise<void> => {
@@ -75,7 +75,7 @@ export function locationPicker(options: { label: string; hint: string; styleUrl:
       useMyLocation();
     } catch {
       numbers.hidden = false;
-      status.textContent = 'Peta belum tersedia. Isi koordinat outlet, atau pakai lokasi saya.';
+      status.textContent = 'Peta Belum Tersedia. Isi Koordinat Outlet, Atau Pakai Lokasi Saya.';
     }
   };
 

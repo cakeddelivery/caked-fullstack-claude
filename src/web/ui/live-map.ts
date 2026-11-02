@@ -69,7 +69,7 @@ function describe(error: unknown): string {
   if (error instanceof Error) return error.message || error.name;
   if (error && typeof error === 'object' && 'message' in error) return String((error as { message: unknown }).message);
   if (typeof error === 'string') return error;
-  return 'tidak ada detail dari browser';
+  return 'Tidak Ada Detail Dari Browser';
 }
 
 /** Cheap feature check so a device with WebGL truly disabled (some iOS Low Power Mode / data-saver states) gets a
@@ -97,14 +97,14 @@ export type LiveMapResult = { map: LiveMap; reason: null } | { map: null; reason
  */
 export async function createLiveMap(host: HTMLElement, config: MapConfig, initialCenter?: { latitude: number; longitude: number } | null): Promise<LiveMapResult> {
   if (!hasWebGl()) {
-    const reason = 'WebGL tidak tersedia di browser/perangkat ini (coba matikan mode hemat daya, atau ganti browser).';
+    const reason = 'WebGL Tidak Tersedia Di Browser/Perangkat Ini (Coba Matikan Mode Hemat Daya, Atau Ganti Browser).';
     console.error('[live-map]', reason);
     return { map: null, reason };
   }
 
   let lib: Library;
   try { lib = await loadLibrary(); } catch (error) {
-    const reason = 'Gagal memuat pustaka peta: ' + describe(error);
+    const reason = 'Gagal Memuat Pustaka Peta: ' + describe(error);
     console.error('[live-map] gagal memuat library MapLibre:', error);
     return { map: null, reason };
   }
@@ -121,7 +121,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
         style: config.style_url,
       });
     } catch (error) {
-      const reason = 'Gagal membuat instance peta: ' + describe(error);
+      const reason = 'Gagal Membuat Instance Peta: ' + describe(error);
       console.error('[live-map] gagal membuat instance peta:', error);
       return { map: null, reason };
     }
@@ -136,8 +136,8 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
       });
     });
     if (!loaded) {
-      const reason = lastError ? describe(lastError) : 'Timeout 10 detik — tidak ada respons dari server peta (koneksi, CORS, atau server peta).';
-      console.error('[live-map] peta gagal dimuat (style/tile/sprite/glyphs):', lastError ?? '(timeout 10 detik, tidak ada event error spesifik)');
+      const reason = lastError ? describe(lastError) : 'Timeout 10 Detik — Tidak Ada Respons Dari Server Peta (Koneksi, CORS, Atau Server Peta).';
+      console.error('[live-map] peta gagal dimuat (style/tile/sprite/glyphs):', lastError ?? '(Timeout 10 Detik, Tidak Ada Event Error Spesifik)');
       map.remove();
       return { map: null, reason };
     }
@@ -173,7 +173,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
   let tileErrorActive = false;
   function reportStuck(detail: string): void {
     tileErrorActive = true;
-    tileErrorHandler?.('Koneksi ke server peta sempat terputus (' + detail + ') — biasanya jaringan perangkat ini, bukan server Cak Ed. Mencoba menyambung ulang otomatis.');
+    tileErrorHandler?.('Koneksi Ke Server Peta Sempat Terputus (' + detail + ') — Biasanya Jaringan Perangkat Ini, Bukan Server Cak Ed. Mencoba Menyambung Ulang Otomatis.');
   }
   map.on('error', (event: unknown) => {
     const detail = describe((event as { error?: unknown })?.error ?? event);
@@ -191,7 +191,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
   let stallTimer = 0;
   function armStallWatch(): void {
     window.clearTimeout(stallTimer);
-    stallTimer = window.setTimeout(() => { if (!tileErrorActive) reportStuck('koneksi lambat, belum ada respons dalam 8 detik'); }, 8_000);
+    stallTimer = window.setTimeout(() => { if (!tileErrorActive) reportStuck('Koneksi Lambat, Belum Ada Respons Dalam 8 Detik'); }, 8_000);
   }
   armStallWatch(); // tiles for the first viewport may still be in flight even though 'load' already fired.
 
@@ -226,7 +226,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
       const card = document.createElement('div'); card.className = 'ce-map-popup';
       const name = document.createElement('strong'); name.textContent = pin.title;
       const info = document.createElement('span'); info.textContent = pin.detail;
-      const link = document.createElement('a'); link.href = pin.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Buka di Google Maps';
+      const link = document.createElement('a'); link.href = pin.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Buka Di Google Maps';
       card.append(name, info, link);
       marker.setPopup(new lib.Popup({ offset: 20, closeButton: false }).setDOMContent(card));
     }

@@ -21,16 +21,16 @@ export function orderCard(row: OrderRow, open: (id: string) => void): HTMLElemen
     h('div', { class: 'ce-oc-side' },
       h('strong', null, rupiah(row.total_amount)),
       badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'),
-      row.auto_completed ? badge('Selesai otomatis', 'warning') : null, row.my_role === 'BONCENGAN' ? badge('Boncengan', 'info', 'user') : null));
+      row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.my_role === 'BONCENGAN' ? badge('Boncengan', 'info', 'user') : null));
 }
 
 /** "Riwayat" tab of the legacy app: active orders first, finished ones behind a tab. */
 export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate: (path: string) => void): void {
   let scope: 'active' | 'history' = 'active';
   let cursor: string | null = null;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter order' });
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter Order' });
   const list = h('div', { class: 'ce-list' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, value === 'active' ? 'Aktif' : 'Riwayat')));
 
@@ -39,12 +39,12 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
     try {
       const { data, page } = await get<OrderRow[]>('driver/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum ada order aktif' : 'Belum ada riwayat', scope === 'active' ? 'Ketuk tombol + untuk membuat order baru.' : 'Order yang selesai atau dibatalkan tampil di sini.', scope === 'active' ? button('Order baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') }) : undefined));
+      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Aktif' : 'Belum Ada Riwayat', scope === 'active' ? 'Ketuk Tombol + Untuk Membuat Order Baru.' : 'Order Yang Selesai Atau Dibatalkan Tampil Di Sini.', scope === 'active' ? button('Order Baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') }) : undefined));
       for (const row of data) list.append(orderCard(row, (id) => navigate('/order/' + id)));
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   // The bottom nav's own "+" FAB is the one way to start a new order (Owner decision, 4 Okt 2026: this header

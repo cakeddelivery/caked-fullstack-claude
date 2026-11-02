@@ -16,31 +16,31 @@ const optionalNumber = (value: string): number | undefined => (value ? Number(va
 const toLocalInput = (iso: string | null): string => (iso ? iso.slice(0, 16) : '');
 
 function discountSummary(promo: Promo): string {
-  if (promo.discount_type === 'FREE_ONGKIR') return 'Gratis ongkir ' + rupiah(promo.discount_amount ?? 0) + (promo.min_subtotal_amount > 0 ? ' · min. belanja ' + rupiah(promo.min_subtotal_amount) : '');
+  if (promo.discount_type === 'FREE_ONGKIR') return 'Gratis Ongkir ' + rupiah(promo.discount_amount ?? 0) + (promo.min_subtotal_amount > 0 ? ' · Min. Belanja ' + rupiah(promo.min_subtotal_amount) : '');
   const amount = promo.discount_type === 'PERCENT' ? promo.discount_percent + '%' + (promo.max_discount_amount ? ' (maks ' + rupiah(promo.max_discount_amount) + ')' : '') : rupiah(promo.discount_amount ?? 0);
-  return 'Diskon ' + amount + (promo.min_subtotal_amount > 0 ? ' · min. belanja ' + rupiah(promo.min_subtotal_amount) : '');
+  return 'Diskon ' + amount + (promo.min_subtotal_amount > 0 ? ' · Min. Belanja ' + rupiah(promo.min_subtotal_amount) : '');
 }
 
 function openPromo(branches: Branch[], products: Product[], promo: Promo | null, onSaved: () => void): void {
   const showBranchField = !promo && branches.length > 1;
   const branch = showBranchField ? withValue(field({ name: 'branch_id', label: 'Cabang', required: true, options: branches.map((item) => ({ value: item.id, label: item.name })) }), branches[0]?.id ?? '') : null;
   const branchId = promo?.branch_id ?? branches[0]?.id ?? '';
-  const name = field({ name: 'name', label: 'Nama promo', required: true, maxlength: 120, value: promo?.name ?? '', capitalize: true, hint: 'Ditampilkan ke Customer, mis. "Diskon Akhir Bulan".' });
-  const discountType = withValue(field({ name: 'discount_type', label: 'Jenis diskon', required: true, buttons: true, options: [{ value: 'PERCENT', label: 'Persen' }, { value: 'FIXED', label: 'Nominal tetap' }, { value: 'FREE_ONGKIR', label: 'Gratis ongkir' }] }), promo?.discount_type ?? 'PERCENT');
-  const discountPercent = field({ name: 'discount_percent', label: 'Besar diskon (%)', type: 'number', min: 1, max: 100, inputmode: 'numeric', value: promo?.discount_percent ? String(promo.discount_percent) : '' });
-  const discountAmount = field({ name: 'discount_amount', label: 'Besar diskon (Rp)', type: 'number', min: 1, inputmode: 'numeric', value: promo?.discount_amount ? String(promo.discount_amount) : '' });
-  const freeOngkirAmount = field({ name: 'discount_amount', label: 'Nominal gratis ongkir (Rp, min. 1000)', type: 'number', min: 1000, inputmode: 'numeric', value: promo?.discount_amount ? String(promo.discount_amount) : '', hint: 'Dipotong dari ongkos kirim, bukan dari harga produk. Dibatasi maksimal sebesar ongkir itu sendiri.' });
-  const maxDiscount = field({ name: 'max_discount_amount', label: 'Maks. potongan (Rp, opsional)', type: 'number', min: 1, inputmode: 'numeric', value: promo?.max_discount_amount ? String(promo.max_discount_amount) : '', hint: 'Kosongkan bila tidak ada batas.' });
-  const minSubtotal = field({ name: 'min_subtotal_amount', label: 'Minimal belanja (Rp)', type: 'number', min: 0, inputmode: 'numeric', value: String(promo?.min_subtotal_amount ?? 0) });
-  const startsAt = field({ name: 'starts_at', label: 'Mulai (opsional)', type: 'datetime-local', value: toLocalInput(promo?.starts_at ?? null) });
-  const endsAt = field({ name: 'ends_at', label: 'Berakhir (opsional)', type: 'datetime-local', value: toLocalInput(promo?.ends_at ?? null) });
+  const name = field({ name: 'name', label: 'Nama Promo', required: true, maxlength: 120, value: promo?.name ?? '', capitalize: true, hint: 'Ditampilkan Ke Customer, Mis. "Diskon Akhir Bulan".' });
+  const discountType = withValue(field({ name: 'discount_type', label: 'Jenis Diskon', required: true, buttons: true, options: [{ value: 'PERCENT', label: 'Persen' }, { value: 'FIXED', label: 'Nominal Tetap' }, { value: 'FREE_ONGKIR', label: 'Gratis Ongkir' }] }), promo?.discount_type ?? 'PERCENT');
+  const discountPercent = field({ name: 'discount_percent', label: 'Besar Diskon (%)', type: 'number', min: 1, max: 100, inputmode: 'numeric', value: promo?.discount_percent ? String(promo.discount_percent) : '' });
+  const discountAmount = field({ name: 'discount_amount', label: 'Besar Diskon (Rp)', type: 'number', min: 1, inputmode: 'numeric', value: promo?.discount_amount ? String(promo.discount_amount) : '' });
+  const freeOngkirAmount = field({ name: 'discount_amount', label: 'Nominal Gratis Ongkir (Rp, Min. 1000)', type: 'number', min: 1000, inputmode: 'numeric', value: promo?.discount_amount ? String(promo.discount_amount) : '', hint: 'Dipotong Dari Ongkos Kirim, Bukan Dari Harga Produk. Dibatasi Maksimal Sebesar Ongkir Itu Sendiri.' });
+  const maxDiscount = field({ name: 'max_discount_amount', label: 'Maks. Potongan (Rp, Opsional)', type: 'number', min: 1, inputmode: 'numeric', value: promo?.max_discount_amount ? String(promo.max_discount_amount) : '', hint: 'Kosongkan Bila Tidak Ada Batas.' });
+  const minSubtotal = field({ name: 'min_subtotal_amount', label: 'Minimal Belanja (Rp)', type: 'number', min: 0, inputmode: 'numeric', value: String(promo?.min_subtotal_amount ?? 0) });
+  const startsAt = field({ name: 'starts_at', label: 'Mulai (Opsional)', type: 'datetime-local', value: toLocalInput(promo?.starts_at ?? null) });
+  const endsAt = field({ name: 'ends_at', label: 'Berakhir (Opsional)', type: 'datetime-local', value: toLocalInput(promo?.ends_at ?? null) });
   const status = promo ? withValue(field({ name: 'status', label: 'Status', buttons: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] }), promo.status) : null;
 
   const branchProducts = products.filter((item) => item.branch_id === (branch ? branch.value() : branchId));
   const productChecks = new Map<string, HTMLInputElement>();
   const productScope = h('div', { class: 'ce-field' },
-    h('label', null, 'Berlaku untuk produk (opsional)'),
-    h('small', { class: 'ce-hint' }, 'Kosongkan semua untuk berlaku ke seluruh cabang.'),
+    h('label', null, 'Berlaku Untuk Produk (Opsional)'),
+    h('small', { class: 'ce-hint' }, 'Kosongkan Semua Untuk Berlaku Ke Seluruh Cabang.'),
     h('div', { class: 'ce-list' }, branchProducts.map((item) => {
       const checkbox = h('input', { type: 'checkbox', checked: promo?.product_ids?.includes(item.id) ?? false });
       productChecks.set(item.id, checkbox);
@@ -55,8 +55,8 @@ function openPromo(branches: Branch[], products: Product[], promo: Promo | null,
 
   const fields = [branch, name, discountType, discountPercent, discountAmount, freeOngkirAmount, maxDiscount, minSubtotal, startsAt, endsAt, status].filter((item): item is Field => item !== null);
   const dialog = formDialog({
-    title: promo ? 'Ubah promo' : 'Tambah promo', fields, submitLabel: 'Simpan', successMessage: 'Promo disimpan.',
-    intro: 'Promo berlaku otomatis saat checkout memenuhi syarat — Customer tidak perlu memasukkan kode apa pun.',
+    title: promo ? 'Ubah Promo' : 'Tambah Promo', fields, submitLabel: 'Simpan', successMessage: 'Promo Disimpan.',
+    intro: 'Promo Berlaku Otomatis Saat Checkout Memenuhi Syarat — Customer Tidak Perlu Memasukkan Kode Apa Pun.',
     onSubmit: async () => {
       const selectedProducts = [...productChecks.entries()].filter(([, box]) => box.checked).map(([id]) => id);
       const body: Record<string, unknown> = {
@@ -91,15 +91,15 @@ export function renderMerchantPromos(host: HTMLElement, _app: AppContext): void 
         promos.length ? promos.map((row) => h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, row.name), h('small', null, [showBranchName ? branchName.get(row.branch_id) : null, discountSummary(row)].filter(Boolean).join(' · '))),
           h('div', { class: 'ce-row' }, row.status === 'INACTIVE' ? badge('Nonaktif', 'neutral') : badge('Aktif', 'success'), button('Ubah', { size: 'sm', icon: 'sliders', onClick: () => openPromo(branches, products, row, load) })),
-        )) : emptyState('star', 'Belum ada promo', 'Buat promo otomatis untuk menarik lebih banyak pesanan.'));
+        )) : emptyState('star', 'Belum Ada Promo', 'Buat Promo Otomatis Untuk Menarik Lebih Banyak Pesanan.'));
       mount(host, h('div', { class: 'ce-stack' },
         h('h1', { class: 'ce-page-title' }, 'Promo'),
-        button('Tambah promo', { variant: 'primary', icon: 'plus', full: true, onClick: () => openPromo(branches, products, null, load) }),
+        button('Tambah Promo', { variant: 'primary', icon: 'plus', full: true, onClick: () => openPromo(branches, products, null, load) }),
         list,
       ));
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'FORBIDDEN') { mount(host, emptyState('shield', 'Lengkapi profil dulu', 'Buat profil usaha di menu Profil sebelum menambah promo.')); return; }
-      mount(host, errorState(error instanceof Error ? error.message : 'Promo tidak dapat dimuat.', load));
+      if (error instanceof ApiError && error.code === 'FORBIDDEN') { mount(host, emptyState('shield', 'Lengkapi Profil Dulu', 'Buat Profil Usaha Di Menu Profil Sebelum Menambah Promo.')); return; }
+      mount(host, errorState(error instanceof Error ? error.message : 'Promo Tidak Dapat Dimuat.', load));
     }
   }
 }

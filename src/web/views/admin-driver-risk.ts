@@ -21,9 +21,9 @@ const FILTERS: { key: Level | 'ALL'; label: string }[] = [{ key: 'ALL', label: '
 export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navigate: (path: string) => void): void {
   let level: Level | 'ALL' = 'ALL';
   let board: Board | null = null;
-  const search = field({ name: 'q', label: 'Cari nama atau kode driver', type: 'search', placeholder: 'Ketik kata kunci…' });
+  const search = field({ name: 'q', label: 'Cari Nama Atau Kode Driver', type: 'search', placeholder: 'Ketik Kata Kunci…' });
   const kpis = h('div', null);
-  const pills = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Tingkat risiko' });
+  const pills = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Tingkat Risiko' });
   const list = h('div', { class: 'ce-stack' });
   const stamp = h('p', { class: 'ce-muted' });
 
@@ -31,10 +31,10 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
     if (!board) return;
     const data = board;
     mount(kpis, kpiGrid([
-      kpiCard('orange', 'alert', 'Risiko tinggi', String(data.totals.HIGH), 'Perlu ditindak segera', () => { level = 'HIGH'; draw(); }),
-      kpiCard('skin', 'bell', 'Risiko sedang', String(data.totals.MEDIUM), 'Pantau minggu ini', () => { level = 'MEDIUM'; draw(); }),
-      kpiCard('mint', 'check', 'Aman', String(data.totals.LOW), 'Tidak ada tanda masalah', () => { level = 'LOW'; draw(); }),
-      kpiCard('purple', 'users', 'Total driver', String(data.totals.HIGH + data.totals.MEDIUM + data.totals.LOW), 'Aktif dan training', () => { level = 'ALL'; draw(); }),
+      kpiCard('orange', 'alert', 'Risiko Tinggi', String(data.totals.HIGH), 'Perlu Ditindak Segera', () => { level = 'HIGH'; draw(); }),
+      kpiCard('skin', 'bell', 'Risiko Sedang', String(data.totals.MEDIUM), 'Pantau Minggu Ini', () => { level = 'MEDIUM'; draw(); }),
+      kpiCard('mint', 'check', 'Aman', String(data.totals.LOW), 'Tidak Ada Tanda Masalah', () => { level = 'LOW'; draw(); }),
+      kpiCard('purple', 'users', 'Total Driver', String(data.totals.HIGH + data.totals.MEDIUM + data.totals.LOW), 'Aktif Dan Training', () => { level = 'ALL'; draw(); }),
     ]));
     mount(pills, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(level === item.key), onClick: () => { level = item.key; draw(); } }, item.label)));
     const needle = search.value().trim().toLowerCase();
@@ -44,14 +44,14 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
         rows.map((row) => [
           h('div', null, h('strong', null, row.full_name), h('small', { class: 'ce-hint ce-block' }, row.driver_code + (row.status === 'TRAINING' ? ' · Training' : ''))),
           badge(LEVEL[row.risk_level].label, LEVEL[row.risk_level].tone),
-          row.flags.length ? h('div', { class: 'ce-badges ce-risk-flags' }, row.flags.map((flag) => badge(flag.label, flag.points >= 2 ? 'danger' : 'warning'))) : h('span', { class: 'ce-muted' }, 'Tidak ada'),
+          row.flags.length ? h('div', { class: 'ce-badges ce-risk-flags' }, row.flags.map((flag) => badge(flag.label, flag.points >= 2 ? 'danger' : 'warning'))) : h('span', { class: 'ce-muted' }, 'Tidak Ada'),
           rupiah(row.balance),
-          row.completed_30d + ' selesai · ' + row.cancelled_30d + ' batal',
-          row.rating_average === null ? 'Belum ada' : row.rating_average.toFixed(1) + ' (' + row.rating_count + ')',
-          button('Buka driver', { size: 'sm', icon: 'eye', onClick: () => navigate('/driver?q=' + encodeURIComponent(row.driver_code)) }),
+          row.completed_30d + ' Selesai · ' + row.cancelled_30d + ' batal',
+          row.rating_average === null ? 'Belum Ada' : row.rating_average.toFixed(1) + ' (' + row.rating_count + ')',
+          button('Buka Driver', { size: 'sm', icon: 'eye', onClick: () => navigate('/driver?q=' + encodeURIComponent(row.driver_code)) }),
         ]))
-      : emptyState('check', 'Tidak ada driver di sini', needle ? 'Coba kata kunci lain.' : 'Tidak ada driver pada tingkat risiko ini.'));
-    stamp.textContent = 'Diperbarui ' + clock(data.generated_at) + '. Dihitung dari saldo, denda, order dibatalkan driver, ulasan, absen 14 hari, dan keluhan pelanggan ' + data.window_days + ' hari terakhir. Penandaan ini hanya penanda, tidak mengubah status atau saldo driver.';
+      : emptyState('check', 'Tidak Ada Driver Di Sini', needle ? 'Coba Kata Kunci Lain.' : 'Tidak Ada Driver Pada Tingkat Risiko Ini.'));
+    stamp.textContent = 'Diperbarui ' + clock(data.generated_at) + '. Dihitung dari saldo, denda, order dibatalkan driver, ulasan, absen 14 hari, dan keluhan pelanggan ' + data.window_days + ' Hari Terakhir. Penandaan Ini Hanya Penanda, Tidak Mengubah Status Atau Saldo Driver.';
   }
 
   async function load(): Promise<void> {
@@ -59,13 +59,13 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
     try {
       board = (await get<Board>('admin/drivers/risk-board')).data;
       draw();
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Papan risiko tidak dapat dimuat.', () => { void load(); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Papan Risiko Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(draw, 200); });
   mount(host, h('div', { class: 'ce-stack' },
-    pageHead('Papan Risiko Driver', 'Driver yang perlu perhatian, dari saldo, denda, pembatalan, ulasan, absen, dan keluhan.', button('Muat ulang', { icon: 'refresh', onClick: () => { void load(); } })),
+    pageHead('Papan Risiko Driver', 'Driver Yang Perlu Perhatian, Dari Saldo, Denda, Pembatalan, Ulasan, Absen, Dan Keluhan.', button('Muat Ulang', { icon: 'refresh', onClick: () => { void load(); } })),
     kpis, h('div', { class: 'ce-toolbar' }, pills, h('div', { class: 'ce-toolbar-search' }, search.root)), list, stamp));
   void load();
 }

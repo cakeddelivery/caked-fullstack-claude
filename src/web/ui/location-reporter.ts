@@ -19,7 +19,7 @@ function send(): void {
       if (error.code !== error.PERMISSION_DENIED || denied) return;
       denied = true;
       stop();
-      toast('Izin lokasi ditolak, jadi admin operasional tidak dapat melihat posisi Anda. Aktifkan izin lokasi di pengaturan browser lalu buka ulang aplikasi.', 'info');
+      toast('Izin Lokasi Ditolak, Jadi Admin Operasional Tidak Dapat Melihat Posisi Anda. Aktifkan Izin Lokasi Di Pengaturan Browser Lalu Buka Ulang Aplikasi.', 'info');
     },
     { enableHighAccuracy: true, timeout: 10_000, maximumAge: 15_000 },
   );

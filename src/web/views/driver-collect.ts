@@ -17,7 +17,7 @@ type Submission = {
 };
 
 export const SUBMISSION_STATUS: Record<Submission['status'], { label: string; tone: Tone }> = {
-  SUBMITTED: { label: 'Menunggu persetujuan', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' },
+  SUBMITTED: { label: 'Menunggu Persetujuan', tone: 'warning' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' },
 };
 export const FAMILY_LABEL: Record<Submission['service_family'], string> = { FOOD: 'Ed Food', SHOP: 'Ed Shop' };
 
@@ -32,13 +32,13 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
     try {
       const { data: me } = await get<Me>('driver/collector');
       if (!me.enabled) {
-        mount(host, h('div', { class: 'ce-stack' }, emptyState('shield', 'Belum ditunjuk sebagai collector', 'Hubungi Admin jika Anda ingin membantu mengumpulkan data outlet.', button('Kembali ke Beranda', { onClick: () => navigate('/beranda') }))));
+        mount(host, h('div', { class: 'ce-stack' }, emptyState('shield', 'Belum Ditunjuk Sebagai Collector', 'Hubungi Admin Jika Anda Ingin Membantu Mengumpulkan Data Outlet.', button('Kembali Ke Beranda', { onClick: () => navigate('/beranda') }))));
         return;
       }
       const [{ data: list }, regions] = await Promise.all([get<Submission[]>('driver/collector/outlets?limit=30'), get<RegionOption[]>('driver/order-regions').catch(() => null)]);
       draw(me, list, regions?.data ?? []);
     } catch (error) {
-      mount(host, errorState(error instanceof Error ? error.message : 'Collect data tidak dapat dimuat.', () => renderDriverCollect(host, _app, navigate)));
+      mount(host, errorState(error instanceof Error ? error.message : 'Collect Data Tidak Dapat Dimuat.', () => renderDriverCollect(host, _app, navigate)));
     }
   }
 
@@ -46,33 +46,33 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
     const idempotencyKey = { value: crypto.randomUUID() };
     let position: { latitude: number; longitude: number } | null = null;
     const f = {
-      name: field({ name: 'name', label: 'Nama outlet / toko', required: true, maxlength: 120, capitalize: true }),
-      service_family: field({ name: 'service_family', label: 'Jenis outlet', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Ed Food' }, { value: 'SHOP', label: 'Ed Shop' }] }),
-      address: field({ name: 'address', label: 'Alamat lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
-      region_name: field({ name: 'region_name', label: 'Region ongkir', required: true, maxlength: 120, capitalize: true, hint: 'Ketik atau pilih dari daftar region ongkir.' }),
-      whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp outlet / toko (opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Untuk menerima pesanan dari driver.' }),
-      owner_whatsapp: field({ name: 'owner_whatsapp', label: 'Nomor WhatsApp penanggung jawab / pemilik (opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Data cadangan bila pemilik nanti ingin bergabung.' }),
-      open_time: field({ name: 'open_time', label: 'Jam buka (WIB)', required: true, options: halfHourOptions(), placeholder: 'Pilih jam buka', hint: 'Pilih jam dan menit (per 30 menit).' }),
-      close_time: field({ name: 'close_time', label: 'Jam tutup (WIB)', required: true, options: halfHourOptions(), placeholder: 'Pilih jam tutup', hint: 'Pilih jam dan menit; 24:00 untuk tengah malam.' }),
+      name: field({ name: 'name', label: 'Nama Outlet / Toko', required: true, maxlength: 120, capitalize: true }),
+      service_family: field({ name: 'service_family', label: 'Jenis Outlet', required: true, buttons: true, options: [{ value: 'FOOD', label: 'Ed Food' }, { value: 'SHOP', label: 'Ed Shop' }] }),
+      address: field({ name: 'address', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
+      region_name: field({ name: 'region_name', label: 'Region Ongkir', required: true, maxlength: 120, capitalize: true, hint: 'Ketik Atau Pilih Dari Daftar Region Ongkir.' }),
+      whatsapp_number: field({ name: 'whatsapp_number', label: 'Nomor WhatsApp Outlet / Toko (Opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Untuk Menerima Pesanan Dari Driver.' }),
+      owner_whatsapp: field({ name: 'owner_whatsapp', label: 'Nomor WhatsApp Penanggung Jawab / Pemilik (Opsional)', type: 'tel', inputmode: 'tel', maxlength: 24, placeholder: '08xxxxxxxxxx', hint: 'Data Cadangan Bila Pemilik Nanti Ingin Bergabung.' }),
+      open_time: field({ name: 'open_time', label: 'Jam Buka (WIB)', required: true, options: halfHourOptions(), placeholder: 'Pilih Jam Buka', hint: 'Pilih Jam Dan Menit (Per 30 Menit).' }),
+      close_time: field({ name: 'close_time', label: 'Jam Tutup (WIB)', required: true, options: halfHourOptions(), placeholder: 'Pilih Jam Tutup', hint: 'Pilih Jam Dan Menit; 24:00 Untuk Tengah Malam.' }),
     };
     attachRegionCombobox(f.region_name, () => regions);
-    const front = photoField('front_photo', 'Foto tampak depan', { required: true, hint: 'Foto bagian depan outlet / toko, jelas dan tidak buram.' });
-    const menu = photoField('menu_photo', 'Foto menu (jika ada)', { hint: 'Kosongkan bila outlet tidak punya menu.' });
-    const locationText = h('span', null, 'Titik lokasi belum diambil.');
+    const front = photoField('front_photo', 'Foto Tampak Depan', { required: true, hint: 'Foto Bagian Depan Outlet / Toko, Jelas Dan Tidak Buram.' });
+    const menu = photoField('menu_photo', 'Foto Menu (Jika Ada)', { hint: 'Kosongkan Bila Outlet Tidak Punya Menu.' });
+    const locationText = h('span', null, 'Titik Lokasi Belum Diambil.');
     const locationNote = h('p', { class: 'ce-location', role: 'status' }, icon('pin', { size: 16 }), locationText);
-    const locationButton = button('Ambil titik lokasi saat ini', { icon: 'pin', full: true, onClick: (_event, target) => {
+    const locationButton = button('Ambil Titik Lokasi Saat Ini', { icon: 'pin', full: true, onClick: (_event, target) => {
       void withBusy(target, async () => {
         const result = await readPosition();
         position = { latitude: result.latitude, longitude: result.longitude };
-        locationText.textContent = 'Titik lokasi tersimpan (' + result.latitude.toFixed(5) + ', ' + result.longitude.toFixed(5) + ', akurasi ±' + result.accuracy_m + ' m).';
-      }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi belum tersedia.', 'error'));
+        locationText.textContent = 'Titik Lokasi Tersimpan (' + result.latitude.toFixed(5) + ', ' + result.longitude.toFixed(5) + ', Akurasi ±' + result.accuracy_m + ' m).';
+      }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi Belum Tersedia.', 'error'));
     } });
     const fields = [f.name, f.service_family, f.address, f.region_name, f.whatsapp_number, f.owner_whatsapp, f.open_time, f.close_time, front, menu];
 
-    const submit = button('Kirim data outlet', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => {
+    const submit = button('Kirim Data Outlet', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => {
       clearIssues(fields);
-      if (!position) { toast('Ambil titik lokasi outlet terlebih dahulu. Berdirilah di depan outlet.', 'error'); return; }
-      if (!front.value()) { front.setError('Foto tampak depan wajib diisi.'); return; }
+      if (!position) { toast('Ambil Titik Lokasi Outlet Terlebih Dahulu. Berdirilah Di Depan Outlet.', 'error'); return; }
+      if (!front.value()) { front.setError('Foto Tampak Depan Wajib Diisi.'); return; }
       void withBusy(target, async () => {
         await post('driver/collector/outlets', {
           name: f.name.value(), service_family: f.service_family.value(), address: f.address.value(), region_name: f.region_name.value(),
@@ -81,27 +81,27 @@ export function renderDriverCollect(host: HTMLElement, _app: AppContext, navigat
           open_time: f.open_time.value().trim(), close_time: f.close_time.value().trim(),
           latitude: position!.latitude, longitude: position!.longitude, front_photo: front.value(), ...(menu.value() ? { menu_photo: menu.value() } : {}),
         }, { idempotencyKey: idempotencyKey.value });
-        toast('Data outlet terkirim. Fee masuk saldo setelah disetujui Admin.', 'success');
+        toast('Data Outlet Terkirim. Fee Masuk Saldo Setelah Disetujui Admin.', 'success');
         renderDriverCollect(host, _app, navigate);
       }, (error: ApiError) => { if (!showIssues(fields, error)) toast(friendlyError(error), 'error'); });
     } });
 
-    const form = card('Kirim data outlet baru', h('div', { class: 'ce-stack' }, f.name.root, f.service_family.root, f.address.root, f.region_name.root, f.open_time.root, f.close_time.root, f.whatsapp_number.root, f.owner_whatsapp.root, h('div', { class: 'ce-field' }, locationNote, locationButton), front.root, menu.root, submit));
+    const form = card('Kirim Data Outlet Baru', h('div', { class: 'ce-stack' }, f.name.root, f.service_family.root, f.address.root, f.region_name.root, f.open_time.root, f.close_time.root, f.whatsapp_number.root, f.owner_whatsapp.root, h('div', { class: 'ce-field' }, locationNote, locationButton), front.root, menu.root, submit));
     const summary = card('Fee Anda', [
-      h('p', null, 'Setiap outlet yang disetujui Admin menambah saldo Anda sebesar ', h('strong', null, rupiah(me.fee_amount)), '.'),
+      h('p', null, 'Setiap Outlet Yang Disetujui Admin Menambah Saldo Anda Sebesar ', h('strong', null, rupiah(me.fee_amount)), '.'),
       h('div', { class: 'ce-badges' }, badge(me.counts.SUBMITTED + ' menunggu', 'warning'), badge(me.counts.APPROVED + ' disetujui', 'success'), badge(me.counts.REJECTED + ' ditolak', 'danger')),
     ]);
-    const history = card('Riwayat kiriman', list.length
+    const history = card('Riwayat Kiriman', list.length
       ? h('div', { class: 'ce-list' }, list.map((item) => {
         const status = SUBMISSION_STATUS[item.status];
         return h('article', { class: 'ce-list-item' },
           h('div', null, h('strong', null, item.name), h('small', null, FAMILY_LABEL[item.service_family] + ' · ' + item.region_name), item.open_time && item.close_time ? h('small', null, 'Buka ' + item.open_time + ' – ' + item.close_time + ' WIB') : null,
             h('small', null, dateTime(item.submitted_at)),
             item.review_note ? h('small', null, 'Catatan Admin: ' + item.review_note) : null, badge(status.label, status.tone),
-            h('div', { class: 'ce-doc-grid' }, authImage(item.front_photo_file_id, 'Tampak depan ' + item.name), item.menu_photo_file_id ? authImage(item.menu_photo_file_id, 'Menu ' + item.name) : null)),
+            h('div', { class: 'ce-doc-grid' }, authImage(item.front_photo_file_id, 'Tampak Depan ' + item.name), item.menu_photo_file_id ? authImage(item.menu_photo_file_id, 'Menu ' + item.name) : null)),
           h('strong', { class: 'ce-money' }, item.status === 'REJECTED' ? '—' : rupiah(item.fee_amount)));
       }))
-      : emptyState('file', 'Belum ada kiriman', 'Data outlet yang Anda kirim akan tampil di sini.'));
+      : emptyState('file', 'Belum Ada Kiriman', 'Data Outlet Yang Anda Kirim Akan Tampil Di Sini.'));
 
     mount(host, h('div', { class: 'ce-stack' }, button('Beranda', { variant: 'ghost', icon: 'back', onClick: () => navigate('/beranda') }), summary, form, history));
   }

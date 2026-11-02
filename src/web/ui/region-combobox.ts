@@ -6,9 +6,9 @@ export type RegionOption = { name: string; tariff_types: string[] };
 export type RegionLoad = { status: 'loading' | 'error' | 'ready'; retry: () => void; listeners: Set<() => void> };
 
 export function regionListMessage(options: readonly RegionOption[], status: RegionLoad['status']): string | null {
-  if (status === 'loading') return 'Memuat wilayah dari Master Ongkir…';
-  if (status === 'error') return 'Gagal memuat Master Ongkir. Coba lagi; pilihan manual tetap disimpan.';
-  return options.length ? null : 'Master Ongkir untuk area driver belum tersedia. Hubungi admin untuk mengisi tarif wilayah.';
+  if (status === 'loading') return 'Memuat Wilayah Dari Master Ongkir…';
+  if (status === 'error') return 'Gagal Memuat Master Ongkir. Coba Lagi; Pilihan Manual Tetap Disimpan.';
+  return options.length ? null : 'Master Ongkir Untuk Area Driver Belum Tersedia. Hubungi Admin Untuk Mengisi Tarif Wilayah.';
 }
 
 const MAX_ROWS = 60;
@@ -55,7 +55,7 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
   const refresh = () => {
     const message = regionListMessage(getOptions(), load?.status ?? 'ready');
     input.setAttribute('aria-busy', String(load?.status === 'loading'));
-    mount(status, message, load?.status === 'error' ? h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', onClick: () => load.retry() }, 'Coba lagi') : null);
+    mount(status, message, load?.status === 'error' ? h('button', { type: 'button', class: 'ce-btn ce-btn-ghost', onClick: () => load.retry() }, 'Coba Lagi') : null);
     status.hidden = !message;
     if (document.activeElement === input) open();
   };
@@ -101,7 +101,7 @@ export function attachRegionCombobox(fld: Field, getOptions: () => readonly Regi
     }
     items = rankRegions(all, input.value).slice(0, MAX_ROWS);
     if (!items.length) {
-      mount(dropdown, h('div', { class: 'ce-combo-empty', role: 'status' }, 'Tidak ada di master data. Periksa ejaan atau pilih dari daftar.'));
+      mount(dropdown, h('div', { class: 'ce-combo-empty', role: 'status' }, 'Tidak Ada Di Master Data. Periksa Ejaan Atau Pilih Dari Daftar.'));
     } else {
       mount(dropdown, items.map((option, index) => h('button', {
         type: 'button', class: 'ce-combo-option', role: 'option', id: id + '-' + index, 'aria-selected': 'false', tabindex: '-1',

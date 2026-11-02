@@ -59,7 +59,7 @@ export function renderHub(host: HTMLElement, options: HubOptions): { select: (id
     try {
       await section.render(body, () => { void paintPanel(); });
       if (mine === token) mount(panel, body);
-    } catch (error) { if (mine === token) mount(panel, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void paintPanel(); })); }
+    } catch (error) { if (mine === token) mount(panel, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void paintPanel(); })); }
   }
   function select(id: string): void {
     open = false;

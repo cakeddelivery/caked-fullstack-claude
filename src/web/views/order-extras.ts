@@ -24,25 +24,25 @@ export function extraPlaceRows(pickup: { additional?: ExtraPlace[] | undefined }
 }
 
 /** Ed Send "Validasi Barang" record: the driver's camera photo plus what was measured and charged. Staff load the photo with their session; a customer's invoice passes a token-scoped photo_url instead. */
-export function itemCheckCard(check: ItemCheckView | null | undefined, title = 'Validasi barang'): HTMLElement | null {
+export function itemCheckCard(check: ItemCheckView | null | undefined, title = 'Validasi Barang'): HTMLElement | null {
   if (!check) return null;
-  const photo = check.photo_url ? publicPhoto(check.photo_url) : authImage(check.photo_file_id ?? '', 'Foto barang di atas motor');
+  const photo = check.photo_url ? publicPhoto(check.photo_url) : authImage(check.photo_file_id ?? '', 'Foto Barang Di Atas Motor');
   return card(title, h('div', { class: 'ce-stack' }, photo, keyValues([
-    ['Ukuran dibanding motor', check.size_class.charAt(0) + check.size_class.slice(1).toLowerCase()],
-    ['Dimensi', check.length_cm + ' × ' + check.width_cm + ' × ' + check.height_cm + ' cm (' + check.volumetric_kg + ' kg volumetrik)'],
-    ['Berat', check.weight_kg + ' kg'], ['Charge ukuran/berat', rupiah(check.charge_amount)],
+    ['Ukuran Dibanding Motor', check.size_class.charAt(0) + check.size_class.slice(1).toLowerCase()],
+    ['Dimensi', check.length_cm + ' × ' + check.width_cm + ' × ' + check.height_cm + ' cm (' + check.volumetric_kg + ' kg Volumetrik)'],
+    ['Berat', check.weight_kg + ' kg'], ['Charge Ukuran/Berat', rupiah(check.charge_amount)],
   ])));
 }
 
 /** Photo from a public invoice link, opened in a new tab on click like the transfer proof. */
 function publicPhoto(url: string): HTMLElement {
-  return h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: url, alt: 'Foto barang di atas motor', loading: 'lazy' }))), h('figcaption', null, 'Foto barang di atas motor'));
+  return h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: url, alt: 'Foto Barang Di Atas Motor', loading: 'lazy' }))), h('figcaption', null, 'Foto Barang Di Atas Motor'));
 }
 
 /** Every recipient's Validasi Barang of an Ed Send order, one card each; a single check keeps the plain title (Owner, 22 Okt 2026). */
 export function itemCheckCards(checks: readonly ItemCheckView[] | null | undefined, single?: ItemCheckView | null): (HTMLElement | null)[] {
   const list = checks?.length ? checks : single ? [single] : [];
-  return list.map((check, index) => itemCheckCard(check, list.length > 1 ? 'Validasi barang — Penerima ' + ((check.recipient_index ?? index) + 1) : 'Validasi barang'));
+  return list.map((check, index) => itemCheckCard(check, list.length > 1 ? 'Validasi Barang — Penerima ' + ((check.recipient_index ?? index) + 1) : 'Validasi Barang'));
 }
 
 /** Rows for the recipients after the first on an Ed Send order (Penerima 2...), e.g. "Tujuan 2: Budi - Jalan Mawar (Babat)". */

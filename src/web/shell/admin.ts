@@ -46,62 +46,62 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const groups: NavGroup[] = [
     { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
     { label: 'Operasi', items: [
-      { path: '/live', label: 'Live Tracking', hint: 'Peta posisi driver di lapangan', icon: 'radar', permission: 'operations.read' },
-      { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan terkirim dan gagal', icon: 'whatsapp', permission: 'notifications.manage' },
+      { path: '/live', label: 'Live Tracking', hint: 'Peta Posisi Driver Di Lapangan', icon: 'radar', permission: 'operations.read' },
+      { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan Terkirim Dan Gagal', icon: 'whatsapp', permission: 'notifications.manage' },
     ] },
     { label: 'Order', items: [
-      { path: '/order', label: 'Order dan Invoice', hint: 'Order, invoice, dan penugasan driver', icon: 'package', permission: 'orders.read.all' },
-      { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung ongkir cepat', icon: 'search', permission: 'orders.read.all' },
+      { path: '/order', label: 'Order Dan Invoice', hint: 'Order, Invoice, Dan Penugasan Driver', icon: 'package', permission: 'orders.read.all' },
+      { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung Ongkir Cepat', icon: 'search', permission: 'orders.read.all' },
     ] },
     { label: 'Driver', items: [
-      { path: '/driver', label: 'Data Driver', hint: 'Daftar, saldo, dan status driver', icon: 'users', permission: 'drivers.read.all' },
-      { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran driver baru', icon: 'shield', permission: 'drivers.applications.review' },
-      { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan ubah data driver', icon: 'file', permission: 'drivers.changes.review' },
-      { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver yang perlu perhatian', icon: 'alert', permission: 'drivers.read.all' },
-      { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian driver dari pelanggan', icon: 'star', permission: 'drivers.read.all' },
-      { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen dan jaket driver', icon: 'history', permission: 'drivers.attendance.read.all' },
-      { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector dan outlet', icon: 'pin', permission: 'catalog.manage' },
-      { path: '/informasi', label: 'Informasi Driver', hint: 'Banner informasi ke driver', icon: 'bell', permission: 'notifications.manage' },
+      { path: '/driver', label: 'Data Driver', hint: 'Daftar, Saldo, Dan Status Driver', icon: 'users', permission: 'drivers.read.all' },
+      { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran Driver Baru', icon: 'shield', permission: 'drivers.applications.review' },
+      { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan Ubah Data Driver', icon: 'file', permission: 'drivers.changes.review' },
+      { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver Yang Perlu Perhatian', icon: 'alert', permission: 'drivers.read.all' },
+      { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian Driver Dari Pelanggan', icon: 'star', permission: 'drivers.read.all' },
+      { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen Dan Jaket Driver', icon: 'history', permission: 'drivers.attendance.read.all' },
+      { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector Dan Outlet', icon: 'pin', permission: 'catalog.manage' },
+      { path: '/informasi', label: 'Informasi Driver', hint: 'Banner Informasi Ke Driver', icon: 'bell', permission: 'notifications.manage' },
     ] },
     { label: 'Pelanggan', items: [
-      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, akun, dan riwayat order', icon: 'users', permission: 'orders.read.all' },
-      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan gratis ongkir pelanggan', icon: 'star', permission: 'masterdata.read' },
-      { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan dari halaman invoice', icon: 'chat', permission: 'orders.read.all' },
+      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, Akun, Dan Riwayat Order', icon: 'users', permission: 'orders.read.all' },
+      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan Gratis Ongkir Pelanggan', icon: 'star', permission: 'masterdata.read' },
+      { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan Dari Halaman Invoice', icon: 'chat', permission: 'orders.read.all' },
     ] },
     { label: 'Merchant', items: [
-      { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet hasil collect data dan status klaim', icon: 'shop', permission: 'catalog.manage' },
-      { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran merchant baru', icon: 'file', permission: 'catalog.manage' },
+      { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet Hasil Collect Data Dan Status Klaim', icon: 'shop', permission: 'catalog.manage' },
+      { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran Merchant Baru', icon: 'file', permission: 'catalog.manage' },
     ] },
     // The sections of Verifikasi & Saldo and Absensi & Gaji are submenus here too (Owner, 1 Nov 2026), not pills on the page.
-    { label: 'Keuangan', hub: { path: '/keuangan', label: 'Keuangan', hint: 'Top-up, klaim, refund, saldo, tutup hari', icon: 'wallet', permission: 'settlements.read.all' },
+    { label: 'Keuangan', hub: { path: '/keuangan', label: 'Keuangan', hint: 'Top-up, Klaim, Refund, Saldo, Tutup Hari', icon: 'wallet', permission: 'settlements.read.all' },
       items: [
         ...financeSectionLinks(app).map((link) => ({ path: '/keuangan?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: link.permission })),
         ...staffSectionLinks(app).map((link) => ({ path: '/absensi-gaji?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: link.permission })),
-        { path: '/absensi', label: 'Absensi', hint: 'Absensi staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+        { path: '/absensi', label: 'Absensi', hint: 'Absensi Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
       ] },
     // Owner, 1 Nov 2026: the sections of Laporan and Master Data are submenus of the sidebar, not pills on the page.
-    { label: 'Laporan', hub: { path: '/laporan', label: 'Laporan', hint: 'Omset, laba rugi, arus kas, dan lainnya', icon: 'chart', permission: 'settlements.read.all' },
+    { label: 'Laporan', hub: { path: '/laporan', label: 'Laporan', hint: 'Omset, Laba Rugi, Arus Kas, Dan Lainnya', icon: 'chart', permission: 'settlements.read.all' },
       items: reportSectionLinks(app).map((link) => ({ path: '/laporan?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: 'settlements.read.all' })) },
-    { label: 'Master Data', hub: { path: '/master', label: 'Master Data', hint: 'Tarif, katalog, banner, impor, reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
+    { label: 'Master Data', hub: { path: '/master', label: 'Master Data', hint: 'Tarif, Katalog, Banner, Impor, Reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
       items: dataHubSections(app).map((section) => ({ path: '/master?tab=' + encodeURIComponent(section.id), label: section.label, icon: section.icon, permission: DATA_HUB_PERMISSIONS })) },
     { label: 'Pengaturan', items: [
-      { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, peran, dan persetujuan akses', icon: 'shield', permission: 'owner.users.manage' },
-      { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci akses API', icon: 'key', permission: 'owner.users.manage' },
-      { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
-      { path: '/profil', label: 'Profil Saya', hint: 'Akun dan verifikasi tambahan', icon: 'user' },
+      { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage' },
+      { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci Akses API', icon: 'key', permission: 'owner.users.manage' },
+      { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan Aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
+      { path: '/profil', label: 'Profil Saya', hint: 'Akun Dan Verifikasi Tambahan', icon: 'user' },
     ] },
   ];
 
-  const crumb = h('nav', { class: 'ce-breadcrumb', 'aria-label': 'Jejak halaman' });
+  const crumb = h('nav', { class: 'ce-breadcrumb', 'aria-label': 'Jejak Halaman' });
   const body = h('div', { class: 'ce-admin-body' });
   const displayName = app.identity.display_name?.trim() || 'Admin';
   const initials = displayName.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('');
   const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : 'Admin Operasional';
-  const userChip = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Profil saya: ' + displayName, onClick: () => router.navigate('/profil') },
+  const userChip = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Profil Saya: ' + displayName, onClick: () => router.navigate('/profil') },
     h('span', { class: 'ce-user-avatar', 'aria-hidden': 'true' }, initials), h('span', { class: 'ce-user-text' }, h('strong', null, displayName), h('small', null, roleLabel)));
   const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
   const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
-  const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi admin' });
+  const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi Admin' });
   const navNodes: { item: NavItem; node: HTMLButtonElement; size: number }[] = [];
   // Owner, 1 Nov 2026: the collapsed sidebar needs its own way back, so the toggle stays visible (stacked under the logo)
   // and the choice is remembered on this browser.
@@ -111,7 +111,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const applyCollapsed = (): void => {
     sidebar.classList.toggle('is-collapsed', collapsed);
     shell.classList.toggle('is-sidebar-collapsed', collapsed);
-    const label = collapsed ? 'Perluas menu' : 'Ciutkan menu';
+    const label = collapsed ? 'Perluas Menu' : 'Ciutkan Menu';
     toggle.setAttribute('aria-label', label);
     toggle.setAttribute('aria-expanded', String(!collapsed));
     toggle.title = label;
@@ -140,8 +140,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     panel.toggle.classList.toggle('is-open', open);
     panel.toggle.setAttribute('aria-expanded', String(open));
   };
-  const menuSearch = h('input', { type: 'search', class: 'ce-sidebar-search', placeholder: 'Cari menu…', 'aria-label': 'Cari menu' }) as HTMLInputElement;
-  const noMenu = h('p', { class: 'ce-muted ce-sidebar-empty', hidden: true }, 'Menu tidak ditemukan.');
+  const menuSearch = h('input', { type: 'search', class: 'ce-sidebar-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
+  const noMenu = h('p', { class: 'ce-muted ce-sidebar-empty', hidden: true }, 'Menu Tidak Ditemukan.');
   const matches = (item: NavItem, query: string): boolean => !query || (item.label + ' ' + (item.hint ?? '')).toLowerCase().includes(query);
   function filterSidebar(): void {
     const query = menuSearch.value.trim().toLowerCase();
@@ -243,15 +243,15 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
         return;
       }
       const hits = menuGroups.flatMap((group) => group.items.filter((item) => can(item.permission) && matches(item, needle)));
-      mount(list, hits.length ? hits.map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path))) : h('p', { class: 'ce-muted' }, 'Menu tidak ditemukan.'));
+      mount(list, hits.length ? hits.map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path))) : h('p', { class: 'ce-muted' }, 'Menu Tidak Ditemukan.'));
     };
-    const search = h('input', { type: 'search', class: 'ce-sidebar-search ce-adm-menu-search', placeholder: 'Cari menu…', 'aria-label': 'Cari menu' }) as HTMLInputElement;
+    const search = h('input', { type: 'search', class: 'ce-sidebar-search ce-adm-menu-search', placeholder: 'Cari Menu…', 'aria-label': 'Cari Menu' }) as HTMLInputElement;
     search.addEventListener('input', () => { query = search.value; paint(); });
     mount(host, h('div', { class: 'ce-stack ce-adm-menu' }, h('div', { class: 'ce-adm-menu-head' }, h('span', null, 'Admin'), h('h1', { class: 'ce-page-title' }, 'Menu')), search, list));
     paint();
     window.scrollTo(0, 0);
   };
-  const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi utama' },
+  const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi Utama' },
     ...primaryItems.map((item) => {
       const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
       navNodes.push({ item, node, size: 20 });
@@ -286,7 +286,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     return (_route, host) => {
       setActive(path);
       if (can(permission)) render(host);
-      else mount(host, emptyState('shield', 'Akses tidak tersedia', 'Peran akun Anda tidak memiliki izin untuk membuka halaman ini. Hubungi Owner bila Anda memerlukannya.'));
+      else mount(host, emptyState('shield', 'Akses Tidak Tersedia', 'Peran Akun Anda Tidak Memiliki Izin Untuk Membuka Halaman Ini. Hubungi Owner Bila Anda Memerlukannya.'));
     };
   }
 
@@ -353,10 +353,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       // now the same one-row-per-section, tap-to-expand pattern as Keuangan/Laporan/Absensi & Gaji.
       '/akses-owner': guarded('/akses-owner', 'owner.users.manage', (host) => {
         renderHub(host, {
-          title: 'Data Pengguna', subtitle: 'Ubah data akun, driver, dan kendaraan, atau atur peran dan persetujuan akses.',
+          title: 'Data Pengguna', subtitle: 'Ubah Data Akun, Driver, Dan Kendaraan, Atau Atur Peran Dan Persetujuan Akses.',
           sections: [
             { id: 'people', label: 'Data Pengguna', group: 'Pengguna', icon: 'users', render: (panel) => { mount(panel, ownerPeopleHost); renderOwnerPeople(ownerPeopleHost, app); } },
-            { id: 'access', label: 'Peran dan Persetujuan Akses', group: 'Pengguna', icon: 'shield', render: (panel) => { mount(panel, ownerAccessHost); setOwnerAccessIdentity(); } },
+            { id: 'access', label: 'Peran Dan Persetujuan Akses', group: 'Pengguna', icon: 'shield', render: (panel) => { mount(panel, ownerAccessHost); setOwnerAccessIdentity(); } },
           ],
         });
       }),

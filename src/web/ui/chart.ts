@@ -15,7 +15,7 @@ export function barChart(rows: readonly { label: string; value: number }[], opti
   const max = Math.max(1, ...rows.map((row) => Math.abs(row.value)));
   const zeroY = height / 2;
   const barMaxHalf = height / 2 - 28;
-  const chart = svg('svg', { viewBox: '0 0 ' + width + ' ' + height, class: 'ce-chart', role: 'img', 'aria-label': 'Grafik tren bulanan' });
+  const chart = svg('svg', { viewBox: '0 0 ' + width + ' ' + height, class: 'ce-chart', role: 'img', 'aria-label': 'Grafik Tren Bulanan' });
   chart.append(svg('line', { class: 'ce-chart-axis', x1: 0, y1: zeroY, x2: width, y2: zeroY }));
   rows.forEach((row, index) => {
     const barWidth = 28;

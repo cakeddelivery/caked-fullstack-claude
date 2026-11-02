@@ -19,7 +19,7 @@ function openCustomerOrders(customer: Customer, app: AppContext): void {
   let cursor: string | null = null;
   let rows: OrderRow[] = [];
   const list = h('div', { class: 'ce-list' }, skeleton(3));
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   openDialog({ title: 'Order ' + customer.name, body: h('div', { class: 'ce-stack' }, list, more), variant: 'drawer', closeAlign: 'left' });
 
@@ -29,7 +29,7 @@ function openCustomerOrders(customer: Customer, app: AppContext): void {
       const { data, page } = await get<OrderRow[]>('admin/orders?customer_id=' + customer.id + '&limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
       if (!rows.length) {
-        mount(list, emptyState('package', 'Belum ada order', 'Pelanggan ini belum pernah membuat order.'));
+        mount(list, emptyState('package', 'Belum Ada Order', 'Pelanggan Ini Belum Pernah Membuat Order.'));
       } else {
         mount(list, rows.map((row) => h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => openOrder(row, app, () => { void load(false); }) },
           h('div', null,
@@ -41,7 +41,7 @@ function openCustomerOrders(customer: Customer, app: AppContext): void {
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Order tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   void load(false);
 }
@@ -52,20 +52,20 @@ function openCustomerDetail(customer: Customer, app: AppContext): void {
   const body = h('div', { class: 'ce-stack' },
     card('Ringkasan', keyValues([
       ['WhatsApp', customer.whatsapp_number],
-      ['Akun', customer.has_account ? 'Terdaftar' : 'Tamu (belum mendaftar)'],
+      ['Akun', customer.has_account ? 'Terdaftar' : 'Tamu (Belum Mendaftar)'],
       ['Alamat', customer.address ?? '—'],
       ['Region', customer.region_name ?? '—'],
       ['Bergabung', dateTime(customer.created_at)],
-      ['Order selesai', String(customer.completed_orders)],
-      ['Terakhir order', dateTime(customer.last_order_at)],
+      ['Order Selesai', String(customer.completed_orders)],
+      ['Terakhir Order', dateTime(customer.last_order_at)],
     ])),
-    card('Loyalty dan reward', h('div', { class: 'ce-stack' },
+    card('Loyalty Dan Reward', h('div', { class: 'ce-stack' },
       progress
-        ? h('div', null, progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Progres loyalty ' + customer.name), h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' order menuju gratis ongkir'))
-        : h('span', { class: 'ce-muted' }, 'Belum ada program'),
-      customer.reward.available ? badge('Reward siap diklaim ' + rupiah(customer.reward.available.amount), 'success', 'star') : null,
-      customer.reward.claimed ? badge('Reward diklaim ' + rupiah(customer.reward.claimed.amount) + ' · dipakai di order berikutnya', 'info', 'star') : null)),
-    button('Lihat order', { icon: 'package', onClick: () => openCustomerOrders(customer, app) }));
+        ? h('div', null, progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Progres Loyalty ' + customer.name), h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' Order Menuju Gratis Ongkir'))
+        : h('span', { class: 'ce-muted' }, 'Belum Ada Program'),
+      customer.reward.available ? badge('Reward Siap Diklaim ' + rupiah(customer.reward.available.amount), 'success', 'star') : null,
+      customer.reward.claimed ? badge('Reward Diklaim ' + rupiah(customer.reward.claimed.amount) + ' · Dipakai Di Order Berikutnya', 'info', 'star') : null)),
+    button('Lihat Order', { icon: 'package', onClick: () => openCustomerOrders(customer, app) }));
   openDialog({ title: customer.name, body, variant: 'drawer', closeAlign: 'left' });
 }
 
@@ -73,13 +73,13 @@ function openCustomerDetail(customer: Customer, app: AppContext): void {
 export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
   let cursor: string | null = null;
   let rows: Customer[] = [];
-  const search = field({ name: 'q', label: 'Cari nama atau nomor WhatsApp', type: 'search', placeholder: 'Ketik kata kunci…', value: routeQuery('q') ?? '' });
-  const account = field({ name: 'account', label: 'Akun', options: [{ value: 'REGISTERED', label: 'Terdaftar' }, { value: 'GUEST', label: 'Tamu' }], placeholder: 'Semua akun' });
-  const orders = field({ name: 'orders', label: 'Order', options: [{ value: 'HAS', label: 'Pernah order' }, { value: 'NONE', label: 'Belum pernah order' }], placeholder: 'Semua' });
-  const reward = field({ name: 'reward', label: 'Reward', options: [{ value: 'AVAILABLE', label: 'Siap diklaim' }, { value: 'CLAIMED', label: 'Sudah diklaim' }], placeholder: 'Semua reward' });
-  const region = field({ name: 'region', label: 'Region', type: 'search', placeholder: 'Nama desa/kelurahan…' });
+  const search = field({ name: 'q', label: 'Cari Nama Atau Nomor WhatsApp', type: 'search', placeholder: 'Ketik Kata Kunci…', value: routeQuery('q') ?? '' });
+  const account = field({ name: 'account', label: 'Akun', options: [{ value: 'REGISTERED', label: 'Terdaftar' }, { value: 'GUEST', label: 'Tamu' }], placeholder: 'Semua Akun' });
+  const orders = field({ name: 'orders', label: 'Order', options: [{ value: 'HAS', label: 'Pernah Order' }, { value: 'NONE', label: 'Belum Pernah Order' }], placeholder: 'Semua' });
+  const reward = field({ name: 'reward', label: 'Reward', options: [{ value: 'AVAILABLE', label: 'Siap Diklaim' }, { value: 'CLAIMED', label: 'Sudah Diklaim' }], placeholder: 'Semua Reward' });
+  const region = field({ name: 'region', label: 'Region', type: 'search', placeholder: 'Nama Desa/Kelurahan…' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   let timer = 0;
   const reload = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); };
@@ -87,12 +87,12 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
   for (const item of [account, orders, reward]) item.input.addEventListener('change', () => { void load(false); });
 
   const COLUMNS = [
-    { label: 'Pelanggan', title: true }, { label: 'Akun' }, { label: 'Alamat' }, { label: 'Order selesai', num: true }, { label: 'Terakhir order' }, { label: 'Loyalty' }, { label: 'Aksi', action: true },
+    { label: 'Pelanggan', title: true }, { label: 'Akun' }, { label: 'Alamat' }, { label: 'Order Selesai', num: true }, { label: 'Terakhir Order' }, { label: 'Loyalty' }, { label: 'Aksi', action: true },
   ] as const;
   function draw(): void {
     mount(list, dataTable(COLUMNS, rows.map((row) => {
       const progress = row.reward.progress;
-      const rewardBadge = row.reward.available ? badge('Reward siap', 'success', 'star') : row.reward.claimed ? badge('Reward diklaim', 'info', 'star') : null;
+      const rewardBadge = row.reward.available ? badge('Reward Siap', 'success', 'star') : row.reward.claimed ? badge('Reward Diklaim', 'info', 'star') : null;
       return [
         h('span', null, h('strong', null, row.name), h('small', { class: 'ce-hint ce-block' }, row.whatsapp_number)),
         badge(row.has_account ? 'Terdaftar' : 'Tamu', row.has_account ? 'success' : 'neutral'),
@@ -113,14 +113,14 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
       if (append && cursor) params.set('cursor', cursor);
       const { data, page } = await get<Customer[]>('admin/customers?' + params.toString());
       rows = append ? rows.concat(data) : data;
-      if (!rows.length) mount(list, emptyState('users', 'Pelanggan tidak ditemukan', 'Ubah kata kunci atau filter.'));
+      if (!rows.length) mount(list, emptyState('users', 'Pelanggan Tidak Ditemukan', 'Ubah Kata Kunci Atau Filter.'));
       else draw();
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Daftar Pelanggan', 'Pelanggan, akun, alamat, progres loyalty, dan reward yang belum dipakai.'),
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Daftar Pelanggan', 'Pelanggan, Akun, Alamat, Progres Loyalty, Dan Reward Yang Belum Dipakai.'),
     h('div', { class: 'ce-toolbar ce-filter-bar' }, h('div', { class: 'ce-toolbar-search' }, search.root), account.root, orders.root, reward.root, region.root), list, more));
   void load(false);
 }

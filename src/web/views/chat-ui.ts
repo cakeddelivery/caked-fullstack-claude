@@ -8,7 +8,7 @@ export type ChatMessage = { id: string; sender_type: 'DRIVER' | 'CUSTOMER'; body
  * colour alone says whether the other side has read it (Owner, 20 Okt 2026), with a text label for screen readers. */
 function ticks(message: ChatMessage): HTMLElement {
   const read = Boolean(message.read_at);
-  return h('span', { class: 'ce-msg-ticks' + (read ? ' is-read' : ''), role: 'img', 'aria-label': read ? 'Sudah dibaca' : 'Terkirim' }, icon('check-double', { size: 14 }));
+  return h('span', { class: 'ce-msg-ticks' + (read ? ' is-read' : ''), role: 'img', 'aria-label': read ? 'Sudah Dibaca' : 'Terkirim' }, icon('check-double', { size: 14 }));
 }
 
 /** One chat bubble; `mine` says whether the CURRENT viewer sent it (driver viewing their own DRIVER messages, or
@@ -22,7 +22,7 @@ export function chatBubble(message: ChatMessage, mine: boolean): HTMLElement {
 
 function dayLabel(key: string, createdAt: string): string {
   const today = new Date();
-  if (key === dayKey(today)) return 'Hari ini';
+  if (key === dayKey(today)) return 'Hari Ini';
   if (key === dayKey(new Date(today.getTime() - 86_400_000))) return 'Kemarin';
   return dateOnly(createdAt);
 }

@@ -1,7 +1,7 @@
 import { credentials, get, post, restoreSession, type ApiError, type PageInfo } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
-import { dateTime, rupiah } from './ui/format.js';
+import { dateTime, lineLabel, rupiah } from './ui/format.js';
 import { icon } from './ui/icons.js';
 import { openCustomerLogin } from './ui/customer-login.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
@@ -28,7 +28,7 @@ type View = {
 };
 
 const root = document.querySelector<HTMLElement>('#portal');
-if (!root) throw new Error('Portal container missing');
+if (!root) throw new Error('Portal Container Missing');
 // The link is the only credential. It stays in this page's URL and is never copied into storage.
 const token = window.location.pathname.split('/').filter(Boolean).at(-1) ?? '';
 const api = (path: string) => 'public/orders/' + encodeURIComponent(token) + path;
@@ -79,7 +79,7 @@ function downloadInvoice(view: View): void {
     service_name: view.service_name, pickup_address: view.pickup.address, destination_address: view.destination.address,
     payment_proof_url: view.payment.has_proof ? '/api/v1/' + api('/payment-proof') : null,
     driver_name: view.driver?.name ?? null, boncengan_driver_name: view.boncengan_driver?.name ?? null,
-  }, branding).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gambar tidak dapat dibuat.', 'error'));
+  }, branding).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Gambar Tidak Dapat Dibuat.', 'error'));
 }
 
 /** Name, vehicle and quick contact for the assigned driver — the WhatsApp icon is the one Owner-approved exception
@@ -95,10 +95,10 @@ function driverProfileCard(view: View, onOpenChat: () => void): HTMLElement | nu
   return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card' },
     driverAvatar(driver.photo_url, initials),
     h('div', { class: 'ce-driver-card-info' }, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed'),
-      partner ? h('small', { class: 'ce-boncengan-note' }, 'Boncengan dengan ' + partner.name + (partner.plate_number ? ' · ' + partner.plate_number : '')) : null),
+      partner ? h('small', { class: 'ce-boncengan-note' }, 'Boncengan Dengan ' + partner.name + (partner.plate_number ? ' · ' + partner.plate_number : '')) : null),
     h('div', { class: 'ce-driver-card-actions' },
       h('button', { type: 'button', class: 'ce-icon-action', onClick: onOpenChat },
-        chatIcon, h('span', { class: 'ce-icon-action-label' }, 'Chat dengan Driver')),
+        chatIcon, h('span', { class: 'ce-icon-action-label' }, 'Chat Dengan Driver')),
       h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' },
         h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })), h('span', { class: 'ce-icon-action-label' }, 'WhatsApp Driver')))));
 }
@@ -116,7 +116,7 @@ function chatHeader(view: View, onBack: () => void): HTMLElement {
     button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: onBack }),
     driverAvatar(driver?.photo_url ?? null, initials, 'ce-chat-head-avatar'),
     h('div', { class: 'ce-chat-head-info' }, h('strong', null, driver?.name ?? 'Driver'), h('small', null, [driver?.vehicle, driver?.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed')),
-    driver ? h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp dengan driver' },
+    driver ? h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + driver.whatsapp_number.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp Dengan Driver' },
       h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true }))) : null);
 }
 
@@ -124,8 +124,8 @@ function chatHeader(view: View, onBack: () => void): HTMLElement {
  * soft box. A discount row is tinted with the orange accent; nothing else on the page uses it except free shipping. */
 function invoiceTable(lines: Line[], total: number): HTMLElement {
   return h('div', { class: 'ce-invoice-table' },
-    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' + (line.kind === 'DISCOUNT' ? ' is-discount' : '') }, h('span', null, line.label), h('span', null, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount))))),
-    h('div', { class: 'ce-invoice-total-box' }, h('span', null, 'Total tagihan'), h('strong', null, rupiah(total))));
+    h('div', { class: 'ce-invoice-rows' }, lines.map((line) => h('div', { class: 'ce-invoice-row' + (line.kind === 'DISCOUNT' ? ' is-discount' : '') }, h('span', null, lineLabel(line)), h('span', null, (line.kind === 'DISCOUNT' ? '- ' : '') + rupiah(line.amount))))),
+    h('div', { class: 'ce-invoice-total-box' }, h('span', null, 'Total Tagihan'), h('strong', null, rupiah(total))));
 }
 
 /** Four coarse phases for the at-a-glance bar; the full step-by-step timeline stays one tap away below it. */
@@ -138,7 +138,7 @@ function phaseIndex(status: string): number {
 }
 function phaseBar(status: string): HTMLElement {
   const current = phaseIndex(status);
-  return h('ol', { class: 'ce-phases', 'aria-label': 'Tahap pesanan' }, PHASES.map((name, index) =>
+  return h('ol', { class: 'ce-phases', 'aria-label': 'Tahap Pesanan' }, PHASES.map((name, index) =>
     h('li', { class: 'ce-phase ' + (index < current ? 'is-done' : index === current ? 'is-current' : ''), 'aria-current': index === current ? 'step' : undefined }, h('span', { class: 'ce-phase-dot', 'aria-hidden': 'true' }), h('small', null, name))));
 }
 
@@ -170,7 +170,7 @@ function timeline(view: View): HTMLElement {
     return h('li', { class: 'ce-step is-' + state, 'aria-current': state === 'current' ? 'step' : undefined },
       h('span', { class: 'ce-step-dot', 'aria-hidden': 'true' }, state === 'done' ? icon('check', { size: 12 }) : null),
       h('div', null, h('strong', null, STATUS_LABEL[step] ?? step), event ? h('small', null, dateTime(event.occurred_at)) : null,
-        step === 'PICKED_UP' && view.nota_url ? button('Lihat Nota', { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openPhoto('Nota', view.nota_url!, 'Foto nota pengambilan') }) : null));
+        step === 'PICKED_UP' && view.nota_url ? button('Lihat Nota', { variant: 'ghost', size: 'sm', icon: 'camera', onClick: () => openPhoto('Nota', view.nota_url!, 'Foto Nota Pengambilan') }) : null));
   }));
 }
 
@@ -188,44 +188,44 @@ function rewardCard(view: View): HTMLElement | null {
         if ((error as ApiError).code === 'CUSTOMER_LOGIN_REQUIRED' || (error as ApiError).status === 401) { askLogin(target); return; }
         throw error;
       }
-      toast('Reward diklaim. Dipakai otomatis pada pesanan berikutnya.', 'success'); await load();
+      toast('Reward Diklaim. Dipakai Otomatis Pada Pesanan Berikutnya.', 'success'); await load();
     }, (error: ApiError) => toast(error.message, 'error'));
   };
   const askLogin = (target: HTMLButtonElement): void => {
-    openCustomerLogin({ title: 'Masuk untuk klaim', intro: 'Untuk klaim gratis ongkir, masuk dulu dengan kode WhatsApp ke nomor pelanggan invoice ini.', onSignedIn: () => { void claimNow(target); } });
+    openCustomerLogin({ title: 'Masuk Untuk Klaim', intro: 'Untuk Klaim Gratis Ongkir, Masuk Dulu Dengan Kode WhatsApp Ke Nomor Pelanggan Invoice Ini.', onSignedIn: () => { void claimNow(target); } });
   };
   const claim = reward.available ? button('KLAIM GRATIS ONGKIR ' + rupiah(reward.available.amount), { variant: 'primary', icon: 'star', full: true, onClick: (_event, target) => {
     void (async () => {
-      if (!(await confirmDialog('Klaim gratis ongkir', 'Reward ' + rupiah(reward.available!.amount) + ' akan dipotong otomatis dari ongkos kirim pada pesanan Anda berikutnya.', 'Ya, klaim'))) return;
+      if (!(await confirmDialog('Klaim Gratis Ongkir', 'Reward ' + rupiah(reward.available!.amount) + ' Akan Dipotong Otomatis Dari Ongkos Kirim Pada Pesanan Anda Berikutnya.', 'Ya, Klaim'))) return;
       await claimNow(target);
     })();
   } }) : null;
   return h('section', { class: 'ce-card ce-reward-promo' },
-    h('div', { class: 'ce-reward-promo-head' }, h('span', { class: 'ce-reward-promo-star' }, icon('star', { size: 28, filled: true })), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, reward.program.reward_percent + '% dari total ongkir'))),
+    h('div', { class: 'ce-reward-promo-head' }, h('span', { class: 'ce-reward-promo-star' }, icon('star', { size: 28, filled: true })), h('div', null, h('strong', null, 'Gratis Ongkir'), h('small', null, reward.program.reward_percent + '% Dari Total Ongkir'))),
     h('div', { class: 'ce-card-body' },
-      h('p', { class: 'ce-muted' }, 'Selesaikan ' + reward.program.min_orders + ' pesanan dalam ' + reward.program.window_days + ' hari untuk mendapat potongan ' + reward.program.reward_percent + '% dari total ongkir.'),
-      progress ? progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Kemajuan reward') : null,
-      progress ? h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' pesanan selesai') : null,
+      h('p', { class: 'ce-muted' }, 'Selesaikan ' + reward.program.min_orders + ' Pesanan Dalam ' + reward.program.window_days + ' Hari Untuk Mendapat Potongan ' + reward.program.reward_percent + '% Dari Total Ongkir.'),
+      progress ? progressBar((progress.orders_in_cycle / progress.min_orders) * 100, 'Kemajuan Reward') : null,
+      progress ? h('small', { class: 'ce-hint' }, progress.orders_in_cycle + ' dari ' + progress.min_orders + ' Pesanan Selesai') : null,
       claim,
-      claim ? h('small', { class: 'ce-hint' }, 'Klaim memerlukan masuk dengan kode WhatsApp.') : null,
-      reward.claimed ? h('div', { class: 'ce-inline-notice' }, 'Reward ' + rupiah(reward.claimed.amount) + ' sudah diklaim dan dipakai otomatis pada pesanan Anda berikutnya.') : null,
+      claim ? h('small', { class: 'ce-hint' }, 'Klaim Memerlukan Masuk Dengan Kode WhatsApp.') : null,
+      reward.claimed ? h('div', { class: 'ce-inline-notice' }, 'Reward ' + rupiah(reward.claimed.amount) + ' Sudah Diklaim Dan Dipakai Otomatis Pada Pesanan Anda Berikutnya.') : null,
     ));
 }
 
 function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boolean; score: number | null; review: string | null }): HTMLElement | null {
   // Own rating, shown large and centred in gold, with the review text the customer wrote (other customers' reviews are never shown here).
-  if (rating.score !== null) return card('Penilaian Anda', h('div', { class: 'ce-rating-own' }, h('span', { class: 'ce-rating-own-stars', 'aria-label': rating.score + ' dari 5 bintang' }, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score)), h('small', { class: 'ce-hint' }, 'Terima kasih atas penilaiannya.'), rating.review ? h('blockquote', { class: 'ce-rating-own-review' }, rating.review) : null), { collapsible: true });
+  if (rating.score !== null) return card('Penilaian Anda', h('div', { class: 'ce-rating-own' }, h('span', { class: 'ce-rating-own-stars', 'aria-label': rating.score + ' Dari 5 Bintang' }, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score)), h('small', { class: 'ce-hint' }, 'Terima Kasih Atas Penilaiannya.'), rating.review ? h('blockquote', { class: 'ce-rating-own-review' }, rating.review) : null), { collapsible: true });
   if (!rating.can_rate) return null;
   let score = 0;
-  const stars = h('div', { class: 'ce-stars', role: 'radiogroup', 'aria-label': 'Beri bintang' });
-  const review = h('textarea', { class: 'ce-review', rows: 3, maxlength: 500, placeholder: 'Tulis ulasan singkat (opsional)', 'aria-label': 'Ulasan' });
+  const stars = h('div', { class: 'ce-stars', role: 'radiogroup', 'aria-label': 'Beri Bintang' });
+  const review = h('textarea', { class: 'ce-review', rows: 3, maxlength: 500, placeholder: 'Tulis Ulasan Singkat (Opsional)', 'aria-label': 'Ulasan' });
   review.addEventListener('blur', () => { const capped = capitalizeWords(review.value); if (capped !== review.value) review.value = capped; });
-  const submit = button('Kirim penilaian', { variant: 'primary', full: true });
+  const submit = button('Kirim Penilaian', { variant: 'primary', full: true });
   submit.disabled = true;
   const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); } }, icon('star', { size: 28, filled: value <= score }))));
   draw();
   submit.addEventListener('click', () => {
-    void withBusy(submit, async () => { await post(api(endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}) }, { anonymous: true }); toast('Terima kasih atas penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
+    void withBusy(submit, async () => { await post(api(endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}) }, { anonymous: true }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
   });
   return card(title, [stars, review, submit], { collapsible: true, open: true });
 }
@@ -238,22 +238,22 @@ function ratedDriverCard(view: View): HTMLElement | null {
   return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card ce-rated-driver' },
     driverAvatar(driver.photo_url, initials, 'ce-avatar-large'),
     h('div', { class: 'ce-driver-card-info' },
-      h('small', null, 'Driver yang mengantar pesanan Anda'),
+      h('small', null, 'Driver Yang Mengantar Pesanan Anda'),
       h('strong', null, driver.name),
       h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed'),
-      partner ? h('small', { class: 'ce-boncengan-note' }, 'Boncengan dengan ' + partner.name + (partner.plate_number ? ' · ' + partner.plate_number : '')) : null)));
+      partner ? h('small', { class: 'ce-boncengan-note' }, 'Boncengan Dengan ' + partner.name + (partner.plate_number ? ' · ' + partner.plate_number : '')) : null)));
 }
 const ratingCard = (view: View): HTMLElement | null => {
-  const form = ratingFormCard('Beri penilaian driver', '/rating', view.rating);
+  const form = ratingFormCard('Beri Penilaian Driver', '/rating', view.rating);
   return form && view.rating.score === null ? h('div', { class: 'ce-stack' }, ratedDriverCard(view), form) : form;
 };
-const merchantRatingCard = (view: View): HTMLElement | null => (view.merchant ? ratingFormCard('Beri penilaian ' + view.merchant.name, '/rating/merchant', view.merchant.rating) : null);
+const merchantRatingCard = (view: View): HTMLElement | null => (view.merchant ? ratingFormCard('Beri Penilaian ' + view.merchant.name, '/rating/merchant', view.merchant.rating) : null);
 
 /** Where to send the money for transfer orders that are not verified yet. */
 function transferCard(view: View): HTMLElement | null {
   const accounts = branding?.transfer_accounts ?? [];
   if (view.payment.method !== 'BANK_TRANSFER' || view.payment.status === 'VERIFIED' || !accounts.length || !view.invoice) return null;
-  return card('Pembayaran transfer', h('div', { class: 'ce-stack' }, accounts.map((account) => h('div', { class: 'ce-stack' }, h('strong', null, account.bank + ' · ' + account.account_number), h('small', null, 'a.n. ' + account.holder)))), { collapsible: true, open: true });
+  return card('Pembayaran Transfer', h('div', { class: 'ce-stack' }, accounts.map((account) => h('div', { class: 'ce-stack' }, h('strong', null, account.bank + ' · ' + account.account_number), h('small', null, 'a.n. ' + account.holder)))), { collapsible: true, open: true });
 }
 
 /** Push notification is the default channel now (Owner decision); WhatsApp only applies when this order has no active subscription. */
@@ -262,12 +262,12 @@ function notificationCard(view: View): HTMLElement | null {
   const permission = pushPermission();
   if (permission === 'unsupported' || permission === 'granted') return null;
   const status = h('p', { class: 'ce-muted' }, permission === 'denied'
-    ? 'Notifikasi diblokir di pengaturan peramban. Aktifkan lewat pengaturan situs untuk menerima kabar order ini.'
-    : 'Aktifkan notifikasi supaya kabar order (progress, chat driver) langsung muncul di HP Anda, tanpa harus membuka halaman ini terus-menerus.');
+    ? 'Notifikasi Diblokir Di Pengaturan Peramban. Aktifkan Lewat Pengaturan Situs Untuk Menerima Kabar Order Ini.'
+    : 'Aktifkan Notifikasi Supaya Kabar Order (Progress, Chat Driver) Langsung Muncul Di HP Anda, Tanpa Harus Membuka Halaman Ini Terus-menerus.');
   const enableBtn = button('Aktifkan Notifikasi', { variant: 'primary', icon: 'bell', full: true, onClick: (_event, target) => {
     void withBusy(target, async () => {
       const ok = await enablePush('/portal-sw.js', api('/push-subscribe'), { anonymous: true });
-      toast(ok ? 'Notifikasi diaktifkan untuk order ini.' : 'Notifikasi tidak dapat diaktifkan. Periksa izin notifikasi peramban Anda.', ok ? 'success' : 'error');
+      toast(ok ? 'Notifikasi Diaktifkan Untuk Order Ini.' : 'Notifikasi Tidak Dapat Diaktifkan. Periksa Izin Notifikasi Peramban Anda.', ok ? 'success' : 'error');
       if (ok) void load(true);
     });
   } });
@@ -284,13 +284,13 @@ let notifyPromptShown = false;
 function maybePromptNotifications(view: View): void {
   if (notifyPromptShown || TERMINAL.includes(view.status) || pushPermission() !== 'default') return;
   notifyPromptShown = true;
-  const body = h('p', null, 'Aktifkan notifikasi supaya kabar order ini (progress, chat driver) langsung muncul di HP Anda, tanpa harus membuka halaman ini terus-menerus.');
+  const body = h('p', null, 'Aktifkan Notifikasi Supaya Kabar Order Ini (Progress, Chat Driver) Langsung Muncul Di HP Anda, Tanpa Harus Membuka Halaman Ini Terus-menerus.');
   const dialog = openDialog({ title: 'Aktifkan Notifikasi?', body, footer: [
-    button('Nanti saja', { variant: 'ghost', onClick: () => dialog.close() }),
+    button('Nanti Saja', { variant: 'ghost', onClick: () => dialog.close() }),
     button('Aktifkan Notifikasi', { variant: 'primary', icon: 'bell', onClick: (_event, target) => {
       void withBusy(target, async () => {
         const ok = await enablePush('/portal-sw.js', api('/push-subscribe'), { anonymous: true });
-        toast(ok ? 'Notifikasi diaktifkan untuk order ini.' : 'Notifikasi tidak dapat diaktifkan. Periksa izin notifikasi peramban Anda.', ok ? 'success' : 'error');
+        toast(ok ? 'Notifikasi Diaktifkan Untuk Order Ini.' : 'Notifikasi Tidak Dapat Diaktifkan. Periksa Izin Notifikasi Peramban Anda.', ok ? 'success' : 'error');
         dialog.close();
         if (ok) void load(true);
       });
@@ -307,7 +307,7 @@ let chatTimer = 0;
 function renderChatPage(view: View): void {
   const list = h('div', { class: 'ce-list ce-chat-list ce-chat-list-full' });
   // Chat is sent exactly as the customer types it — no auto-capitalization, unlike ordinary form fields.
-  const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis pesan untuk driver…' });
+  const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis Pesan Untuk Driver…' });
   const send = button('Kirim', { variant: 'primary', icon: 'check' });
 
   let scrolled = false;
@@ -321,7 +321,7 @@ function renderChatPage(view: View): void {
     try {
       const { data } = await get<Message[]>(api('/messages'), { anonymous: true });
       if (suggestions) suggestions.hidden = !locationRequested(data);
-      mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'CUSTOMER') : h('p', { class: 'ce-muted' }, 'Belum ada pesan. Kirim pesan pertama Anda ke driver.'));
+      mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'CUSTOMER') : h('p', { class: 'ce-muted' }, 'Belum Ada Pesan. Kirim Pesan Pertama Anda Ke Driver.'));
       // Open at the newest message, but never yank the page while the customer scrolls back through history.
       if (!scrolled) { scrolled = true; window.scrollTo(0, document.body.scrollHeight); }
     } catch { /* keep the last successful render on a transient poll failure */ }
@@ -350,14 +350,14 @@ function renderChatPage(view: View): void {
  * the conversation with the driver rather than a separate feature. */
 function shareLocation(target: HTMLButtonElement, onDone: () => void): void {
   void withBusy(target, () => new Promise<void>((resolve) => {
-    if (!navigator.geolocation) { toast('Peramban tidak mendukung berbagi lokasi.', 'error'); resolve(); return; }
+    if (!navigator.geolocation) { toast('Peramban Tidak Mendukung Berbagi Lokasi.', 'error'); resolve(); return; }
     navigator.geolocation.getCurrentPosition(
       (position) => {
         post(api('/location'), { latitude: position.coords.latitude, longitude: position.coords.longitude }, { anonymous: true })
-          .then(() => { toast('Lokasi terkirim ke driver.', 'success'); onDone(); }, (error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi gagal terkirim.', 'error'))
+          .then(() => { toast('Lokasi Terkirim Ke Driver.', 'success'); onDone(); }, (error: unknown) => toast(error instanceof Error ? error.message : 'Lokasi Gagal Terkirim.', 'error'))
           .finally(() => resolve());
       },
-      () => { toast('Izin lokasi ditolak atau tidak tersedia.', 'error'); resolve(); },
+      () => { toast('Izin Lokasi Ditolak Atau Tidak Tersedia.', 'error'); resolve(); },
       { enableHighAccuracy: true, timeout: 10_000 },
     );
   }));
@@ -374,7 +374,7 @@ let historyCurrentId = '';
 let historyCursor: string | null = null;
 let historyLoaded = false;
 const historyList = h('div', { class: 'ce-list' });
-const historyMore = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadHistory(true)); } });
+const historyMore = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadHistory(true)); } });
 historyMore.hidden = true;
 const historyBody = h('div', { class: 'ce-stack', hidden: true }, historyList, historyMore);
 
@@ -388,10 +388,10 @@ function openHistoryOrder(row: HistoryRow): void {
         ['Tanggal', dateTime(data.created_at)], ['Wilayah', data.region_name ?? '—'], ['Barang', data.item_description ?? '—'], ['Merchant', data.merchant_name ?? '—'], ['Driver', data.driver_name ?? '—'],
         ['Pembayaran', (PAYMENT_LABEL[data.payment.method] ?? data.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[data.payment.status] ?? data.payment.status)],
       ]),
-      data.cancellation ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (data.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(data.cancellation.fee) + '.' : '')) : null,
+      data.cancellation ? h('div', { class: 'ce-inline-notice' }, 'Pesanan Dibatalkan.' + (data.cancellation.fee > 0 ? ' Biaya Pembatalan ' + rupiah(data.cancellation.fee) + '.' : '')) : null,
       data.invoice ? invoiceTable(data.invoice.lines, data.invoice.total_amount) : null,
       data.events.length ? h('ol', { class: 'ce-list' }, data.events.map((event) => h('li', { class: 'ce-list-item' }, h('span', null, STATUS_LABEL[event.status ?? ''] ?? event.status ?? '—'), h('small', null, dateTime(event.occurred_at))))) : null);
-  }, (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Pesanan tidak dapat dimuat.')));
+  }, (error: unknown) => mount(body, errorState(error instanceof Error ? error.message : 'Pesanan Tidak Dapat Dimuat.')));
 }
 
 async function loadHistory(append: boolean): Promise<void> {
@@ -400,20 +400,20 @@ async function loadHistory(append: boolean): Promise<void> {
     const { data, page } = await get<{ current_order_id: string; orders: HistoryRow[] }>(api('/history?limit=10' + (append && historyCursor ? '&cursor=' + encodeURIComponent(historyCursor) : '')), { anonymous: true });
     if (!append) mount(historyList);
     historyCurrentId = data.current_order_id;
-    if (!data.orders.length && !append) historyList.append(emptyState('package', 'Belum ada pesanan', 'Pesanan Anda akan tampil di sini.'));
+    if (!data.orders.length && !append) historyList.append(emptyState('package', 'Belum Ada Pesanan', 'Pesanan Anda Akan Tampil Di Sini.'));
     for (const row of data.orders) {
       historyList.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openHistoryOrder(row), onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openHistoryOrder(row); } } },
         h('div', null,
           h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package')),
           // Transaction label on every order (Owner, 20 Okt 2026): payment method and its status, so a customer can tell paid from unpaid at a glance.
           h('div', { class: 'ce-badges' }, badge((PAYMENT_LABEL[row.payment_method] ?? row.payment_method) + ' · ' + (PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status), row.payment_status === 'VERIFIED' ? 'success' : row.payment_status === 'FAILED' ? 'danger' : 'neutral', 'wallet')),
-          h('small', null, dateTime(row.created_at) + (row.region_name ? ' · ' + row.region_name : '') + (row.id === historyCurrentId ? ' · pesanan ini' : ''))),
+          h('small', null, dateTime(row.created_at) + (row.region_name ? ' · ' + row.region_name : '') + (row.id === historyCurrentId ? ' · Pesanan Ini' : ''))),
         h('strong', { class: 'ce-money' }, rupiah(row.total_amount))));
     }
     const info: PageInfo | null = page;
     historyCursor = info?.next_cursor ?? null;
     historyMore.hidden = !info?.has_more || !historyCursor;
-  } catch (error) { mount(historyList, errorState(error instanceof Error ? error.message : 'Riwayat tidak dapat dimuat.', () => { void loadHistory(false); })); }
+  } catch (error) { mount(historyList, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void loadHistory(false); })); }
 }
 
 function toggleHistory(): void {
@@ -426,23 +426,23 @@ type SupportRequest = {
   id: string; request_code: string; category_label: string; status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED'; created_at: string; resolution_note: string | null; can_reply: boolean;
   messages: { from: 'CUSTOMER' | 'ADMIN'; body: string; at: string }[];
 };
-const SUPPORT_CATEGORIES: [string, string][] = [['KETERLAMBATAN', 'Pesanan terlambat'], ['BARANG', 'Barang bermasalah'], ['DRIVER', 'Masalah dengan driver'], ['PEMBAYARAN', 'Pembayaran atau tagihan'], ['LAINNYA', 'Lainnya']];
-const SUPPORT_STATUS = { OPEN: { label: 'Menunggu balasan', tone: 'warning' }, IN_PROGRESS: { label: 'Sedang ditangani', tone: 'info' }, RESOLVED: { label: 'Selesai', tone: 'success' } } as const;
+const SUPPORT_CATEGORIES: [string, string][] = [['KETERLAMBATAN', 'Pesanan Terlambat'], ['BARANG', 'Barang Bermasalah'], ['DRIVER', 'Masalah Dengan Driver'], ['PEMBAYARAN', 'Pembayaran Atau Tagihan'], ['LAINNYA', 'Lainnya']];
+const SUPPORT_STATUS = { OPEN: { label: 'Menunggu Balasan', tone: 'warning' }, IN_PROGRESS: { label: 'Sedang Ditangani', tone: 'info' }, RESOLVED: { label: 'Selesai', tone: 'success' } } as const;
 let supportLoaded = false;
-const supportCategory = h('select', { class: 'ce-review', 'aria-label': 'Jenis masalah' }, SUPPORT_CATEGORIES.map(([value, label]) => h('option', { value }, label)));
-const supportText = h('textarea', { class: 'ce-review', rows: 4, maxlength: 1000, placeholder: 'Ceritakan masalahnya (minimal 5 karakter)', 'aria-label': 'Isi keluhan' });
-const supportSend = button('Kirim ke Cak Ed', { variant: 'primary', full: true, icon: 'chat' });
+const supportCategory = h('select', { class: 'ce-review', 'aria-label': 'Jenis Masalah' }, SUPPORT_CATEGORIES.map(([value, label]) => h('option', { value }, label)));
+const supportText = h('textarea', { class: 'ce-review', rows: 4, maxlength: 1000, placeholder: 'Ceritakan Masalahnya (Minimal 5 Karakter)', 'aria-label': 'Isi Keluhan' });
+const supportSend = button('Kirim Ke Cak Ed', { variant: 'primary', full: true, icon: 'chat' });
 const supportList = h('div', { class: 'ce-stack' });
 const supportBody = h('div', { class: 'ce-stack', hidden: true },
-  h('div', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' }, h('strong', null, 'Tulis keluhan atau pertanyaan'), supportCategory, supportText, supportSend)),
+  h('div', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' }, h('strong', null, 'Tulis Keluhan Atau Pertanyaan'), supportCategory, supportText, supportSend)),
   supportList);
 supportSend.addEventListener('click', () => {
   const message = supportText.value.trim();
-  if (message.length < 5) { toast('Tulis keluhan minimal 5 karakter.', 'error'); return; }
+  if (message.length < 5) { toast('Tulis Keluhan Minimal 5 Karakter.', 'error'); return; }
   void withBusy(supportSend, async () => {
     await post(api('/support'), { category: supportCategory.value, message }, { anonymous: true });
     supportText.value = '';
-    toast('Keluhan terkirim. Kami akan membalas di sini dan lewat WhatsApp.', 'success');
+    toast('Keluhan Terkirim. Kami Akan Membalas Di Sini Dan Lewat WhatsApp.', 'success');
     await loadSupport();
   }, (error: ApiError) => toast(error.message, 'error'));
 });
@@ -452,19 +452,19 @@ async function loadSupport(): Promise<void> {
     const { data } = await get<{ requests: SupportRequest[] }>(api('/support'), { anonymous: true });
     mount(supportList, data.requests.length ? data.requests.map((request) => {
       const status = SUPPORT_STATUS[request.status];
-      const reply = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: request.status === 'RESOLVED' ? 'Masih ada masalah? Balas di sini untuk membukanya lagi' : 'Tulis balasan', 'aria-label': 'Balasan untuk ' + request.request_code });
-      const send = button('Kirim balasan', { size: 'sm', icon: 'chat' });
+      const reply = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: request.status === 'RESOLVED' ? 'Masih Ada Masalah? Balas Di Sini Untuk Membukanya Lagi' : 'Tulis Balasan', 'aria-label': 'Balasan Untuk ' + request.request_code });
+      const send = button('Kirim Balasan', { size: 'sm', icon: 'chat' });
       send.addEventListener('click', () => {
-        if (reply.value.trim().length < 5) { toast('Tulis balasan minimal 5 karakter.', 'error'); return; }
-        void withBusy(send, async () => { await post(api('/support/' + request.id + '/messages'), { body: reply.value.trim() }, { anonymous: true }); reply.value = ''; toast('Balasan terkirim.', 'success'); await loadSupport(); }, (error: ApiError) => toast(error.message, 'error'));
+        if (reply.value.trim().length < 5) { toast('Tulis Balasan Minimal 5 Karakter.', 'error'); return; }
+        void withBusy(send, async () => { await post(api('/support/' + request.id + '/messages'), { body: reply.value.trim() }, { anonymous: true }); reply.value = ''; toast('Balasan Terkirim.', 'success'); await loadSupport(); }, (error: ApiError) => toast(error.message, 'error'));
       });
       return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' },
         h('div', { class: 'ce-row-between' }, h('strong', null, request.request_code + ' · ' + request.category_label), badge(status.label, status.tone)),
         h('div', { class: 'ce-stack' }, request.messages.map((entry) => h('div', { class: 'ce-list-item' }, h('div', null, h('strong', null, entry.from === 'CUSTOMER' ? 'Anda' : 'Tim Cak Ed'), h('small', { class: 'ce-hint ce-block' }, dateTime(entry.at)), h('p', null, entry.body))))),
         request.status === 'RESOLVED' && request.resolution_note ? h('div', { class: 'ce-inline-notice' }, 'Penyelesaian: ' + request.resolution_note) : null,
-        request.can_reply ? h('div', { class: 'ce-stack' }, reply, send) : h('small', { class: 'ce-hint' }, 'Keluhan ini sudah lama selesai. Silakan tulis keluhan baru bila perlu.')));
+        request.can_reply ? h('div', { class: 'ce-stack' }, reply, send) : h('small', { class: 'ce-hint' }, 'Keluhan Ini Sudah Lama Selesai. Silakan Tulis Keluhan Baru Bila Perlu.')));
     }) : []);
-  } catch (error) { mount(supportList, errorState(error instanceof Error ? error.message : 'Keluhan tidak dapat dimuat.', () => { void loadSupport(); })); }
+  } catch (error) { mount(supportList, errorState(error instanceof Error ? error.message : 'Keluhan Tidak Dapat Dimuat.', () => { void loadSupport(); })); }
 }
 
 function toggleSupport(): void {
@@ -473,11 +473,11 @@ function toggleSupport(): void {
 }
 
 /** Kept as one persistent element, like the history card, so the invoice's own refresh never clears a message being typed. */
-const supportCard = h('div', { class: 'ce-stack' }, button('Butuh bantuan? Hubungi kami', { icon: 'chat', full: true, onClick: toggleSupport }), supportBody);
+const supportCard = h('div', { class: 'ce-stack' }, button('Butuh Bantuan? Hubungi Kami', { icon: 'chat', full: true, onClick: toggleSupport }), supportBody);
 
 /** Kept as one persistent element so the 30-second refresh of the invoice does not close or reset an open history. */
 const historyCard = h('div', { class: 'ce-stack' },
-  button('Lihat riwayat pesanan saya', { icon: 'history', full: true, onClick: toggleHistory }),
+  button('Lihat Riwayat Pesanan Saya', { icon: 'history', full: true, onClick: toggleHistory }),
   historyBody);
 
 /** A finished order shows only what is left to do (Owner, 20 Okt 2026): the free-shipping progress under a short
@@ -486,17 +486,17 @@ const historyCard = h('div', { class: 'ce-stack' },
 function renderCompleted(view: View): void {
   const progress = view.reward.progress;
   const remaining = progress ? Math.max(0, progress.min_orders - progress.orders_in_cycle) : null;
-  const praise = view.reward.available ? 'Selamat! Gratis ongkir Anda siap diklaim.'
-    : remaining !== null && remaining > 0 ? 'Pesanan selesai, terima kasih! Tinggal ' + remaining + ' pesanan lagi untuk gratis ongkir.'
-    : 'Pesanan selesai, terima kasih sudah memakai Cak Ed!';
+  const praise = view.reward.available ? 'Selamat! Gratis Ongkir Anda Siap Diklaim.'
+    : remaining !== null && remaining > 0 ? 'Pesanan Selesai, Terima Kasih! Tinggal ' + remaining + ' Pesanan Lagi Untuk Gratis Ongkir.'
+    : 'Pesanan Selesai, Terima Kasih Sudah Memakai Cak Ed!';
   mount(root!, h('div', { class: 'ce-stack' },
     h('section', { class: 'ce-card ce-completed-praise' }, h('div', { class: 'ce-card-body' }, h('strong', null, praise), h('small', { class: 'ce-hint' }, 'Order ' + view.order_code))),
     rewardCard(view),
     ratingCard(view),
     merchantRatingCard(view),
     supportCard,
-    view.invoice ? button('Unduh invoice (JPG)', { variant: 'ghost', icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
-    button('Kembali ke riwayat pesanan saya', { icon: 'history', full: true, onClick: toggleHistory }),
+    view.invoice ? button('Unduh Invoice (JPG)', { variant: 'ghost', icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
+    button('Kembali Ke Riwayat Pesanan Saya', { icon: 'history', full: true, onClick: toggleHistory }),
     historyBody,
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);
@@ -510,25 +510,25 @@ function render(view: View): void {
   mount(root!, h('div', { class: 'ce-stack' },
     notificationCard(view),
     h('section', { class: 'ce-card ce-status-card' }, h('div', { class: 'ce-card-body' },
-      h('small', { class: 'ce-hint' }, 'Invoice ' + (invoice?.number ?? view.order_code) + ' · atas nama ' + view.customer_name),
+      h('small', { class: 'ce-hint' }, 'Invoice ' + (invoice?.number ?? view.order_code) + ' · Atas Nama ' + view.customer_name),
       h('h1', { class: 'ce-status-title' }, STATUS_LABEL[view.status] ?? view.status),
       cancelled ? null : phaseBar(view.status),
-      invoice ? h('div', { class: 'ce-badges' }, badge(invoice.status === 'FINAL' ? 'Invoice final' : invoice.status === 'VOID' ? 'Invoice dibatalkan' : 'Invoice sementara', 'brand', 'file')) : null,
-      h('details', { class: 'ce-fold ce-fold-hint' }, h('summary', null, 'Rincian pengiriman'),
-        keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ...extraDestinationRows(view.destination), ['Barang', view.item_description ?? '—'], ...(view.scheduled_pickup_at ? [['Jadwal jemput', dateTime(view.scheduled_pickup_at)] as const] : [])])))),
-    card('Status pengiriman', [
-      cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
+      invoice ? h('div', { class: 'ce-badges' }, badge(invoice.status === 'FINAL' ? 'Invoice Final' : invoice.status === 'VOID' ? 'Invoice Dibatalkan' : 'Invoice Sementara', 'brand', 'file')) : null,
+      h('details', { class: 'ce-fold ce-fold-hint' }, h('summary', null, 'Rincian Pengiriman'),
+        keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ...extraDestinationRows(view.destination), ['Barang', view.item_description ?? '—'], ...(view.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(view.scheduled_pickup_at)] as const] : [])])))),
+    card('Status Pengiriman', [
+      cancelled ? h('div', { class: 'ce-inline-notice' }, 'Pesanan Dibatalkan.' + (view.cancellation && view.cancellation.fee > 0 ? ' Biaya Pembatalan ' + rupiah(view.cancellation.fee) + '.' : '')) : null,
       timeline(view),
     ], { collapsible: true, open: false, className: 'ce-fold-hint' }),
     driverProfileCard(view, () => { renderChatPage(view); }),
-    invoice ? card('Rincian tagihan', [
+    invoice ? card('Rincian Tagihan', [
       invoiceTable(invoice.lines, invoice.total_amount),
       h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
       view.delivery_fee_payer ? h('small', { class: 'ce-hint' }, 'Pembayar Ongkir: ' + (view.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima')) : null,
       // The image URL needs the full /api/v1 path: api() alone is relative to the page and loaded as a broken image.
-      view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('button', { type: 'button', class: 'ce-doc-open', onClick: () => openPhoto('Bukti transfer', '/api/v1/' + api('/payment-proof'), 'Bukti transfer') }, h('img', { src: '/api/v1/' + api('/payment-proof'), alt: 'Bukti transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti transfer')) : null,
+      view.payment.has_proof ? h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('button', { type: 'button', class: 'ce-doc-open', onClick: () => openPhoto('Bukti Transfer', '/api/v1/' + api('/payment-proof'), 'Bukti Transfer') }, h('img', { src: '/api/v1/' + api('/payment-proof'), alt: 'Bukti Transfer', loading: 'lazy' }))), h('figcaption', null, 'Bukti Transfer')) : null,
       ...itemCheckCards(view.item_checks, view.item_check),
-      view.status === 'COMPLETED' ? button('Unduh invoice (JPG)', { icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
+      view.status === 'COMPLETED' ? button('Unduh Invoice (JPG)', { icon: 'download', full: true, onClick: () => downloadInvoice(view) }) : null,
     ], { collapsible: true, open: true }) : null,
     transferCard(view),
     rewardCard(view),
@@ -551,7 +551,7 @@ async function load(quiet = false): Promise<void> {
   catch (error) {
     if (quiet) return;
     window.clearInterval(timer);
-    mount(root!, errorState(error instanceof Error ? error.message : 'Invoice tidak dapat dimuat. Periksa kembali link dari kurir Anda.', () => { void load(); }));
+    mount(root!, errorState(error instanceof Error ? error.message : 'Invoice Tidak Dapat Dimuat. Periksa Kembali Link Dari Kurir Anda.', () => { void load(); }));
   }
 }
 

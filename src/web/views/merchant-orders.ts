@@ -9,9 +9,9 @@ import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 type OrderItem = { name: string; quantity: number; unit_price: number; subtotal: number };
 type Order = { id: string; order_code: string; status: string; merchant_prep_status: 'NEW' | 'PREPARING' | 'READY' | null; customer_name: string; notes: string | null; items: OrderItem[]; created_at: string };
 
-const PREP_LABEL = { NEW: 'Baru', PREPARING: 'Diproses', READY: 'Siap diambil' } as const;
+const PREP_LABEL = { NEW: 'Baru', PREPARING: 'Diproses', READY: 'Siap Diambil' } as const;
 const PREP_TONE = { NEW: 'info', PREPARING: 'warning', READY: 'success' } as const;
-const NEXT_PREP_ACTION: Partial<Record<'NEW' | 'PREPARING' | 'READY', string>> = { NEW: 'Mulai diproses', PREPARING: 'Tandai siap diambil' };
+const NEXT_PREP_ACTION: Partial<Record<'NEW' | 'PREPARING' | 'READY', string>> = { NEW: 'Mulai Diproses', PREPARING: 'Tandai Siap Diambil' };
 
 function itemsSummary(items: OrderItem[]): string {
   return items.map((item) => item.quantity + '× ' + item.name).join(', ');
@@ -20,15 +20,15 @@ function itemsSummary(items: OrderItem[]): string {
 /** Owner decision, 27 Sep 2026: rejecting an incoming order cancels it outright (never sent back to Admin), with
  * no fee — the Merchant must give Admin a reason, which becomes the order's cancellation note. */
 function openReject(order: Order, onChanged: () => void): void {
-  const reason = field({ name: 'reason', label: 'Alasan penolakan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Dikirim ke Admin sebagai catatan pembatalan.' });
-  const submit = button('Tolak order', { variant: 'danger', icon: 'cross', full: true });
-  const dialog = openDialog({ title: 'Tolak ' + order.order_code, body: [h('p', { class: 'ce-muted' }, 'Order akan langsung dibatalkan tanpa biaya untuk Customer.'), reason.root], footer: submit });
+  const reason = field({ name: 'reason', label: 'Alasan Penolakan', required: true, multiline: true, maxlength: 300, capitalize: true, hint: 'Dikirim Ke Admin Sebagai Catatan Pembatalan.' });
+  const submit = button('Tolak Order', { variant: 'danger', icon: 'cross', full: true });
+  const dialog = openDialog({ title: 'Tolak ' + order.order_code, body: [h('p', { class: 'ce-muted' }, 'Order Akan Langsung Dibatalkan Tanpa Biaya Untuk Customer.'), reason.root], footer: submit });
   submit.addEventListener('click', () => {
     reason.setError(null);
-    if (reason.value().trim().length < 3) { reason.setError('Tulis alasan penolakan (minimal 3 karakter).'); reason.input.focus(); return; }
+    if (reason.value().trim().length < 3) { reason.setError('Tulis Alasan Penolakan (Minimal 3 Karakter).'); reason.input.focus(); return; }
     void withBusy(submit, async () => {
       await post('merchant/orders/' + order.id + '/reject', { reason: reason.value() });
-      toast('Order ditolak dan dibatalkan.', 'success');
+      toast('Order Ditolak Dan Dibatalkan.', 'success');
       dialog.close();
       onChanged();
     });
@@ -44,13 +44,13 @@ function openOrder(order: Order, onChanged: () => void): void {
   advanceBtn?.addEventListener('click', () => {
     void withBusy(advanceBtn, async () => { await post('merchant/orders/' + order.id + '/advance', {}); dialog.close(); onChanged(); });
   });
-  const rejectBtn = !terminal ? button('Tolak order', { variant: 'danger', icon: 'cross', full: true, onClick: () => { openReject(order, () => { dialog.close(); onChanged(); }); } }) : null;
+  const rejectBtn = !terminal ? button('Tolak Order', { variant: 'danger', icon: 'cross', full: true, onClick: () => { openReject(order, () => { dialog.close(); onChanged(); }); } }) : null;
   mount(body,
     h('div', { class: 'ce-badges' },
       badge(STATUS_LABEL[order.status] ?? order.status, statusTone(order.status), STATUS_ICON[order.status] ?? 'package'),
       order.merchant_prep_status ? badge(PREP_LABEL[order.merchant_prep_status], PREP_TONE[order.merchant_prep_status], 'package') : null),
     card('Pesanan', keyValues([
-      ['Pelanggan', order.customer_name], ['Waktu masuk', dateTime(order.created_at)], ['Catatan', order.notes ?? '—'],
+      ['Pelanggan', order.customer_name], ['Waktu Masuk', dateTime(order.created_at)], ['Catatan', order.notes ?? '—'],
     ])),
     card('Item', h('div', { class: 'ce-list' }, order.items.map((item) => h('article', { class: 'ce-list-item' },
       h('div', null, h('strong', null, item.name), h('small', null, item.quantity + ' × ' + rupiah(item.unit_price))),
@@ -61,9 +61,9 @@ function openOrder(order: Order, onChanged: () => void): void {
 export function renderMerchantOrders(host: HTMLElement, _app: AppContext): void {
   let scope: 'active' | 'history' = 'active';
   let cursor: string | null = null;
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter order' });
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter Order' });
   const list = h('div', { class: 'ce-list' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, value === 'active' ? 'Masuk' : 'Riwayat')));
 
@@ -72,7 +72,7 @@ export function renderMerchantOrders(host: HTMLElement, _app: AppContext): void 
     try {
       const { data, page } = await get<Order[]>('merchant/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum ada order masuk' : 'Belum ada riwayat', 'Order dari Marketplace akan muncul di sini.'));
+      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Masuk' : 'Belum Ada Riwayat', 'Order Dari Marketplace Akan Muncul Di Sini.'));
       for (const order of data) {
         list.append(h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => openOrder(order, () => { void load(false); }) },
           h('div', null,
@@ -84,8 +84,8 @@ export function renderMerchantOrders(host: HTMLElement, _app: AppContext): void 
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'FORBIDDEN') { mount(list, emptyState('shield', 'Lengkapi profil dulu', 'Buat profil usaha di menu Profil sebelum melihat order masuk.')); more.hidden = true; return; }
-      mount(list, errorState(error instanceof Error ? error.message : 'Order tidak dapat dimuat.', () => { void load(false); }));
+      if (error instanceof ApiError && error.code === 'FORBIDDEN') { mount(list, emptyState('shield', 'Lengkapi Profil Dulu', 'Buat Profil Usaha Di Menu Profil Sebelum Melihat Order Masuk.')); more.hidden = true; return; }
+      mount(list, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => { void load(false); }));
     }
   }
 

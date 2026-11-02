@@ -14,11 +14,11 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
   let cursor: string | null = null;
   let rows: Announcement[] = [];
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
 
   function openDetail(row: Announcement): void {
-    openDialog({ title: row.title, variant: 'drawer', body: h('div', { class: 'ce-stack' }, h('p', null, row.body), row.image_file_id ? authImage(row.image_file_id, 'Gambar informasi') : null, h('small', { class: 'ce-hint' }, 'Dikirim ' + dateTime(row.created_at))) });
+    openDialog({ title: row.title, variant: 'drawer', body: h('div', { class: 'ce-stack' }, h('p', null, row.body), row.image_file_id ? authImage(row.image_file_id, 'Gambar Informasi') : null, h('small', { class: 'ce-hint' }, 'Dikirim ' + dateTime(row.created_at))) });
   }
 
   async function load(append: boolean): Promise<void> {
@@ -27,7 +27,7 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
       const { data, page } = await get<Announcement[]>('admin/announcements?limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
       if (!rows.length) {
-        mount(list, emptyState('bell', 'Belum ada informasi', 'Broadcast yang Anda kirim ke semua driver akan muncul di sini.', button('Kirim informasi', { variant: 'primary', icon: 'plus', onClick: openForm })));
+        mount(list, emptyState('bell', 'Belum Ada Informasi', 'Broadcast Yang Anda Kirim Ke Semua Driver Akan Muncul Di Sini.', button('Kirim Informasi', { variant: 'primary', icon: 'plus', onClick: openForm })));
       } else {
         mount(list, dataTable([{ label: 'Judul', title: true }, { label: 'Dikirim' }, { label: 'Gambar' }, { label: 'Aksi', action: true }],
           rows.map((row) => [
@@ -40,34 +40,34 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   /** The send form opens in a drawer, so the page itself shows only what was already sent. */
   function openForm(): void {
     const title = field({ name: 'title', label: 'Judul', required: true, maxlength: 120, capitalize: true });
-    const body = field({ name: 'body', label: 'Isi informasi', required: true, multiline: true, maxlength: 2000, capitalize: true });
+    const body = field({ name: 'body', label: 'Isi Informasi', required: true, multiline: true, maxlength: 2000, capitalize: true });
     let image = '';
-    const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau gambar informasi', hidden: true });
+    const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau Gambar Informasi', hidden: true });
     const imageInput = h('input', { type: 'file', accept: 'image/png,image/jpeg', id: 'announcement-image-input' });
-    const imageField = h('div', { class: 'ce-field' }, h('label', { for: 'announcement-image-input' }, 'Gambar PNG (opsional)'), imageInput, preview, h('small', { class: 'ce-hint' }, 'Tampil di bawah teks saat driver membuka informasi.'));
+    const imageField = h('div', { class: 'ce-field' }, h('label', { for: 'announcement-image-input' }, 'Gambar PNG (Opsional)'), imageInput, preview, h('small', { class: 'ce-hint' }, 'Tampil Di Bawah Teks Saat Driver Membuka Informasi.'));
     imageInput.addEventListener('change', () => {
       const file = imageInput.files?.[0];
       image = ''; preview.hidden = true;
       if (!file) return;
-      void compressImage(file, 1280, 420_000).then((dataUrl) => { image = dataUrl; preview.src = dataUrl; preview.hidden = false; }, (error: unknown) => { imageInput.value = ''; toast(error instanceof Error ? error.message : 'Gambar tidak dapat diproses.', 'error'); });
+      void compressImage(file, 1280, 420_000).then((dataUrl) => { image = dataUrl; preview.src = dataUrl; preview.hidden = false; }, (error: unknown) => { imageInput.value = ''; toast(error instanceof Error ? error.message : 'Gambar Tidak Dapat Diproses.', 'error'); });
     });
-    const send = button('Kirim ke Semua Driver', { variant: 'primary', icon: 'bell', type: 'submit' });
+    const send = button('Kirim Ke Semua Driver', { variant: 'primary', icon: 'bell', type: 'submit' });
     const form = h('form', { class: 'ce-form', novalidate: true }, title.root, body.root, imageField, h('div', { class: 'ce-dialog-foot' }, send));
-    const dialog = openDialog({ title: 'Kirim informasi baru', variant: 'drawer', body: form });
+    const dialog = openDialog({ title: 'Kirim Informasi Baru', variant: 'drawer', body: form });
     form.addEventListener('submit', (event) => {
       event.preventDefault();
       title.setError(null); body.setError(null);
-      if (!title.value()) { title.setError('Wajib diisi.'); return; }
-      if (!body.value()) { body.setError('Wajib diisi.'); return; }
+      if (!title.value()) { title.setError('Wajib Diisi.'); return; }
+      if (!body.value()) { body.setError('Wajib Diisi.'); return; }
       void withBusy(send, async () => {
         await post('admin/announcements', { title: title.value(), body: body.value(), ...(image ? { image } : {}) });
-        toast('Informasi terkirim ke semua driver.', 'success');
+        toast('Informasi Terkirim Ke Semua Driver.', 'success');
         dialog.close();
         cursor = null;
         await load(false);
@@ -76,6 +76,6 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
     title.input.focus();
   }
 
-  mount(host, pageHead('Informasi Driver', 'Broadcast ke Beranda semua driver.', button('Kirim informasi', { variant: 'primary', icon: 'plus', onClick: openForm })), list, more);
+  mount(host, pageHead('Informasi Driver', 'Broadcast Ke Beranda Semua Driver.', button('Kirim Informasi', { variant: 'primary', icon: 'plus', onClick: openForm })), list, more);
   void load(false);
 }

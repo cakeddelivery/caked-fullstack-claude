@@ -16,7 +16,7 @@ type Detail = {
 };
 
 const STATUS: Record<Row['status'], { label: string; tone: Tone }> = { OPEN: { label: 'Baru', tone: 'danger' }, IN_PROGRESS: { label: 'Diproses', tone: 'warning' }, RESOLVED: { label: 'Selesai', tone: 'success' } };
-const FILTERS: { key: 'ACTIVE' | 'RESOLVED'; label: string }[] = [{ key: 'ACTIVE', label: 'Belum selesai' }, { key: 'RESOLVED', label: 'Selesai' }];
+const FILTERS: { key: 'ACTIVE' | 'RESOLVED'; label: string }[] = [{ key: 'ACTIVE', label: 'Belum Selesai' }, { key: 'RESOLVED', label: 'Selesai' }];
 const waitText = (minutes: number): string => (minutes < 60 ? minutes + ' menit' : minutes < 1440 ? Math.floor(minutes / 60) + ' jam' : Math.floor(minutes / 1440) + ' hari');
 
 /** Customer complaints and questions sent from the invoice page (AC-CUS-012): read by Owner, Ops and Finance; answered by Owner and Ops. */
@@ -25,10 +25,10 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
   let filter: 'ACTIVE' | 'RESOLVED' = 'ACTIVE';
   let cursor: string | null = null;
   let rows: Row[] = [];
-  const search = field({ name: 'q', label: 'Cari kode keluhan, kode order, atau nama pelanggan', type: 'search', placeholder: 'Ketik kata kunci…' });
-  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status keluhan' });
+  const search = field({ name: 'q', label: 'Cari Kode Keluhan, Kode Order, Atau Nama Pelanggan', type: 'search', placeholder: 'Ketik Kata Kunci…' });
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Keluhan' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
+  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const drawTabs = () => mount(tabs, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(filter === item.key), onClick: () => { filter = item.key; drawTabs(); void load(false); } }, item.label)));
 
@@ -40,32 +40,32 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
     async function render(): Promise<void> {
       try {
         const { data } = await get<Detail>('admin/support-requests/' + row.id);
-        const reply = field({ name: 'body', label: 'Balasan untuk pelanggan', multiline: true, required: true, maxlength: 1000, hint: 'Pelanggan membaca balasan ini di halaman invoice dan diberi tahu lewat WhatsApp.' });
-        const send = button('Kirim balasan', { variant: 'primary', icon: 'chat', full: true, onClick: (_event, target) => {
-          if (reply.value().trim().length < 5) { reply.setError('Tulis balasan minimal 5 karakter.'); return; }
+        const reply = field({ name: 'body', label: 'Balasan Untuk Pelanggan', multiline: true, required: true, maxlength: 1000, hint: 'Pelanggan Membaca Balasan Ini Di Halaman Invoice Dan Diberi Tahu Lewat WhatsApp.' });
+        const send = button('Kirim Balasan', { variant: 'primary', icon: 'chat', full: true, onClick: (_event, target) => {
+          if (reply.value().trim().length < 5) { reply.setError('Tulis Balasan Minimal 5 Karakter.'); return; }
           void withBusy(target, async () => {
-            try { await post('admin/support-requests/' + row.id + '/messages', { body: reply.value().trim() }); toast('Balasan terkirim.', 'success'); refresh(); void load(false); } catch (error) { toast(error instanceof Error ? error.message : 'Balasan belum terkirim.', 'error'); }
+            try { await post('admin/support-requests/' + row.id + '/messages', { body: reply.value().trim() }); toast('Balasan Terkirim.', 'success'); refresh(); void load(false); } catch (error) { toast(error instanceof Error ? error.message : 'Balasan Belum Terkirim.', 'error'); }
           });
         } });
-        const resolveNote = field({ name: 'note', label: 'Catatan penyelesaian', multiline: true, required: true, maxlength: 500, hint: 'Ringkas apa yang sudah dilakukan. Pelanggan ikut membaca catatan ini.' });
-        const finish = button('Tandai selesai', { icon: 'check', full: true, onClick: (_event, target) => {
-          if (resolveNote.value().trim().length < 3) { resolveNote.setError('Catatan penyelesaian wajib diisi.'); return; }
+        const resolveNote = field({ name: 'note', label: 'Catatan Penyelesaian', multiline: true, required: true, maxlength: 500, hint: 'Ringkas Apa Yang Sudah Dilakukan. Pelanggan Ikut Membaca Catatan Ini.' });
+        const finish = button('Tandai Selesai', { icon: 'check', full: true, onClick: (_event, target) => {
+          if (resolveNote.value().trim().length < 3) { resolveNote.setError('Catatan Penyelesaian Wajib Diisi.'); return; }
           void withBusy(target, async () => {
-            try { await post('admin/support-requests/' + row.id + '/status', { status: 'RESOLVED', note: resolveNote.value().trim() }); toast('Keluhan ditandai selesai.', 'success'); refresh(); void load(false); } catch (error) { toast(error instanceof Error ? error.message : 'Status belum berubah.', 'error'); }
+            try { await post('admin/support-requests/' + row.id + '/status', { status: 'RESOLVED', note: resolveNote.value().trim() }); toast('Keluhan Ditandai Selesai.', 'success'); refresh(); void load(false); } catch (error) { toast(error instanceof Error ? error.message : 'Status Belum Berubah.', 'error'); }
           });
         } });
         mount(body,
-          h('div', { class: 'ce-badges' }, badge(STATUS[data.status].label, STATUS[data.status].tone), badge(data.category_label, 'neutral'), data.awaiting_reply ? badge('Menunggu balasan', 'danger') : null),
-          keyValues([['Pelanggan', data.customer.name + ' · ' + data.customer.whatsapp_number], ['Order', data.order.order_code], ['Driver', data.driver ? data.driver.name + ' (' + data.driver.driver_code + ')' : 'Belum ada driver'], ['Dibuat', dateTime(data.created_at)]]),
-          h('div', { class: 'ce-row' }, button('Buka order', { size: 'sm', icon: 'package', onClick: () => { dialog.close(); navigate('/order?q=' + encodeURIComponent(data.order.order_code)); } }),
-            data.driver ? button('Buka driver', { size: 'sm', icon: 'users', onClick: () => { dialog.close(); navigate('/driver?q=' + encodeURIComponent(data.driver!.driver_code)); } }) : null),
+          h('div', { class: 'ce-badges' }, badge(STATUS[data.status].label, STATUS[data.status].tone), badge(data.category_label, 'neutral'), data.awaiting_reply ? badge('Menunggu Balasan', 'danger') : null),
+          keyValues([['Pelanggan', data.customer.name + ' · ' + data.customer.whatsapp_number], ['Order', data.order.order_code], ['Driver', data.driver ? data.driver.name + ' (' + data.driver.driver_code + ')' : 'Belum Ada Driver'], ['Dibuat', dateTime(data.created_at)]]),
+          h('div', { class: 'ce-row' }, button('Buka Order', { size: 'sm', icon: 'package', onClick: () => { dialog.close(); navigate('/order?q=' + encodeURIComponent(data.order.order_code)); } }),
+            data.driver ? button('Buka Driver', { size: 'sm', icon: 'users', onClick: () => { dialog.close(); navigate('/driver?q=' + encodeURIComponent(data.driver!.driver_code)); } }) : null),
           h('div', { class: 'ce-stack' }, data.messages.map((entry) => h('div', { class: 'ce-list-item' },
             h('div', null, h('strong', null, entry.from === 'CUSTOMER' ? data.customer.name : 'Tim Cak Ed'), h('small', { class: 'ce-hint ce-block' }, dateTime(entry.at)), h('p', null, entry.body))))),
           data.status === 'RESOLVED'
             ? h('p', { class: 'ce-muted' }, 'Selesai. ' + (data.resolution_note ?? ''))
-            : canAnswer ? h('div', { class: 'ce-stack' }, reply.root, send, resolveNote.root, finish) : h('p', { class: 'ce-muted' }, 'Hanya Owner dan Admin Operasional yang dapat membalas keluhan.'),
-          data.events.length ? h('details', null, h('summary', null, 'Riwayat status'), h('ul', null, data.events.map((event) => h('li', null, dateTime(event.at) + ' · ' + (event.from ? event.from + ' → ' : '') + event.to + (event.note ? ' · ' + event.note : ''))))) : null);
-      } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Keluhan tidak dapat dimuat.', refresh)); }
+            : canAnswer ? h('div', { class: 'ce-stack' }, reply.root, send, resolveNote.root, finish) : h('p', { class: 'ce-muted' }, 'Hanya Owner Dan Admin Operasional Yang Dapat Membalas Keluhan.'),
+          data.events.length ? h('details', null, h('summary', null, 'Riwayat Status'), h('ul', null, data.events.map((event) => h('li', null, dateTime(event.at) + ' · ' + (event.from ? event.from + ' → ' : '') + event.to + (event.note ? ' · ' + event.note : ''))))) : null);
+      } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Keluhan Tidak Dapat Dimuat.', refresh)); }
     }
     void render();
   }
@@ -85,16 +85,16 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
             row.awaiting_reply && row.waiting_minutes !== null ? badge(waitText(row.waiting_minutes), row.waiting_minutes >= 60 ? 'danger' : 'warning') : '—',
             button('Buka', { size: 'sm', icon: 'eye', onClick: () => openRequest(row) }),
           ]))
-        : emptyState('bell', filter === 'ACTIVE' ? 'Tidak ada keluhan yang menunggu' : 'Belum ada keluhan selesai', filter === 'ACTIVE' ? 'Keluhan dari halaman invoice pelanggan akan muncul di sini.' : 'Keluhan yang sudah selesai ditampilkan di sini.'));
+        : emptyState('bell', filter === 'ACTIVE' ? 'Tidak Ada Keluhan Yang Menunggu' : 'Belum Ada Keluhan Selesai', filter === 'ACTIVE' ? 'Keluhan Dari Halaman Invoice Pelanggan Akan Muncul Di Sini.' : 'Keluhan Yang Sudah Selesai Ditampilkan Di Sini.'));
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
       more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Keluhan tidak dapat dimuat.', () => { void load(false); })); }
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Keluhan Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Bantuan Pelanggan', 'Keluhan dan pertanyaan dari halaman invoice. Balas di sini, pelanggan membacanya di invoice.'),
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Bantuan Pelanggan', 'Keluhan Dan Pertanyaan Dari Halaman Invoice. Balas Di Sini, Pelanggan Membacanya Di Invoice.'),
     h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
   drawTabs();
   void load(false);

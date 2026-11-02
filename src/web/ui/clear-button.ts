@@ -7,7 +7,7 @@ import { icon } from './icons.js';
  */
 export function addClearButton(wrap: HTMLElement, input: HTMLInputElement | HTMLTextAreaElement): void {
   const clear = h('button', {
-    type: 'button', class: 'ce-combo-clear', 'aria-label': 'Hapus isi kolom', hidden: true,
+    type: 'button', class: 'ce-combo-clear', 'aria-label': 'Hapus Isi Kolom', hidden: true,
     onMousedown: (event: Event) => event.preventDefault(),
     onClick: () => {
       input.value = '';
