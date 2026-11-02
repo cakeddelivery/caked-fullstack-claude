@@ -60,6 +60,8 @@ describe.skipIf(!databaseUrl)('HRD role: OPS Admin authority, base salary + 3% c
       { driverId: driver.driverId, entryType: 'ORDER_COMMISSION', amount: -400000, balanceAfter: 0, businessDate: period + '-03', description: 'Komisi uji 1' },
       { driverId: driver.driverId, entryType: 'ORDER_COMMISSION', amount: -600000, balanceAfter: 0, businessDate: period + '-20', description: 'Komisi uji 2' },
       { driverId: driver.driverId, entryType: 'DAILY_DUES', amount: -5000, balanceAfter: 0, businessDate: period + '-20', description: 'Iuran (bukan komisi)' },
+      // Owner, 2 Nov 2026: rewards paid to drivers that month are subtracted from the commission base.
+      { driverId: driver.driverId, entryType: 'DAILY_REWARD', amount: 200000, balanceAfter: 0, businessDate: period + '-21', description: 'Reward uji' },
     ]);
 
     expect((await call('PUT', '/admin/staff/' + hrd.userId + '/compensation', finance.token, { base_salary: 2_000_000 })).statusCode).toBe(403);
@@ -69,11 +71,16 @@ describe.skipIf(!databaseUrl)('HRD role: OPS Admin authority, base salary + 3% c
 
     const summary = await call('GET', '/admin/payroll/summary?period_month=' + period, finance.token);
     const row = summary.json().data.rows.find((r: { user_id: string }) => r.user_id === hrd.userId);
-    expect(row).toMatchObject({ kind: 'FIXED', role: 'HRD', base_salary: 2_000_000, commission_base: 1_000_000, incentive_amount: 30_000, bpjstk_deduction: 20_000, total: 2_010_000, bpjstk_due: 50_000, bpjstk_company_share: 30_000, bpjstk_employee_share: 20_000 });
+    expect(row).toMatchObject({ kind: 'FIXED', role: 'HRD', base_salary: 2_000_000, commission_base: 800_000, incentive_amount: 24_000, bpjstk_deduction: 20_000, total: 2_004_000, bpjstk_due: 50_000, bpjstk_company_share: 30_000, bpjstk_employee_share: 20_000 });
 
     const slip = await call('POST', '/admin/payroll/slips', finance.token, { user_id: hrd.userId, period_month: period, incentive_amount: 999 });
     expect(slip.statusCode).toBe(201);
-    expect(slip.json().data).toMatchObject({ base_amount: 2_000_000, incentive_amount: 30_000, commission_base: 1_000_000, bpjstk_deduction: 20_000, total_amount: 2_010_000 });
+    expect(slip.json().data).toMatchObject({ base_amount: 2_000_000, incentive_amount: 24_000, commission_base: 800_000, bpjstk_deduction: 20_000, total_amount: 2_004_000 });
+
+    // The HRD's own slip list does not reveal what the incentive was computed from.
+    const own = (await call('GET', '/staff/payroll-slips', hrd.token)).json().data as Record<string, unknown>[];
+    expect(own[0]).toMatchObject({ incentive_amount: 24_000, total_amount: 2_004_000 });
+    expect(own[0]).not.toHaveProperty('commission_base');
     // The slip is left as a DRAFT on purpose: paying it would drain the shared Saldo that other test files read concurrently.
   });
 
