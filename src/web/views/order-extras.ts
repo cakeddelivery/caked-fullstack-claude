@@ -1,6 +1,6 @@
 import { card, keyValues } from '../ui/components.js';
 import { h } from '../ui/dom.js';
-import { authImage } from '../ui/files.js';
+import { authImage, previewTrigger } from '../ui/files.js';
 import { rupiah } from '../ui/format.js';
 
 export type ExtraPlace = { outlet_name: string | null; address: string; region_name: string | null; purchase_amount: number };
@@ -34,9 +34,9 @@ export function itemCheckCard(check: ItemCheckView | null | undefined, title = '
   ])));
 }
 
-/** Photo from a public invoice link, opened in a new tab on click like the transfer proof. */
+/** Photo from a public invoice link, opened in the shared preview popup on click. */
 function publicPhoto(url: string): HTMLElement {
-  return h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, h('a', { href: url, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: url, alt: 'Foto Barang Di Atas Motor', loading: 'lazy' }))), h('figcaption', null, 'Foto Barang Di Atas Motor'));
+  return h('figure', { class: 'ce-doc' }, h('div', { class: 'ce-doc-frame' }, previewTrigger('Foto Barang Di Atas Motor', url, 'Foto Barang Di Atas Motor', h('img', { src: url, alt: 'Foto Barang Di Atas Motor', loading: 'lazy' }))), h('figcaption', null, 'Foto Barang Di Atas Motor'));
 }
 
 /** Every recipient's Validasi Barang of an Ed Send order, one card each; a single check keeps the plain title (Owner, 22 Okt 2026). */

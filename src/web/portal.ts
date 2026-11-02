@@ -2,6 +2,7 @@ import { credentials, get, post, restoreSession, type ApiError, type PageInfo } 
 import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { dateTime, lineLabel, rupiah } from './ui/format.js';
+import { openFilePreview } from './ui/files.js';
 import { icon } from './ui/icons.js';
 import { openCustomerLogin } from './ui/customer-login.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
@@ -142,15 +143,8 @@ function phaseBar(status: string): HTMLElement {
     h('li', { class: 'ce-phase ' + (index < current ? 'is-done' : index === current ? 'is-current' : ''), 'aria-current': index === current ? 'step' : undefined }, h('span', { class: 'ce-phase-dot', 'aria-hidden': 'true' }), h('small', null, name))));
 }
 
-/** Lihat Nota: the driver's pickup photo in a popup, so the customer never leaves the invoice. */
-/** A photo in a popup on the invoice, so the customer never leaves the page (Lihat Nota, bukti transfer). */
-function openPhoto(title: string, url: string, alt: string): void {
-  const dialog = openDialog({
-    title, variant: 'modal',
-    body: [h('img', { class: 'ce-photo-viewer', src: url, alt, loading: 'lazy' })],
-    footer: button('Tutup', { variant: 'ghost', onClick: () => dialog.close() }),
-  });
-}
+/** Lihat Nota and bukti transfer open in the shared preview popup, so the customer never leaves the invoice. */
+const openPhoto = (title: string, url: string, alt: string): void => openFilePreview(title, url, alt);
 
 function timeline(view: View): HTMLElement {
   // Several outlets: every pickup step is listed with the outlet it is for, so the customer sees each stop (Owner, 6 Okt 2026).
