@@ -14,7 +14,7 @@ import type { createAuthService, Principal } from './service.js';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60_000;
-const MIN_LENGTH = 10;
+const MIN_LENGTH = 8;
 const PORTAL_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT'];
 
 type AuthService = ReturnType<typeof createAuthService>;
@@ -141,7 +141,7 @@ export function registerPasswordRoutes(app: FastifyInstance, service: ReturnType
   app.get('/api/v1/auth/password', async (request) => envelope(request, await service.status(await authenticate(request))));
   app.put('/api/v1/auth/password', limit, async (request) => {
     const principal = await authenticate(request);
-    const input = z.object({ new_password: z.string().min(MIN_LENGTH, 'Kata sandi minimal ' + MIN_LENGTH + ' karakter.').max(128), current_password: password.optional() }).strict().parse(request.body);
+    const input = z.object({ new_password: z.string().min(MIN_LENGTH, 'Kata sandi minimal ' + MIN_LENGTH + ' karakter.').max(128).regex(/[A-Za-z]/, 'Kata sandi harus memuat huruf dan angka.').regex(/\d/, 'Kata sandi harus memuat huruf dan angka.'), current_password: password.optional() }).strict().parse(request.body);
     return envelope(request, await service.set(principal, input, request.id));
   });
   app.delete('/api/v1/auth/password', limit, async (request) => envelope(request, await service.remove(await authenticate(request), request.id)));

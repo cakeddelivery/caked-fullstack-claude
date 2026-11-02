@@ -1838,3 +1838,10 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 /* Owner, 1 Nov 2026: short button labels (Top up, Aktifkan, Batal) never split over two lines on narrow phones; full-width buttons may still wrap. */
 .ce-shell-driver .ce-btn:not(.ce-btn-full), .ce-shell-driver .ce-btn-sm { white-space: nowrap; flex-shrink: 0; }
 .ce-shell-driver .ce-btn svg { flex: none; }
+
+/* Owner, 2 Nov 2026: eye button inside password boxes. */
+.ce-password-wrap { position: relative; display: block; }
+.ce-password-wrap input { padding-right: 52px; }
+.ce-password-toggle { position: absolute; top: 0; right: 0; bottom: 0; width: 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); background: transparent; border: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; cursor: pointer; }
+.ce-password-toggle[aria-pressed="true"] { color: var(--brand-primary); }
+.ce-password-toggle:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }

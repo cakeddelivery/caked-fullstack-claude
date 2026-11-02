@@ -53,9 +53,9 @@ describe.skipIf(!databaseUrl)('Owner adds an Ops Admin / Finance Admin directly 
 
     // The new account can sign in on its own (password fallback) immediately, no separate approval step.
     const elevatedNewAccount = await issueSession(resources.db, user!.id, { elevated: true });
-    const setPassword = await app.inject({ method: 'PUT', url: '/api/v1/auth/password', headers: authHeader(elevatedNewAccount), payload: { new_password: 'kata-sandi-panjang' } });
+    const setPassword = await app.inject({ method: 'PUT', url: '/api/v1/auth/password', headers: authHeader(elevatedNewAccount), payload: { new_password: 'kata-sandi-panjang1' } });
     expect(setPassword.statusCode).toBe(200);
-    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/password/login', payload: { email: payload.email, password: 'kata-sandi-panjang', device: { name: 'x', platform: 'test' } } });
+    const login = await app.inject({ method: 'POST', url: '/api/v1/auth/password/login', payload: { email: payload.email, password: 'kata-sandi-panjang1', device: { name: 'x', platform: 'test' } } });
     expect(login.statusCode).toBe(200);
   });
 

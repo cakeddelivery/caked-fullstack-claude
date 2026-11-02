@@ -42,11 +42,11 @@ describe.skipIf(!databaseUrl)('Each host shows only its own portal, and sign-in 
     const email = role.toLowerCase() + '-' + randomUUID() + '@example.com';
     const actor = await createActor(resources.db, role, role + ' uji', { type: 'GLOBAL' }, { elevated: true });
     await resources.db.update(users).set({ email }).where(eq(users.id, actor.userId));
-    const set = await app.inject({ method: 'PUT', url: '/api/v1/auth/password', headers: authHeader(actor.token), payload: { new_password: 'kata-sandi-panjang' }, remoteAddress: '10.8.0.' + (++counter % 250) });
+    const set = await app.inject({ method: 'PUT', url: '/api/v1/auth/password', headers: authHeader(actor.token), payload: { new_password: 'kata-sandi-panjang1' }, remoteAddress: '10.8.0.' + (++counter % 250) });
     expect(set.statusCode).toBe(200);
     return { ...actor, email };
   }
-  const passwordLogin = (host: string, email: string) => on(host, { method: 'POST', url: '/api/v1/auth/password/login', payload: { email, password: 'kata-sandi-panjang', device } });
+  const passwordLogin = (host: string, email: string) => on(host, { method: 'POST', url: '/api/v1/auth/password/login', payload: { email, password: 'kata-sandi-panjang1', device } });
 
   it('serves the marketplace on the customer host and the portal app on every portal host', async () => {
     const root = async (host: string) => (await on(host, { url: '/' })).body;

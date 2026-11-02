@@ -42,7 +42,7 @@ export function openRatingDialog(): void {
   openDialog({ title: 'Rating saya', body: ratingBody() });
 }
 
-const forChange = (data: Profile): ProfileForChange => ({ email: data.email, address_text: data.address_text, region_name: data.region_name, bank_name: data.bank_name, vehicles: data.vehicles });
+const forChange = (data: Profile): ProfileForChange => ({ email: data.email, address_text: data.address_text, region_name: data.region_name, bank_name: data.bank_name, bank_account_masked: data.bank_account_masked, documents: data.documents, vehicles: data.vehicles });
 
 /** Profile screen: data is read-only here; edits go through an admin-verified change request. */
 export function renderDriverProfile(host: HTMLElement, app: AppContext): void {

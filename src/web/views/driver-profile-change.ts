@@ -3,25 +3,28 @@ import { field, formDialog, type Field } from '../ui/components.js';
 import { photoField } from './register.js';
 
 export type ProfileForChange = {
-  email: string | null; address_text: string | null; region_name: string | null; bank_name: string | null;
+  email: string | null; address_text: string | null; region_name: string | null; bank_name: string | null; bank_account_masked: string | null;
+  documents: { type: string; expires_on: string | null }[];
   vehicles: { brand_model: string; plate_number: string; manufacture_year: number | null }[];
 };
 
 /** Every self-service edit becomes a request; nothing changes until an admin approves it. */
 export function openProfileChange(profile: ProfileForChange, onDone: () => void): void {
   const vehicle = profile.vehicles[0];
+  const doc = (type: string) => profile.documents.find((item) => item.type === type);
+  const docHint = (type: string, label: string) => doc(type) ? 'Foto ' + label + ' saat ini sudah tersimpan. Unggah hanya bila diperbarui.' : 'Unggah bila ' + label + ' diperbarui.';
   const email = field({ name: 'email', label: 'Email', type: 'email', maxlength: 160, value: profile.email ?? '', autocomplete: 'email' });
   const address = field({ name: 'address_text', label: 'Alamat', multiline: true, maxlength: 500, value: profile.address_text ?? '', capitalize: true });
   const region = field({ name: 'region_name', label: 'Wilayah', maxlength: 120, value: profile.region_name ?? '', capitalize: true });
   const bankName = field({ name: 'bank_name', label: 'Nama bank', maxlength: 80, value: profile.bank_name ?? '', hint: 'Isi nama bank dan nomor rekening bersamaan bila ingin mengganti rekening.', capitalize: true });
-  const bankNumber = field({ name: 'bank_account_number', label: 'Nomor rekening baru', inputmode: 'numeric', maxlength: 30, placeholder: 'Kosongkan bila tidak diganti' });
+  const bankNumber = field({ name: 'bank_account_number', label: 'Nomor rekening baru', inputmode: 'numeric', maxlength: 30, placeholder: 'Kosongkan bila tidak diganti', hint: profile.bank_account_masked ? 'Rekening saat ini: ' + (profile.bank_name ?? '') + ' ' + profile.bank_account_masked + '. Isi hanya bila diganti.' : '' });
   const brand = field({ name: 'vehicle_brand_model', label: 'Merk / tipe motor', maxlength: 120, value: vehicle?.brand_model ?? '', capitalize: true });
   const plate = field({ name: 'plate_number', label: 'Nomor plat', maxlength: 12, value: vehicle?.plate_number ?? '' });
   const year = field({ name: 'vehicle_year', label: 'Tahun pembuatan', type: 'number', inputmode: 'numeric', min: 1990, value: vehicle?.manufacture_year ? String(vehicle.manufacture_year) : '' });
-  const simPhoto = photoField('sim_photo', 'Foto SIM baru', { hint: 'Unggah bila SIM diperbarui.' });
-  const simDate = field({ name: 'sim_expires_on', label: 'SIM berlaku sampai', type: 'date' });
-  const stnkPhoto = photoField('stnk_photo', 'Foto STNK baru', { hint: 'Unggah bila STNK diperbarui.' });
-  const stnkDate = field({ name: 'stnk_expires_on', label: 'STNK berlaku sampai', type: 'date' });
+  const simPhoto = photoField('sim_photo', 'Foto SIM baru', { hint: docHint('SIM', 'SIM') });
+  const simDate = field({ name: 'sim_expires_on', label: 'SIM berlaku sampai', type: 'date', value: doc('SIM')?.expires_on ?? '' });
+  const stnkPhoto = photoField('stnk_photo', 'Foto STNK baru', { hint: docHint('STNK', 'STNK') });
+  const stnkDate = field({ name: 'stnk_expires_on', label: 'STNK berlaku sampai', type: 'date', value: doc('STNK')?.expires_on ?? '' });
   const selfie = photoField('selfie_photo', 'Foto selfie baru', { hint: 'Opsional.', camera: true });
   const motorPhoto = photoField('vehicle_photo', 'Foto motor baru', { hint: 'Opsional.' });
   const key = crypto.randomUUID();
@@ -38,8 +41,12 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
       changed(brand, vehicle?.brand_model, 'vehicle_brand_model'); changed(plate, vehicle?.plate_number, 'plate_number');
       if (year.value() && Number(year.value()) !== vehicle?.manufacture_year) body.vehicle_year = Number(year.value());
       for (const [photoItem, name] of [[simPhoto, 'sim_photo'], [stnkPhoto, 'stnk_photo'], [selfie, 'selfie_photo'], [motorPhoto, 'vehicle_photo']] as const) if (photoItem.value()) body[name] = photoItem.value();
-      if (simDate.value()) body.sim_expires_on = simDate.value();
-      if (stnkDate.value()) body.stnk_expires_on = stnkDate.value();
+      // Dates start filled with the current expiry; they only travel with a new photo, and changing a date alone is explained instead of rejected by the server.
+      for (const [photoItem, dateItem, label, type, name] of [[simPhoto, simDate, 'SIM', 'SIM', 'sim_expires_on'], [stnkPhoto, stnkDate, 'STNK', 'STNK', 'stnk_expires_on']] as const) {
+        const changedDate = dateItem.value() && dateItem.value() !== (doc(type)?.expires_on ?? '');
+        if (changedDate && !photoItem.value()) { photoItem.setError('Unggah foto ' + label + ' baru bersama masa berlakunya.'); throw new ApiError('Unggah foto ' + label + ' baru bersama masa berlaku yang baru.', 400, 'VALIDATION_ERROR'); }
+        if (photoItem.value() && dateItem.value()) body[name] = dateItem.value();
+      }
       if (!Object.keys(body).length) throw new ApiError('Belum ada data yang diubah.', 400, 'VALIDATION_ERROR');
       await post('driver/profile-changes', body, { idempotencyKey: key, timeoutMs: 45_000 });
       onDone();
