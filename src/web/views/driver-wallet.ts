@@ -25,6 +25,9 @@ export const ENTRY_LABEL: Record<string, string> = {
 };
 export const DEPOSIT_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING_REVIEW: { label: 'Menunggu Verifikasi', tone: 'warning' }, APPROVED: { label: 'Terverifikasi', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 
+/** Owner, 2 Nov 2026: quick top-up amounts. */
+const TOPUP_SUGGESTIONS = [20000, 50000, 75000, 100000, 200000, 300000];
+
 function closeRow(title: string, sub: string, value: string, label: string, tone: Tone): HTMLElement {
   return h('article', { class: 'ce-list-item ce-dw-row' },
     h('div', null, h('strong', null, title), h('small', null, sub)),
@@ -46,13 +49,13 @@ function openTopUp(onDone: () => void): void {
   const amount = field({ name: 'amount', label: 'Nominal Top-up (Rp)', type: 'number', required: true, inputmode: 'numeric', min: 10000, max: 50000000, hint: 'Minimal Rp 10.000. Transfer Sesuai Nominal Lalu Unggah Bukti.' });
   const note = field({ name: 'note', label: 'Catatan (Opsional)', maxlength: 300, placeholder: 'Mis. Transfer BCA A.n. Anda', capitalize: true });
   const proof = photoField('proof', 'Bukti Transfer', { required: true, hint: 'Foto Atau Tangkapan Layar Bukti Transfer.' });
-  const chipButtons = [50000, 100000, 200000, 500000].map((value) => button(rupiah(value), { onClick: () => {
+  const chipButtons = TOPUP_SUGGESTIONS.map((value) => button(rupiah(value), { onClick: () => {
     amount.input.value = String(value);
     amount.input.dispatchEvent(new Event('input', { bubbles: true }));
   } }));
   const chips = h('div', { class: 'ce-amount-chips', role: 'group', 'aria-label': 'Nominal Top-up Cepat' }, chipButtons);
   // The chip matching the typed amount stays purple, so the current choice is always visible (also after a restored draft).
-  const paintChips = () => chipButtons.forEach((chip, index) => chip.setAttribute('aria-pressed', String(amount.input.value === String([50000, 100000, 200000, 500000][index]))));
+  const paintChips = () => chipButtons.forEach((chip, index) => chip.setAttribute('aria-pressed', String(amount.input.value === String(TOPUP_SUGGESTIONS[index]))));
   amount.input.addEventListener('input', paintChips);
   const qris = h('div', { class: 'ce-qris', hidden: true });
   void get<{ qris_url: string | null }>('public/branding', { anonymous: true }).then(({ data }) => {
