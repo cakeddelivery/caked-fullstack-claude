@@ -159,7 +159,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
   }
   /** One collapsed summary line per record; the full detail only renders once the Owner expands it, so a catalog of
    * many roles/users stays scannable instead of dumping every field (and every permission key) down the page. */
-  const STAFF_ROLE_CODES = ['OPS_ADMIN', 'FINANCE_ADMIN'];
+  const STAFF_ROLE_CODES = ['OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'];
   /** The name/email the Owner typed to narrow the Pengguna list (blank = everyone). */
   let userQuery = '';
   /** Whether this user currently holds an active, GLOBAL Ops Admin or Finance Admin assignment — the only accounts
@@ -203,7 +203,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
   /** Designate (or take back) an Ops/Finance Admin role on a Driver's own login — one account, both portals. */
   function driverAdminEditor(item: Row): HTMLElement {
     const select = node('select');
-    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; select.append(option); }
+    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['HRD', 'HRD'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; select.append(option); }
     const reasonInput = node('textarea'); reasonInput.required = true; reasonInput.minLength = 3; reasonInput.maxLength = 300; reasonInput.rows = 2;
     const fieldset = node('fieldset'); fieldset.disabled = !isElevated();
     const result = node('div'); result.hidden = true; result.setAttribute('aria-live', 'polite');
@@ -393,7 +393,7 @@ export function createOwnerAccess(host: HTMLElement, getToken: () => string, exp
     const staffEmail = node('input'); staffEmail.type = 'email'; staffEmail.required = true; staffEmail.maxLength = 200; staffEmail.placeholder = 'nama@contoh.com';
     field(addStaff.fields, 'Email (Dipakai Untuk Masuk Dengan Google)', staffEmail, 'staff-email');
     const staffRole = node('select'); staffRole.required = true;
-    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; staffRole.append(option); }
+    for (const [value, label] of [['OPS_ADMIN', 'Ops Admin'], ['HRD', 'HRD'], ['FINANCE_ADMIN', 'Finance Admin']] as const) { const option = node('option', label); option.value = value; staffRole.append(option); }
     field(addStaff.fields, 'Peran', staffRole, 'staff-role');
     staffNotice = node('div'); staffNotice.hidden = true; staffNotice.setAttribute('aria-live', 'polite'); addStaff.fields.append(staffNotice);
     const staffSubmit = node('button', 'Buat Akun', 'button primary'); staffSubmit.type = 'submit'; addStaff.fields.append(staffSubmit);

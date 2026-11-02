@@ -59,6 +59,8 @@ describe.skipIf(!databaseUrl)('Payroll: attendance-based slip generation, pay, a
   it('generates a slip from attendance days x daily rate plus a manually-entered Insentif, regenerates a DRAFT, blocks regeneration once PAID, and posts cash out + VOID reverses it', async () => {
     const ops = await createActor(db, 'OPS_ADMIN', 'Ops Payroll 2');
     await call('PUT', '/admin/staff/' + ops.userId + '/rate', owner.token, { daily_rate: 60000 });
+    // No BPJSTK withholding here, so the figures stay attendance x rate + Insentif (the split is covered in hrd-payroll.test.ts).
+    await call('PUT', '/admin/staff/' + ops.userId + '/compensation', owner.token, { bpjstk_monthly: 0 });
 
     const period = '2031-03';
     for (const day of ['01', '02', '03']) {

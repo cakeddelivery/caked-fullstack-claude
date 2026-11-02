@@ -15,7 +15,7 @@ import type { createAuthService, Principal } from './service.js';
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MS = 15 * 60_000;
 const MIN_LENGTH = 8;
-const PORTAL_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT'];
+const PORTAL_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN', 'DRIVER', 'MERCHANT'];
 
 type AuthService = ReturnType<typeof createAuthService>;
 const invalidCredentials = () => new AppError(401, 'INVALID_CREDENTIALS', 'Email, username, atau kata sandi salah.');

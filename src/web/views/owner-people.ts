@@ -10,7 +10,7 @@ type PersonDetail = {
   driver: { nik: string | null; username: string | null; area_id: string; area_name: string; vehicle: { brand_model: string; plate_number: string; manufacture_year: number | null } | null } | null;
 };
 
-const ROLE_LABEL: Record<string, string> = { DRIVER: 'Driver', OWNER: 'Owner', OPS_ADMIN: 'Ops Admin', FINANCE_ADMIN: 'Finance Admin', MERCHANT: 'Merchant', CUSTOMER: 'Customer' };
+const ROLE_LABEL: Record<string, string> = { DRIVER: 'Driver', OWNER: 'Owner', OPS_ADMIN: 'Ops Admin', HRD: 'HRD', FINANCE_ADMIN: 'Finance Admin', MERCHANT: 'Merchant', CUSTOMER: 'Customer' };
 
 /**
  * Data Pengguna (Owner decision, 5 Okt 2026): the Owner can change every person's details, drivers included. Role and

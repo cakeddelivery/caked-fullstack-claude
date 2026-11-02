@@ -17,7 +17,7 @@ export type Identity = {
   elevated_until?: string | null;
 };
 
-export const ADMIN_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN'] as const;
+export const ADMIN_ROLES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'] as const;
 export type ShellKind = 'driver' | 'admin' | 'merchant' | 'none';
 
 export async function loadIdentity(): Promise<Identity> {
