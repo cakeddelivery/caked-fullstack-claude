@@ -162,6 +162,9 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
+  // The WhatsApp notice links to one applicant (/#/driver/verifikasi?buka=<id>): open that applicant's popup straight away.
+  const direct = routeQuery('buka');
+  if (direct) openApplication({ id: direct } as ApplicationRow, () => { void load(false); });
   mount(host, pageHead('Verifikasi Pendaftaran Driver', 'Pendaftar Baru Menunggu Verifikasi Dan Persetujuan Sebelum Akun Driver Dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);

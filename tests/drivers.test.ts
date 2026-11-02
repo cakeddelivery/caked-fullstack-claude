@@ -54,6 +54,23 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(assets.map((asset) => asset.mimeType).sort()).toEqual(['image/jpeg', 'image/jpeg', 'image/jpeg', 'image/jpeg', 'image/png']);
   });
 
+  it('gives each applicant their own admin link: a selfie preview, then only that applicant\'s popup', async () => {
+    const created = (await submit(application({ full_name: 'Siti Uji' }))).json().data;
+    const page = await app.inject({ method: 'GET', url: '/driver/verifikasi/' + created.id, headers: { host: 'localhost:3000' } });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('og:image" content="http://localhost:3000/pratinjau/pendaftar/' + created.id + '"');
+    expect(page.body).toContain('Siti Uji');
+    expect(page.body).toContain('url=/#/driver/verifikasi?buka=' + created.id);
+    const image = await app.inject({ method: 'GET', url: '/pratinjau/pendaftar/' + created.id });
+    expect(image.statusCode).toBe(200);
+    expect(image.headers['content-type']).toBe('image/jpeg');
+    // Unknown ids show nothing; a decided application no longer exposes its selfie.
+    expect((await app.inject({ method: 'GET', url: '/pratinjau/pendaftar/' + '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(404);
+    await resources.db.update(driverApplications).set({ status: 'REJECTED' }).where(eq(driverApplications.id, created.id));
+    expect((await app.inject({ method: 'GET', url: '/pratinjau/pendaftar/' + created.id })).statusCode).toBe(404);
+    expect((await app.inject({ method: 'GET', url: '/driver/verifikasi/' + created.id, headers: { host: 'localhost:3000' } })).statusCode).toBe(302);
+  });
+
   it('replays the same idempotency key without creating a second application', async () => {
     const body = application();
     const headers = idem();
