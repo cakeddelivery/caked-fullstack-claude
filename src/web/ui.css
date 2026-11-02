@@ -1848,3 +1848,38 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-password-toggle { position: absolute; top: 0; right: 0; bottom: 0; width: 48px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-secondary); background: transparent; border: 0; border-radius: 0 var(--radius-control) var(--radius-control) 0; cursor: pointer; }
 .ce-password-toggle[aria-pressed="true"] { color: var(--brand-primary); }
 .ce-password-toggle:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -2px; }
+
+/* Rute & Ongkir Tempat (Owner, 2 Nov 2026): compact timeline on the order detail, fits a phone without filling the screen. */
+.ce-route-intro { margin: 0; font-size: var(--text-small); }
+.ce-route-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ce-route-stop { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--space-3); position: relative; padding-bottom: var(--space-3); }
+.ce-route-stop:not(.is-last)::before { content: ""; position: absolute; left: 11px; top: 24px; bottom: 0; width: 2px; background: var(--brand-primary-soft); }
+.ce-route-dot { width: 24px; height: 24px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--brand-primary); color: #fff; position: relative; z-index: 1; }
+.ce-route-dot.is-start { background: var(--text-primary); }
+.ce-route-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ce-route-head { display: flex; align-items: center; gap: 6px; }
+.ce-route-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ce-route-name small { font-size: 11px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.02em; }
+.ce-route-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-route-move { display: flex; gap: 4px; }
+.ce-route-step { width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: var(--text-primary); cursor: pointer; }
+.ce-route-step .ce-icon { transform: rotate(90deg); }
+.ce-route-step.is-up .ce-icon { transform: rotate(-90deg); }
+.ce-route-step:disabled { opacity: 0.35; cursor: default; }
+.ce-route-regionrow { display: flex; align-items: center; gap: var(--space-2); }
+.ce-route-region { flex: 1; min-width: 0; height: 38px; padding: 0 8px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: var(--text-primary); font: inherit; font-size: var(--text-small); }
+.ce-route-tag { flex: none; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #e6f4ec; color: #1d6b40; }
+.ce-route-tag.is-no { background: #fff1e0; color: #8a4a00; }
+.ce-route-linkrow { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--space-3); padding-bottom: var(--space-3); }
+.ce-route-rail { justify-self: center; width: 2px; background: var(--brand-primary-soft); }
+.ce-route-linkbody { gap: 6px; }
+.ce-route-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--brand-primary); background: var(--brand-primary-soft); color: var(--brand-primary-hover); font: inherit; font-size: var(--text-small); font-weight: 600; cursor: pointer; }
+.ce-route-link:disabled { cursor: default; }
+.ce-route-link .ce-icon:last-child { transform: rotate(90deg); }
+.ce-route-options { display: flex; flex-direction: column; border: 1px solid var(--border-default); border-radius: var(--radius-control); overflow: hidden; background: var(--surface-card); }
+.ce-route-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 44px; padding: 8px 12px; border: 0; border-bottom: 1px solid var(--border-default); background: var(--surface-card); color: var(--text-primary); text-align: left; font: inherit; cursor: pointer; }
+.ce-route-option:last-child { border-bottom: 0; }
+.ce-route-option small { color: var(--text-secondary); font-size: 12px; }
+.ce-route-option[aria-pressed="true"] { background: var(--brand-primary-soft); color: var(--brand-primary-hover); }
+.ce-route-summary { display: flex; flex-direction: column; gap: 4px; padding-top: var(--space-2); border-top: 1px dashed var(--border-default); font-size: var(--text-small); color: var(--text-secondary); }
+.ce-route-total { color: var(--text-primary); font-size: var(--text-body, 15px); }

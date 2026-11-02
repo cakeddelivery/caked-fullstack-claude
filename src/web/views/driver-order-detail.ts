@@ -12,6 +12,7 @@ import { readPosition, type Position } from './attendance-dialog.js';
 import { DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopLabel, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
+import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
@@ -32,6 +33,7 @@ type Detail = {
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
+  route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
   purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
@@ -603,6 +605,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         : null,
       // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026; per outlet 6 Okt 2026).
       purchaseCard(order),
+      // Rute & Ongkir Tempat sits right above Rincian Charge (Owner, 2 Nov 2026), once the order has an added place.
+      order.route_plan && order.route_plan.stops.length > 2
+        ? routePlanCard({ view: order.route_plan, endpoint: 'driver/orders/' + order.id + '/route-plan', editable: !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status), onSaved: () => void load() })
+        : null,
       chargeCard(order),
       ...itemCheckCards(order.item_checks, order.item_check),
       boncenganSplitCard(order),

@@ -7,6 +7,7 @@ import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
+import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { routeQuery } from '../ui/router.js';
 
 export type Row = {
@@ -18,6 +19,7 @@ type Detail = Row & {
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
+  route_plan?: RoutePlanView | null;
 };
 
 type Reason = { code: string; label: string; fee_percent: number };
@@ -98,6 +100,11 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
           ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
         ...itemCheckCards(data.item_checks, data.item_check),
+        // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Ops Admin checks the driver's order of places and Rute, and can change it, finished or not.
+        data.route_plan && data.route_plan.stops.length > 2
+          ? routePlanCard({ view: data.route_plan, endpoint: 'admin/orders/' + data.id + '/route-plan', editable: app.identity.permissions.includes('orders.correct') && !['CANCELLED', 'FAILED'].includes(data.status), onSaved: () => { dialog.close(); onChanged(); },
+            hint: data.status === 'COMPLETED' ? 'Order Sudah Selesai: Selisih Komisi Dari Perubahan Rute Dicatat Di Saldo Driver.' : 'Cek Urutan Tempat Dan Rute Yang Ditetapkan Driver.' })
+          : null,
         card('Tagihan', keyValues([
           ...data.lines.map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(data.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(data.reward_discount)] as const] : []), ['Total', rupiah(data.total_amount)],
           ...(data.commission_amount === undefined ? [] : [['Komisi Driver (' + data.commission_percent + '%)', rupiah(data.commission_amount)] as const]),
