@@ -84,6 +84,9 @@ function adminBase(): string {
   return (process.env.ADMIN_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
 }
 
+/** Link in the "new driver application" notice: one address per applicant. It opens a WhatsApp preview with the applicant's selfie and then that applicant's review popup, not the whole queue (Owner, 2 Nov 2026). */
+export const applicationLink = (applicationId: string): string => adminBase() + '/driver/verifikasi/' + applicationId;
+
 /** Driver-portal address for deep links in driver messages. */
 function driverBase(): string {
   return (process.env.DRIVER_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
@@ -104,15 +107,16 @@ export async function staffWith(store: Store, permission: string): Promise<{ id:
  * WhatsApp AND push to every admin who may act on a new request (permission decides who), with a link into the admin portal
  * (Owner, 22 Okt 2026: both channels; push only for admins with an active subscription).
  */
-export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; pushTitle: string; pushBody: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string }): Promise<void> {
+export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; pushTitle: string; pushBody: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string; link?: string }): Promise<void> {
   const recipients = await staffWith(store, input.permission);
+  const link = input.link ?? adminBase() + '/#' + input.path;
   if (!recipients.length) return;
-  const body = await renderMessage(store, input.template, { usaha: await businessName(store), link: adminBase() + '/#' + input.path, ...input.values });
+  const body = await renderMessage(store, input.template, { usaha: await businessName(store), link, ...input.values });
   const base = { kind: input.template, entityType: input.entityType, entityId: input.entityId, ttlHours: 24 };
   for (const person of recipients) {
     await enqueueMessage(store, { ...base, recipient: person.phone, body, dedupeKey: input.dedupeKey + ':' + person.id });
     if (await hasActivePush(store, 'USER', person.id)) {
-      await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: 'user:' + person.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: adminBase() + '/#' + input.path }), dedupeKey: input.dedupeKey + ':push:' + person.id });
+      await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: 'user:' + person.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: link }), dedupeKey: input.dedupeKey + ':push:' + person.id });
     }
   }
 }

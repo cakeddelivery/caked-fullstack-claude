@@ -39,10 +39,10 @@ export function shareMetaTags(kind: PortalKind, host: string | undefined, own?: 
 }
 
 /** Reads a public HTML page once and swaps its `<!--share-meta-->` marker (and, for portal faces, its title and description) for this host's tags. */
-export function renderHtml(file: string, kind: PortalKind, host: string | undefined, own?: Partial<Face>): string {
+export function renderHtml(file: string, kind: PortalKind, host: string | undefined, own?: Partial<Face>, extraHead = ''): string {
   let html = cache.get(file);
   if (html === undefined) { html = readFileSync(join(process.cwd(), 'public', file), 'utf8'); cache.set(file, html); }
   const face = { ...FACES[kind], ...own };
   if (own === undefined) html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(face.title)}</title>`).replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${esc(face.description)}" />`);
-  return html.replace('<!--share-meta-->', () => shareMetaTags(kind, host, own));
+  return html.replace('<!--share-meta-->', () => shareMetaTags(kind, host, own) + (extraHead ? '\n    ' + extraHead : ''));
 }

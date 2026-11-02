@@ -4,7 +4,9 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { join } from 'node:path';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
+import { driverApplications, fileAssets } from './db/schema.js';
 import type { Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
@@ -116,7 +118,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // spurious 429s that have nothing to do with the behavior under test.
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
-  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/'];
+  const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/pratinjau/'];
   const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk', '/daftar']);
   await app.register(rateLimit, {
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
@@ -329,6 +331,34 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const MARKETPLACE_FACE = { title: 'Marketplace · Cak Ed', description: 'Belanja di Marketplace Cak Ed: pesan dari Merchant Food dan Shop favorit Anda.', image: '/brand/logo.png' };
   app.get('/favicon.ico', async (_request, reply) => reply.sendFile('icons/icon-192.png'));
   app.get('/', async (request, reply) => sendPage(request, reply, portalKindOf(config, request.headers.host) === 'app' ? 'marketplace.html' : 'index.html', portalKindOf(config, request.headers.host) === 'app' ? MARKETPLACE_FACE : undefined));
+  // One address per new driver applicant (sent to admins by WhatsApp): the page carries a link preview with the applicant's
+  // selfie and then forwards to that applicant's review popup. The id is a random UUID (the address is the secret) and the
+  // preview exists only while the application is still open for review; the selfie is the only document ever shown here.
+  const applicantParams = z.object({ id: z.string().uuid() });
+  const openApplicant = async (id: string) => {
+    const [row] = await resources.db.select({ name: driverApplications.fullName, region: driverApplications.regionName, selfie: driverApplications.selfieAssetId })
+      .from(driverApplications).where(and(eq(driverApplications.id, id), inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
+    return row ?? null;
+  };
+  app.get('/driver/verifikasi/:id', async (request, reply) => {
+    const { id } = applicantParams.parse(request.params);
+    const kind = portalKindOf(config, request.headers.host);
+    if (kind !== 'admin' && kind !== 'other') return reply.redirect(config.adminOrigin ? config.adminOrigin.replace(/\/+$/, '') + request.url : '/');
+    const row = await openApplicant(id);
+    const target = '/#/driver/verifikasi?buka=' + id;
+    if (!row) return reply.redirect(target);
+    const face = { title: 'Pendaftar Driver Baru · Cak Ed', description: row.name + ' (' + row.region + ') menunggu diperiksa. Buka untuk meninjau pendaftaran.', image: '/pratinjau/pendaftar/' + id };
+    return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex')
+      .send(renderHtml('index.html', kind, request.headers.host, face, `<meta http-equiv="refresh" content="0;url=${target}" />\n    <meta name="robots" content="noindex" />`));
+  });
+  app.get('/pratinjau/pendaftar/:id', async (request, reply) => {
+    const { id } = applicantParams.parse(request.params);
+    const row = await openApplicant(id);
+    if (!row) return reply.code(404).send();
+    const [asset] = await resources.db.select({ objectKey: fileAssets.objectKey, mimeType: fileAssets.mimeType }).from(fileAssets).where(eq(fileAssets.id, row.selfie));
+    if (!asset) return reply.code(404).send();
+    return reply.type(asset.mimeType).header('cache-control', 'private, max-age=300').header('x-robots-tag', 'noindex').send(await storage.read(asset.objectKey));
+  });
   app.get('/portal/:token', async (request, reply) => {
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
     return isPortalHost(request) ? reply.redirect(appOrigin + request.url) : sendPage(request, reply, 'portal.html', { title: 'Invoice Pengiriman · Cak Ed', description: 'Cek invoice pengiriman Cak Ed dan klaim gratis ongkir Anda.', image: '/brand/logo.png' });
