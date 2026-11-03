@@ -138,9 +138,12 @@ function interviewInvite(detail: ApplicationDetail, applicationId: string, onSen
     h('p', { class: 'ce-hint' }, 'Undangan Dikirim: ' + dateTime(detail.interview_invited_at ?? null) + (detail.interview_reminder_sent_at ? ' · Pengingat Terkirim: ' + dateTime(detail.interview_reminder_sent_at) : '')),
     h('div', null, 'Konfirmasi Pelamar: ', confirmationBadge(detail), detail.interview_response_note ? h('span', { class: 'ce-hint' }, ' “' + detail.interview_response_note + '”') : null),
     h('div', { class: 'ce-actions' }, mark('ARRIVED'), mark('NO_SHOW'))) : null;
-  return card('Undangan Interview', h('div', { class: 'ce-form' },
-    sentInfo,
-    date.root, time.root, place.root, send));
+  // Once the applicant has answered (any answer) the invitation is settled: the form and the send button stay out of the way (Cak Ed, 3 Nov 2026) until HRD asks to change the schedule.
+  const confirmed = detail.status === 'INTERVIEW' && Boolean(detail.interview_response);
+  const formFields = h('div', { class: 'ce-form' }, date.root, time.root, place.root, send);
+  const form = h('div', { class: 'ce-form' }, confirmed ? null : formFields);
+  const change = confirmed ? button('Ubah Jadwal Atau Kirim Ulang Undangan', { variant: 'ghost', size: 'sm', icon: 'edit', onClick: (_event, target) => { target.remove(); form.append(formFields); } }) : null;
+  return card('Undangan Interview', h('div', { class: 'ce-form' }, sentInfo, change, form));
 }
 
 export function renderDriverApplications(host: HTMLElement, _app: AppContext): void {
