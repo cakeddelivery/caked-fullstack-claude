@@ -363,6 +363,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
     return isPortalHost(request) ? reply.redirect(appOrigin + request.url) : sendPage(request, reply, 'portal.html', { title: 'Invoice Pengiriman · Cak Ed', description: 'Cek invoice pengiriman Cak Ed dan klaim gratis ongkir Anda.', image: '/brand/logo.png' });
   });
+  app.get('/interview/:token', async (request, reply) => {
+    z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
+    if (isPortalHost(request)) return reply.redirect(appOrigin + request.url);
+    return sendPage(request, reply, 'interview.html', { title: 'Konfirmasi Interview · Cak Ed', description: 'Konfirmasi kehadiran Anda pada interview driver Cak Ed.', image: '/brand/logo.png' });
+  });
   app.get('/riwayat', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/riwayat') : sendPage(request, reply, 'riwayat.html', { title: 'Riwayat Order · Cak Ed', description: 'Lihat riwayat order Anda di Cak Ed.', image: '/brand/logo.png' })));
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));
   const daftarKind = z.object({ kind: z.enum(['driver', 'merchant']) });
