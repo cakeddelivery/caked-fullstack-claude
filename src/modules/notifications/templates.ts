@@ -24,8 +24,18 @@ export const MESSAGE_TEMPLATES = {
   },
   DRIVER_INTERVIEW_INVITE: {
     label: 'Undangan interview (ke pendaftar driver)',
-    placeholders: ['nama', 'hari', 'tanggal', 'jam', 'lokasi', 'usaha'] as const,
-    body: 'Halo {nama}, pendaftaran Anda sebagai driver {usaha} sudah kami periksa. Kami mengundang Anda interview pada {hari}, {tanggal} pukul {jam} WIB di {lokasi}. Mohon hadir tepat waktu dan membawa KTP, SIM, dan STNK asli.',
+    placeholders: ['nama', 'hari', 'tanggal', 'jam', 'lokasi', 'usaha', 'link'] as const,
+    body: 'Halo {nama}, pendaftaran Anda sebagai driver {usaha} sudah kami periksa. Kami mengundang Anda interview pada {hari}, {tanggal} pukul {jam} WIB di {lokasi}. Mohon hadir tepat waktu dan membawa KTP, SIM, dan STNK asli.\nKonfirmasi kehadiran Anda (Hadir / Tidak Bisa / Minta Jadwal Lain) di:\n{link}',
+  },
+  DRIVER_INTERVIEW_REMINDER: {
+    label: 'Pengingat interview H-1 (ke pendaftar driver yang belum konfirmasi)',
+    placeholders: ['nama', 'hari', 'tanggal', 'jam', 'lokasi', 'usaha', 'link'] as const,
+    body: 'Halo {nama}, pengingat dari {usaha}: interview driver Anda besok, {hari}, {tanggal} pukul {jam} WIB di {lokasi}. Kami belum menerima konfirmasi kehadiran Anda. Mohon konfirmasi di:\n{link}',
+  },
+  ADMIN_INTERVIEW_RESPONSE: {
+    label: 'Pendaftar menjawab undangan interview (ke admin)',
+    placeholders: ['nama', 'jawaban', 'catatan', 'link', 'usaha'] as const,
+    body: '{nama} menjawab undangan interview: {jawaban}{catatan}.\nBuka pengajuan: {link}\n— {usaha}',
   },
   INVOICE_SHARE: {
     label: 'Kirim invoice (dari driver atau admin lewat tombol WhatsApp, ke pelanggan)',

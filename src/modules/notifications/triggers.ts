@@ -87,6 +87,9 @@ function adminBase(): string {
 /** Link in the "new driver application" notice: one address per applicant. It opens a WhatsApp preview with the applicant's selfie and then that applicant's review popup, not the whole queue (Owner, 2 Nov 2026). */
 export const applicationLink = (applicationId: string): string => adminBase() + '/driver/verifikasi/' + applicationId;
 
+/** Personal page where an invited applicant confirms attendance (public customer host; the random token is the only credential). */
+export const interviewConfirmLink = (token: string): string => (process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '') + '/interview/' + token;
+
 /** Driver-portal address for deep links in driver messages. */
 function driverBase(): string {
   return (process.env.DRIVER_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
