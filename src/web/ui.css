@@ -133,6 +133,14 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-dialog-drawer[open], .ce-dialog-sheet[open] { display: flex; flex-direction: column; }
 .ce-dialog-drawer .ce-dialog-body { flex: 1; max-height: none; }
 .ce-dialog-sheet .ce-dialog-body { max-height: 70vh; }
+.ce-dialog-back { display: none; }
+/* Phones: a side drawer is a desktop pattern, so it becomes a full page with a floating back button at the top left (Owner, 4 Nov 2026). */
+@media (max-width: 767px) {
+  .ce-dialog-drawer { inset: 0; width: 100%; max-width: none; height: 100%; border-radius: 0; }
+  .ce-dialog-drawer .ce-dialog-back { position: absolute; z-index: 1; top: max(var(--space-3), env(safe-area-inset-top)); left: var(--space-3); display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--border-default); border-radius: 50%; background: var(--surface-card); color: var(--text-primary); box-shadow: var(--shadow-overlay); }
+  .ce-dialog-drawer .ce-dialog-head { min-height: 68px; padding: max(var(--space-3), env(safe-area-inset-top)) var(--space-4) 0 calc(var(--space-3) + 44px + var(--space-3)); }
+  .ce-dialog-drawer .ce-dialog-head .ce-btn { display: none; }
+}
 
 /* Auth pages (login, registration): centered card, legacy layout with Cak Ed tokens */
 .ce-auth { display: grid; align-content: start; justify-items: center; gap: var(--space-4); min-height: 100vh; padding: var(--space-6) var(--space-4); background: var(--surface-page); }
