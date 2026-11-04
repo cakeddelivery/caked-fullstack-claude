@@ -6,7 +6,7 @@ import { findActiveSaldoAccount, postAccountEntry } from './accounts.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -149,7 +149,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         .where(and(query.status ? eq(driverDeposits.status, query.status) : undefined, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined,
           cursor ? or(lt(driverDeposits.submittedAt, new Date(cursor.t)), and(eq(driverDeposits.submittedAt, new Date(cursor.t)), lt(driverDeposits.id, cursor.id))) : undefined))
         .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1);
-      return pageOf(rows.map((item) => ({ ...depositView(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return withStats(pageOf(rows.map((item) => ({ ...depositView(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverDeposits, driverDeposits.status, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined) });
     },
 
     async reviewDeposit(principal: Principal, depositId: string, input: { decision: 'APPROVE' | 'REJECT'; note?: string | undefined }, requestId: string) {

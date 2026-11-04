@@ -6,7 +6,7 @@ import { customers, driverAttendance, driverBalanceEntries, drivers, driverStatu
 import { createCache } from '../../shared/cache.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { countRows, decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
 import { phoneSearchDigits } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -265,23 +265,24 @@ export function createInsightService(db: Database) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const cursor = decodeCursor(query.cursor);
       const phoneNeedle = query.q ? phoneSearchDigits(query.q) : null;
+      const filter = and(isNull(customers.deletedAt),
+        query.account === 'REGISTERED' ? isNotNull(customers.userId) : query.account === 'GUEST' ? isNull(customers.userId) : undefined,
+        query.orders === 'HAS' ? sql`exists (select 1 from orders o where o.customer_id = "customers"."id")` : query.orders === 'NONE' ? sql`not exists (select 1 from orders o where o.customer_id = "customers"."id")` : undefined,
+        query.reward ? sql`exists (select 1 from rewards r where r.customer_id = "customers"."id" and r.status = ${query.reward} and (r.expires_at is null or r.expires_at > now()))` : undefined,
+        query.region ? ilike(customers.regionName, like(query.region)) : undefined,
+        query.q ? or(ilike(customers.name, like(query.q)), ilike(customers.whatsappNumber, like(query.q)), phoneNeedle ? ilike(customers.whatsappNumber, like(phoneNeedle)) : undefined) : undefined);
       const rows = await db.select({
         id: customers.id, name: customers.name, whatsapp_number: customers.whatsappNumber, created_at: customers.createdAt,
         address: customers.address, region_name: customers.regionName, has_account: sql<boolean>`${customers.userId} is not null`,
         completed_orders: sql<number>`(select count(*)::int from orders o where o.customer_id = "customers"."id" and o.status = 'COMPLETED')`,
         last_order_at: sql<Date | null>`(select max(o.created_at) from orders o where o.customer_id = "customers"."id")`,
-      }).from(customers).where(and(isNull(customers.deletedAt),
-        query.account === 'REGISTERED' ? isNotNull(customers.userId) : query.account === 'GUEST' ? isNull(customers.userId) : undefined,
-        query.orders === 'HAS' ? sql`exists (select 1 from orders o where o.customer_id = "customers"."id")` : query.orders === 'NONE' ? sql`not exists (select 1 from orders o where o.customer_id = "customers"."id")` : undefined,
-        query.reward ? sql`exists (select 1 from rewards r where r.customer_id = "customers"."id" and r.status = ${query.reward} and (r.expires_at is null or r.expires_at > now()))` : undefined,
-        query.region ? ilike(customers.regionName, like(query.region)) : undefined,
-        query.q ? or(ilike(customers.name, like(query.q)), ilike(customers.whatsappNumber, like(query.q)), phoneNeedle ? ilike(customers.whatsappNumber, like(phoneNeedle)) : undefined) : undefined,
+      }).from(customers).where(and(filter,
         cursor ? or(lt(customers.createdAt, new Date(cursor.t)), and(eq(customers.createdAt, new Date(cursor.t)), lt(customers.id, cursor.id))) : undefined))
         .orderBy(desc(customers.createdAt), desc(customers.id)).limit(query.limit + 1);
       const page = pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
       const rewardByCustomer = await customerRewardSummaries(db, page.data.map((row) => row.id));
       const withRewards = page.data.map((row) => ({ ...row, reward: rewardByCustomer.get(row.id)! }));
-      return { data: withRewards, page: page.page };
+      return { data: withRewards, page: { ...page.page, total: await countRows(db, customers, filter) } };
     },
 
     async getLoyalty(principal: Principal) {

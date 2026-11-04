@@ -6,7 +6,7 @@ import { areas, outlets, products } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { CLOSE_TIME_PATTERN, OPEN_TIME_PATTERN } from '../../shared/hours.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
 import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -53,7 +53,8 @@ export function createCatalogService(db: Database) {
         query.q ? or(ilike(outlets.name, like(query.q)), ilike(outlets.address, like(query.q))) : undefined,
         cursor ? or(lt(outlets.createdAt, new Date(cursor.t)), and(eq(outlets.createdAt, new Date(cursor.t)), lt(outlets.id, cursor.id))) : undefined))
         .orderBy(desc(outlets.createdAt), desc(outlets.id)).limit(query.limit + 1);
-      return pageOf(rows.map(outletView), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+      const scope = and(isNull(outlets.deletedAt), query.area_id ? eq(outlets.areaId, query.area_id) : undefined, query.q ? or(ilike(outlets.name, like(query.q)), ilike(outlets.address, like(query.q))) : undefined);
+      return withStats(pageOf(rows.map(outletView), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: await countByColumn(db, outlets, outlets.status, scope) });
     },
 
     async createOutlet(principal: Principal, input: z.infer<typeof outletCreateSchema>, requestId: string) {
@@ -100,7 +101,8 @@ export function createCatalogService(db: Database) {
         query.q ? or(ilike(products.name, like(query.q)), ilike(products.sku, like(query.q))) : undefined,
         cursor ? or(lt(products.createdAt, new Date(cursor.t)), and(eq(products.createdAt, new Date(cursor.t)), lt(products.id, cursor.id))) : undefined))
         .orderBy(desc(products.createdAt), desc(products.id)).limit(query.limit + 1);
-      return pageOf(rows.map((row) => ({ ...productView(row), created_at: row.createdAt })), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+      const scope = and(isNull(products.deletedAt), query.type ? eq(products.productType, query.type) : undefined, query.q ? or(ilike(products.name, like(query.q)), ilike(products.sku, like(query.q))) : undefined);
+      return withStats(pageOf(rows.map((row) => ({ ...productView(row), created_at: row.createdAt })), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: await countByColumn(db, products, products.status, scope) });
     },
 
     async createProduct(principal: Principal, input: z.infer<typeof productSchema>, requestId: string) {

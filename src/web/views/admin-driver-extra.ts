@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
@@ -66,13 +66,15 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, STATUS[value]!.label)));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('shield', 'Tidak Ada Permintaan', status === 'PENDING' ? 'Semua Perubahan Data Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
       } else {

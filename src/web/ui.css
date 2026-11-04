@@ -1901,3 +1901,4 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-login-divider::before, .ce-login-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-default); }
 .ce-auth-body .ce-login-alt { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-3); text-decoration: none; }
 .ce-login-brand-icon { width: 20px; height: 20px; flex: none; }
+.ce-list-total { margin: 0; font-weight: 600; font-size: var(--text-small); }

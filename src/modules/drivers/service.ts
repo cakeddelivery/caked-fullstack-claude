@@ -6,7 +6,7 @@ import { areas, driverApplications, driverAttendance, driverDocuments, drivers, 
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { enqueueMessage } from '../notifications/outbox.js';
@@ -99,7 +99,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
       }).from(driverApplications)
         .where(and(eq(driverApplications.status, query.status), cursor ? or(lt(driverApplications.submittedAt, new Date(cursor.t)), and(eq(driverApplications.submittedAt, new Date(cursor.t)), lt(driverApplications.id, cursor.id))) : undefined))
         .orderBy(desc(driverApplications.submittedAt), desc(driverApplications.id)).limit(query.limit + 1);
-      return pageOf(rows, query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return withStats(pageOf(rows, query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverApplications, driverApplications.status) });
     },
 
     async getApplication(principal: Principal, applicationId: string) {
@@ -237,7 +237,9 @@ export function createDriverService(db: Database, storage: FileStorage) {
         .where(and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined,
           cursor ? or(lt(drivers.joinedAt, new Date(cursor.t)), and(eq(drivers.joinedAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
         .orderBy(desc(drivers.joinedAt), desc(drivers.id)).limit(query.limit + 1);
-      return pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id }));
+      const filter = and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined);
+      const [count] = await db.select({ total: sql<number>`count(*)::int` }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(filter);
+      return withStats(pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id })), { total: count?.total ?? 0 });
     },
 
     async getDriver(principal: Principal, driverId: string) {

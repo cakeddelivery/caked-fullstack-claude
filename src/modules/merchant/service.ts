@@ -6,7 +6,7 @@ import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import { dayRange } from '../finance/daily-close.js';
 import type { Principal } from '../auth/service.js';
@@ -199,7 +199,9 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
       const orderIds = rows.map((row) => row.order.id);
       const items = orderIds.length ? await db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)) : [];
-      return pageOf(rows.map((row) => shapeMerchantOrder(row.order, items.filter((item) => item.orderId === row.order.id))), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+      const mine = and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt));
+      const countOf = async (done: boolean) => (await db.select({ total: sql<number>`count(*)::int` }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId)).where(and(mine, done ? inArray(orders.status, [...TERMINAL]) : notInArray(orders.status, [...TERMINAL]))))[0]?.total ?? 0;
+      return withStats(pageOf(rows.map((row) => shapeMerchantOrder(row.order, items.filter((item) => item.orderId === row.order.id))), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: { active: await countOf(false), history: await countOf(true) } });
     },
 
     async getOrder(principal: Principal, orderId: string) {
@@ -261,7 +263,10 @@ export function createMerchantService(db: Database, storage: FileStorage) {
           cursor ? or(sql`${createdMs} > ${cursor.t}::timestamptz`, and(sql`${createdMs} = ${cursor.t}::timestamptz`, gt(merchantBranches.id, cursor.id))) : undefined))
         .orderBy(createdMs, asc(merchantBranches.id)).limit(query.limit + 1);
       const page = pageOf(rows, query.limit, (row) => ({ t: row.branch.createdAt.toISOString(), id: row.branch.id }));
-      return { data: page.data.map((row) => ({ ...shapeBranch(row.branch), merchant_name: row.merchantName })), page: page.page };
+      const scope = and(isNull(merchantBranches.deletedAt), term ? or(ilike(merchantBranches.name, term), ilike(merchants.name, term), ilike(merchantBranches.address, term)) : undefined);
+      const [needs] = await db.select({ total: sql<number>`count(*)::int` }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(and(scope, isNull(merchantBranches.regionName)));
+      const [all] = await db.select({ total: sql<number>`count(*)::int` }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(scope);
+      return { data: page.data.map((row) => ({ ...shapeBranch(row.branch), merchant_name: row.merchantName })), page: { ...page.page, counts: { needs_region: needs?.total ?? 0, all: all?.total ?? 0 } } };
     },
 
     async adminSetBranchRegion(principal: Principal, branchId: string, input: { region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }, requestId: string) {

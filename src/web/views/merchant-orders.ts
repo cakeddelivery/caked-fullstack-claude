@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, card, countLabel, emptyState, errorState, field, keyValues, openDialog, skeleton, tabCount, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -65,12 +65,14 @@ export function renderMerchantOrders(host: HTMLElement, _app: AppContext): void 
   const list = h('div', { class: 'ce-list' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, value === 'active' ? 'Masuk' : 'Riwayat')));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, countLabel(value === 'active' ? 'Masuk' : 'Riwayat', tabCount(counts, value)))));
 
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
       const { data, page } = await get<Order[]>('merchant/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Masuk' : 'Belum Ada Riwayat', 'Order Dari Marketplace Akan Muncul Di Sini.'));
       for (const order of data) {

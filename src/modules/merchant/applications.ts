@@ -9,6 +9,7 @@ import { decodeImageDataUrl } from '../../shared/images.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
+import { countByColumn } from '../../shared/pagination.js';
 import { normalizeWhatsapp, safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { normalizeName } from '../catalog/service.js';
@@ -250,7 +251,10 @@ export function registerMerchantApplicationRoutes(app: FastifyInstance, db: Data
     await db.update(merchantCategories).set({ deletedAt: new Date(), updatedAt: new Date() }).where(and(eq(merchantCategories.id, category_id), isNull(merchantCategories.deletedAt)));
     return envelope(request, { id: category_id, deleted: true });
   });
-  app.get('/api/v1/admin/merchant-applications', async (request) => envelope(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
+  app.get('/api/v1/admin/merchant-applications', async (request) => {
+    const data = await service.list(await authenticate(request), listQuery.parse(request.query));
+    return { data, meta: { request_id: request.id, page: { limit: data.length, has_more: false, next_cursor: null, counts: await countByColumn(db, merchantApplications, merchantApplications.status) } } };
+  });
   app.post('/api/v1/admin/merchant-applications/:application_id/approve', async (request, reply) => {
     const principal = await authenticate(request);
     const input = approveSchema.parse(request.body);

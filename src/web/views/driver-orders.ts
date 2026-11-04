@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, type PageInfo } from '../ui/api.js';
-import { badge, button, emptyState, errorState, skeleton, withBusy } from '../ui/components.js';
+import { badge, button, countLabel, emptyState, errorState, skeleton, tabCount, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
@@ -32,12 +32,14 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
   const list = h('div', { class: 'ce-list' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, value === 'active' ? 'Aktif' : 'Riwayat')));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, countLabel(value === 'active' ? 'Aktif' : 'Riwayat', tabCount(counts, value)))));
 
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
       const { data, page } = await get<OrderRow[]>('driver/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!append) mount(list);
       if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Aktif' : 'Belum Ada Riwayat', scope === 'active' ? 'Ketuk Tombol + Untuk Membuat Order Baru.' : 'Order Yang Selesai Atau Dibatalkan Tampil Di Sini.', scope === 'active' ? button('Order Baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') }) : undefined));
       for (const row of data) list.append(orderCard(row, (id) => navigate('/order/' + id)));

@@ -1,5 +1,5 @@
 export type FieldIssue = { field: string; code: string };
-export type PageInfo = { limit: number; next_cursor: string | null; has_more: boolean };
+export type PageInfo = { limit: number; next_cursor: string | null; has_more: boolean; total?: number; counts?: Record<string, number> };
 type Envelope<T> = { data: T; meta?: { request_id?: string; page?: PageInfo }; error?: { code?: string; message?: string; details?: unknown } };
 export type ApiResult<T> = { data: T; page: PageInfo | null; requestId: string | null };
 

@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, listTotal, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
@@ -149,6 +149,7 @@ function interviewInvite(detail: ApplicationDetail, applicationId: string, onSen
 export function renderDriverApplications(host: HTMLElement, _app: AppContext): void {
   let status: 'PENDING' | 'INTERVIEW' | 'APPROVED' | 'REJECTED' = 'PENDING';
   let rows: ApplicationRow[] = [];
+  let counts: Record<string, number> = {};
   let cursor: string | null = null;
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
@@ -157,7 +158,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
 
   function drawTabs(): void {
     mount(tabs, (['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED'] as const).map((value) =>
-      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, APP_STATUS[value]!.label)));
+      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(APP_STATUS[value]!.label, counts[value] ?? (Object.keys(counts).length ? 0 : undefined)))));
   }
 
   async function load(append: boolean): Promise<void> {
@@ -165,6 +166,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
     try {
       const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('users', 'Tidak Ada Pendaftaran', status === 'PENDING' ? 'Belum Ada Pendaftar Yang Menunggu Verifikasi.' : 'Belum Ada Data Pada Status Ini.'));
       } else {
@@ -255,6 +257,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   let rows: DriverRow[] = [];
+  const total = listTotal('Driver');
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
@@ -264,6 +267,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
       const q = search.value();
       const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      total.set(page?.total);
       if (!rows.length) {
         mount(list, emptyState('users', 'Driver Tidak Ditemukan', q ? 'Coba Kata Kunci Lain.' : 'Belum Ada Driver Terdaftar. Setujui Pendaftaran Untuk Menambahkan Driver.'));
       } else {
@@ -290,6 +294,6 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), total.root, list, more));
   void load(false);
 }

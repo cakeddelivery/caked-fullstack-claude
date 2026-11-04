@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, type PageInfo } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, progressBar, skeleton, withBusy } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, keyValues, listTotal, openDialog, pageHead, progressBar, skeleton, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -105,6 +105,7 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
     })));
   }
 
+  const total = listTotal('Pelanggan');
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
@@ -113,6 +114,7 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
       if (append && cursor) params.set('cursor', cursor);
       const { data, page } = await get<Customer[]>('admin/customers?' + params.toString());
       rows = append ? rows.concat(data) : data;
+      total.set(page?.total);
       if (!rows.length) mount(list, emptyState('users', 'Pelanggan Tidak Ditemukan', 'Ubah Kata Kunci Atau Filter.'));
       else draw();
       const info: PageInfo | null = page;
@@ -121,6 +123,6 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Daftar Pelanggan', 'Pelanggan, Akun, Alamat, Progres Loyalty, Dan Reward Yang Belum Dipakai.'),
-    h('div', { class: 'ce-toolbar ce-filter-bar' }, h('div', { class: 'ce-toolbar-search' }, search.root), account.root, orders.root, reward.root, region.root), list, more));
+    h('div', { class: 'ce-toolbar ce-filter-bar' }, h('div', { class: 'ce-toolbar-search' }, search.root), account.root, orders.root, reward.root, region.root), total.root, list, more));
   void load(false);
 }
