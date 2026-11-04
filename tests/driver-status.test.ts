@@ -94,6 +94,16 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
     });
   });
 
+  it('refuses absen masuk for a driver whose saldo blocks ON BID, and records nothing', async () => {
+    const driver = await createDriver(resources.db, openArea, { balanceAmount: 0 });
+    const blocked = await attend(driver.token, { type: 'CHECK_IN' });
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().error.code).toBe('BALANCE_TOO_LOW');
+    const home = (await app.inject({ url: '/api/v1/driver/home', headers: authHeader(driver.token) })).json().data;
+    expect(home.attendance.checked_in).toBe(false);
+    expect((await status(driver.token, 'ON_BID')).statusCode).toBe(422);
+  });
+
   it('ends the shift on check-out and rejects a check-out that has no check-in', async () => {
     const driver = await createDriver(resources.db, openArea);
     const orphan = await attend(driver.token, { type: 'CHECK_OUT' });

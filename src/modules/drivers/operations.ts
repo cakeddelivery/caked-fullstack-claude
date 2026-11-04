@@ -183,6 +183,9 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
         if (existing.some((row) => row.attendanceType === input.type)) throw new AppError(409, input.type === 'CHECK_IN' ? 'ALREADY_CHECKED_IN' : 'ALREADY_CHECKED_OUT', input.type === 'CHECK_IN' ? 'Absen masuk hari ini sudah tercatat.' : 'Absen pulang hari ini sudah tercatat.');
         if (input.type === 'CHECK_OUT' && !existing.some((row) => row.attendanceType === 'CHECK_IN')) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk diperlukan sebelum absen pulang.');
         if (!isOperationalDriver(driver.status)) throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Absensi hanya untuk akun driver yang aktif.');
+        // Cak Ed, 4 Nov 2026: absen masuk is the first step of ON BID, so a driver whose saldo blocks ON BID cannot check in either
+        // (the Plus / Tambah Order popup used to let this through and left the driver counted as present).
+        if (input.type === 'CHECK_IN') await assertBalanceAllowsWork(tx, driver.id);
 
         const config = await geofenceFor(tx, driver.areaId);
         const geo = evaluate(config, input.latitude, input.longitude);

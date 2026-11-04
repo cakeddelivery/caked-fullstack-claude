@@ -7,6 +7,7 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
+import { ON_BID_MESSAGE } from './driver-bid.js';
 import type { OrderRow } from './driver-orders.js';
 import type { Wallet } from './driver-wallet.js';
 import { openRatingDialog } from './driver-profile.js';
@@ -96,7 +97,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
   async function setStatus(target: 'ON_BID' | 'BREAK' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
     await withBusy(trigger, async () => {
       await post('driver/status', { bid_status: target });
-      toast(target === 'ON_BID' ? 'Status ON BID Aktif. Siap Menerima Order.' : target === 'BREAK' ? 'Status BREAK. Selamat Beristirahat.' : 'Status OFF BID.', 'success');
+      toast(target === 'ON_BID' ? ON_BID_MESSAGE : target === 'BREAK' ? 'Status BREAK. Selamat Beristirahat.' : 'Status OFF BID.', 'success');
       await load();
     }, (error) => {
       toast(error.message, 'error');
