@@ -61,6 +61,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(page.body).toContain('og:image" content="http://localhost:3000/pratinjau/pendaftar/' + created.id + '"');
     expect(page.body).toContain('Siti Uji');
     expect(page.body).toContain('url=/#/driver/verifikasi?buka=' + created.id);
+    expect(page.body).not.toContain('<script');
     const image = await app.inject({ method: 'GET', url: '/pratinjau/pendaftar/' + created.id });
     expect(image.statusCode).toBe(200);
     expect(image.headers['content-type']).toBe('image/jpeg');

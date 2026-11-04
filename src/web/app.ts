@@ -48,11 +48,12 @@ function googleErrorNotice(): string | undefined {
   return code ? (GOOGLE_ERROR_MESSAGES[code] ?? 'Masuk Dengan Google Gagal. Coba Lagi.') : undefined;
 }
 
-function showLogin(notice?: string): void {
+function showLogin(notice?: string, keepRoute = false): void {
   locationReporter.stop();
   reset();
   credentials.clear();
-  window.history.replaceState(null, '', window.location.pathname);
+  // A link that needs a sign-in (WhatsApp notice) keeps its screen, so signing in lands there instead of on the home screen.
+  window.history.replaceState(null, '', keepRoute ? window.location.pathname + window.location.hash : window.location.pathname);
   renderLogin(root!, { ...(notice ? { notice } : {}), onLoggedIn: enter, onRegister: (kind) => showRegister(kind) });
 }
 
@@ -118,7 +119,7 @@ async function boot(): Promise<void> {
   showLoading();
   const state = await restoreSession();
   if (state === 'unreachable') { showUnreachable(); return; }
-  if (state === 'denied') { showLogin(googleNotice); return; }
+  if (state === 'denied') { showLogin(googleNotice, true); return; }
   try { await enter(); if (stepUpNotice) toast(stepUpNotice, 'error'); } catch { if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
 }
 
