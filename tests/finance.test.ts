@@ -80,7 +80,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
   });
 
   it('shows the driver wallet with a live preview of what 23:59 will post', async () => {
-    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 10000 });
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 20000 });
     for (let index = 0; index < 2; index += 1) await finish(driver.token, (await order(driver.token)).json().data.id);
     const wallet = (await call('GET', '/driver/wallet', driver.token)).json().data;
     expect(wallet.today).toMatchObject({ completed_orders: 2, omset: 2 * 14000, commission: 2 * 2100 });
