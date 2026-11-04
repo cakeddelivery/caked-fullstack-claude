@@ -304,6 +304,22 @@ export function pageHead(title: string, description: string, action?: Child): HT
   return h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, title), h('p', { class: 'ce-muted' }, description)), action ?? null);
 }
 
+/** Tab label with the number of records behind it, e.g. "Interview (3)" (Cak Ed, 4 Nov 2026). Left plain until the count is known. */
+export function countLabel(label: string, count: number | undefined): string {
+  return count === undefined ? label : label + ' (' + count.toLocaleString('id-ID') + ')';
+}
+
+/** Count for one tab value, or undefined while the server has not reported counts yet. */
+export function tabCount(counts: Record<string, number>, key: string): number | undefined {
+  return Object.keys(counts).length ? counts[key] ?? 0 : undefined;
+}
+
+/** "Total Driver: 12" line shown above a list; `set` fills it once the server reports the total. */
+export function listTotal(noun: string): { root: HTMLElement; set: (total: number | undefined) => void } {
+  const root = h('p', { class: 'ce-hint ce-list-total', hidden: true });
+  return { root, set: (total) => { root.hidden = total === undefined; if (total !== undefined) root.textContent = 'Total ' + noun + ': ' + total.toLocaleString('id-ID'); } };
+}
+
 export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean };
 
 /**

@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, withBusy } from '../ui/components.js';
+import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, lineLabel, rupiah } from '../ui/format.js';
@@ -132,7 +132,8 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   more.hidden = true;
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Order' });
   const options = [['ACTIVE', 'Aktif'], ['COMPLETED', 'Selesai'], ['CANCELLED', 'Dibatalkan'], ['', 'Semua']] as const;
-  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, label)));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(label, tabCount(counts, value || 'ALL')))));
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
@@ -145,6 +146,7 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
       if (append && cursor) params.set('cursor', cursor);
       const { data, page } = await get<Row[]>('admin/orders?' + params.toString());
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('package', 'Tidak Ada Order', 'Belum Ada Order Pada Filter Ini.'));
       } else {

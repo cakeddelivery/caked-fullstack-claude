@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, patch } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -86,10 +86,12 @@ async function renderSubmissions(host: HTMLElement, canReview: boolean): Promise
   let status: Submission['status'] = 'SUBMITTED';
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Pengajuan' });
   const list = h('div', { class: 'ce-stack' });
-  const drawTabs = () => mount(tabs, (['SUBMITTED', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, STATUS[value].label)));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, (['SUBMITTED', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, countLabel(STATUS[value].label, tabCount(counts, value)))));
   async function load(): Promise<void> {
     mount(list, skeleton(3));
-    const { data } = await get<Submission[]>('admin/banner-submissions?status=' + status);
+    const { data, page } = await get<Submission[]>('admin/banner-submissions?status=' + status);
+    if (page?.counts) { counts = page.counts; drawTabs(); }
     if (!data.length) { mount(list, emptyState('shield', 'Tidak Ada Pengajuan', status === 'SUBMITTED' ? 'Semua Pengajuan Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.')); return; }
     mount(list, dataTable(
       [{ label: 'Merchant', title: true }, { label: 'Penempatan' }, { label: 'Harga', num: true }, { label: 'Diajukan' }, { label: 'Aksi', action: true }],

@@ -8,7 +8,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { applyBidStatus } from '../drivers/operations.js';
@@ -89,7 +89,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         .innerJoin(drivers, eq(drivers.id, driverRefundRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(query.status ? eq(driverRefundRequests.status, query.status) : undefined, cursor ? or(lt(driverRefundRequests.submittedAt, new Date(cursor.t)), and(eq(driverRefundRequests.submittedAt, new Date(cursor.t)), lt(driverRefundRequests.id, cursor.id))) : undefined))
         .orderBy(desc(driverRefundRequests.submittedAt), desc(driverRefundRequests.id)).limit(query.limit + 1);
-      return pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return withStats(pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverRefundRequests, driverRefundRequests.status) });
     },
 
     /** Approving pays out the driver's LIVE balance (not the snapshot at submission, which may be stale) and

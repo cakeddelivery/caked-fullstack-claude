@@ -123,6 +123,11 @@ export function createSupportService(db: Database, config: Config) {
           cursor ? or(lt(supportRequests.createdAt, new Date(cursor.t)), and(eq(supportRequests.createdAt, new Date(cursor.t)), lt(supportRequests.id, cursor.id))) : undefined))
         .orderBy(desc(supportRequests.createdAt), desc(supportRequests.id)).limit(query.limit + 1);
       const page = pageOf(rows, query.limit, (row) => ({ t: row.createdAt.toISOString(), id: row.id }));
+      const scope = and(isNull(supportRequests.deletedAt), query.q ? or(ilike(supportRequests.requestCode, like(query.q)), ilike(orders.orderCode, like(query.q)), ilike(orders.customerNameSnapshot, like(query.q))) : undefined);
+      const byStatus = (await db.select({ key: supportRequests.status, total: sql<number>`count(*)::int` }).from(supportRequests).innerJoin(orders, eq(orders.id, supportRequests.orderId)).where(scope).groupBy(supportRequests.status));
+      const counts: Record<string, number> = { ACTIVE: 0 };
+      for (const item of byStatus) { counts[item.key] = item.total; if (item.key !== 'RESOLVED') counts.ACTIVE! += item.total; }
+      page.page = { ...page.page, counts } as typeof page.page;
       const last = await thread(db, page.data.map((row) => row.id));
       const now = Date.now();
       return {

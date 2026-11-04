@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -22,13 +22,15 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, (['FAILED', 'PENDING', 'SENT', 'EXPIRED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, STATUS[value]!.label)));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, (['FAILED', 'PENDING', 'SENT', 'EXPIRED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<Message[]>('admin/notifications?status=' + status + '&limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('bell', 'Tidak Ada Pesan', status === 'FAILED' ? 'Tidak Ada Pesan Gagal. Semua Terkirim Dengan Baik.' : 'Belum Ada Pesan Pada Status Ini.'));
       } else {

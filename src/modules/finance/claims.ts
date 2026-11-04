@@ -8,7 +8,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -99,7 +99,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
         : new Map<string, string | null>();
       const withProof = (claim: ReturnType<typeof view>): ReturnType<typeof view> & { items: ClaimItemWithProof[] } => ({ ...claim, items: claim.items.map((claimItem) => ({ ...claimItem, proof_asset_id: proofByOrder.get(claimItem.order_id) ?? null })) });
       // Finance pays out to this account, so the number is shown in full to the people allowed to see claims.
-      return pageOf(rows.map((item) => ({ ...withProof(view(item.row)), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return withStats(pageOf(rows.map((item) => ({ ...withProof(view(item.row)), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, transferClaims, transferClaims.status) });
     },
 
     async review(principal: Principal, claimId: string, input: { decision: 'PAY' | 'REJECT'; proof?: string | undefined; note?: string | undefined; account_id?: string | undefined }, requestId: string) {

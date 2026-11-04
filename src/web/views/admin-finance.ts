@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, put, type ApiError, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -42,8 +42,8 @@ const loadMore = (load: (append: boolean) => Promise<void>): HTMLButtonElement =
   more.hidden = true;
   return more;
 };
-const statusTabButtons = <T extends string>(values: readonly T[], labels: Record<T, string>, current: () => T, choose: (value: T) => void, redraw: () => void): HTMLElement[] =>
-  values.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current() === value), onClick: () => { choose(value); redraw(); } }, labels[value]));
+const statusTabButtons = <T extends string>(values: readonly T[], labels: Record<T, string>, current: () => T, choose: (value: T) => void, redraw: () => void, counts: Record<string, number> = {}): HTMLElement[] =>
+  values.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current() === value), onClick: () => { choose(value); redraw(); } }, countLabel(labels[value], tabCount(counts, value))));
 
 /** Owner, 22 Okt 2026 (poin 6): the verification replaces the approval drawer in place; once it succeeds the same drawer opens again, so the Admin never leaves the screen. */
 function verifyThenReopen(reopen: () => void): void {
@@ -110,13 +110,15 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Top-up' });
   const list = h('div', { class: 'ce-stack' });
   const more = loadMore((append) => load(append));
-  const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs, counts));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Top-up', status === 'PENDING_REVIEW' ? 'Semua Top-up Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
       } else {
@@ -201,13 +203,15 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Klaim' });
   const list = h('div', { class: 'ce-stack' });
   const more = loadMore((append) => load(append));
-  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'PAID_OUT', 'REJECTED'] as const, { SUBMITTED: CLAIM_STATUS.SUBMITTED!.label, PAID_OUT: CLAIM_STATUS.PAID_OUT!.label, REJECTED: CLAIM_STATUS.REJECTED!.label }, () => status, (value) => { status = value; void load(false); }, drawTabs));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'PAID_OUT', 'REJECTED'] as const, { SUBMITTED: CLAIM_STATUS.SUBMITTED!.label, PAID_OUT: CLAIM_STATUS.PAID_OUT!.label, REJECTED: CLAIM_STATUS.REJECTED!.label }, () => status, (value) => { status = value; void load(false); }, drawTabs, counts));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<ClaimRow[]>('admin/finance/claims?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('file', 'Tidak Ada Klaim', status === 'SUBMITTED' ? 'Semua Klaim Transfer Sudah Diproses.' : 'Belum Ada Data Pada Status Ini.'));
       } else {
@@ -273,13 +277,15 @@ function refundsTab(host: HTMLElement, canVerify: boolean): void {
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Refund Resign' });
   const list = h('div', { class: 'ce-stack' });
   const more = loadMore((append) => load(append));
-  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const, Object.fromEntries((['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => [value, REFUND_STATUS[value].label])) as Record<RefundRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const, Object.fromEntries((['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => [value, REFUND_STATUS[value].label])) as Record<RefundRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs, counts));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<RefundRow[]>('admin/finance/refund-requests?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Pengajuan', status === 'SUBMITTED' ? 'Semua Pengajuan Refund Resign Sudah Diproses.' : 'Belum Ada Data Pada Status Ini.'));
       } else {

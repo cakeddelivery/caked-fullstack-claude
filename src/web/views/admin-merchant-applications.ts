@@ -1,5 +1,5 @@
 import { get, post } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, keyValues, pageHead, skeleton, toast, withBusy, openDialog, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
@@ -86,13 +86,15 @@ export function merchantApplicationsTab(panel: HTMLElement, canReview: boolean):
   let status: 'PENDING' | 'APPROVED' | 'REJECTED' = 'PENDING';
   const list = h('div', { class: 'ce-stack' });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Pendaftaran' });
+  let counts: Record<string, number> = {};
   function drawTabs(): void {
-    mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, STATUS[value]!.label)));
+    mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
   }
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
-      const { data } = await get<Application[]>('admin/merchant-applications?status=' + status + '&limit=50');
+      const { data, page } = await get<Application[]>('admin/merchant-applications?status=' + status + '&limit=50');
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!data.length) { mount(list, emptyState('shop', 'Tidak Ada Pendaftaran', status === 'PENDING' ? 'Belum Ada Merchant Yang Menunggu Verifikasi.' : 'Belum Ada Data Pada Status Ini.')); return; }
       mount(list, dataTable(
         [{ label: 'Outlet', title: true }, { label: 'Pemilik' }, { label: 'WhatsApp' }, { label: 'Jenis' }, { label: 'Region' }, { label: 'Masuk' }, { label: 'Aksi', action: true }],

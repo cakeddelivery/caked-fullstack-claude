@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, pageHead, skeleton, type Tone } from '../ui/components.js';
+import { badge, button, countLabel, dataTable, emptyState, errorState, field, pageHead, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { clock, rupiah } from '../ui/format.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
@@ -36,7 +36,7 @@ export function renderAdminDriverRisk(host: HTMLElement, _app: AppContext, navig
       kpiCard('mint', 'check', 'Aman', String(data.totals.LOW), 'Tidak Ada Tanda Masalah', () => { level = 'LOW'; draw(); }),
       kpiCard('purple', 'users', 'Total Driver', String(data.totals.HIGH + data.totals.MEDIUM + data.totals.LOW), 'Aktif Dan Training', () => { level = 'ALL'; draw(); }),
     ]));
-    mount(pills, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(level === item.key), onClick: () => { level = item.key; draw(); } }, item.label)));
+    mount(pills, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(level === item.key), onClick: () => { level = item.key; draw(); } }, countLabel(item.label, item.key === 'ALL' ? data.totals.HIGH + data.totals.MEDIUM + data.totals.LOW : data.totals[item.key]))));
     const needle = search.value().trim().toLowerCase();
     const rows = data.drivers.filter((row) => (level === 'ALL' || row.risk_level === level) && (!needle || row.full_name.toLowerCase().includes(needle) || row.driver_code.toLowerCase().includes(needle)));
     mount(list, rows.length

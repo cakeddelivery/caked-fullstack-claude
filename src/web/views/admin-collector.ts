@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, tabCount, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -119,11 +119,13 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
     ], { footer: row.status === 'SUBMITTED' && canReview ? h('div', { class: 'ce-badges' }, button('Setujui', { variant: 'primary', icon: 'check', onClick: () => review(row, 'APPROVE') }), button('Tolak', { variant: 'danger', onClick: () => review(row, 'REJECT') })) : '' });
   }
 
+  let counts: Record<string, number> = {};
   async function loadSubmissions(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(submissionsHost, skeleton(3)); }
     try {
       const { data, page } = await get<Submission[]>('admin/outlet-submissions?status=' + status + '&limit=' + pageSize(10) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       mount(submissionsHost, rows.length ? rows.map(submissionCard) : emptyState('file', 'Tidak Ada Data', 'Belum Ada Data Outlet Dengan Status Ini.'));
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -131,12 +133,11 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
     } catch (error) { mount(submissionsHost, errorState(error instanceof Error ? error.message : 'Data Outlet Tidak Dapat Dimuat.', () => { void loadSubmissions(false); })); }
   }
 
-  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Status Data Outlet' }, STATUSES.map((item) =>
-    h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(item.value === status), onClick: (event: MouseEvent) => {
-      status = item.value;
-      for (const node of Array.from(tabs.children)) node.setAttribute('aria-pressed', String(node === event.currentTarget));
-      void loadSubmissions(false);
-    } }, item.label)));
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Status Data Outlet' });
+  function drawTabs(): void {
+    mount(tabs, STATUSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(item.value === status), onClick: () => { status = item.value; drawTabs(); void loadSubmissions(false); } }, countLabel(item.label, tabCount(counts, item.value)))));
+  }
+  drawTabs();
 
   mount(host, h('div', { class: 'ce-stack' },
     pageHead('Collector Data Outlet', 'Driver Yang Ditunjuk Mengumpulkan Data Outlet Food Dan Shop. Fee Masuk Saldo Driver Setelah Data Disetujui.', canManage ? button('Tambah Collector', { variant: 'primary', icon: 'plus', onClick: () => openDesignate(null) }) : undefined),

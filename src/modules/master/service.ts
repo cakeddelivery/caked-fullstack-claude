@@ -4,7 +4,7 @@ import { additionalCharges, areas, commissionRules, geofenceConfigs, itemSizeTie
 import { normalizeName } from '../catalog/service.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { invalidatePricingCache } from '../pricing/context.js';
@@ -104,7 +104,8 @@ export function createMasterService(db: Database) {
         term ? ilike(setupCharges.regionName, term) : undefined,
         cursor ? or(lt(setupCharges.updatedAt, new Date(cursor.t)), and(eq(setupCharges.updatedAt, new Date(cursor.t)), lt(setupCharges.id, cursor.id))) : undefined,
       )).orderBy(desc(setupCharges.updatedAt), desc(setupCharges.id)).limit(query.limit + 1);
-      return pageOf(rows.map(setupView), query.limit, (row) => ({ t: new Date(row.updated_at).toISOString(), id: row.id }));
+      const scope = and(isNull(setupCharges.deletedAt), query.tariff_type ? eq(setupCharges.tariffType, query.tariff_type) : undefined, query.area_id ? eq(setupCharges.areaId, query.area_id) : undefined, term ? ilike(setupCharges.regionName, term) : undefined);
+      return withStats(pageOf(rows.map(setupView), query.limit, (row) => ({ t: new Date(row.updated_at).toISOString(), id: row.id })), { counts: await countByColumn(db, setupCharges, setupCharges.status, scope) });
     },
     async createSetupCharge(principal: Principal, input: { area_id: string; region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT'; amount: number }, requestId: string) {
       const result = await db.transaction(async (tx) => {
