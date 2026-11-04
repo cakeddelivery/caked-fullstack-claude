@@ -2,12 +2,11 @@ import { get, post } from '../ui/api.js';
 import { toast, withBusy } from '../ui/components.js';
 import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
 
-/** Mirrors LOW_BALANCE_BLOCK in src/modules/finance/ledger.ts; the server enforces it too. */
-const LOW_BALANCE_BLOCK = 7_000;
-export const ON_BID_MESSAGE = 'Status ON BID Aktif. Semangat Hari Ini, Setiap Antaran Adalah Langkah Menuju Rezeki Yang Barokah!';
+export const ON_BID_MESSAGE = 'Status ON BID Aktif. Semoga Dalam Setiap Sentimeter Bergeraknya Roda, Ada Rezeki Yang Barokah Untuk Kita Semua. Semangat Ya Buat Hari Ini, Bismillah!!!';
 
 type BidState = {
   driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK'; balance: number };
+  min_on_bid_balance: number;
   attendance: { checked_in: boolean };
   geofence: Geofence;
 };
@@ -23,8 +22,8 @@ export async function switchOnBid(trigger: HTMLButtonElement | null, onDone: () 
   if (!result) return;
   const { data } = result;
   if (data.driver.bid_status === 'ON_BID') { onDone(); return; }
-  if (data.driver.balance <= LOW_BALANCE_BLOCK) {
-    toast('Saldo Anda Rp' + data.driver.balance.toLocaleString('id-ID') + ' — ON BID Nonaktif Sampai Top-up Diverifikasi.', 'error');
+  if (data.driver.balance < data.min_on_bid_balance) {
+    toast('Saldo Anda Rp' + data.driver.balance.toLocaleString('id-ID') + ' — Saldo Minimal ON BID Rp' + data.min_on_bid_balance.toLocaleString('id-ID') + '. Top-up Dulu Sampai Diverifikasi.', 'error');
     return;
   }
   const setOn = () => {

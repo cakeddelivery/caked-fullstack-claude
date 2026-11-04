@@ -13,9 +13,8 @@ import type { Wallet } from './driver-wallet.js';
 import { openRatingDialog } from './driver-profile.js';
 import { STATUS_LABEL } from './order-meta.js';
 
-// Mirrors LOW_BALANCE_WARNING / LOW_BALANCE_BLOCK in src/modules/finance/ledger.ts (Owner decision, 28 Sep 2026).
+// Mirrors LOW_BALANCE_WARNING in src/modules/finance/ledger.ts (Owner decision, 28 Sep 2026); the minimum ON BID saldo comes from the server (admin setting).
 const LOW_BALANCE_WARNING = 10_000;
-const LOW_BALANCE_BLOCK = 7_000;
 
 type Announcement = { id: string; title: string; body: string; image_file_id: string | null; created_at: string; read: boolean };
 
@@ -26,6 +25,7 @@ type Home = {
     completed_order_count: number; rating: number | null; balance: number; avatar_file_id: string | null; data_collector?: boolean;
   };
   business_date: string;
+  min_on_bid_balance: number;
   attendance: { checked_in: boolean; checked_out: boolean; check_in_at: string | null; check_out_at: string | null };
   geofence: Geofence;
 };
@@ -119,14 +119,16 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   function draw(data: Home, activeOrders: OrderRow[], score: number | null, announcements: Announcement[], queue: StayQueue | null, wallet: Wallet | null): void {
     const { driver, attendance, geofence } = data;
+    const minBalance = data.min_on_bid_balance;
+    const warnAt = Math.max(LOW_BALANCE_WARNING, minBalance);
     locationReporter.sync(driver.bid_status);
     const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta' }).format(new Date()));
     const hello = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 18 ? 'Selamat Sore' : 'Selamat Malam';
     const unread = announcements.filter((item) => !item.read).length;
 
     function onToggle(control: HTMLButtonElement): void {
-      if (driver.bid_status !== 'ON_BID' && driver.balance <= LOW_BALANCE_BLOCK) {
-        toast('Saldo Anda ' + rupiah(driver.balance) + ' — ON BID Nonaktif Sampai Top-up Diverifikasi.', 'error');
+      if (driver.bid_status !== 'ON_BID' && driver.balance < minBalance) {
+        toast('Saldo Anda ' + rupiah(driver.balance) + ' — Saldo Minimal ON BID ' + rupiah(minBalance) + '. Top-up Dulu Sampai Diverifikasi.', 'error');
         return;
       }
       if (driver.bid_status === 'OFF_BID') {
@@ -141,7 +143,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const header = h('header', { class: 'ce-dh-header' },
       h('div', null, h('small', null, hello), h('h1', null, driver.full_name), h('small', { class: 'ce-dh-code' }, driver.driver_code + ' · ' + driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : ''))),
       h('div', { class: 'ce-dh-actions' },
-        h('button', { type: 'button', class: 'ce-dh-chip' + (driver.balance <= LOW_BALANCE_WARNING ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 18 }), h('strong', null, rupiah(driver.balance))),
+        h('button', { type: 'button', class: 'ce-dh-chip' + (driver.balance <= warnAt ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 18 }), h('strong', null, rupiah(driver.balance))),
         h('button', { type: 'button', class: 'ce-dh-chip', 'aria-label': score === null ? 'Rating Saya, Belum Ada Rating' : 'Rating Saya ' + score.toFixed(1) + ' Dari 5', onClick: () => openRatingDialog() }, icon('star', { size: 18 }), h('strong', null, score === null ? '–' : score.toFixed(1))),
         h('button', { type: 'button', class: 'ce-dh-bell', 'aria-label': unread ? 'Informasi, ' + unread + ' Belum Dibaca' : 'Informasi', onClick: () => openInformation(announcements) },
           icon('bell', { size: 20 }), unread ? h('span', { class: 'ce-dh-dot' }) : null)));
@@ -153,11 +155,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       // Owner, 28 Okt 2026: an ON/OFF BID switch (neon orange when ON, grey when OFF) instead of the Aktifkan/Matikan button.
       h('button', { type: 'button', role: 'switch', class: 'ce-dh-switch', 'aria-checked': String(onBid), 'aria-label': 'Status ON BID', onClick: (event: MouseEvent) => onToggle(event.currentTarget as HTMLButtonElement) }, h('span', { class: 'ce-dh-switch-knob' })));
 
-    const lowBalanceWarning = driver.balance > LOW_BALANCE_WARNING ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance <= LOW_BALANCE_BLOCK ? 'danger' : 'warning'), role: 'alert' },
+    const lowBalanceWarning = driver.balance > warnAt ? null : h('div', { class: 'ce-inline-notice ce-inline-notice-' + (driver.balance < minBalance ? 'danger' : 'warning'), role: 'alert' },
       icon('alert', { size: 18 }),
-      h('span', null, driver.balance <= LOW_BALANCE_BLOCK
+      h('span', null, driver.balance < minBalance
         ? 'Saldo Anda ' + rupiah(driver.balance) + ' — ON BID Dinonaktifkan Sampai Top-up Diverifikasi. Segera Top-up Saldo.'
-        : 'Saldo Anda Tinggal ' + rupiah(driver.balance) + '. Segera top-up; saat saldo Rp7.000 atau kurang, ON BID otomatis berhenti (BREAK).'));
+        : 'Saldo Anda Tinggal ' + rupiah(driver.balance) + '. Segera top-up; saat saldo di bawah ' + rupiah(minBalance) + ', ON BID otomatis berhenti (BREAK).'));
 
     const firstOrder = activeOrders[0];
     const orderCardNode = h('section', { class: 'ce-dh-card ce-dh-order', 'aria-label': 'Order Aktif' },

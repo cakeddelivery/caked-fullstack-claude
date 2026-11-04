@@ -12,6 +12,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { assertBalanceAllowsWork } from '../finance/ledger.js';
+import { minOnBidBalance } from '../finance/min-balance.js';
 import { requireOwnDriver } from './access.js';
 import { isOperationalDriver, OPERATIONAL_DRIVER_STATUSES } from './status.js';
 
@@ -155,6 +156,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
           balance: driver.balanceAmount, data_collector: driver.dataCollector, completed_order_count: done?.total ?? 0, rating: summary && summary.count > 0 ? summary.average : null, rating_count: summary?.count ?? 0,
         },
         business_date: today,
+        min_on_bid_balance: await minOnBidBalance(db),
         attendance: { checked_in: Boolean(checkIn), checked_out: Boolean(checkOut), check_in_at: checkIn?.occurredAt ?? null, check_out_at: checkOut?.occurredAt ?? null },
         geofence: config ? { name: config.name, latitude: config.latitude, longitude: config.longitude, radius_m: config.radiusM, enforced: config.enforced } : null,
       };
