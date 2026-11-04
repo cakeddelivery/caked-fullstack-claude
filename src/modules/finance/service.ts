@@ -13,7 +13,8 @@ import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
 import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
-import { LOW_BALANCE_BLOCK, boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
+import { minOnBidBalance } from './min-balance.js';
+import { boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
 type Page = { limit: number; cursor?: string | undefined };
@@ -82,6 +83,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const levels = await db.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE')).orderBy(driverRewardLevels.minOrders);
       const [pending] = await db.select({ total: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW')));
       const [fresh] = await db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driver.id));
+      const minimum = await minOnBidBalance(db);
       const rule = (code: string) => rules.find((row) => row.code === code);
       const penalty = rule('DAILY_PENALTY');
       const dues = rule('DAILY_DUES')?.amount ?? 0;
@@ -93,7 +95,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         bestReward = Math.max(bestReward, hit ? Math.round(today.omset * (Number(level.rewardPercent) / 100)) : 0);
       }
       return {
-        balance: fresh?.balance ?? 0, blocked: (fresh?.balance ?? 0) <= LOW_BALANCE_BLOCK, business_date: date, bid_status: driver.bidStatus,
+        balance: fresh?.balance ?? 0, blocked: (fresh?.balance ?? 0) < minimum, min_on_bid_balance: minimum, business_date: date, bid_status: driver.bidStatus,
         today: { completed_orders: today.orders, omset: today.omset, commission: today.commission },
         // Estimate of what 23:59 will post if the driver stays ON today.
         close_preview: { dues, bpjstk: bpjs, penalty: willBePenalised ? penalty!.amount : 0, reward: bestReward, net: bestReward - dues - bpjs - (willBePenalised ? penalty!.amount : 0) },

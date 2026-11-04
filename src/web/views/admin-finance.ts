@@ -699,7 +699,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
       kpiCard('orange', 'upload', 'Top-up Menunggu', String(pending.deposits), pending.deposits > 0 ? 'Perlu Diverifikasi' : 'Semua Sudah Diverifikasi', () => hub?.select('deposits')),
       kpiCard('purple', 'file', 'Klaim Transfer Menunggu', String(pending.claims), pending.claims > 0 ? 'Perlu Dibayarkan Ke Driver' : 'Tidak Ada Klaim Menunggu', () => hub?.select('claims')),
       kpiCard('skin', 'wallet', 'Refund Resign Menunggu', String(pending.refunds), pending.refunds > 0 ? 'Perlu Diverifikasi' : 'Tidak Ada Pengajuan Menunggu', () => hub?.select('refunds')),
-      kpiCard('mint', 'wallet', 'Driver Saldo Minim', String(pending.low), 'Saldo Rp7.000 Atau Kurang', () => hub?.select('balances')),
+      kpiCard('mint', 'wallet', 'Driver Saldo Minim', String(pending.low), 'Saldo Di Bawah Batas Minimal ON BID', () => hub?.select('balances')),
       kpiCard('skin', 'chart', 'Omset Hari Ini', rupiah(data.today?.omset ?? 0), data.today?.commission === undefined ? (data.today?.completed ?? 0) + ' Order Selesai' : 'Komisi ' + rupiah(data.today.commission), () => { window.location.hash = '/laporan'; }),
       kpiCard('purple', 'wallet', 'Saldo Kas Rekening', saldoKas === null ? '—' : rupiah(saldoKas), 'Realtime Dari Rekening Saldo · Crosscheck Di Rekening', () => hub?.select('accounts')),
     ]);

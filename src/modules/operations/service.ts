@@ -9,7 +9,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { syncDriverState } from '../drivers/operations.js';
 import { dayRange } from '../finance/daily-close.js';
-import { LOW_BALANCE_BLOCK } from '../finance/ledger.js';
+import { minOnBidBalance } from '../finance/min-balance.js';
 import { authorize } from '../rbac/policy.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
@@ -98,12 +98,13 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const seen = new Map<string, number>();
       const position = new Map(waiting.map((row) => { const next = (seen.get(row.areaId) ?? 0) + 1; seen.set(row.areaId, next); return [row.id, next]; }));
 
+      const minimum = await minOnBidBalance(db);
       const view = rows.map((row) => {
         const order = orderOf.get(row.id);
         const age = row.recordedAt ? Math.max(0, Math.round((now.getTime() - row.recordedAt.getTime()) / 1000)) : null;
         return {
           id: row.id, driver_code: row.code, full_name: row.name, username: row.username ?? null, whatsapp_number: row.whatsapp, area_id: row.areaId, area_name: row.areaName, avatar_file_id: selfieOf.get(row.id) ?? null,
-          bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, low_balance: row.balance <= LOW_BALANCE_BLOCK, stay_since: row.state === 'STAY' ? row.staySince : null,
+          bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, low_balance: row.balance < minimum, stay_since: row.state === 'STAY' ? row.staySince : null,
           stay_minutes: row.state === 'STAY' && row.staySince ? minutesSince(row.staySince, now) : null,
           break_since: row.bid === 'BREAK' ? breakSince.get(row.id) ?? null : null, break_minutes: row.bid === 'BREAK' && breakSince.get(row.id) ? minutesSince(breakSince.get(row.id)!, now) : null,
           order: order ? {
@@ -152,7 +153,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
       const driverRows = await db.select({ bid: drivers.bidStatus, state: drivers.currentOperationalState, total: sql<number>`count(*)::int` }).from(drivers)
         .where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'))).groupBy(drivers.bidStatus, drivers.currentOperationalState);
       const sum = (test: (row: (typeof driverRows)[number]) => boolean) => driverRows.filter(test).reduce((acc, row) => acc + row.total, 0);
-      const blocked = total(await db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), sql`${drivers.balanceAmount} <= ${LOW_BALANCE_BLOCK}`)));
+      const blocked = total(await db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), eq(drivers.verificationStatus, 'VERIFIED'), sql`${drivers.balanceAmount} < ${await minOnBidBalance(db)}`)));
 
       const outletId = sql<string | null>`${orders.pickupSnapshot}->>'outlet_id'`;
       const outletName = sql<string | null>`${orders.pickupSnapshot}->>'outlet_name'`;
