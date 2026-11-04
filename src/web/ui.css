@@ -1886,3 +1886,10 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-route-option[aria-pressed="true"] { background: var(--brand-primary-soft); color: var(--brand-primary-hover); }
 .ce-route-summary { display: flex; flex-direction: column; gap: 4px; padding-top: var(--space-2); border-top: 1px dashed var(--border-default); font-size: var(--text-small); color: var(--text-secondary); }
 .ce-route-total { color: var(--text-primary); font-size: var(--text-body, 15px); }
+
+/* Owner, 4 Nov 2026: login = identifier + password first, "Metode Login Lain" (Google, WhatsApp) underneath. */
+.ce-login-other { gap: var(--space-3); }
+.ce-login-divider { display: flex; align-items: center; gap: var(--space-3); color: var(--text-secondary); font-size: var(--text-small); font-weight: 600; }
+.ce-login-divider::before, .ce-login-divider::after { content: ""; flex: 1; height: 1px; background: var(--border-default); }
+.ce-auth-body .ce-login-alt { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-3); text-decoration: none; }
+.ce-login-brand-icon { width: 20px; height: 20px; flex: none; }
