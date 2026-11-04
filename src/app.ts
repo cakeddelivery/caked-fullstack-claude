@@ -349,7 +349,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     if (!row) return reply.redirect(target);
     const face = { title: 'Pendaftar Driver Baru · Cak Ed', description: row.name + ' (' + row.region + ') menunggu diperiksa. Buka untuk meninjau pendaftaran.', image: '/pratinjau/pendaftar/' + id };
     return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex')
-      .send(renderHtml('index.html', kind, request.headers.host, face, `<meta http-equiv="refresh" content="0;url=${target}" />\n    <meta name="robots" content="noindex" />`));
+      // This page only carries the link preview and forwards: it must NOT run the app. If it did, it would use up the one-time
+      // refresh cookie and then reload mid-request, so the real page afterwards found a spent cookie and showed the login.
+      .send(renderHtml('index.html', kind, request.headers.host, face, `<meta http-equiv="refresh" content="0;url=${target}" />\n    <meta name="robots" content="noindex" />`).replace(/<script\b[^>]*>\s*<\/script>/g, ''));
   });
   app.get('/pratinjau/pendaftar/:id', async (request, reply) => {
     const { id } = applicantParams.parse(request.params);
