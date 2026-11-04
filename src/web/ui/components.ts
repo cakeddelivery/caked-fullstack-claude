@@ -100,7 +100,10 @@ export function openDialog(options: DialogOptions): DialogHandle {
   const closeButton = dismissible ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => requestClose() }) : null;
   const titleEl = h('h2', { id: titleId }, options.title);
   const headerChildren = options.closeAlign === 'left' ? [closeButton, titleEl] : [titleEl, closeButton];
-  root.append(h('header', { class: 'ce-dialog-head' }, headerChildren), h('div', { class: 'ce-dialog-body' }, options.body));
+  // Phones: a drawer becomes a full page with a floating back button at the top left (hidden on desktop by CSS; Owner, 4 Nov 2026).
+  const backButton = dismissible && options.variant === 'drawer' ? button(icon('back', { size: 20 }), { variant: 'ghost', label: 'Kembali', onClick: () => requestClose() }) : null;
+  backButton?.classList.add('ce-dialog-back');
+  root.append(...(backButton ? [backButton] : []), h('header', { class: 'ce-dialog-head' }, headerChildren), h('div', { class: 'ce-dialog-body' }, options.body));
   if (options.footer) root.append(h('footer', { class: 'ce-dialog-foot' }, options.footer));
   // close() is the programmatic path (a successful save, a chosen action) and never asks; the X button, a tap on
   // the backdrop and Esc go through requestClose(), which confirms first when the form holds unsaved input.
