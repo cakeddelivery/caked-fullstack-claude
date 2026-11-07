@@ -1,16 +1,44 @@
 import { get, post } from '../ui/api.js';
 import { button, card, field, showIssues, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { applyValues, clearDraft, collectValues, loadDraft, saveDraft } from '../ui/drafts.js';
 import { compressImage } from '../ui/files.js';
 import { icon } from '../ui/icons.js';
 import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import { brandHeader } from './login.js';
 import { portalLinkButton } from './portal-link.js';
 
-export type PhotoField = Field & { input: HTMLInputElement };
+export type PhotoField = Field & { input: HTMLInputElement; restore(url: string): void };
+
+/**
+ * Applicant drafts survive the phone killing the page while the camera app is open (common on iPhone/low-memory Android):
+ * text goes to localStorage (existing 12h draft helper), compressed photos to IndexedDB (too big for localStorage).
+ */
+const DRAFT_KEY = 'driver-register';
+const PHOTO_DB = 'ce-register-photos';
+function photoStore<T>(run: (store: IDBObjectStore) => IDBRequest<T>, mode: IDBTransactionMode = 'readonly'): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    try {
+      const open = window.indexedDB.open(PHOTO_DB, 1);
+      open.onupgradeneeded = () => { open.result.createObjectStore('photos'); };
+      open.onerror = () => resolve(undefined);
+      open.onsuccess = () => {
+        const request = run(open.result.transaction('photos', mode).objectStore('photos'));
+        request.onsuccess = () => { resolve(request.result); open.result.close(); };
+        request.onerror = () => { resolve(undefined); open.result.close(); };
+      };
+    } catch { resolve(undefined); }
+  });
+}
+const savePhoto = (name: string, url: string): Promise<unknown> => photoStore((store) => store.put({ at: Date.now(), url }, name), 'readwrite');
+const dropPhoto = (name: string): Promise<unknown> => photoStore((store) => store.delete(name), 'readwrite');
+async function loadPhoto(name: string): Promise<string> {
+  const row = await photoStore((store) => store.get(name)) as { at: number; url: string } | undefined;
+  return row && Date.now() - row.at < 12 * 60 * 60 * 1000 ? row.url : '';
+}
 
 /** Photo input that compresses on the phone before upload and previews what will be sent. */
-export function photoField(name: string, label: string, options: { required?: boolean; hint: string; camera?: boolean }): PhotoField {
+export function photoField(name: string, label: string, options: { required?: boolean; hint: string; camera?: boolean; persist?: boolean }): PhotoField {
   let dataUrl = '';
   const id = 'f-' + name;
   const errorNode = h('small', { id: id + '-error', class: 'ce-field-error' });
@@ -23,12 +51,13 @@ export function photoField(name: string, label: string, options: { required?: bo
     errorNode.textContent = '';
     if (!file) return;
     void compressImage(file).then(
-      (result) => { dataUrl = result; preview.src = result; preview.hidden = false; },
+      (result) => { dataUrl = result; preview.src = result; preview.hidden = false; if (options.persist) void savePhoto(name, result); },
       (error: unknown) => { input.value = ''; errorNode.textContent = error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.'; },
     );
   });
+  const restore = (url: string): void => { dataUrl = url; preview.src = url; preview.hidden = false; };
   const root = h('div', { class: 'ce-field' }, h('label', { for: id }, label, options.required ? h('span', { class: 'ce-required' }, ' *') : null), input, preview, h('small', { id: id + '-hint', class: 'ce-hint' }, options.hint), errorNode);
-  return { root, input, name, value: () => dataUrl, setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
+  return { root, input, name, restore, value: () => dataUrl, setError(message) { errorNode.textContent = message ?? ''; if (message) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid'); } };
 }
 
 const GENDER = [{ value: 'L', label: 'Laki-laki' }, { value: 'P', label: 'Perempuan' }] as const;
@@ -68,11 +97,11 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     platform_name: field({ name: 'platform_name', label: 'Sebutkan Nama Delivery Lokal / Ojek Online Nya', maxlength: 120, capitalize: true }),
   };
   const photos = {
-    selfie_photo: photoField('selfie_photo', 'Foto Selfie', { required: true, camera: true, hint: 'Wajah Terlihat Jelas, Tanpa Masker Atau Kacamata Gelap.' }),
-    sim_photo: photoField('sim_photo', 'Foto SIM', { required: true, hint: 'Seluruh Kartu Terlihat Dan Terbaca.' }),
-    stnk_photo: photoField('stnk_photo', 'Foto STNK', { required: true, hint: 'Seluruh Dokumen Terlihat Dan Terbaca.' }),
-    vehicle_photo: photoField('vehicle_photo', 'Foto Motor', { required: true, hint: 'Tampak Samping, Plat Nomor Terlihat.' }),
-    ktp_photo: photoField('ktp_photo', 'Foto KTP', { required: true, hint: 'Seluruh Kartu Terlihat Dan Terbaca.' }),
+    selfie_photo: photoField('selfie_photo', 'Foto Selfie', { required: true, camera: true, persist: true, hint: 'Wajah Terlihat Jelas, Tanpa Masker Atau Kacamata Gelap.' }),
+    sim_photo: photoField('sim_photo', 'Foto SIM', { required: true, persist: true, hint: 'Seluruh Kartu Terlihat Dan Terbaca.' }),
+    stnk_photo: photoField('stnk_photo', 'Foto STNK', { required: true, persist: true, hint: 'Seluruh Dokumen Terlihat Dan Terbaca.' }),
+    vehicle_photo: photoField('vehicle_photo', 'Foto Motor', { required: true, persist: true, hint: 'Tampak Samping, Plat Nomor Terlihat.' }),
+    ktp_photo: photoField('ktp_photo', 'Foto KTP', { required: true, persist: true, hint: 'Seluruh Kartu Terlihat Dan Terbaca.' }),
   };
   const consent = consentField();
   let regionOptions: RegionOption[] = [];
@@ -139,6 +168,24 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
   const form = h('form', { class: 'ce-form', novalidate: true }, chips, summary, panels, actions);
   showStep(0);
 
+  // Draft: restore what was typed (and the step) if the phone reloaded the page while the camera was open.
+  let draftTimer = 0;
+  const persistDraft = (): void => { window.clearTimeout(draftTimer); draftTimer = window.setTimeout(() => saveDraft(DRAFT_KEY, { ...collectValues(form), _step: String(step) }), 300); };
+  const savedDraft = loadDraft(DRAFT_KEY);
+  if (savedDraft) {
+    const restored = applyValues(form, savedDraft);
+    togglePlatformName();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const savedStep = Number(savedDraft._step);
+    if (Number.isInteger(savedStep) && savedStep > 0 && savedStep < steps.length) showStep(savedStep);
+    if (restored) toast('Isian Sebelumnya Dipulihkan.', 'info');
+  }
+  for (const [key, item] of Object.entries(photos)) void loadPhoto(key).then((url) => { if (url && item.value() === '') item.restore(url); });
+  form.addEventListener('input', persistDraft);
+  form.addEventListener('change', persistDraft);
+  next.addEventListener('click', persistDraft);
+  back.addEventListener('click', persistDraft);
+
   function collect(): Record<string, unknown> {
     const body: Record<string, unknown> = {};
     for (const [key, item] of Object.entries({ ...text, ...photos })) {
@@ -176,6 +223,9 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     }
     void withBusy(submit, async () => {
       await post('public/driver-applications', collect(), { anonymous: true, idempotencyKey, timeoutMs: 90_000 });
+      window.clearTimeout(draftTimer);
+      clearDraft(DRAFT_KEY);
+      for (const key of Object.keys(photos)) void dropPhoto(key);
       mount(root, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' },
         brandHeader('PENDAFTARAN TERKIRIM', 'Terima Kasih. Tim Cak Ed Akan Memeriksa Data Anda.'),
         h('div', { class: 'ce-auth-body' },
