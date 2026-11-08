@@ -2,7 +2,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, outletSubmissions } from '../../db/schema.js';
+import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, outletSubmissions, userPasswords } from '../../db/schema.js';
+import { hashSecret } from '../../shared/security.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -11,7 +12,7 @@ import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { renderMessage } from '../notifications/templates.js';
-import { applicationLink, businessName, interviewConfirmLink, queueAdminNotice } from '../notifications/triggers.js';
+import { applicationLink, businessName, interviewConfirmLink, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { nextDriverCode } from './codes.js';
 import type { ApplicationInput } from './contracts.js';
 
@@ -23,6 +24,8 @@ const maskAccount = (value: string | null): string | null => (value ? '•'.repe
 export type DriverService = ReturnType<typeof createDriverService>;
 
 const MAX_APPLICATIONS_PER_DAY = 300;
+/** Starting password for a newly approved driver (Owner, 8 Nov 2026). Deliberately exempt from the 8-char letters+digits rule; the WhatsApp message tells the driver to change it right away. */
+const DEFAULT_DRIVER_PASSWORD = 'cakeddelivery';
 
 export function createDriverService(db: Database, storage: FileStorage) {
   const requireUser = (principal: Principal): string => {
@@ -127,7 +130,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
       };
     },
 
-    async approveApplication(principal: Principal, applicationId: string, input: { area_id: string; note?: string | undefined; initial_status?: 'ACTIVE' | 'TRAINING' | undefined }, requestId: string) {
+    async approveApplication(principal: Principal, applicationId: string, input: { area_id: string; note?: string | undefined; initial_status?: 'ACTIVE' | 'TRAINING' | undefined; username?: string | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.applications.review');
         const [application] = await tx.select().from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
@@ -149,10 +152,15 @@ export function createDriverService(db: Database, storage: FileStorage) {
           [user] = await tx.insert(users).values({ userType: 'DRIVER', displayName: application.fullName, whatsappNumber: application.whatsappNumber, email: application.email }).returning();
         }
 
+        // Nama Stay doubles as the login username, so it must be unique (case-insensitive) among live drivers.
+        if (input.username) {
+          const [taken] = await tx.select({ id: drivers.id }).from(drivers).where(and(sql`lower(${drivers.username}) = lower(${input.username})`, isNull(drivers.deletedAt)));
+          if (taken) throw new AppError(409, 'USERNAME_TAKEN', 'Nama Stay ini sudah dipakai driver lain.');
+        }
         const driverCode = await nextDriverCode(tx, now);
 
         const [driver] = await tx.insert(drivers).values({
-          userId: user!.id, driverCode, areaId: area.id, status: input.initial_status ?? 'ACTIVE', nik: application.nik, email: application.email, gender: application.gender, birthDate: application.birthDate,
+          userId: user!.id, driverCode, username: input.username ?? null, areaId: area.id, status: input.initial_status ?? 'ACTIVE', nik: application.nik, email: application.email, gender: application.gender, birthDate: application.birthDate,
           education: application.education, addressText: application.addressText, regionName: application.regionName, bankName: application.bankName, bankAccountNumber: application.bankAccountNumber,
         }).returning();
         await tx.insert(driverVehicles).values({ driverId: driver!.id, brandModel: application.vehicleBrandModel, plateNumber: application.plateNumber, manufactureYear: application.vehicleYear });
@@ -172,6 +180,19 @@ export function createDriverService(db: Database, storage: FileStorage) {
         await tx.update(driverApplications).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, driverId: driver!.id }).where(eq(driverApplications.id, application.id));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.approved', entityType: 'driver_application', entityId: application.id, before: { status: application.status }, after: { status: 'APPROVED', driver_id: driver!.id, driver_code: driverCode, driver_status: input.initial_status ?? 'ACTIVE' } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: user!.id, after: { role: 'DRIVER', scope: 'SELF', scope_id: driver!.id } });
+
+        // Default sign-in (Owner, 8 Nov 2026): Nama Stay + a shared starting password, sent in the approval WhatsApp with the instruction to change it right after the first login.
+        // An account that already has a password (e.g. an existing user) keeps it and is never overwritten.
+        let passwordText = 'password lama Anda (yang sudah dibuat sebelumnya)';
+        if (input.username) {
+          const [hasPassword] = await tx.select({ userId: userPasswords.userId }).from(userPasswords).where(eq(userPasswords.userId, user!.id));
+          if (!hasPassword) {
+            await tx.insert(userPasswords).values({ userId: user!.id, passwordHash: await hashSecret(DEFAULT_DRIVER_PASSWORD) });
+            passwordText = DEFAULT_DRIVER_PASSWORD;
+            await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'auth.password.default_set', entityType: 'user', entityId: user!.id });
+          }
+        }
+        await queueDriverNotice(tx, { driverId: driver!.id, template: 'DRIVER_APPROVED', dedupeKey: 'driver-approved:' + application.id, entityType: 'driver_application', entityId: application.id, values: { username: input.username ?? application.email, password: passwordText } });
         return { application_id: application.id, status: 'APPROVED', driver_id: driver!.id, driver_code: driverCode };
       });
     },

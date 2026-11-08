@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { auditLogs, driverApplications, drivers, fileAssets, notificationOutbox, userRoles, users } from '../src/db/schema.js';
+import { auditLogs, driverApplications, drivers, fileAssets, notificationOutbox, userPasswords, userRoles, users } from '../src/db/schema.js';
+import { verifySecret } from '../src/shared/security.js';
 import { authHeader, createActor, idem, issueSession, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, tinyPng, uniqueNik, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -159,6 +160,27 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(file.headers['x-content-type-options']).toBe('nosniff');
     expect((await app.inject({ url: '/api/v1/files/' + detail.documents[0].file_id, headers: authHeader(stranger.token) })).statusCode).toBe(404);
     expect((await app.inject({ url: '/api/v1/files/' + detail.documents[0].file_id })).statusCode).toBe(401);
+  });
+
+  it('approval sets Nama Stay as username, a default password, and WhatsApps the credentials with change-password steps', async () => {
+    const stay = 'stay' + Date.now().toString(36).slice(-6);
+    const id = (await submit(application())).json().data.id as string;
+    const approve = await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + '/approve', headers: { ...authHeader(ops.token), ...idem() }, payload: { area_id: areaId, username: stay } });
+    expect(approve.statusCode).toBe(200);
+    const [driver] = await resources.db.select().from(drivers).where(eq(drivers.id, approve.json().data.driver_id));
+    expect(driver!.username).toBe(stay);
+    const [pw] = await resources.db.select().from(userPasswords).where(eq(userPasswords.userId, driver!.userId));
+    expect(await verifySecret('cakeddelivery', pw!.passwordHash)).toBe(true);
+    const [sent] = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, id), eq(notificationOutbox.kind, 'DRIVER_APPROVED')));
+    expect(sent!.body).toContain(stay);
+    expect(sent!.body).toContain('cakeddelivery');
+    expect(sent!.body).toContain('Kata Sandi');
+    expect(sent!.body).toContain('WAJIB');
+
+    const second = (await submit(application())).json().data.id as string;
+    const clash = await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + second + '/approve', headers: { ...authHeader(ops.token), ...idem() }, payload: { area_id: areaId, username: stay.toUpperCase() } });
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error.code).toBe('USERNAME_TAKEN');
   });
 
   it('approves into a driver with a code, SELF role, documents and audit trail, exactly once', async () => {

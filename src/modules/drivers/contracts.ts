@@ -52,7 +52,8 @@ export const applicationListQuery = z
   .object({ status: z.enum(['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED']).default('PENDING'), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
   .strict();
 
-export const approveSchema = z.object({ area_id: z.string().uuid(), note: text(500).optional(), initial_status: z.enum(['ACTIVE', 'TRAINING']).default('ACTIVE') }).strict();
+export const approveSchema = z.object({ area_id: z.string().uuid(), note: text(500).optional(), initial_status: z.enum(['ACTIVE', 'TRAINING']).default('ACTIVE'),
+  username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nama Stay 3-30 karakter: huruf, angka, titik, atau garis bawah.').optional() }).strict();
 export const interviewAttendanceSchema = z.object({ result: z.enum(['ARRIVED', 'NO_SHOW']) }).strict();
 export const interviewAnswerSchema = z.object({ response: z.enum(['ATTENDING', 'DECLINED', 'RESCHEDULE']), note: z.string().trim().max(300).optional() }).strict();
 export const interviewSchema = z.object({ scheduled_at: z.string().datetime({ offset: true }), location: text(500, 3) }).strict();

@@ -72,16 +72,20 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
       const area = field({ name: 'area_id', label: 'Area Operasional', required: true, options: areas.map((item) => ({ value: item.id, label: item.name })) });
       if (areas.length === 1) area.input.value = areas[0]!.id;
       const note = field({ name: 'note', label: 'Catatan Verifikasi', multiline: true, maxlength: 500, hint: 'Wajib Diisi Saat Menolak. Opsional Saat Menyetujui.', capitalize: true });
+      const stayName = field({ name: 'username', label: 'Nama Stay', required: true, maxlength: 30, hint: 'Jadi Username Login Driver Dan Tampil Di Antrean Stay. Huruf, Angka, Titik, Atau Garis Bawah (3-30 Karakter). Password Awal Dibuat Otomatis Dan Dikirim Lewat WhatsApp.' });
       const startAs = field({ name: 'initial_status', label: 'Mulai Sebagai', required: true, options: [{ value: 'TRAINING', label: 'Training (Tahap Awal, Tetap Bisa Bekerja)' }, { value: 'ACTIVE', label: 'Aktif Langsung' }] });
       startAs.input.value = 'TRAINING';
       const invite = interviewInvite(detail, row.id, () => { dialog.close(); onDecided(); });
       const approve = button('Setujui Dan Buat Akun Driver', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
         area.setError(null);
+        stayName.setError(null);
         if (!area.value()) { area.setError('Pilih Area Operasional.'); area.input.focus(); return; }
+        const stay = stayName.value().trim();
+        if (!/^[A-Za-z0-9_.]{3,30}$/.test(stay)) { stayName.setError('Nama Stay 3-30 Karakter: Huruf, Angka, Titik, Atau Garis Bawah Tanpa Spasi.'); stayName.input.focus(); return; }
         void (async () => {
-          if (!(await confirmDialog('Setujui Pendaftaran', 'Akun Driver Dibuat Untuk ' + detail.full_name + (startAs.value() === 'TRAINING' ? ' Dengan Status Training. Driver Training Tetap Bisa Top-up, ON BID, Absen, Dan Menerima Order; Ubah Ke Aktif Dari Data Driver Setelah Training Selesai.' : ' Dan Langsung Aktif.'), 'Setujui'))) return;
+          if (!(await confirmDialog('Setujui Pendaftaran', 'Akun Driver Dibuat Untuk ' + detail.full_name + (startAs.value() === 'TRAINING' ? ' Dengan Status Training. Driver Training Tetap Bisa Top-up, ON BID, Absen, Dan Menerima Order; Ubah Ke Aktif Dari Data Driver Setelah Training Selesai.' : ' Dan Langsung Aktif.') + ' Username Login: ' + stay + '. Password Awal Dikirim Ke WhatsApp Driver Bersama Cara Menggantinya.', 'Setujui'))) return;
           await withBusy(target, async () => {
-            const { data } = await post<{ driver_code: string }>('admin/driver-applications/' + row.id + '/approve', { area_id: area.value(), initial_status: startAs.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
+            const { data } = await post<{ driver_code: string }>('admin/driver-applications/' + row.id + '/approve', { area_id: area.value(), username: stay, initial_status: startAs.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
             toast('Driver ' + data.driver_code + ' Berhasil Dibuat.', 'success');
             dialog.close();
             onDecided();
@@ -101,7 +105,7 @@ function openApplication(row: ApplicationRow, onDecided: () => void): void {
           });
         })();
       } });
-      parts.push(invite, card('Keputusan', h('div', { class: 'ce-form' }, area.root, startAs.root, note.root, approve, reject)));
+      parts.push(invite, card('Keputusan', h('div', { class: 'ce-form' }, area.root, stayName.root, startAs.root, note.root, approve, reject)));
       mount(body, parts);
     } catch (error) {
       mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.'));
