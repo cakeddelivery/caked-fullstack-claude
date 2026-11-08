@@ -72,7 +72,11 @@ function openTopUp(onDone: () => void): void {
     onSubmit: async () => {
       const value = Number(amount.value());
       if (!Number.isInteger(value) || value < 10000) throw new ApiError('Isi Nominal Minimal Rp 10.000.', 400, 'VALIDATION_ERROR', [{ field: 'amount', code: 'too_small' }]);
-      if (!proof.value()) throw new ApiError('Bukti Transfer Wajib Diunggah.', 400, 'VALIDATION_ERROR', [{ field: 'proof', code: 'invalid_type' }]);
+      if (!proof.value()) {
+        proof.setError('Bukti Transfer Wajib Diunggah. Pilih Foto Bukti Transfer Dulu.');
+        proof.input.scrollIntoView({ block: 'center' });
+        throw new ApiError('Bukti Transfer Wajib Diunggah.', 400, 'VALIDATION_ERROR');
+      }
       await post('driver/deposits', { amount: value, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
       onDone();
     },
