@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, outletSubmissions } from '../../db/schema.js';
@@ -21,6 +21,8 @@ const jakarta = (date: Date, options: Intl.DateTimeFormatOptions): string => new
 const maskAccount = (value: string | null): string | null => (value ? '•'.repeat(Math.max(0, value.length - 4)) + value.slice(-4) : null);
 
 export type DriverService = ReturnType<typeof createDriverService>;
+
+const MAX_APPLICATIONS_PER_DAY = 300;
 
 export function createDriverService(db: Database, storage: FileStorage) {
   const requireUser = (principal: Principal): string => {
@@ -51,6 +53,10 @@ export function createDriverService(db: Database, storage: FileStorage) {
   return {
     // ---- Public onboarding ---------------------------------------------------------------
     async submitApplication(input: ApplicationInput, requestId: string) {
+      // Audit 7 Nov 2026 (N5): mobile carriers share IPs, so the per-IP hourly limit is generous. A daily total over every
+      // applicant caps how much photo storage an abuser can fill, checked before any upload is stored.
+      const [recent] = await db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(gte(driverApplications.submittedAt, new Date(Date.now() - 24 * 3_600_000)));
+      if ((recent?.total ?? 0) >= MAX_APPLICATIONS_PER_DAY) throw new AppError(429, 'RATE_LIMITED', 'Pendaftaran sedang ramai. Silakan coba lagi besok atau hubungi admin.');
       // Decoded and uploaded together, concurrently, before anything is written or any lock taken.
       const [uploadedSelfie, uploadedSim, uploadedStnk, uploadedVehicle, uploadedKtp] = await Promise.all([
         uploadImage(input.selfie_photo, 'selfie_photo'), uploadImage(input.sim_photo, 'sim_photo'), uploadImage(input.stnk_photo, 'stnk_photo'), uploadImage(input.vehicle_photo, 'vehicle_photo'),
