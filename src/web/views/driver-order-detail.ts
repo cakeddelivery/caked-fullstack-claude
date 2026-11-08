@@ -416,8 +416,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const warning = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
     const confirm = button('Batalkan Order', { variant: 'danger', icon: 'cross', full: true });
     // Shop found closed (Cak Ed, 8 Nov 2026): the driver says how many places were visited and the ongkir fills itself. Same formula as the server.
-    const places = field({ name: 'place_count', label: 'Jumlah Tempat', required: true, options: [0, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => ({ value: String(count), label: count === 0 ? '0 (Batal Tanpa Biaya)' : String(count) })), value: '0' });
-    const ongkir = field({ name: 'closed_shop_fee', label: 'Ongkir', value: rupiah(0), hint: 'Terisi Otomatis Sesuai Jumlah Tempat. Jumlah 0 = Batal Tanpa Biaya.' });
+    const places = field({ name: 'place_count', label: 'Jumlah Tempat', required: true, options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((count) => ({ value: String(count), label: count === 1 ? '1 (Batal Tanpa Biaya)' : String(count) })), value: '1' });
+    const ongkir = field({ name: 'closed_shop_fee', label: 'Ongkir', value: rupiah(0), hint: 'Terisi Otomatis Sesuai Jumlah Tempat. Jumlah 1 = Batal Tanpa Biaya.' });
     (ongkir.input as HTMLInputElement).readOnly = true;
     const closedShop = h('div', { hidden: true }, places.root, ongkir.root);
     const refreshFee = () => { const count = Number(places.value()); ongkir.input.value = rupiah(count < 2 ? 0 : count < 3 ? 3000 : 7000 + (count - 3) * 2000); };

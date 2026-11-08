@@ -269,7 +269,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
   it('closed shop cancel: ongkir by places, counts as the driver\'s order and takes commission', async () => {
     const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const closed = (await create(solo.token)).json().data;
-    expect((await call('POST', '/driver/orders/' + closed.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 1 })).statusCode).toBe(400);
+    expect((await call('POST', '/driver/orders/' + closed.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 0 })).statusCode).toBe(400);
     expect((await call('POST', '/driver/orders/' + closed.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 11 })).statusCode).toBe(400);
     const [before] = await resources.db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, solo.driverId));
     const res = await call('POST', '/driver/orders/' + closed.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 6 });
@@ -280,10 +280,10 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     const [after] = await resources.db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, solo.driverId));
     expect(before!.balance - after!.balance).toBe(row!.commissionAmount);
     expect(row!.commissionAmount).toBeGreaterThan(0);
-    // 0 places = plain cancel: no fee, no commission, not counted.
+    // 1 place = plain cancel: no fee, no commission, not counted.
     const plain = (await create(solo.token)).json().data;
     const [mid] = await resources.db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, solo.driverId));
-    const zero = await call('POST', '/driver/orders/' + plain.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 0 });
+    const zero = await call('POST', '/driver/orders/' + plain.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 1 });
     expect(zero.json().data).toMatchObject({ status: 'CANCELLED', cancellation_fee: 0 });
     const [plainRow] = await resources.db.select().from(orders).where(eq(orders.id, plain.id));
     expect(plainRow!.closedShopPlaceCount).toBeNull();
