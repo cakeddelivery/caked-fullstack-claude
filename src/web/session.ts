@@ -10,6 +10,7 @@ export type Identity = {
   email?: string | null;
   customer_id?: string | null;
   guest: boolean;
+  must_change_password?: boolean;
   roles: RoleGrant[];
   permissions: string[];
   permissions_version?: string | number | null;

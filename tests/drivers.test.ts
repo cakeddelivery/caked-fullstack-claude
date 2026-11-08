@@ -177,6 +177,16 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(sent!.body).toContain('Kata Sandi');
     expect(sent!.body).toContain('WAJIB');
 
+    // The new driver is forced to change the shared password: /auth/me flags it, a wrong current password is refused, a good change clears the flag.
+    const token = await issueSession(resources.db, driver!.userId);
+    expect((await app.inject({ url: '/api/v1/auth/me', headers: authHeader(token) })).json().data.must_change_password).toBe(true);
+    const change = (current_password: string, new_password: string) => app.inject({ method: 'POST', url: '/api/v1/auth/password/first-change', headers: authHeader(token), payload: { current_password, new_password } });
+    expect((await change('salahsalah1', 'Baru12345')).statusCode).toBe(401);
+    expect((await change('cakeddelivery', 'cakeddelivery')).statusCode).toBe(400);
+    expect((await change('cakeddelivery', 'Baru12345')).statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/v1/auth/me', headers: authHeader(token) })).json().data.must_change_password).toBe(false);
+    expect((await change('Baru12345', 'Lain12345')).statusCode).toBe(409);
+
     const second = (await submit(application())).json().data.id as string;
     const clash = await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + second + '/approve', headers: { ...authHeader(ops.token), ...idem() }, payload: { area_id: areaId, username: stay.toUpperCase() } });
     expect(clash.statusCode).toBe(409);

@@ -87,6 +87,11 @@ async function enter(): Promise<void> {
       button('Keluar', { onClick: () => { void logout(); } })))));
     return;
   }
+  if (kind === 'driver' && identity.must_change_password) {
+    const { renderForcePasswordChange } = await import('./views/force-password.js');
+    renderForcePasswordChange(root!, { onDone: () => { void enter(); }, onLogout: () => { void logout(); } });
+    return;
+  }
   // A reload keeps the screen the user was on; only a fresh sign-in starts at the home screen.
   if (!window.location.hash || window.location.hash.startsWith('#/daftar')) window.location.hash = kind === 'driver' || kind === 'merchant' ? '/beranda' : '/dashboard';
   // Dynamic import per shell: a static import here would make the browser fetch all three shells' module

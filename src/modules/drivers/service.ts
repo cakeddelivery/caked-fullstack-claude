@@ -187,7 +187,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         if (input.username) {
           const [hasPassword] = await tx.select({ userId: userPasswords.userId }).from(userPasswords).where(eq(userPasswords.userId, user!.id));
           if (!hasPassword) {
-            await tx.insert(userPasswords).values({ userId: user!.id, passwordHash: await hashSecret(DEFAULT_DRIVER_PASSWORD) });
+            await tx.insert(userPasswords).values({ userId: user!.id, passwordHash: await hashSecret(DEFAULT_DRIVER_PASSWORD), mustChange: true });
             passwordText = DEFAULT_DRIVER_PASSWORD;
             await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'auth.password.default_set', entityType: 'user', entityId: user!.id });
           }

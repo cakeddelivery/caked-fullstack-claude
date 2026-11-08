@@ -1780,6 +1780,8 @@ export const merchantApplications = pgTable('merchant_applications', {
 export const userPasswords = pgTable('user_passwords', {
   userId: uuid('user_id').primaryKey().references(() => users.id),
   passwordHash: text('password_hash').notNull(),
+  /** True while the account still uses the shared starting password given at approval; the driver app blocks everything until it is changed (Owner, 8 Nov 2026). */
+  mustChange: boolean('must_change').notNull().default(false),
   failedAttempts: integer('failed_attempts').notNull().default(0),
   lockedUntil: time('locked_until'),
   updatedAt: time('updated_at').notNull().defaultNow(),

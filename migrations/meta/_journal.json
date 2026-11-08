@@ -561,6 +561,13 @@
       "when": 1794137998617,
       "tag": "0079_closed_shop_cancel",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1794145048702,
+      "tag": "0080_default_password_must_change",
+      "breakpoints": true
     }
   ]
 }
