@@ -125,7 +125,7 @@ export const routePlanSchema = z.object({
 }).strict();
 export type RoutePlanInput = z.infer<typeof routePlanSchema>;
 
-export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional() }).strict();
+export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), over_25m: z.boolean().optional() }).strict();
 
 /** Boncengan (Owner, 21 Okt 2026): the main driver marks the second driver; null removes the boncengan. */
 export const boncenganSchema = z.object({ driver_id: z.string().uuid().nullable() }).strict();

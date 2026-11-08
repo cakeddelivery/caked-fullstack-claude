@@ -1,4 +1,4 @@
-import { credentials, get, post, restoreSession } from './ui/api.js';
+import { cachedGet, credentials, get, post, prefetch, restoreSession } from './ui/api.js';
 import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
 import { icon } from './ui/icons.js';
@@ -154,7 +154,7 @@ function serviceGrid(): HTMLElement {
 
 function topRatedSection(): HTMLElement {
   const list = h('div', { class: 'ce-list' }, skeleton(3));
-  void get<Merchant[]>('marketplace/merchants?sort=rating&limit=5', { anonymous: true }).then(({ data }) => {
+  void cachedGet<Merchant[]>('marketplace/merchants?sort=rating&limit=5').then(({ data }) => {
     const rated = data.filter((merchant) => merchant.rating_summary.count > 0);
     if (!rated.length) { mount(list); return; }
     mount(list, rated.map((merchant) => h('article', { class: 'ce-store-row ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
@@ -171,6 +171,8 @@ async function showBeranda(): Promise<void> {
     hero('Mau Pesan Apa Hari Ini?', { brand: true }),
     padded(serviceGrid(), bannerStrip(), topRatedSection(), joinSection()),
     marketplaceBottomNav('beranda')));
+  // Warm the lists the bottom tabs open next, so Kategori and Ed Food/Shop appear without waiting for the network.
+  prefetch(['public/merchant-categories?merchant_type=FOOD', 'marketplace/merchants?merchant_type=FOOD', 'marketplace/merchants?merchant_type=SHOP']);
 }
 
 /** Where a visitor goes to learn about Cak Ed or to become a partner — a quiet footer, not a second set of
@@ -217,7 +219,7 @@ async function showBrowse(initialType: 'FOOD' | 'SHOP' = 'FOOD', category: { id:
     mount(list, skeleton(3));
     try {
       const query = 'marketplace/merchants?merchant_type=' + type + (sort ? '&sort=' + sort : '') + (term ? '&q=' + encodeURIComponent(term) : '') + (category ? '&category_id=' + category.id : '');
-      const { data } = await get<Merchant[]>(query, { anonymous: true });
+      const { data } = await cachedGet<Merchant[]>(query);
       mount(list);
       if (!data.length) list.append(emptyState('package', 'Belum Ada Merchant', type === 'FOOD' ? 'Belum Ada Resto/Warung Yang Siap Menerima Order Di Sini.' : 'Belum Ada Toko Yang Siap Menerima Order Di Sini.'));
       for (const merchant of data) list.append(h('article', { class: 'ce-store-row ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
@@ -244,7 +246,7 @@ async function showKategori(): Promise<void> {
     padded(grid), marketplaceBottomNav('kategori')));
   mount(grid, skeleton(3));
   try {
-    const { data } = await get<MerchantCategory[]>('public/merchant-categories?merchant_type=FOOD', { anonymous: true });
+    const { data } = await cachedGet<MerchantCategory[]>('public/merchant-categories?merchant_type=FOOD');
     const tile = (label: string, index: number, art: SVGElement | null, onOpen: () => void) => h('button', { type: 'button', class: 'ce-mp-cat', 'data-tone': String(index % 5), onClick: onOpen },
       h('span', { class: 'ce-mp-cat-mark', 'aria-hidden': 'true' }, (art ?? label.slice(0, 1).toUpperCase())), h('strong', null, label));
     mount(grid, [tile('Semua', 0, categoryArt(null), () => { void showBrowse('FOOD'); }), ...data.map((category, index) => tile(category.name, index + 1, categoryArt(category.name), () => { void showBrowse('FOOD', category); }))]);
@@ -259,7 +261,7 @@ async function showMerchant(merchant: Merchant, branch?: Branch): Promise<void> 
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-sticky' }, h('span', { class: 'ce-mp-back ce-mp-back-float' }, backButton(() => { void showBrowse(merchant.merchant_type); })), body, bar));
   try {
     if (branch) { currentMerchant = merchant; await loadProducts(branch, body, bar); return; }
-    const { data } = await get<{ merchant: Merchant; branches: Branch[] }>('marketplace/merchants/' + merchant.id + '/branches', { anonymous: true });
+    const { data } = await cachedGet<{ merchant: Merchant; branches: Branch[] }>('marketplace/merchants/' + merchant.id + '/branches');
     if (!data.branches.length) { mount(body, padded(h('h2', { class: 'ce-mp-bar-title' }, merchant.name), emptyState('pin', 'Belum Siap Menerima Order', 'Merchant Ini Belum Memiliki Cabang Yang Siap Menerima Order Marketplace.'))); return; }
     currentMerchant = merchant;
     if (data.branches.length === 1) { await loadProducts(data.branches[0]!, body, bar); return; }
@@ -273,7 +275,7 @@ async function loadProducts(branch: Branch, body: HTMLElement, bar: HTMLElement)
   currentBranch = branch;
   mount(body, skeleton(4));
   try {
-    const { data } = await get<{ merchant: Merchant; products: Product[] }>('marketplace/branches/' + branch.id + '/products', { anonymous: true });
+    const { data } = await cachedGet<{ merchant: Merchant; products: Product[] }>('marketplace/branches/' + branch.id + '/products', 20_000);
     const categories = [...new Set(data.products.map((product) => product.category).filter((category): category is string => Boolean(category)))].sort();
     let activeCategory: string | null = null;
     const chips = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Kategori Produk' });

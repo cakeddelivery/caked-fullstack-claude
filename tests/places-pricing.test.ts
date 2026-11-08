@@ -70,3 +70,15 @@ describe('WhatsApp penerima opsional (Owner, 22 Okt 2026)', () => {
     expect(() => resolveDriverOrderParties({ service_code: 'ED_SEND', customer_role: 'RECIPIENT', sender, service_recipient: { name: 'Penerima' }, delivery_fee_payer: 'SENDER' })).toThrow();
   });
 });
+
+describe('Tambah tempat dalam 25 meter (Owner, 8 Nov 2026)', () => {
+  it('a place declared within 25 m is free and a place over 25 m keeps the usual charge', async () => {
+    const { priceRoutePlan, normalizePlan, stopKeys } = await import('../src/modules/orders/route-plan.js');
+    const pickup = { region_name: 'Lamongan', additional: [{ outlet_name: 'Dekat', region_name: 'Lamongan', over_25m: false }, { outlet_name: 'Jauh', region_name: 'Lamongan', over_25m: true }, { outlet_name: 'Lama', region_name: 'Lamongan' }] };
+    const destination = { region_name: 'Lamongan' };
+    const plan = normalizePlan(undefined, stopKeys(pickup, destination));
+    const view = priceRoutePlan({ pickup, destination, plan, orderTariff: 'LAMKOT', orderRoute: 'BEDA_ARAH', rates, rules: rules() });
+    expect(view.amounts).toEqual({ P1: 0, P2: 4000, P3: 4000 });
+    expect(view.total).toBe(8000);
+  });
+});

@@ -94,7 +94,7 @@ export function chargesOpen(order: { status: string; pickupSnapshot: unknown }):
 /** Which service a place may have besides the order's own (Owner, 1 Nov 2026): Ed Food, Ed Shop and Ed Send orders can add a place of any of the three. */
 export const placeServiceAllowed = (orderService: string, placeService: string | null | undefined): boolean =>
   !placeService || placeService === orderService || (['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(orderService) && ['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(placeService));
-export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined };
+export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined; over_25m?: boolean | undefined };
 export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; place_index?: number | undefined }[] | undefined };
 
 const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' | 'destination_quantity'>, originRegion?: string | undefined): QuoteInput => ({
@@ -1193,14 +1193,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Two NO LAMKOT places in a row are priced between them with the order's route (Owner, 22 Okt 2026); see extraPlaceAmount.
         const orderInputs = (order.pricingSnapshot as { inputs?: { tariff_type?: 'LAMKOT' | 'NO_LAMKOT'; route?: 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH' } } | null)?.inputs;
         const earlierRegions = [(pickup as { region_name?: string | null }).region_name, ...((pickup.additional as { region_name?: string | null }[] | undefined) ?? []).map((earlier) => earlier.region_name)];
-        const stopAmount = extraPlaceAmount({ tariff_type: orderInputs?.tariff_type ?? 'LAMKOT', route: orderInputs?.route ?? 'BEDA_ARAH', previous_regions: earlierRegions, region: place.region_name }, context.rates, context.rules);
-        const additional = [...(pickup.additional ?? []), { service_code: place.service_code ?? null, outlet_id: null, outlet_name: place.outlet_name ?? null, address: place.address, region_name: place.region_name ?? null, tariff_type: tariffType, stop_amount: stopAmount, purchase_amount: 0 }];
+        // Owner, 8 Nov 2026: a place within 25 m of the pickup/origin is free (the driver's own declaration); over 25 m is priced as usual.
+        const over25 = place.over_25m !== false;
+        const stopAmount = !over25 ? 0 : extraPlaceAmount({ tariff_type: orderInputs?.tariff_type ?? 'LAMKOT', route: orderInputs?.route ?? 'BEDA_ARAH', previous_regions: earlierRegions, region: place.region_name }, context.rates, context.rules);
+        const additional = [...(pickup.additional ?? []), { service_code: place.service_code ?? null, outlet_id: null, outlet_name: place.outlet_name ?? null, address: place.address, region_name: place.region_name ?? null, tariff_type: tariffType, stop_amount: stopAmount, purchase_amount: 0, ...(over25 ? {} : { over_25m: false }) }];
         // Past a pickup, the count of places already picked up is pinned so the new place is still to visit.
         const pastPickup = order.status === 'PICKED_UP' || order.status === 'GOING_TO_CUSTOMER';
         const nextPickup = { ...pickup, additional, ...(pastPickup ? { picked_stops: pickedStops(order) } : {}) };
         const nextStatus = order.status === 'GOING_TO_CUSTOMER' ? 'PICKED_UP' : order.status;
         await tx.update(orders).set({ pickupSnapshot: nextPickup, status: nextStatus, updatedAt: now }).where(eq(orders.id, order.id));
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_added', fromStatus: order.status, toStatus: nextStatus, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { service_code: place.service_code ?? ownService, outlet_name: place.outlet_name ?? null, region_name: place.region_name ?? null, stop_amount: stopAmount } });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_added', fromStatus: order.status, toStatus: nextStatus, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { service_code: place.service_code ?? ownService, outlet_name: place.outlet_name ?? null, region_name: place.region_name ?? null, stop_amount: stopAmount, over_25m: over25 } });
         // Every added place is priced again by the route plan, so the new place takes its Rute from where it sits (Owner, 2 Nov 2026).
         const planned = await routePlanOf(tx, { ...order, pickupSnapshot: nextPickup });
         const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts);
