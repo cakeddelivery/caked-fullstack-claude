@@ -219,14 +219,13 @@ Ini murni kanal **notifikasi** (invoice pelanggan, hasil top-up, klaim TF, perub
 - Layanan `backup` membuat dump setiap hari 02:30 WIB, **mengenkripsi** (AES-256) lalu mengunggah ke `BACKUP_OFFSITE_PATH`. Salinan lokal 7 hari, off-site 30 hari.
 - Cek status: `docker compose -f docker-compose.prod.yml exec backup cat /backups/last_status.txt` dan `logs backup`.
 - Isi `BACKUP_PING_URL` dengan layanan seperti **healthchecks.io** (gratis untuk penggunaan ini) agar Anda **diberi tahu jika backup berhenti atau gagal**: buat satu *check* baru di sana, atur jadwalnya "setiap hari sekitar 02:30 WIB" dengan toleransi keterlambatan (mis. 2 jam), salin URL ping-nya ke `BACKUP_PING_URL`. Backup yang sukses meng-ping URL itu; backup yang gagal meng-ping `<URL>/fail` secara eksplisit — atur alert email/WhatsApp untuk kedua kondisi (gagal eksplisit maupun tidak ada ping sama sekali) di pengaturan check tersebut.
-- **Uji restore tiap bulan** ke database sementara (aman, tidak menyentuh data live):
+- **Uji pulih otomatis (mingguan)**: `deploy/backup/install-restore-drill.sh` (tempel sekali di VPS) memasang cron Minggu 05:00 WIB. Skrip `restore-drill.sh` mengunduh cadangan off-site terbaru, mencocokkan SHA256SUMS, mendekripsi, memulihkannya ke database sementara `cak_ed_drill` (database live tidak disentuh), membandingkan jumlah baris, lalu menghapus database sementara. Hasil dikirim lewat WhatsApp (Fonnte) ke semua Owner aktif: selalu saat gagal, dan ringkasan "berhasil" saat sukses (`DRILL_NOTIFY_OK=false` untuk mematikan). Gagal juga bila cadangan terbaru lebih tua dari 2 hari (`DRILL_MAX_AGE_DAYS`). Status terakhir: `/backups/last_drill.txt`; log: `~/restore-drill.log`. Opsional: `BACKUP_DRILL_PING_URL` (healthchecks.io), `DRILL_ALERT_PHONE` (nomor tujuan lain).
+- Uji manual ke database sementara (aman, tidak menyentuh data live):
 
 ```bash
 docker compose -f docker-compose.prod.yml --env-file .env.production run --rm --entrypoint restore.sh backup \
   /backups/2026-09-21_02-30/db.dump.enc
 ```
-
-Jumlah baris `users/drivers/orders/...` yang tercetak harus sama dengan data live. Backup yang belum pernah diuji restore belum bisa dianggap aman.
 
 ## 7. Update aplikasi
 
