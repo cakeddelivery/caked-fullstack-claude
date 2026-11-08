@@ -1,6 +1,7 @@
 import type { Database } from '../../db/client.js';
+import { businessDate } from '../../shared/time.js';
 import { enqueueMessage } from '../notifications/outbox.js';
-import { isHealthy, runHealthChecks, type HealthChecks } from './checks.js';
+import { DISK_FREE_RATIO_WARN, diskFreeRatio, isHealthy, runHealthChecks, type HealthChecks } from './checks.js';
 
 /**
  * WhatsApp alert to the Owner when /health/ready would turn red (Owner, 21 Okt 2026). Checks run every 5 minutes; an alert
@@ -40,16 +41,29 @@ export function evaluateHealthAlert(state: AlertState, checks: HealthChecks, now
   return { state: { redPasses, alertedSignature: signature, alertedAt: now }, message: { kind: 'ALERT', text, dedupeKey: 'health-alert:' + signature + ':' + now } };
 }
 
+/** Disk early warning: once a day while free space is under 20% (the red alert above takes over below 10%). */
+export function diskWarningMessage(freeRatio: number | null, lastWarnedDate: string | null, today: string): string | null {
+  if (freeRatio === null || freeRatio >= DISK_FREE_RATIO_WARN || freeRatio < 0.1 || lastWarnedDate === today) return null;
+  return 'Peringatan dini Cak Ed: disk server tersisa ' + Math.round(freeRatio * 100) + '%. Mohon jalankan pembersihan image Docker (sh ~/cleanup-docker-images.sh --apply) dan cek ukuran database sebelum disk penuh.';
+}
+
 export function startHealthAlertScheduler(db: Database, phones: string[], log: { info: (message: string) => void; error: (message: string) => void }): () => void {
   if (!phones.length) return () => undefined;
   let busy = false;
   let state = initialAlertState();
+  let warnedDate: string | null = null;
   const tick = async () => {
     if (busy) return;
     busy = true;
     try {
       const outcome = evaluateHealthAlert(state, await runHealthChecks(db), Date.now());
       state = outcome.state;
+      const today = businessDate();
+      const warning = diskWarningMessage(diskFreeRatio(), warnedDate, today);
+      if (warning) {
+        warnedDate = today;
+        for (const phone of phones) await enqueueMessage(db, { kind: 'HEALTH_DISK_WARNING', recipient: phone, body: warning, dedupeKey: 'health-disk-warn:' + today + ':' + phone, entityType: 'health', ttlHours: 12 });
+      }
       if (outcome.message) {
         const { kind, text, dedupeKey } = outcome.message;
         for (const phone of phones) await enqueueMessage(db, { kind: 'HEALTH_' + kind, recipient: phone, body: text, dedupeKey: dedupeKey + ':' + phone, entityType: 'health', ttlHours: 6 });
