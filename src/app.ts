@@ -17,6 +17,7 @@ import { createGoogleAuthService, registerGoogleAuthRoutes } from './modules/aut
 import { createPasswordAuthService, registerPasswordRoutes } from './modules/auth/password.js';
 import { createStepUpPinService, registerStepUpPinRoutes } from './modules/auth/step-up-pin.js';
 import { portalKindOf, signInRoles } from './shared/portal-host.js';
+import { assetVersion } from './shared/asset-version.js';
 import { renderHtml } from './shared/share-meta.js';
 import { createLocalStorage, createObjectStorage, createR2Client } from './adapters/storage.js';
 import { registerCollectorRoutes } from './modules/catalog/collector.js';
@@ -128,6 +129,13 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   // `/` is routed by host below (marketplace on the customer host, the portal app on the portal hosts), so the static plugin must not claim it.
   await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false, index: false });
+  // Versioned, immutable copies of the built web assets (see shared/asset-version.ts). A stale version (an old tab after a deploy)
+  // still gets the current file, but is not cached, so nothing wrong is ever pinned in a browser under an old name.
+  app.get('/assets/:version/*', async (request, reply) => {
+    const { version, '*': rest } = request.params as { version: string; '*': string };
+    if (!/^v[0-9a-f]{10}$/.test(version) || !rest) return reply.callNotFound();
+    return reply.sendFile('assets/' + rest, version === assetVersion() ? { maxAge: 31_536_000_000, immutable: true } : { maxAge: 0 });
+  });
   app.addHook('onRequest', async (request, reply) => { reply.header('x-request-id', request.id); if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store'); });
   app.setErrorHandler((error, request, reply) => {
     let status = 500; let code = 'INTERNAL_ERROR'; let message = 'Terjadi kesalahan internal.'; let details: unknown = null;

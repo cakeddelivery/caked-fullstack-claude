@@ -199,3 +199,22 @@ export async function downloadFile(path: string, filename: string): Promise<void
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
+// Short-lived in-memory cache for public, read-only lists (marketplace). It stores the promise, so a prefetch that is
+// still running is shared with the tap that follows it, and a page switch shows the list at once instead of waiting for
+// a round trip on a slow mobile connection. Failed calls are never cached. Never use it for personal or money data.
+const publicCache = new Map<string, { at: number; value: Promise<ApiResult<unknown>> }>();
+export function cachedGet<T>(path: string, ttlMs = 45_000): Promise<ApiResult<T>> {
+  const hit = publicCache.get(path);
+  if (hit && Date.now() - hit.at < ttlMs) return hit.value as Promise<ApiResult<T>>;
+  const value = get<T>(path, { anonymous: true });
+  publicCache.set(path, { at: Date.now(), value });
+  value.catch(() => { if (publicCache.get(path)?.value === value) publicCache.delete(path); });
+  return value;
+}
+/** Warms the cache in the background; errors are ignored (the real tap will retry and show them). */
+export function prefetch(paths: string[]): void {
+  const run = () => { for (const path of paths) cachedGet(path).catch(() => undefined); };
+  const idle = (window as { requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number }).requestIdleCallback;
+  if (idle) idle.call(window, run, { timeout: 2000 }); else window.setTimeout(run, 300);
+}
