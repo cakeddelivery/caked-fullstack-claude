@@ -5,7 +5,8 @@
  * version string used to need a developer to remember to bump it after every shell-breaking deploy, and at least
  * once already didn't get bumped in time (audit finding, 13 Okt 2026). Edit this file, never public/sw.js. */
 const CACHE = 'ce-shell-__BUILD_HASH__';
-const SHELL = ['/', '/assets/tokens.css', '/assets/auth.css', '/assets/ui.css', '/assets/app.js', '/fonts/plus-jakarta-sans-latin.woff2', '/manifest.webmanifest', '/icons/icon-192.png'];
+// Scripts and styles are requested under a versioned, immutable prefix (/assets/v<hash>/...), so they are cached on first use below, not listed here.
+const SHELL = ['/', '/fonts/plus-jakarta-sans-latin.woff2', '/manifest.webmanifest', '/icons/icon-192.png'];
 const NETWORK_WAIT_MS = 3500;
 
 self.addEventListener('install', (event) => {
@@ -15,6 +16,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))).then(() => self.clients.claim()));
 });
+
+const isVersioned = (url) => /^\/assets\/v[0-9a-f]{10}\//.test(url.pathname);
+
+/** Versioned assets never change under the same URL: answer from the cache at once, fill it on first use. */
+async function cacheFirst(request) {
+  const cache = await caches.open(CACHE);
+  const hit = await cache.match(request);
+  if (hit) return hit;
+  const response = await fetch(request);
+  if (response.ok) cache.put(request, response.clone());
+  return response;
+}
 
 const isStatic = (url) => url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/fonts/') || url.pathname === '/manifest.webmanifest';
 
@@ -50,7 +63,8 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname === '/' || url.pathname === '/index.html') event.respondWith(networkFirst(request, '/'));
     return;
   }
-  if (isStatic(url)) event.respondWith(networkFirst(request));
+  if (isVersioned(url)) event.respondWith(cacheFirst(request));
+  else if (isStatic(url)) event.respondWith(networkFirst(request));
 });
 
 self.addEventListener('push', (event) => {
