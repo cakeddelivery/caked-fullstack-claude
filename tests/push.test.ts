@@ -6,7 +6,7 @@ import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { PushGone, type PushSender } from '../src/adapters/push.js';
 import { createDatabase } from '../src/db/client.js';
-import { notificationOutbox, pushSubscriptions, setupCharges } from '../src/db/schema.js';
+import { notificationOutbox, pushSubscriptions, setupCharges, appSettings } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { disabledSender, MessageError } from '../src/adapters/messaging.js';
 import { enqueueMessage, runOutboxOnce } from '../src/modules/notifications/outbox.js';
@@ -39,6 +39,7 @@ describe.skipIf(!databaseUrl)('Push notification: subscribe and push-first, What
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
+    await resources.db.insert(appSettings).values({ key: 'customer_notifications', value: { enabled: true } }).onConflictDoUpdate({ target: appSettings.key, set: { value: { enabled: true } } });
     areaId = await createArea(resources.db, 'PSH');
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3028));

@@ -9,7 +9,7 @@ import { createOtpProvider, otpProviderReady, ProviderError } from '../src/adapt
 import { disabledPushSender } from '../src/adapters/push.js';
 import { loadConfig } from '../src/config/env.js';
 import { createDatabase } from '../src/db/client.js';
-import { notificationOutbox, setupCharges } from '../src/db/schema.js';
+import { notificationOutbox, setupCharges, appSettings } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { enqueueMessage, runOutboxOnce } from '../src/modules/notifications/outbox.js';
 import { openValue, sealValue } from '../src/shared/security.js';
@@ -88,6 +88,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
+    await resources.db.insert(appSettings).values({ key: 'customer_notifications', value: { enabled: true } }).onConflictDoUpdate({ target: appSettings.key, set: { value: { enabled: true } } });
     areaId = await createArea(resources.db, 'NTF');
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3016));
@@ -123,6 +124,19 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     // A second pass never re-sends what is already SENT.
     await runOutboxOnce(resources.db, fakeSender(), disabledPushSender, { now: new Date(Date.now() + 1000), limit: 500 });
     expect(sent.filter((item) => item.message.includes(order.order_code))).toHaveLength(1);
+  });
+
+  it('sends nothing to customers while the Owner switch is off, and the switch is Owner-editable', async () => {
+    const owner = await createActor(resources.db, 'OWNER', 'Owner Notif', { type: 'GLOBAL' }, { elevated: true });
+    const put = (token: string, enabled: boolean) => app.inject({ method: 'PUT', url: '/api/v1/admin/settings/customer-notifications', headers: { ...authHeader(token), 'content-type': 'application/json' }, payload: JSON.stringify({ enabled }) });
+    expect((await put(owner.token, false)).statusCode).toBe(200);
+    const quiet = await newOrder();
+    expect(await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.entityId, quiet.id))).toHaveLength(0);
+    const read = await app.inject({ method: 'GET', url: '/api/v1/admin/settings/customer-notifications', headers: authHeader(owner.token) });
+    expect(read.json().data).toEqual({ enabled: false });
+    expect((await put(owner.token, true)).statusCode).toBe(200);
+    const loud = await newOrder();
+    expect(await rowFor('assigned:' + loud.id + ':' + driver.driverId)).toMatchObject({ kind: 'ORDER_ASSIGNED' });
   });
 
   it('never queues the same event twice and does not queue for cancelled orders', async () => {
