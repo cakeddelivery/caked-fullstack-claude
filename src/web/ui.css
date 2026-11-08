@@ -1902,3 +1902,10 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-auth-body .ce-login-alt { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-3); text-decoration: none; }
 .ce-login-brand-icon { width: 20px; height: 20px; flex: none; }
 .ce-list-total { margin: 0; font-weight: 600; font-size: var(--text-small); }
+
+/* Monitoring Sistem (Owner) */
+.ce-monitor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
+@media (max-width: 900px) { .ce-monitor-grid { grid-template-columns: minmax(0, 1fr); } }
+.ce-bars { display: flex; align-items: flex-end; gap: 2px; height: 64px; }
+.ce-bar { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--brand-accent); }
+.ce-bar.is-error { background: var(--danger, #c0392b); }

@@ -49,7 +49,19 @@ export function senderFromConfig(config: { otpProvider?: 'generic' | 'fonnte' | 
   return config.otpProvider === 'fonnte' && config.fonnteToken ? createFonnteSender({ token: config.fonnteToken }) : disabledSender;
 }
 
-export type DeviceCheck = { valid: boolean; connected: boolean; name: string | null; number: string | null; message: string };
+/** Subscription facts Fonnte reports next to the device (package name, remaining quota, expiry date); each is null when Fonnte omits it. */
+export type FonnteSubscription = { package: string | null; quota: number | null; expires_on: string | null };
+export type DeviceCheck = { valid: boolean; connected: boolean; name: string | null; number: string | null; message: string; subscription?: FonnteSubscription };
+
+/** Fonnte writes the expiry as a date string ("2026-12-01" or "01 December 2026") or a unix timestamp; anything else is ignored. */
+export function parseFonnteExpiry(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) { const date = new Date(value < 1e11 ? value * 1000 : value); return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10); }
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const iso = /^(\d{4}-\d{2}-\d{2})/.exec(value.trim());
+  if (iso) return iso[1]!;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+}
 
 /** Asks Fonnte about the device behind a token: whether the token is accepted and whether the WhatsApp number is currently linked. */
 export async function checkFonnteDevice(token: string, options: { fetcher?: typeof fetch; baseUrl?: string } = {}): Promise<DeviceCheck> {
@@ -61,11 +73,13 @@ export async function checkFonnteDevice(token: string, options: { fetcher?: type
     throw new MessageError('PROVIDER_ERROR', 'Fonnte tidak dapat dihubungi. Periksa koneksi internet server.');
   }
   if (!response.ok) throw new MessageError('PROVIDER_ERROR', 'Fonnte menjawab HTTP ' + response.status + '.');
-  const body = (await response.json().catch(() => null)) as { status?: unknown; reason?: unknown; device?: unknown; name?: unknown; device_status?: unknown } | null;
+  const body = (await response.json().catch(() => null)) as { status?: unknown; reason?: unknown; device?: unknown; name?: unknown; device_status?: unknown; quota?: unknown; package?: unknown; expired?: unknown } | null;
   if (!body || body.status !== true) return { valid: false, connected: false, name: null, number: null, message: 'Token ditolak Fonnte' + (typeof body?.reason === 'string' ? ': ' + body.reason.slice(0, 120) : '.') };
   const connected = typeof body.device_status === 'string' && body.device_status.toLowerCase() === 'connect';
+  const quota = Number(body.quota);
+  const subscription: FonnteSubscription = { package: typeof body.package === 'string' ? body.package.slice(0, 40) : null, quota: body.quota !== undefined && body.quota !== null && body.quota !== '' && Number.isFinite(quota) ? quota : null, expires_on: parseFonnteExpiry(body.expired) };
   return {
-    valid: true, connected, name: typeof body.name === 'string' ? body.name.slice(0, 80) : null, number: typeof body.device === 'string' ? body.device.slice(0, 20) : null,
+    valid: true, connected, subscription, name: typeof body.name === 'string' ? body.name.slice(0, 80) : null, number: typeof body.device === 'string' ? body.device.slice(0, 20) : null,
     message: connected ? 'Token valid dan perangkat WhatsApp terhubung.' : 'Token valid, tetapi perangkat WhatsApp belum terhubung di Fonnte. Sambungkan dulu dengan memindai kode QR di dasbor Fonnte.',
   };
 }

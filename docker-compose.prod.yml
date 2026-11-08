@@ -70,6 +70,8 @@ services:
       - media:/app/storage
       # Hero text + banner for the static company site; the app writes here, Caddy serves it read-only.
       - company_site_config:/app/company-site-config
+      # Written by deploy/host-stats.sh (cron on the VPS): Docker image and host disk numbers for the Owner's Monitoring page.
+      - ${HOST_STATS_DIR:-/home/ubuntu/host-stats}:/host-stats:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

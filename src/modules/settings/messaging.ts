@@ -26,6 +26,8 @@ export type LiveStatus = {
   state: 'CONNECTED' | 'DISCONNECTED' | 'TOKEN_REJECTED' | 'UNREACHABLE' | 'NOT_CONFIGURED';
   source: 'database' | 'environment' | 'none';
   device_name: string | null; device_number: string | null; message: string; checked_at: string;
+  /** Package, remaining quota and expiry reported by Fonnte (null fields when it does not say). */
+  subscription?: { package: string | null; quota: number | null; expires_on: string | null } | null;
 };
 type LastTest = { at: string; ok: boolean; message: string } | null;
 type Stored =
@@ -104,6 +106,24 @@ export function createMessagingSettings(db: Database, config: Config, options: {
     if (info.provider === 'WHATSAPP_CLOUD') return createWhatsAppCloudSender({ accessToken: info.accessToken, phoneNumberId: info.phoneNumberId, ...(options.fetcher ? { fetcher: options.fetcher } : {}) });
     return disabledSender;
   };
+  async function liveStatus(): Promise<LiveStatus> {
+    if (liveCache && Date.now() - liveCache.at < LIVE_CACHE_MS) return liveCache.value;
+    const current = await effectiveOtp();
+    const checkedAt = new Date().toISOString();
+    let value: LiveStatus;
+    if (!current.token) value = { state: 'NOT_CONFIGURED', source: 'none', device_name: null, device_number: null, message: 'Token Fonnte belum diisi, kode OTP tidak bisa terkirim.', checked_at: checkedAt };
+    else {
+      try {
+        const device = await checkFonnteDevice(current.token, fetcherOption);
+        value = { state: !device.valid ? 'TOKEN_REJECTED' : device.connected ? 'CONNECTED' : 'DISCONNECTED', source: current.source === 'database' ? 'database' : 'environment', device_name: device.name, device_number: device.number, message: device.message, checked_at: checkedAt, subscription: device.subscription ?? null };
+      } catch (error) {
+        value = { state: 'UNREACHABLE', source: current.source === 'database' ? 'database' : 'environment', device_name: null, device_number: null, message: error instanceof Error ? error.message : 'Fonnte tidak dapat dihubungi.', checked_at: checkedAt };
+      }
+    }
+    liveCache = { at: Date.now(), value };
+    return value;
+  }
+
   const admin = (principal: Principal, elevated: boolean) => authorize(db, principal.userId, principal.sessionId, 'masterdata.manage', elevated);
 
   async function view() {
@@ -140,22 +160,10 @@ export function createMessagingSettings(db: Database, config: Config, options: {
     /** Real-time health of the Fonnte device that delivers OTP codes (asks Fonnte itself, never a stored result). Read-only, so no step-up; cached a few seconds so a polling admin screen cannot hammer Fonnte. */
     async live(principal: Principal): Promise<LiveStatus> {
       await admin(principal, false);
-      if (liveCache && Date.now() - liveCache.at < LIVE_CACHE_MS) return liveCache.value;
-      const current = await effectiveOtp();
-      const checkedAt = new Date().toISOString();
-      let value: LiveStatus;
-      if (!current.token) value = { state: 'NOT_CONFIGURED', source: 'none', device_name: null, device_number: null, message: 'Token Fonnte belum diisi, kode OTP tidak bisa terkirim.', checked_at: checkedAt };
-      else {
-        try {
-          const device = await checkFonnteDevice(current.token, fetcherOption);
-          value = { state: !device.valid ? 'TOKEN_REJECTED' : device.connected ? 'CONNECTED' : 'DISCONNECTED', source: current.source === 'database' ? 'database' : 'environment', device_name: device.name, device_number: device.number, message: device.message, checked_at: checkedAt };
-        } catch (error) {
-          value = { state: 'UNREACHABLE', source: current.source === 'database' ? 'database' : 'environment', device_name: null, device_number: null, message: error instanceof Error ? error.message : 'Fonnte tidak dapat dihubungi.', checked_at: checkedAt };
-        }
-      }
-      liveCache = { at: Date.now(), value };
-      return value;
+      return liveStatus();
     },
+    /** Same check without a signed-in user, for the monitoring alert scheduler. */
+    async systemLive(): Promise<LiveStatus> { return liveStatus(); },
 
     /** Whether WhatsApp codes may be requested/verified right now: the Owner's saved choice wins over the environment flag. */
     async whatsappOtpAllowed(): Promise<boolean> {
