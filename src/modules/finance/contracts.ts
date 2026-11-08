@@ -5,7 +5,7 @@ const imageDataUrl = z.string().min(64).max(1_400_000);
 
 export const depositSchema = z.object({
   amount: z.number().int().min(10_000).max(50_000_000),
-  proof: imageDataUrl,
+  proof: z.string({ required_error: 'Bukti transfer wajib diunggah.', invalid_type_error: 'Bukti transfer wajib diunggah.' }).trim().min(64, 'Bukti transfer wajib diunggah.').max(1_400_000),
   note: z.string().trim().max(300).optional(),
 }).strict();
 

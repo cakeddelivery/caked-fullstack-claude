@@ -146,6 +146,10 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(listed).toHaveLength(1);
     expect(listed[0].driver_code).toMatch(/^DRE-/);
     expect((await call('POST', '/driver/deposits', driver.token, { amount: 500, proof: tinyJpeg(5) }, idem())).statusCode).toBe(400);
+    // Bukti transfer wajib: tanpa bukti (hilang, kosong, atau bukan gambar) top-up ditolak.
+    expect((await call('POST', '/driver/deposits', driver.token, { amount: 20000 }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/driver/deposits', driver.token, { amount: 20000, proof: '' }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/driver/deposits', driver.token, { amount: 20000, proof: 'data:image/jpeg;base64,' + 'A'.repeat(80) }, idem())).statusCode).toBe(400);
   });
 
   it('closes the day: charges only drivers who were ON, credits the reward, ends the shift, and never double-charges', async () => {
