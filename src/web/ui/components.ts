@@ -100,7 +100,10 @@ export function openDialog(options: DialogOptions): DialogHandle {
   const closeButton = dismissible ? button(icon('x', { size: 18 }), { variant: 'ghost', label: 'Tutup', onClick: () => requestClose() }) : null;
   const titleEl = h('h2', { id: titleId }, options.title);
   const headerChildren = options.closeAlign === 'left' ? [closeButton, titleEl] : [titleEl, closeButton];
-  root.append(h('header', { class: 'ce-dialog-head' }, headerChildren), h('div', { class: 'ce-dialog-body' }, options.body));
+  // Phones: a drawer becomes a full page with a floating back button at the top left (hidden on desktop by CSS; Owner, 4 Nov 2026).
+  const backButton = dismissible && options.variant === 'drawer' ? button(icon('back', { size: 20 }), { variant: 'ghost', label: 'Kembali', onClick: () => requestClose() }) : null;
+  backButton?.classList.add('ce-dialog-back');
+  root.append(...(backButton ? [backButton] : []), h('header', { class: 'ce-dialog-head' }, headerChildren), h('div', { class: 'ce-dialog-body' }, options.body));
   if (options.footer) root.append(h('footer', { class: 'ce-dialog-foot' }, options.footer));
   // close() is the programmatic path (a successful save, a chosen action) and never asks; the X button, a tap on
   // the backdrop and Esc go through requestClose(), which confirms first when the form holds unsaved input.
@@ -299,6 +302,22 @@ export function card(title: Child, body: Child, options: { action?: Child; foote
 /** Page heading with its one primary action on the right. Keeps the action at its natural width instead of stretching. */
 export function pageHead(title: string, description: string, action?: Child): HTMLElement {
   return h('div', { class: 'ce-page-head' }, h('div', null, h('h2', { class: 'ce-section-title' }, title), h('p', { class: 'ce-muted' }, description)), action ?? null);
+}
+
+/** Tab label with the number of records behind it, e.g. "Interview (3)" (Cak Ed, 4 Nov 2026). Left plain until the count is known. */
+export function countLabel(label: string, count: number | undefined): string {
+  return count === undefined ? label : label + ' (' + count.toLocaleString('id-ID') + ')';
+}
+
+/** Count for one tab value, or undefined while the server has not reported counts yet. */
+export function tabCount(counts: Record<string, number>, key: string): number | undefined {
+  return Object.keys(counts).length ? counts[key] ?? 0 : undefined;
+}
+
+/** "Total Driver: 12" line shown above a list; `set` fills it once the server reports the total. */
+export function listTotal(noun: string): { root: HTMLElement; set: (total: number | undefined) => void } {
+  const root = h('p', { class: 'ce-hint ce-list-total', hidden: true });
+  return { root, set: (total) => { root.hidden = total === undefined; if (total !== undefined) root.textContent = 'Total ' + noun + ': ' + total.toLocaleString('id-ID'); } };
 }
 
 export type TableColumn = { label: string; num?: boolean; action?: boolean; title?: boolean };

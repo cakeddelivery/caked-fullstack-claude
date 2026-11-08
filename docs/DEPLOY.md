@@ -69,6 +69,23 @@ docker compose -f docker-compose.prod.yml --env-file .env.production exec db pg_
 
 3. Foto lokal ke R2 (jalankan di PC dengan `R2_*` terisi): `npm run storage:to-r2` — kunci objek sama, jadi data di database tetap cocok.
 
+## 5a. Pindahkan foto bukti yang sudah ada di disk VPS ke R2
+
+Setelah `R2_*` terisi di `.env.production` dan aplikasi di-deploy ulang, foto **baru** langsung masuk bucket. Foto **lama** di volume `media` dipindahkan dari dalam container (kunci objek sama, database tidak perlu diubah):
+
+```bash
+cd /home/ubuntu/cak-ed
+docker compose --env-file .env.production -f docker-compose.prod.yml exec app node dist/scripts/sync-storage-to-r2.js
+# cek hasilnya (jumlah diunggah), lalu bebaskan disk: file lokal dihapus HANYA bila ukuran di bucket sama
+docker compose --env-file .env.production -f docker-compose.prod.yml exec app node dist/scripts/sync-storage-to-r2.js --delete-local
+```
+
+Cadangan harian sudah dienkripsi dan diunggah ke bucket cadangan (lihat `BACKUP_OFFSITE_PATH`); salinan lokal hanya disimpan `BACKUP_KEEP_LOCAL_DAYS` hari. Setelah media pindah ke R2, arsip media di cadangan otomatis kosong; isi bucket media bisa disalin ke bucket cadangan lewat `MEDIA_MIRROR_SOURCE` (opsional).
+
+### Membersihkan image Docker lama (penyebab utama disk penuh)
+
+`deploy/cleanup-docker-images.sh` menyisakan image yang dipakai container ditambah 3 image aplikasi terbaru (versi sekarang, versi sebelumnya untuk rollback, satu cadangan). Tanpa `--apply` hanya menampilkan rencana. Jangan memakai `docker image prune -a`.
+
 ## 5b. WhatsApp lewat Fonnte (OTP, invoice, kabar untuk driver)
 
 Fonnte adalah gateway **tidak resmi** (memakai sesi WhatsApp Web di perangkat yang Anda sambungkan). Murah dan cepat dipasang, tetapi WhatsApp bisa memblokir nomor yang dipakai. Karena itu:

@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { del, get, post, put } from '../ui/api.js';
 import { button, card, confirmDialog, errorState, field, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { rupiah } from '../ui/format.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
 import { orderParserTab } from './admin-order-parser-settings.js';
 import { photoField } from './register.js';
@@ -49,6 +50,22 @@ async function loyaltyTab(host: HTMLElement, canWrite: boolean): Promise<void> {
       await put('admin/loyalty', { name: name.value(), min_orders: num(minOrders), window_days: num(windowDays), reward_percent: num(percent), round_to: num(round), validity_days: validity.value() ? num(validity) : null, status: status.value() });
       toast('Program Loyalty Disimpan.', 'success');
     }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Program Hanya Oleh Owner.')), { className: 'ce-settings' }));
+}
+
+// ---- Saldo minimal ON BID -------------------------------------------------------------------------
+
+async function minBalanceTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<{ amount: number; default_amount: number }>('admin/settings/min-on-bid-balance');
+  const amount = numberField('amount', 'Saldo Minimal ON BID (Rp)', data.amount, { min: 0, hint: 'Bawaan ' + rupiah(data.default_amount) + '.' });
+  const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  if (!canWrite) amount.input.setAttribute('disabled', '');
+  mount(host, card('Saldo Minimal ON BID', h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted' }, 'Driver Dengan Saldo Di Bawah Nominal Ini Tidak Bisa Absen Masuk Maupun ON BID, Dan Driver Yang Sedang ON BID Otomatis BREAK Bila Saldonya Turun Di Bawah Nominal Ini. Saldo Sama Dengan Nominal Masih Boleh.'),
+    amount.root, notice,
+    canWrite ? saveButton('Simpan Saldo Minimal', async () => {
+      await put('admin/settings/min-on-bid-balance', { amount: num(amount) });
+      toast('Saldo Minimal ON BID Disimpan.', 'success');
+    }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
 }
 
 // ---- Rating -------------------------------------------------------------------------------------
@@ -211,6 +228,7 @@ export function settingsSections(app: AppContext): HubSection[] {
   return [
     { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
     { id: 'rating', label: 'Rating Driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
+    { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
     { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
     { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
     // Connection settings hold credentials, so they belong to the Owner only.

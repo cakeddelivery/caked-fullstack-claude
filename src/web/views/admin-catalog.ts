@@ -1,7 +1,7 @@
 import type { AppContext } from '../session.js';
 import { merchantCategoriesTab } from './admin-merchant-categories.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, withBusy, type Field } from '../ui/components.js';
+import { badge, button, countLabel, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, tabCount, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -69,7 +69,8 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, value === 'ACTIVE' ? 'Aktif' : 'Nonaktif')));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(value === 'ACTIVE' ? 'Aktif' : 'Nonaktif', tabCount(counts, value)))));
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
@@ -79,6 +80,7 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
       const q = search.value();
       const { data, page } = await get<Outlet[]>('admin/outlets?status=' + status + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('pin', 'Belum Ada Outlet', 'Outlet Langganan Mempercepat Pengisian Alamat Jemput Oleh Driver.'));
       } else {
@@ -138,7 +140,8 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, value === 'ACTIVE' ? 'Aktif' : 'Nonaktif')));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(value === 'ACTIVE' ? 'Aktif' : 'Nonaktif', tabCount(counts, value)))));
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
@@ -148,6 +151,7 @@ function productsTab(host: HTMLElement, canWrite: boolean): void {
       const q = search.value();
       const { data, page } = await get<Product[]>('admin/products?status=' + status + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('package', 'Belum Ada Produk', 'Produk Katalog Dipilih Driver Saat Membuat Order Dan Harganya Dihitung Server.'));
       } else {
@@ -200,7 +204,8 @@ function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, [[true, 'Perlu Region'], [false, 'Semua Cabang']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(onlyNeedsRegion === value), onClick: () => { onlyNeedsRegion = value as boolean; drawTabs(); void load(false); } }, label as string)));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, [[true, 'Perlu Region'], [false, 'Semua Cabang']].map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(onlyNeedsRegion === value), onClick: () => { onlyNeedsRegion = value as boolean; drawTabs(); void load(false); } }, countLabel(label as string, tabCount(counts, value ? 'needs_region' : 'all')))));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
@@ -208,6 +213,7 @@ function merchantBranchesTab(host: HTMLElement, canWrite: boolean): void {
       const params = [onlyNeedsRegion ? 'needs_region=true' : '', search.value() ? 'q=' + encodeURIComponent(search.value()) : '', 'limit=' + pageSize(25), append && cursor ? 'cursor=' + encodeURIComponent(cursor) : ''].filter(Boolean).join('&');
       const { data, page } = await get<MerchantBranch[]>('admin/merchant-branches?' + params);
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('pin', search.value() ? 'Tidak Ada Hasil' : onlyNeedsRegion ? 'Semua Cabang Sudah Punya Region' : 'Belum Ada Cabang Merchant', search.value() ? 'Coba Kata Kunci Lain.' : onlyNeedsRegion ? 'Tidak Ada Cabang Merchant Yang Menunggu Region Ongkir.' : 'Cabang Muncul Di Sini Setelah Pemilik Merchant Membuat Profil.'));
       } else {

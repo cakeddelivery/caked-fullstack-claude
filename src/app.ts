@@ -4,7 +4,7 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
 import { driverApplications, fileAssets } from './db/schema.js';
 import type { Config } from './config/env.js';
@@ -29,6 +29,8 @@ import { createFinanceAdvisor, type FinanceAdvisor } from './adapters/finance-ad
 import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
 import { registerItemAssessRoutes, registerParserRoutes } from './modules/orders/parser.js';
+import { registerMinBalanceSettings } from './modules/finance/min-balance.js';
+import { registerCustomerNotificationSwitch } from './modules/notifications/customer-switch.js';
 import { createOrderParserSettings, registerOrderParserSettings } from './modules/settings/order-parser.js';
 import { createGeminiItemAssessor, disabledItemAssessor } from './adapters/item-photo-assessor.js';
 import { registerDashboardRoutes } from './modules/dashboard/service.js';
@@ -309,6 +311,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerAdvisorRoutes(app, resources.db, financeAdvisor, authenticate);
   const orderParserSettings = createOrderParserSettings(resources.db, config.tokenSecret);
   registerOrderParserSettings(app, resources.db, orderParserSettings, authenticate);
+  registerMinBalanceSettings(app, resources.db, authenticate);
+  registerCustomerNotificationSwitch(app, resources.db, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate, orderParserSettings);
   // Ed Send photo check: advice from Gemini only (Owner, 5 Okt 2026); the driver's own measurement stays the record.
   const itemAssessor = config.geminiApiKey ? createGeminiItemAssessor({ apiKey: config.geminiApiKey, model: config.geminiModel ?? 'gemini-1.5-flash' }) : disabledItemAssessor;
@@ -333,11 +337,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   app.get('/', async (request, reply) => sendPage(request, reply, portalKindOf(config, request.headers.host) === 'app' ? 'marketplace.html' : 'index.html', portalKindOf(config, request.headers.host) === 'app' ? MARKETPLACE_FACE : undefined));
   // One address per new driver applicant (sent to admins by WhatsApp): the page carries a link preview with the applicant's
   // selfie and then forwards to that applicant's review popup. The id is a random UUID (the address is the secret) and the
-  // preview exists only while the application is still open for review; the selfie is the only document ever shown here.
+  // preview exists only while the application is still open for review and at most 14 days old (audit 7 Nov 2026, N4); the selfie is the only document ever shown here.
   const applicantParams = z.object({ id: z.string().uuid() });
   const openApplicant = async (id: string) => {
     const [row] = await resources.db.select({ name: driverApplications.fullName, region: driverApplications.regionName, selfie: driverApplications.selfieAssetId })
-      .from(driverApplications).where(and(eq(driverApplications.id, id), inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
+      .from(driverApplications).where(and(eq(driverApplications.id, id), inArray(driverApplications.status, ['PENDING', 'INTERVIEW']), gte(driverApplications.submittedAt, new Date(Date.now() - 14 * 86_400_000))));
     return row ?? null;
   };
   app.get('/driver/verifikasi/:id', async (request, reply) => {
@@ -349,9 +353,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     if (!row) return reply.redirect(target);
     const face = { title: 'Pendaftar Driver Baru · Cak Ed', description: row.name + ' (' + row.region + ') menunggu diperiksa. Buka untuk meninjau pendaftaran.', image: '/pratinjau/pendaftar/' + id };
     return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex')
-      .send(renderHtml('index.html', kind, request.headers.host, face, `<meta http-equiv="refresh" content="0;url=${target}" />\n    <meta name="robots" content="noindex" />`));
+      // This page only carries the link preview and forwards: it must NOT run the app. If it did, it would use up the one-time
+      // refresh cookie and then reload mid-request, so the real page afterwards found a spent cookie and showed the login.
+      .send(renderHtml('index.html', kind, request.headers.host, face, `<meta http-equiv="refresh" content="0;url=${target}" />\n    <meta name="robots" content="noindex" />`).replace(/<script\b[^>]*>\s*<\/script>/g, ''));
   });
-  app.get('/pratinjau/pendaftar/:id', async (request, reply) => {
+  app.get('/pratinjau/pendaftar/:id', { config: { rateLimit: { max: 60, timeWindow: '1 hour' } } }, async (request, reply) => {
     const { id } = applicantParams.parse(request.params);
     const row = await openApplicant(id);
     if (!row) return reply.code(404).send();
@@ -362,6 +368,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   app.get('/portal/:token', async (request, reply) => {
     z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
     return isPortalHost(request) ? reply.redirect(appOrigin + request.url) : sendPage(request, reply, 'portal.html', { title: 'Invoice Pengiriman · Cak Ed', description: 'Cek invoice pengiriman Cak Ed dan klaim gratis ongkir Anda.', image: '/brand/logo.png' });
+  });
+  app.get('/interview/:token', async (request, reply) => {
+    z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(request.params);
+    if (isPortalHost(request)) return reply.redirect(appOrigin + request.url);
+    return sendPage(request, reply, 'interview.html', { title: 'Konfirmasi Interview · Cak Ed', description: 'Konfirmasi kehadiran Anda pada interview driver Cak Ed.', image: '/brand/logo.png' });
   });
   app.get('/riwayat', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/riwayat') : sendPage(request, reply, 'riwayat.html', { title: 'Riwayat Order · Cak Ed', description: 'Lihat riwayat order Anda di Cak Ed.', image: '/brand/logo.png' })));
   app.get('/marketplace', async (request, reply) => (isPortalHost(request) ? reply.redirect(appOrigin + '/marketplace') : sendPage(request, reply, 'marketplace.html', MARKETPLACE_FACE)));

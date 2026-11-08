@@ -8,7 +8,7 @@ import { drivers, fileAssets, outletSubmissions, outlets, users } from '../../db
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
 import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -150,7 +150,7 @@ export function createCollectorService(db: Database, storage: FileStorage) {
         .where(and(query.status ? eq(outletSubmissions.status, query.status) : undefined,
           cursor ? or(lt(outletSubmissions.submittedAt, new Date(cursor.t)), and(eq(outletSubmissions.submittedAt, new Date(cursor.t)), lt(outletSubmissions.id, cursor.id))) : undefined))
         .orderBy(desc(outletSubmissions.submittedAt), desc(outletSubmissions.id)).limit(query.limit + 1);
-      return pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return withStats(pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, outletSubmissions, outletSubmissions.status) });
     },
 
     async review(principal: Principal, submissionId: string, input: z.infer<typeof collectorReviewSchema>, requestId: string) {

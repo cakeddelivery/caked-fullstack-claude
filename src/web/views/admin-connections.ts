@@ -64,6 +64,7 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
   const host = h('div');
   mount(outer, h('div', { class: 'ce-stack' }, liveHost, host));
   liveStatusCard(liveHost);
+  let customerOn = false;
   const draw = (state: Messaging) => {
     let selected: 'FONNTE' | 'WHATSAPP_CLOUD' = state.provider === 'WhatsApp Resmi (Meta)' ? 'WHATSAPP_CLOUD' : 'FONNTE';
     const providerField = field({ name: 'provider', label: 'Provider Notifikasi WhatsApp', options: PROVIDER_OPTIONS, value: selected });
@@ -131,6 +132,22 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
       })();
     } });
 
+    const custToggle = button(customerOn ? 'Matikan Notifikasi Pelanggan' : 'Nyalakan Notifikasi Pelanggan', { variant: customerOn ? 'danger' : 'primary', icon: customerOn ? 'cross' : 'check', onClick: (_event, self) => {
+      void (async () => {
+        const body = customerOn
+          ? 'Pelanggan Tidak Lagi Menerima Pesan Otomatis (Link Invoice Saat Pesanan Diproses), Sampai Dinyalakan Lagi.'
+          : 'Pelanggan Akan Menerima Pesan Otomatis Berisi Link Invoice Saat Pesanan Diproses Driver, Sehingga Mereka Tahu Ada Website Ini.';
+        if (!(await confirmDialog(customerOn ? 'Matikan Notifikasi Pelanggan?' : 'Nyalakan Notifikasi Pelanggan?', body, customerOn ? 'Matikan' : 'Nyalakan', customerOn))) return;
+        await withBusy(self, async () => {
+          const next = !customerOn;
+          await put('admin/settings/customer-notifications', { enabled: next });
+          customerOn = next;
+          toast(next ? 'Notifikasi Pelanggan Dinyalakan.' : 'Notifikasi Pelanggan Dimatikan.', 'success');
+          draw(state);
+        }, (error) => say(friendlyError(error), true));
+      })();
+    } });
+
     const device = state.device;
     mount(host, h('div', { class: 'ce-stack' },
       card('Koneksi WhatsApp (Notifikasi)', h('div', { class: 'ce-stack' },
@@ -146,6 +163,10 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
         state.source === 'environment' ? h('p', { class: 'ce-muted' }, 'Saat Ini Memakai Token Fonnte Dari File Konfigurasi Server. Menyimpan Pengaturan Di Sini Akan Menggantikannya Tanpa Perlu Restart.') : null,
         providerField.root, fonnteFields, cloudFields, target.root, notice,
         h('div', { class: 'ce-import-actions' }, save, check, state.token_saved ? remove : null))),
+      card('Notifikasi Ke Pelanggan', h('div', { class: 'ce-stack' },
+        keyValues([['Status', customerOn ? badge('Menyala', 'success') : badge('Mati', 'warning')]]),
+        h('p', { class: 'ce-muted' }, 'Saat Mati, Tidak Ada Pesan Otomatis (WhatsApp Maupun Push) Yang Dikirim Ke Pelanggan, Jadi Pelanggan Belum Tahu Ada Website Ini. Notifikasi Admin Dan Driver Serta Kode OTP Tidak Terpengaruh. Tombol Kirim Invoice Manual Oleh Driver Tetap Ada.'),
+        h('div', { class: 'ce-import-actions' }, custToggle))),
       card('Kode OTP WhatsApp (Daftar Marketplace Dan Login Portal)', h('div', { class: 'ce-stack' },
         keyValues([
           ['Status', otpOn ? badge('Menyala', 'success') : badge('Mati', 'warning')],
@@ -163,6 +184,7 @@ export async function whatsappTab(outer: HTMLElement): Promise<void> {
   };
   mount(host, skeleton(4));
   const { data } = await get<Messaging>('admin/settings/messaging');
+  customerOn = (await get<{ enabled: boolean }>('admin/settings/customer-notifications')).data.enabled;
   draw(data);
 }
 

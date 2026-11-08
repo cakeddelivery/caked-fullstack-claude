@@ -8,7 +8,8 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext } from '../rbac/policy.js';
 import { dayRange } from '../finance/daily-close.js';
-import { LOW_BALANCE_BLOCK, mainOmsetSql } from '../finance/ledger.js';
+import { mainOmsetSql } from '../finance/ledger.js';
+import { minOnBidBalance } from '../finance/min-balance.js';
 import { createFeedService } from './feed.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 
@@ -91,7 +92,7 @@ export function createDashboardService(db: Database) {
       if (canFinance) {
         queues.deposits = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')));
         queues.claims = await count(db.select({ total: sql<number>`count(*)::int` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED')));
-        queues.low_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} <= ${LOW_BALANCE_BLOCK}`)));
+        queues.low_balances = await count(db.select({ total: sql<number>`count(*)::int` }).from(drivers).where(and(isNull(drivers.deletedAt), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} < ${await minOnBidBalance(db)}`)));
         queues.refunds = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverRefundRequests).where(eq(driverRefundRequests.status, 'SUBMITTED')));
         const [run] = await db.select().from(dailyCloseRuns).orderBy(desc(dailyCloseRuns.businessDate)).limit(1);
         result.last_close = run ? { business_date: run.businessDate, status: run.status, trigger: run.trigger, finished_at: run.finishedAt } : null;

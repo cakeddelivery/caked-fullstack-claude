@@ -1,5 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { isNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { merchantBannerSubmissions } from '../../db/schema.js';
+import { countByColumn } from '../../shared/pagination.js';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database } from '../../db/client.js';
 import type { Principal } from '../auth/service.js';
@@ -143,7 +146,10 @@ export function registerMerchantRoutes(app: FastifyInstance, db: Database, stora
   app.post('/api/v1/admin/banner-placements', async (request) => envelope(request, await service.createBannerPlacement(await authenticate(request), createPlacementSchema.parse(request.body), request.id)));
   app.get('/api/v1/admin/banner-placements', async (request) => envelope(request, await service.listBannerPlacements(await authenticate(request))));
   app.patch('/api/v1/admin/banner-placements/:placement_id', async (request) => envelope(request, await service.updateBannerPlacement(await authenticate(request), placementId(request.params), updatePlacementSchema.parse(request.body), request.id)));
-  app.get('/api/v1/admin/banner-submissions', async (request) => envelope(request, await service.listBannerSubmissions(await authenticate(request), listSubmissionsQuery.parse(request.query))));
+  app.get('/api/v1/admin/banner-submissions', async (request) => {
+    const data = await service.listBannerSubmissions(await authenticate(request), listSubmissionsQuery.parse(request.query));
+    return { data, meta: { request_id: request.id, page: { limit: data.length, has_more: false, next_cursor: null, counts: await countByColumn(db, merchantBannerSubmissions, merchantBannerSubmissions.status, isNull(merchantBannerSubmissions.deletedAt)) } } };
+  });
   app.post('/api/v1/admin/banner-submissions/:submission_id/approve', async (request) => {
     z.object({}).strict().parse(request.body ?? {});
     return envelope(request, await service.approveBannerSubmission(await authenticate(request), submissionId(request.params), request.id));

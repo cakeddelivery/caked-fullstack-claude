@@ -1,19 +1,19 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, listTotal, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
 
-type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string; interview_at?: string | null };
+type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string; interview_at?: string | null; interview_response?: string | null; interview_attendance?: string | null };
 type Area = { id: string; code: string; name: string; status: string };
 type Doc = { type: string; file_id: string; expires_on?: string | null };
 type ApplicationDetail = ApplicationRow & {
   email: string | null; nik: string; gender: string; birth_date: string; education: string | null; address_text: string; vehicle_year: number | null; sim_expires_on: string; stnk_expires_on: string;
   bank_name: string | null; bank_account_number: string | null; platform_experience: string | null; platform_name: string | null;
-  review_note: string | null; reviewed_at: string | null; driver_id: string | null; interview_location?: string | null; documents: Doc[];
+  review_note: string | null; reviewed_at: string | null; driver_id: string | null; interview_location?: string | null; interview_invited_at?: string | null; interview_response_note?: string | null; interview_responded_at?: string | null; interview_reminder_sent_at?: string | null; documents: Doc[];
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
 type DriverDetail = DriverRow & {
@@ -25,6 +25,14 @@ type DriverDetail = DriverRow & {
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto Selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto Motor', KTP: 'Foto KTP' };
 const APP_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label: 'Perlu Diverifikasi', tone: 'warning' }, INTERVIEW: { label: 'Interview', tone: 'info' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
 const DRIVER_STATUS: Record<string, { label: string; tone: Tone }> = { ACTIVE: { label: 'Akun Aktif', tone: 'success' }, TRAINING: { label: 'Training', tone: 'info' }, INACTIVE: { label: 'Nonaktif', tone: 'warning' }, SUSPENDED: { label: 'Ditangguhkan', tone: 'danger' } };
+const RESPONSE_BADGE: Record<string, { label: string; tone: Tone }> = { ATTENDING: { label: 'Hadir', tone: 'success' }, DECLINED: { label: 'Tidak Bisa Hadir', tone: 'danger' }, RESCHEDULE: { label: 'Minta Jadwal Lain', tone: 'warning' } };
+const ATTENDANCE_BADGE: Record<string, { label: string; tone: Tone }> = { ARRIVED: { label: 'Datang', tone: 'success' }, NO_SHOW: { label: 'Tidak Datang', tone: 'danger' } };
+/** What the applicant answered (or the real attendance, once HRD marked it) as one status badge for the Interview tab. */
+function confirmationBadge(row: { interview_response?: string | null; interview_attendance?: string | null }): HTMLElement {
+  const mark = row.interview_attendance ? ATTENDANCE_BADGE[row.interview_attendance] : row.interview_response ? RESPONSE_BADGE[row.interview_response] : { label: 'Menunggu Konfirmasi', tone: 'neutral' as Tone };
+  return badge(mark?.label ?? '—', mark?.tone ?? 'neutral');
+}
+
 const DEFAULT_INTERVIEW_PLACE = 'Kantor Cak Ed Delivery\nJl. Sunan Giri Gang Beringin Indah No 3, Tumenggungan, Lamongan\nhttps://maps.app.goo.gl/5XQc3xUSvUB5aJtF8?g_st=ic';
 const BID_LABEL: Record<string, { label: string; tone: Tone }> = { ON_BID: { label: 'ON BID', tone: 'success' }, BREAK: { label: 'BREAK', tone: 'warning' }, OFF_BID: { label: 'OFF BID', tone: 'neutral' } };
 
@@ -112,20 +120,36 @@ function interviewInvite(detail: ApplicationDetail, applicationId: string, onSen
     const missing = [date, time, place].find((item) => item.value().trim().length < 1);
     if (missing) { missing.setError('Wajib Diisi.'); missing.input.focus(); return; }
     void withBusy(target, async () => {
-      if (detail.status === 'INTERVIEW' && !(await confirmDialog('Kirim Ulang Undangan?', detail.full_name + ' Sudah Menerima Undangan Interview. Kirim Undangan Lagi Lewat WhatsApp?', 'Kirim Ulang'))) return;
+      if (detail.status === 'INTERVIEW' && !(await confirmDialog('Undangan Sudah Pernah Dikirim', 'Undangan Interview Untuk ' + detail.full_name + ' Sudah Dikirim Lewat WhatsApp Pada ' + dateTime(detail.interview_invited_at ?? null) + (detail.interview_response ? ' Dan Sudah Dijawab (' + (RESPONSE_BADGE[detail.interview_response]?.label ?? detail.interview_response) + ')' : ' Dan Belum Dijawab') + '. Kirim Ulang? Jawaban Sebelumnya Akan Dikosongkan.', 'Kirim Ulang'))) return;
       await post('admin/driver-applications/' + applicationId + '/interview', { scheduled_at: date.value() + 'T' + time.value() + ':00+07:00', location: place.value().trim() }, { idempotent: true });
       toast('Undangan Interview Dikirim Lewat WhatsApp Ke ' + detail.full_name + '.', 'success');
       onSent();
     });
   } });
-  return card('Undangan Interview', h('div', { class: 'ce-form' },
-    detail.status === 'INTERVIEW' && detail.interview_at ? h('p', { class: 'ce-hint' }, 'Terjadwal: ' + dateTime(detail.interview_at) + ' di ' + (detail.interview_location ?? '—')) : null,
-    date.root, time.root, place.root, send));
+  const mark = (result: 'ARRIVED' | 'NO_SHOW') => button(result === 'ARRIVED' ? 'Tandai Datang' : 'Tandai Tidak Datang', { variant: result === 'ARRIVED' ? 'secondary' : 'danger', size: 'sm', icon: result === 'ARRIVED' ? 'check' : 'cross', onClick: (_event, target) => {
+    void withBusy(target, async () => {
+      await post('admin/driver-applications/' + applicationId + '/attendance', { result }, { idempotent: true });
+      toast(result === 'ARRIVED' ? 'Kehadiran Dicatat: Datang.' : 'Kehadiran Dicatat: Tidak Datang.', 'success');
+      onSent();
+    });
+  } });
+  const sentInfo = detail.status === 'INTERVIEW' ? h('div', { class: 'ce-stack' },
+    detail.interview_at ? h('p', { class: 'ce-hint' }, 'Terjadwal: ' + dateTime(detail.interview_at) + ' di ' + (detail.interview_location ?? '—')) : null,
+    h('p', { class: 'ce-hint' }, 'Undangan Dikirim: ' + dateTime(detail.interview_invited_at ?? null) + (detail.interview_reminder_sent_at ? ' · Pengingat Terkirim: ' + dateTime(detail.interview_reminder_sent_at) : '')),
+    h('div', null, 'Konfirmasi Pelamar: ', confirmationBadge(detail), detail.interview_response_note ? h('span', { class: 'ce-hint' }, ' “' + detail.interview_response_note + '”') : null),
+    h('div', { class: 'ce-actions' }, mark('ARRIVED'), mark('NO_SHOW'))) : null;
+  // Once the applicant has answered (any answer) the invitation is settled: the form and the send button stay out of the way (Cak Ed, 3 Nov 2026) until HRD asks to change the schedule.
+  const confirmed = detail.status === 'INTERVIEW' && Boolean(detail.interview_response);
+  const formFields = h('div', { class: 'ce-form' }, date.root, time.root, place.root, send);
+  const form = h('div', { class: 'ce-form' }, confirmed ? null : formFields);
+  const change = confirmed ? button('Ubah Jadwal Atau Kirim Ulang Undangan', { variant: 'ghost', size: 'sm', icon: 'edit', onClick: (_event, target) => { target.remove(); form.append(formFields); } }) : null;
+  return card('Undangan Interview', h('div', { class: 'ce-form' }, sentInfo, change, form));
 }
 
 export function renderDriverApplications(host: HTMLElement, _app: AppContext): void {
   let status: 'PENDING' | 'INTERVIEW' | 'APPROVED' | 'REJECTED' = 'PENDING';
   let rows: ApplicationRow[] = [];
+  let counts: Record<string, number> = {};
   let cursor: string | null = null;
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
@@ -134,7 +158,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
 
   function drawTabs(): void {
     mount(tabs, (['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED'] as const).map((value) =>
-      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, APP_STATUS[value]!.label)));
+      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(APP_STATUS[value]!.label, counts[value] ?? (Object.keys(counts).length ? 0 : undefined)))));
   }
 
   async function load(append: boolean): Promise<void> {
@@ -142,17 +166,18 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
     try {
       const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('users', 'Tidak Ada Pendaftaran', status === 'PENDING' ? 'Belum Ada Pendaftar Yang Menunggu Verifikasi.' : 'Belum Ada Data Pada Status Ini.'));
       } else {
-        mount(list, dataTable([{ label: 'Nama', title: true }, { label: 'WhatsApp' }, { label: 'Wilayah' }, { label: 'Kendaraan' }, { label: 'Masuk' }, ...(status === 'INTERVIEW' ? [{ label: 'Jadwal Interview' }] : []), { label: 'Aksi', action: true }],
+        mount(list, dataTable([{ label: 'Nama', title: true }, { label: 'WhatsApp' }, { label: 'Wilayah' }, { label: 'Kendaraan' }, { label: 'Masuk' }, ...(status === 'INTERVIEW' ? [{ label: 'Jadwal Interview' }, { label: 'Konfirmasi' }] : []), { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.full_name),
             row.whatsapp_number,
             row.region_name,
             row.vehicle_brand_model + ' · ' + row.plate_number,
             dateTime(row.submitted_at),
-            ...(status === 'INTERVIEW' ? [dateTime(row.interview_at ?? null)] : []),
+            ...(status === 'INTERVIEW' ? [dateTime(row.interview_at ?? null), confirmationBadge(row)] : []),
             button(status === 'PENDING' || status === 'INTERVIEW' ? 'Tinjau' : 'Lihat', { variant: status === 'PENDING' || status === 'INTERVIEW' ? 'primary' : 'secondary', size: 'sm', icon: 'eye', onClick: () => openApplication(row, () => { void load(false); }) }),
           ])));
       }
@@ -232,6 +257,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   let rows: DriverRow[] = [];
+  const total = listTotal('Driver');
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
@@ -241,6 +267,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
       const q = search.value();
       const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      total.set(page?.total);
       if (!rows.length) {
         mount(list, emptyState('users', 'Driver Tidak Ditemukan', q ? 'Coba Kata Kunci Lain.' : 'Belum Ada Driver Terdaftar. Setujui Pendaftaran Untuk Menambahkan Driver.'));
       } else {
@@ -267,6 +294,6 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), total.root, list, more));
   void load(false);
 }

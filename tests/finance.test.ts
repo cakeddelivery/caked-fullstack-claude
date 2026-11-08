@@ -80,7 +80,7 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
   });
 
   it('shows the driver wallet with a live preview of what 23:59 will post', async () => {
-    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 10000 });
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', bpjstkActive: true, balanceAmount: 20000 });
     for (let index = 0; index < 2; index += 1) await finish(driver.token, (await order(driver.token)).json().data.id);
     const wallet = (await call('GET', '/driver/wallet', driver.token)).json().data;
     expect(wallet.today).toMatchObject({ completed_orders: 2, omset: 2 * 14000, commission: 2 * 2100 });
@@ -146,6 +146,10 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(listed).toHaveLength(1);
     expect(listed[0].driver_code).toMatch(/^DRE-/);
     expect((await call('POST', '/driver/deposits', driver.token, { amount: 500, proof: tinyJpeg(5) }, idem())).statusCode).toBe(400);
+    // Bukti transfer wajib: tanpa bukti (hilang, kosong, atau bukan gambar) top-up ditolak.
+    expect((await call('POST', '/driver/deposits', driver.token, { amount: 20000 }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/driver/deposits', driver.token, { amount: 20000, proof: '' }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/driver/deposits', driver.token, { amount: 20000, proof: 'data:image/jpeg;base64,' + 'A'.repeat(80) }, idem())).statusCode).toBe(400);
   });
 
   it('closes the day: charges only drivers who were ON, credits the reward, ends the shift, and never double-charges', async () => {

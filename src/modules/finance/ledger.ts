@@ -3,6 +3,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { driverBalanceEntries, drivers, orders } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 import { applyBidStatus } from '../drivers/operations.js';
+import { DEFAULT_MIN_ON_BID_BALANCE, minOnBidBalance } from './min-balance.js';
 
 export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE';
 
@@ -46,7 +47,7 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
   }).returning();
   await tx.update(drivers).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(drivers.id, post.driverId));
   // A posting that drops the balance to the block threshold takes an ON BID driver off the road immediately.
-  if (post.amount < 0 && balanceAfter <= LOW_BALANCE_BLOCK) {
+  if (post.amount < 0 && balanceAfter < await minOnBidBalance(tx)) {
     const [current] = await tx.select({ bid: drivers.bidStatus }).from(drivers).where(eq(drivers.id, post.driverId));
     if (current?.bid === 'ON_BID') await applyBidStatus(tx, post.driverId, 'BREAK', { source: 'SYSTEM', actorId: null, requestId: 'ledger-low-balance', reason: 'Saldo Rp' + balanceAfter.toLocaleString('id-ID') + ' mencapai batas minimal' });
   }
@@ -83,12 +84,13 @@ export const mainOmsetSql = sql`(${orders.deliveryFeeAmount} + ${orders.addition
 /** SQL for the omset a boncengan driver earns of an order (use with `boncenganDriverId = driver`). */
 export const partnerOmsetSql = sql`round((${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}) * (100 - coalesce(${orders.boncenganMainPercent}, 100)) / 100.0)`;
 
-/** Owner decision, 28 Sep 2026: a warning at or below Rp10.000, and a hard stop (no ON BID, forced BREAK) at or below Rp7.000. */
+/** Owner decisions: a warning at or below Rp10.000 (28 Sep 2026), and a hard stop (no ON BID, forced BREAK) below the minimum saldo, an admin setting that defaults to Rp8.500 (4 Nov 2026). */
 export const LOW_BALANCE_WARNING = 10_000;
-export const LOW_BALANCE_BLOCK = 7_000;
+export { DEFAULT_MIN_ON_BID_BALANCE };
 
 /** A balance at or below the block threshold stops new work until the driver tops up and Admin Keuangan verifies it. */
 export async function assertBalanceAllowsWork(tx: Transaction | Database, driverId: string): Promise<void> {
   const [driver] = await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driverId));
-  if (driver && driver.balance <= LOW_BALANCE_BLOCK) throw new AppError(422, 'BALANCE_TOO_LOW', 'Saldo Anda Rp' + driver.balance.toLocaleString('id-ID') + ' (batas minimal ON BID Rp' + (LOW_BALANCE_BLOCK + 1).toLocaleString('id-ID') + '). Lakukan top-up saldo dan tunggu verifikasi Admin Keuangan sebelum melanjutkan.', { balance: driver.balance, block_at: LOW_BALANCE_BLOCK });
+  const minimum = await minOnBidBalance(tx);
+  if (driver && driver.balance < minimum) throw new AppError(422, 'BALANCE_TOO_LOW', 'Saldo Anda Rp' + driver.balance.toLocaleString('id-ID') + ' (saldo minimal ON BID Rp' + minimum.toLocaleString('id-ID') + '). Lakukan top-up saldo dan tunggu verifikasi Admin Keuangan sebelum melanjutkan.', { balance: driver.balance, minimum_balance: minimum });
 }

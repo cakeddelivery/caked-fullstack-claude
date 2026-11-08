@@ -1,7 +1,7 @@
 import { UNIT_GROUP } from './order-meta.js';
 import type { AppContext } from '../session.js';
 import { get, patch, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -54,7 +54,8 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
   const statusTabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Tarif' });
-  const drawStatus = () => mount(statusTabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawStatus(); void load(false); } }, value === 'ACTIVE' ? 'Aktif' : 'Nonaktif')));
+  let counts: Record<string, number> = {};
+  const drawStatus = () => mount(statusTabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawStatus(); void load(false); } }, countLabel(value === 'ACTIVE' ? 'Aktif' : 'Nonaktif', tabCount(counts, value)))));
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
@@ -84,6 +85,7 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
       if (append && cursor) params.set('cursor', cursor);
       const { data, page } = await get<Tariff[]>('admin/setup-charges?' + params.toString());
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawStatus(); }
       if (!rows.length) {
         mount(list, emptyState('route', 'Belum Ada Tarif', status === 'ACTIVE' ? 'Tambahkan Tarif Ongkir Per Region Agar Driver Dapat Membuat Order.' : 'Tidak Ada Tarif Nonaktif.',
           canWrite && status === 'ACTIVE' ? button('Tambah Tarif', { variant: 'primary', size: 'sm', icon: 'plus', onClick: addTariff }) : undefined));

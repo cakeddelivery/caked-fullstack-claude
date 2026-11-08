@@ -253,7 +253,20 @@ export const driverApplications = pgTable('driver_applications', {
   interviewAt: time('interview_at'),
   interviewLocation: text('interview_location'),
   interviewInvitedAt: time('interview_invited_at'),
+  /** Personal confirmation link for the applicant (random, 43 chars); the applicant answers Hadir / Tidak Bisa / Minta Jadwal Lain without calling HRD. */
+  interviewToken: text('interview_token'),
+  interviewResponse: text('interview_response'),
+  interviewResponseNote: text('interview_response_note'),
+  interviewRespondedAt: time('interview_responded_at'),
+  interviewReminderSentAt: time('interview_reminder_sent_at'),
+  /** What really happened on interview day, marked by HRD / Ops. */
+  interviewAttendance: text('interview_attendance'),
+  interviewAttendanceMarkedAt: time('interview_attendance_marked_at'),
+  interviewAttendanceMarkedBy: uuid('interview_attendance_marked_by').references(() => users.id),
 }, (t) => [
+  uniqueIndex('driver_applications_interview_token').on(t.interviewToken).where(sql`${t.interviewToken} is not null`),
+  check('driver_applications_interview_response_valid', sql`${t.interviewResponse} is null or ${t.interviewResponse} in ('ATTENDING', 'DECLINED', 'RESCHEDULE')`),
+  check('driver_applications_interview_attendance_valid', sql`${t.interviewAttendance} is null or ${t.interviewAttendance} in ('ARRIVED', 'NO_SHOW')`),
   index('driver_applications_status_index').on(t.status, t.submittedAt),
   uniqueIndex('driver_applications_pending_phone').on(t.whatsappNumber).where(sql`${t.status} in ('PENDING', 'INTERVIEW')`),
   uniqueIndex('driver_applications_pending_nik').on(t.nik).where(sql`${t.status} in ('PENDING', 'INTERVIEW')`),

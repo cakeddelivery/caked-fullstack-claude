@@ -1,17 +1,17 @@
-import { randomUUID } from 'node:crypto';
-import { and, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, outletSubmissions } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { renderMessage } from '../notifications/templates.js';
-import { applicationLink, businessName, queueAdminNotice } from '../notifications/triggers.js';
+import { applicationLink, businessName, interviewConfirmLink, queueAdminNotice } from '../notifications/triggers.js';
 import { nextDriverCode } from './codes.js';
 import type { ApplicationInput } from './contracts.js';
 
@@ -21,6 +21,8 @@ const jakarta = (date: Date, options: Intl.DateTimeFormatOptions): string => new
 const maskAccount = (value: string | null): string | null => (value ? '•'.repeat(Math.max(0, value.length - 4)) + value.slice(-4) : null);
 
 export type DriverService = ReturnType<typeof createDriverService>;
+
+const MAX_APPLICATIONS_PER_DAY = 300;
 
 export function createDriverService(db: Database, storage: FileStorage) {
   const requireUser = (principal: Principal): string => {
@@ -51,6 +53,10 @@ export function createDriverService(db: Database, storage: FileStorage) {
   return {
     // ---- Public onboarding ---------------------------------------------------------------
     async submitApplication(input: ApplicationInput, requestId: string) {
+      // Audit 7 Nov 2026 (N5): mobile carriers share IPs, so the per-IP hourly limit is generous. A daily total over every
+      // applicant caps how much photo storage an abuser can fill, checked before any upload is stored.
+      const [recent] = await db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(gte(driverApplications.submittedAt, new Date(Date.now() - 24 * 3_600_000)));
+      if ((recent?.total ?? 0) >= MAX_APPLICATIONS_PER_DAY) throw new AppError(429, 'RATE_LIMITED', 'Pendaftaran sedang ramai. Silakan coba lagi besok atau hubungi admin.');
       // Decoded and uploaded together, concurrently, before anything is written or any lock taken.
       const [uploadedSelfie, uploadedSim, uploadedStnk, uploadedVehicle, uploadedKtp] = await Promise.all([
         uploadImage(input.selfie_photo, 'selfie_photo'), uploadImage(input.sim_photo, 'sim_photo'), uploadImage(input.stnk_photo, 'stnk_photo'), uploadImage(input.vehicle_photo, 'vehicle_photo'),
@@ -95,11 +101,11 @@ export function createDriverService(db: Database, storage: FileStorage) {
       const rows = await db.select({
         id: driverApplications.id, status: driverApplications.status, full_name: driverApplications.fullName, whatsapp_number: driverApplications.whatsappNumber,
         region_name: driverApplications.regionName, vehicle_brand_model: driverApplications.vehicleBrandModel, plate_number: driverApplications.plateNumber, submitted_at: driverApplications.submittedAt,
-        interview_at: driverApplications.interviewAt,
+        interview_at: driverApplications.interviewAt, interview_response: driverApplications.interviewResponse, interview_attendance: driverApplications.interviewAttendance,
       }).from(driverApplications)
         .where(and(eq(driverApplications.status, query.status), cursor ? or(lt(driverApplications.submittedAt, new Date(cursor.t)), and(eq(driverApplications.submittedAt, new Date(cursor.t)), lt(driverApplications.id, cursor.id))) : undefined))
         .orderBy(desc(driverApplications.submittedAt), desc(driverApplications.id)).limit(query.limit + 1);
-      return pageOf(rows, query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return withStats(pageOf(rows, query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverApplications, driverApplications.status) });
     },
 
     async getApplication(principal: Principal, applicationId: string) {
@@ -108,6 +114,8 @@ export function createDriverService(db: Database, storage: FileStorage) {
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
       return {
         id: row.id, status: row.status, submitted_at: row.submittedAt, reviewed_at: row.reviewedAt, review_note: row.reviewNote, driver_id: row.driverId, interview_at: row.interviewAt, interview_location: row.interviewLocation,
+        interview_invited_at: row.interviewInvitedAt, interview_response: row.interviewResponse, interview_response_note: row.interviewResponseNote, interview_responded_at: row.interviewRespondedAt,
+        interview_reminder_sent_at: row.interviewReminderSentAt, interview_attendance: row.interviewAttendance, interview_attendance_marked_at: row.interviewAttendanceMarkedAt,
         full_name: row.fullName, whatsapp_number: row.whatsappNumber, email: row.email, nik: row.nik, gender: row.gender, birth_date: row.birthDate, education: row.education,
         address_text: row.addressText, region_name: row.regionName, vehicle_brand_model: row.vehicleBrandModel, plate_number: row.plateNumber, vehicle_year: row.vehicleYear,
         sim_expires_on: row.simExpiresOn, stnk_expires_on: row.stnkExpiresOn, bank_name: row.bankName, bank_account_number: maskAccount(row.bankAccountNumber),
@@ -190,14 +198,36 @@ export function createDriverService(db: Database, storage: FileStorage) {
         const scheduledAt = new Date(input.scheduled_at);
         if (scheduledAt.getTime() < Date.now() - 60_000) throw new AppError(422, 'INTERVIEW_IN_PAST', 'Jadwal interview harus di masa depan.');
         const now = new Date();
-        await tx.update(driverApplications).set({ status: 'INTERVIEW', interviewAt: scheduledAt, interviewLocation: input.location, interviewInvitedAt: now, reviewedBy: actor.user.id }).where(eq(driverApplications.id, applicationId));
-        const body = await renderMessage(tx, 'DRIVER_INTERVIEW_INVITE', {
-          nama: application.fullName, usaha: await businessName(tx), lokasi: input.location,
+        // A re-invite keeps the applicant's personal link (the old WhatsApp message keeps working) but clears the old answer, reminder and attendance mark: the schedule may have changed.
+        const token = application.interviewToken ?? randomBytes(32).toString('base64url');
+        await tx.update(driverApplications).set({
+          status: 'INTERVIEW', interviewAt: scheduledAt, interviewLocation: input.location, interviewInvitedAt: now, reviewedBy: actor.user.id, interviewToken: token,
+          interviewResponse: null, interviewResponseNote: null, interviewRespondedAt: null, interviewReminderSentAt: null, interviewAttendance: null, interviewAttendanceMarkedAt: null, interviewAttendanceMarkedBy: null,
+        }).where(eq(driverApplications.id, applicationId));
+        const link = interviewConfirmLink(token);
+        let body = await renderMessage(tx, 'DRIVER_INTERVIEW_INVITE', {
+          nama: application.fullName, usaha: await businessName(tx), lokasi: input.location, link,
           hari: jakarta(scheduledAt, { weekday: 'long' }), tanggal: jakarta(scheduledAt, { day: 'numeric', month: 'long', year: 'numeric' }), jam: jakarta(scheduledAt, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).replace(':', '.'),
         });
+        // An Owner-edited template saved before the link existed would drop it; the confirmation link must always reach the applicant.
+        if (!body.includes(link)) body += '\nKonfirmasi kehadiran Anda di:\n' + link;
         await enqueueMessage(tx, { kind: 'DRIVER_INTERVIEW_INVITE', recipient: application.whatsappNumber, body, dedupeKey: 'driver-interview:' + applicationId + ':' + now.getTime(), entityType: 'driver_application', entityId: applicationId, ttlHours: 24 });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.interview_invited', entityType: 'driver_application', entityId: applicationId, before: { status: application.status }, after: { status: 'INTERVIEW', scheduled_at: scheduledAt.toISOString(), location: input.location } });
         return { application_id: applicationId, status: 'INTERVIEW', interview_at: scheduledAt };
+      });
+    },
+
+    /** On interview day HRD / Ops records whether the applicant really came (Datang) or not (Tidak Datang). */
+    async markInterviewAttendance(principal: Principal, applicationId: string, result: 'ARRIVED' | 'NO_SHOW', requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.applications.review');
+        const [application] = await tx.select().from(driverApplications).where(eq(driverApplications.id, applicationId)).for('update');
+        if (!application) throw new AppError(404, 'NOT_FOUND', 'Pendaftaran tidak ditemukan.');
+        if (application.status !== 'INTERVIEW') throw new AppError(422, 'APPLICATION_INVALID_STATE', 'Pendaftar ini belum diundang interview.', { current_status: application.status });
+        const now = new Date();
+        await tx.update(driverApplications).set({ interviewAttendance: result, interviewAttendanceMarkedAt: now, interviewAttendanceMarkedBy: actor.user.id }).where(eq(driverApplications.id, applicationId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver_application.interview_attendance', entityType: 'driver_application', entityId: applicationId, before: { attendance: application.interviewAttendance }, after: { attendance: result } });
+        return { application_id: applicationId, interview_attendance: result, marked_at: now };
       });
     },
 
@@ -213,7 +243,9 @@ export function createDriverService(db: Database, storage: FileStorage) {
         .where(and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined,
           cursor ? or(lt(drivers.joinedAt, new Date(cursor.t)), and(eq(drivers.joinedAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
         .orderBy(desc(drivers.joinedAt), desc(drivers.id)).limit(query.limit + 1);
-      return pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id }));
+      const filter = and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined);
+      const [count] = await db.select({ total: sql<number>`count(*)::int` }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(filter);
+      return withStats(pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id })), { total: count?.total ?? 0 });
     },
 
     async getDriver(principal: Principal, driverId: string) {

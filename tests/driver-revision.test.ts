@@ -121,13 +121,13 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
     expect(patched.json().data).toMatchObject({ status: 'INACTIVE', amount: 1500 });
   });
 
-  it('stops ON BID at Rp7.000 or less and takes an ON BID driver to BREAK when a posting reaches the limit', async () => {
-    const blocked = await createDriver(resources.db, areaId, { balanceAmount: 7000 });
+  it('stops ON BID below the Rp8.500 minimum and takes an ON BID driver to BREAK when a posting reaches the limit', async () => {
+    const blocked = await createDriver(resources.db, areaId, { balanceAmount: 8499 });
     await resources.db.insert(driverAttendance).values({ driverId: blocked.driverId, attendanceType: 'CHECK_IN', businessDate: today(), geofenceStatus: 'DISABLED' });
     const refused = await call('POST', '/driver/status', blocked.token, { bid_status: 'ON_BID' });
     expect(refused.statusCode).toBe(422);
     expect(refused.json().error.code).toBe('BALANCE_TOO_LOW');
-    await resources.db.update(drivers).set({ balanceAmount: 7001 }).where(eq(drivers.id, blocked.driverId));
+    await resources.db.update(drivers).set({ balanceAmount: 8500 }).where(eq(drivers.id, blocked.driverId));
     expect((await call('POST', '/driver/status', blocked.token, { bid_status: 'ON_BID' })).statusCode).toBe(200);
 
     // A debit that lands on the limit takes the driver off the road at once, and the live board marks them.
@@ -135,7 +135,7 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
     expect(before!.bidStatus).toBe('ON_BID');
     await resources.db.transaction((tx) => postEntry(tx, { driverId: blocked.driverId, type: 'ADJUSTMENT', amount: -1, businessDate: today(), description: 'Uji batas saldo' }));
     const [after] = await resources.db.select().from(drivers).where(eq(drivers.id, blocked.driverId));
-    expect(after).toMatchObject({ balanceAmount: 7000, bidStatus: 'BREAK' });
+    expect(after).toMatchObject({ balanceAmount: 8499, bidStatus: 'BREAK' });
     const live = (await call('GET', '/admin/operations/live?q=' + (await resources.db.select().from(drivers).where(eq(drivers.id, blocked.driverId)))[0]!.driverCode, ops.token)).json().data;
     expect(live.drivers.find((row: { id: string }) => row.id === blocked.driverId)).toMatchObject({ bid_status: 'BREAK', low_balance: true });
     // The wallet no longer calls this a "minus" balance, it is simply blocked.

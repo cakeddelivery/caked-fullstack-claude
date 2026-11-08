@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, post, type PageInfo } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, countLabel, dataTable, emptyState, errorState, field, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
@@ -30,7 +30,8 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(filter === item.key), onClick: () => { filter = item.key; drawTabs(); void load(false); } }, item.label)));
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(filter === item.key), onClick: () => { filter = item.key; drawTabs(); void load(false); } }, countLabel(item.label, tabCount(counts, item.key)))));
 
   function openRequest(row: Row): void {
     const body = h('div', { class: 'ce-stack' }, skeleton(3));
@@ -76,6 +77,7 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
       const q = search.value().trim();
       const { data, page } = await get<Row[]>('admin/support-requests?status=' + filter + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       mount(list, rows.length
         ? dataTable([{ label: 'Keluhan', title: true }, { label: 'Pelanggan' }, { label: 'Order' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Menunggu' }, { label: 'Aksi', action: true }],
           rows.map((row) => [

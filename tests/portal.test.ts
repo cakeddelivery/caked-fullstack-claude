@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, notificationOutbox, orderPortalLinks, orders, rewardRedemptions, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
+import { drivers, notificationOutbox, orderPortalLinks, orders, rewardRedemptions, rewardRules, rewards, setupCharges, appSettings } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
@@ -35,6 +35,7 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
+    await resources.db.insert(appSettings).values({ key: 'customer_notifications', value: { enabled: true } }).onConflictDoUpdate({ target: appSettings.key, set: { value: { enabled: true } } });
     areaId = await createArea(resources.db, 'PRT');
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     await resources.db.update(rewardRules).set({ minOrders: 3, windowDays: 90, rewardPercent: '10', roundTo: 1000, validityDays: null }).where(eq(rewardRules.code, 'FREE_SHIPPING_LOYALTY'));

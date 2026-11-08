@@ -547,6 +547,13 @@
       "when": 1793611984332,
       "tag": "0077_hrd_role_bpjstk",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1793694577583,
+      "tag": "0078_interview_confirmation",
+      "breakpoints": true
     }
   ]
 }

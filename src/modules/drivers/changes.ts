@@ -9,7 +9,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
 import { safeHash } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -159,7 +159,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
         .innerJoin(drivers, eq(drivers.id, driverChangeRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(driverChangeRequests.status, query.status), cursor ? or(lt(driverChangeRequests.submittedAt, new Date(cursor.t)), and(eq(driverChangeRequests.submittedAt, new Date(cursor.t)), lt(driverChangeRequests.id, cursor.id))) : undefined))
         .orderBy(desc(driverChangeRequests.submittedAt), desc(driverChangeRequests.id)).limit(query.limit + 1);
-      return pageOf(rows.map((item) => ({ ...view(item.row, true), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
+      return withStats(pageOf(rows.map((item) => ({ ...view(item.row, true), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverChangeRequests, driverChangeRequests.status) });
     },
 
     async detail(principal: Principal, requestId: string) {

@@ -61,6 +61,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(page.body).toContain('og:image" content="http://localhost:3000/pratinjau/pendaftar/' + created.id + '"');
     expect(page.body).toContain('Siti Uji');
     expect(page.body).toContain('url=/#/driver/verifikasi?buka=' + created.id);
+    expect(page.body).not.toContain('<script');
     const image = await app.inject({ method: 'GET', url: '/pratinjau/pendaftar/' + created.id });
     expect(image.statusCode).toBe(200);
     expect(image.headers['content-type']).toBe('image/jpeg');
@@ -185,6 +186,53 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     const again = await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + '/approve', headers: { ...authHeader(ops.token), ...idem() }, payload: { area_id: areaId } });
     expect(again.statusCode).toBe(422);
     expect(again.json().error.code).toBe('APPLICATION_INVALID_STATE');
+  });
+
+  it('lets the invited applicant confirm attendance by personal link, notifies staff, reminds at H-1 and lets HRD mark Datang', async () => {
+    const body = application();
+    const id = (await submit(body)).json().data.id as string;
+    const admin = (path: string, payload: unknown, token = ops.token) => app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + path, headers: { ...authHeader(token), ...idem() }, payload: payload as object });
+    const when = new Date(Date.now() + 20 * 3_600_000).toISOString();
+    expect((await admin('/interview', { scheduled_at: when, location: 'Kantor Cak Ed' })).statusCode).toBe(200);
+    const [sent] = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, id), eq(notificationOutbox.kind, 'DRIVER_INTERVIEW_INVITE')));
+    const token = /\/interview\/([A-Za-z0-9_-]{43})/.exec(sent!.body)?.[1];
+    expect(token).toBeTruthy();
+
+    const view = await app.inject({ method: 'GET', url: '/api/v1/public/interviews/' + token });
+    expect(view.statusCode).toBe(200);
+    expect(view.json().data.response).toBeNull();
+    expect((await app.inject({ method: 'GET', url: '/api/v1/public/interviews/' + 'x'.repeat(43) })).statusCode).toBe(404);
+    const answer = (payload: object) => app.inject({ method: 'POST', url: '/api/v1/public/interviews/' + token + '/respond', payload });
+    expect((await answer({ response: 'RESCHEDULE' })).statusCode).toBe(422);
+    expect((await answer({ response: 'RESCHEDULE', note: 'Bisa lusa jam 13.00' })).statusCode).toBe(200);
+    expect((await answer({ response: 'ATTENDING' })).statusCode).toBe(200);
+    const [row] = await resources.db.select().from(driverApplications).where(eq(driverApplications.id, id));
+    expect(row!.interviewResponse).toBe('ATTENDING');
+    const notices = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, id), eq(notificationOutbox.kind, 'ADMIN_INTERVIEW_RESPONSE')));
+    expect(notices.length).toBeGreaterThan(0);
+
+    // the Interview tab and detail expose the answer; HRD marks the real attendance
+    const list = await app.inject({ method: 'GET', url: '/api/v1/admin/driver-applications?status=INTERVIEW&limit=100', headers: authHeader(ops.token) });
+    expect(list.json().data.find((item: { id: string }) => item.id === id).interview_response).toBe('ATTENDING');
+    expect((await admin('/attendance', { result: 'ARRIVED' }, stranger.token)).statusCode).toBe(403);
+    expect((await admin('/attendance', { result: 'ARRIVED' })).statusCode).toBe(200);
+    const detail = await app.inject({ method: 'GET', url: '/api/v1/admin/driver-applications/' + id, headers: authHeader(ops.token) });
+    expect(detail.json().data.interview_attendance).toBe('ARRIVED');
+    expect(detail.json().data.interview_invited_at).toBeTruthy();
+
+    // an unanswered invitation gets exactly one reminder
+    const other = application();
+    const otherId = (await submit(other)).json().data.id as string;
+    expect((await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + otherId + '/interview', headers: { ...authHeader(ops.token), ...idem() }, payload: { scheduled_at: new Date(Date.now() + 20 * 3_600_000).toISOString(), location: 'Kantor Cak Ed' } })).statusCode).toBe(200);
+    const noon = new Date(); noon.setUTCHours(5, 0, 0, 0); // 12.00 WIB
+    await resources.db.update(driverApplications).set({ interviewInvitedAt: new Date(noon.getTime() - 4 * 3_600_000) }).where(eq(driverApplications.id, otherId));
+    const { runInterviewReminders } = await import('../src/modules/drivers/interview.js');
+    await resources.db.update(driverApplications).set({ interviewAt: new Date(noon.getTime() + 20 * 3_600_000) }).where(eq(driverApplications.id, otherId));
+    expect(await runInterviewReminders(resources.db, noon)).toBeGreaterThanOrEqual(1);
+    expect(await runInterviewReminders(resources.db, noon)).toBe(0);
+    const reminders = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, otherId), eq(notificationOutbox.kind, 'DRIVER_INTERVIEW_REMINDER')));
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]!.body).toContain('/interview/');
   });
 
   it('invites to interview with one click, then approves into TRAINING, works like Active, and is activated by Ops', async () => {

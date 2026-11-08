@@ -11,7 +11,7 @@ import {
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
 import { hashToken, normalizeWhatsapp, phoneSearchDigits, sealValue } from '../../shared/security.js';
 import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -1027,7 +1027,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         .where(and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
-      return pageOf(rows.map((row) => ({ ...summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
+      const mine = and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt));
+      const [open] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, notInArray(orders.status, [...TERMINAL])));
+      const [closed] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, inArray(orders.status, [...TERMINAL])));
+      return withStats(pageOf(rows.map((row) => ({ ...summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { active: open?.total ?? 0, history: closed?.total ?? 0 } });
     },
 
     async detail(principal: Principal, orderId: string) {
@@ -1417,7 +1420,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
       const finance = await seesFinance(db, actor.user.id, principal.sessionId);
-      return pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_code: row.driverCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
+      const scope = and(isNull(orders.deletedAt), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined, term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined);
+      const byStatus = await countByColumn(db, orders, orders.status, scope);
+      const sum = (keys: readonly string[]) => keys.reduce((total, key) => total + (byStatus[key] ?? 0), 0);
+      const all = Object.keys(byStatus).reduce((total, key) => total + (byStatus[key] ?? 0), 0);
+      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_code: row.driverCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
     },
 
     async adminDetail(principal: Principal, orderId: string) {

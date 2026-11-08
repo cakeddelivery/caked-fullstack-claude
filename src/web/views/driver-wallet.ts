@@ -10,7 +10,7 @@ import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
 
 export type Wallet = {
-  balance: number; blocked: boolean; business_date: string; bid_status: string;
+  balance: number; blocked: boolean; min_on_bid_balance: number; business_date: string; bid_status: string;
   today: { completed_orders: number; omset: number; commission: number };
   close_preview: { dues: number; bpjstk: number; penalty: number; reward: number; net: number };
   targets: { min_orders: number | null; min_delivery_total: number | null; amount: number } | null;
@@ -72,7 +72,11 @@ function openTopUp(onDone: () => void): void {
     onSubmit: async () => {
       const value = Number(amount.value());
       if (!Number.isInteger(value) || value < 10000) throw new ApiError('Isi Nominal Minimal Rp 10.000.', 400, 'VALIDATION_ERROR', [{ field: 'amount', code: 'too_small' }]);
-      if (!proof.value()) throw new ApiError('Bukti Transfer Wajib Diunggah.', 400, 'VALIDATION_ERROR', [{ field: 'proof', code: 'invalid_type' }]);
+      if (!proof.value()) {
+        proof.setError('Bukti Transfer Wajib Diunggah. Pilih Foto Bukti Transfer Dulu.');
+        proof.input.scrollIntoView({ block: 'center' });
+        throw new ApiError('Bukti Transfer Wajib Diunggah.', 400, 'VALIDATION_ERROR');
+      }
       await post('driver/deposits', { amount: value, proof: proof.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotencyKey: key });
       onDone();
     },
@@ -158,11 +162,11 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
       mount(summary,
         h('section', { class: 'ce-hero ce-balance ce-dw-hero' },
           h('div', null, h('small', null, 'Saldo Aktif'), h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)),
-            data.blocked ? badge('Saldo Minim — Top-up Diperlukan', 'danger', 'alert') : data.balance <= 10_000 ? badge('Saldo Hampir Habis — Segera Top-up', 'warning', 'alert') : null),
+            data.blocked ? badge('Saldo Minim — Top-up Diperlukan', 'danger', 'alert') : data.balance <= Math.max(10_000, data.min_on_bid_balance) ? badge('Saldo Hampir Habis — Segera Top-up', 'warning', 'alert') : null),
           button('Top Up', { icon: 'upload', onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
         data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' Top-up (' + rupiah(data.pending_deposits.amount) + ') Menunggu Verifikasi Admin Keuangan.')) : null,
         claimsSection(() => { if (tab === 'claims') void loadList(false); }),
-        data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Rp7.000 Atau Kurang. Anda Tidak Dapat ON BID Sampai Top-up Terverifikasi.')) : null,
+        data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Di Bawah ' + rupiah(data.min_on_bid_balance) + '. Anda Tidak Dapat ON BID Sampai Top-up Terverifikasi.')) : null,
         card('Hari Ini', [
           h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order Selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (Ongkir + Charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
           keyValues([['Komisi Hari Ini', rupiah(data.today.commission)]]),

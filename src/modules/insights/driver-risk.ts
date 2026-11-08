@@ -5,7 +5,8 @@ import type { Database } from '../../db/client.js';
 import { driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, ratings, supportRequests, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
-import { LOW_BALANCE_BLOCK, LOW_BALANCE_WARNING } from '../finance/ledger.js';
+import { DEFAULT_MIN_ON_BID_BALANCE, LOW_BALANCE_WARNING } from '../finance/ledger.js';
+import { minOnBidBalance } from '../finance/min-balance.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 import { authorize } from '../rbac/policy.js';
 
@@ -31,11 +32,11 @@ const querySchema = z.object({ level: z.enum(['HIGH', 'MEDIUM', 'LOW']).optional
 
 /** Pure scoring step, kept apart from the queries so the rules read in one place and can be tested without a database. */
 export function assessDriver(input: {
-  balance: number; training: boolean; cancelled: number; ratingCount: number; ratingAverage: number; lowScores: number; penalties: number;
+  balance: number; minBalance?: number; training: boolean; cancelled: number; ratingCount: number; ratingAverage: number; lowScores: number; penalties: number;
   onBidDays: number; checkInDays: number; daysSinceOnline: number | null; daysSinceJoined: number; offBid: boolean; complaints: number;
 }): { level: RiskLevel; score: number; flags: RiskFlag[] } {
   const flags: RiskFlag[] = [];
-  if (input.balance <= LOW_BALANCE_BLOCK) flags.push({ code: 'BALANCE_BLOCKED', label: 'Saldo minus, tidak bisa ON BID', points: 3 });
+  if (input.balance < (input.minBalance ?? DEFAULT_MIN_ON_BID_BALANCE)) flags.push({ code: 'BALANCE_BLOCKED', label: 'Saldo minus, tidak bisa ON BID', points: 3 });
   else if (input.balance <= LOW_BALANCE_WARNING) flags.push({ code: 'BALANCE_LOW', label: 'Saldo menipis', points: 1 });
   if (input.cancelled >= RISK.cancelledHigh) flags.push({ code: 'CANCELS', label: input.cancelled + ' order dibatalkan driver', points: 2 });
   else if (input.cancelled >= RISK.cancelledWarn) flags.push({ code: 'CANCELS', label: input.cancelled + ' order dibatalkan driver', points: 1 });
@@ -62,6 +63,7 @@ export function createDriverRiskService(db: Database) {
       const since = new Date(now.getTime() - RISK_WINDOW_DAYS * 86_400_000);
       const attendanceSince = new Date(now.getTime() - ATTENDANCE_WINDOW_DAYS * 86_400_000);
       const attendanceSinceDate = businessDate(attendanceSince);
+      const minBalance = await minOnBidBalance(db);
 
       const people = await db.select({
         id: drivers.id, code: drivers.driverCode, name: users.displayName, status: drivers.status, bid: drivers.bidStatus, balance: drivers.balanceAmount, lastOnlineAt: drivers.lastOnlineAt, joinedAt: drivers.joinedAt,
@@ -91,7 +93,7 @@ export function createDriverRiskService(db: Database) {
         const rating = ratedBy.get(person.id);
         const daysSinceOnline = person.lastOnlineAt ? Math.floor((now.getTime() - person.lastOnlineAt.getTime()) / 86_400_000) : null;
         const result = assessDriver({
-          balance: person.balance, training: person.status === 'TRAINING', cancelled: cancelledBy.get(person.id)?.total ?? 0, ratingCount: rating?.total ?? 0, ratingAverage: rating?.average ?? 0, lowScores: rating?.low ?? 0,
+          balance: person.balance, minBalance, training: person.status === 'TRAINING', cancelled: cancelledBy.get(person.id)?.total ?? 0, ratingCount: rating?.total ?? 0, ratingAverage: rating?.average ?? 0, lowScores: rating?.low ?? 0,
           penalties: penaltyBy.get(person.id)?.total ?? 0, onBidDays, checkInDays: checkInBy.get(person.id)?.total ?? 0, daysSinceOnline, daysSinceJoined: Math.floor((now.getTime() - person.joinedAt.getTime()) / 86_400_000), offBid: person.bid === 'OFF_BID', complaints: complaintBy.get(person.id)?.total ?? 0,
         });
         return {

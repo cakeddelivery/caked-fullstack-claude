@@ -73,8 +73,8 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
       purplePercent = percent;
       dresscodeNote.hidden = false;
       dresscodeNote.textContent = percent >= DRESSCODE_FULL_PERCENT
-        ? 'Jaket Terdeteksi (Ungu ' + percent + '%). Hari Ini Dihitung Memakai Jaket.'
-        : 'Jaket Belum Terdeteksi (Ungu ' + percent + '%, Perlu ' + DRESSCODE_FULL_PERCENT + '%). Pakai Jaket/Seragam Cak Ed Dan Pastikan Terlihat Jelas Di Foto Agar Hari Ini Dihitung Berjaket Di Nilai Profesionalitas.';
+        ? 'Jaket Terdeteksi. Hari Ini Dihitung Memakai Jaket.'
+        : 'Jaket Belum Terdeteksi. Pakai Jaket/Seragam Cak Ed Dan Pastikan Terlihat Jelas Di Foto Agar Hari Ini Dihitung Berjaket Di Nilai Profesionalitas.';
     }, () => undefined);
   };
 

@@ -6,6 +6,7 @@ import { hasActivePush } from '../push/service.js';
 import { openValue, hashToken, sealValue } from '../../shared/security.js';
 import { randomBytes } from 'node:crypto';
 import { enqueueMessage } from './outbox.js';
+import { customerNotificationsOn } from './customer-switch.js';
 
 type Store = Database | Transaction;
 
@@ -67,6 +68,7 @@ export async function portalUrlFor(store: Store, context: { tokenSecret: string;
  * the sealed token), so nothing the customer holds stops working.
  */
 export async function queueDriverAssigned(store: Store, context: { tokenSecret: string; baseUrl: string }, order: { id: string; orderCode: string; customerName: string; customerWhatsapp: string; driverId: string }): Promise<void> {
+  if (!(await customerNotificationsOn(store))) return;
   const url = await portalUrlFor(store, context, order.id);
   if (!url) return;
   const [driver] = await store.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.driverId));
@@ -86,6 +88,9 @@ function adminBase(): string {
 
 /** Link in the "new driver application" notice: one address per applicant. It opens a WhatsApp preview with the applicant's selfie and then that applicant's review popup, not the whole queue (Owner, 2 Nov 2026). */
 export const applicationLink = (applicationId: string): string => adminBase() + '/driver/verifikasi/' + applicationId;
+
+/** Personal page where an invited applicant confirms attendance (public customer host; the random token is the only credential). */
+export const interviewConfirmLink = (token: string): string => (process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '') + '/interview/' + token;
 
 /** Driver-portal address for deep links in driver messages. */
 function driverBase(): string {

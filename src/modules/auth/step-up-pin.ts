@@ -3,7 +3,8 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
-import { userStepUpPins } from '../../db/schema.js';
+import { userStepUpPins, users } from '../../db/schema.js';
+import { enqueueMessage } from '../notifications/outbox.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, verifySecret } from '../../shared/security.js';
@@ -56,6 +57,11 @@ export function createStepUpPinService(db: Database, config: Config, authService
       const lock = attempts >= MAX_FAILED_ATTEMPTS;
       await db.update(userStepUpPins).set({ failedAttempts: lock ? 0 : attempts, lockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null }).where(eq(userStepUpPins.userId, userId));
       await writeAudit(db, { correlationId: requestId, actorId: userId, action: lock ? 'auth.step_up_pin.locked' : 'auth.step_up_pin.failed', entityType: 'user', entityId: userId });
+      if (lock) {
+        // Audit 7 Nov 2026 (N6): tell the account owner, so someone else guessing their PIN does not go unnoticed.
+        const [owner] = await db.select({ whatsapp: users.whatsappNumber }).from(users).where(eq(users.id, userId));
+        if (owner?.whatsapp) await enqueueMessage(db, { kind: 'STEP_UP_PIN_LOCKED', recipient: owner.whatsapp, body: 'Peringatan keamanan: PIN verifikasi tambahan akun Anda salah 5 kali dan dikunci 15 menit. Jika bukan Anda, segera hubungi Owner.', dedupeKey: 'step-up-pin-locked:' + userId + ':' + Date.now(), entityType: 'user', entityId: userId, ttlHours: 6 });
+      }
     }
     throw wrongPin();
   }

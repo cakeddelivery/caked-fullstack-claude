@@ -42,7 +42,7 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
               row.type === 'CHECK_IN' ? 'Masuk' : 'Pulang',
               clock(row.occurred_at),
               h('div', { class: 'ce-badges' }, badge(geo.label, geo.tone, 'pin'), row.distance_m !== null ? badge(row.distance_m + ' m', 'info', 'route') : null),
-              row.type === 'CHECK_IN' && row.dresscode_purple_percent !== null ? badge((row.dresscode_purple_percent >= 40 ? 'Berjaket' : 'Tanpa Jaket') + ' · Ungu ' + row.dresscode_purple_percent + '%', row.dresscode_purple_percent >= 40 ? 'success' : 'warning', 'shield') : '—',
+              row.type === 'CHECK_IN' && row.dresscode_purple_percent !== null ? badge(row.dresscode_purple_percent >= 40 ? 'Berjaket' : 'Tanpa Jaket', row.dresscode_purple_percent >= 40 ? 'success' : 'warning', 'shield') : '—',
               row.photo_file_id ? h('div', { class: 'ce-thumb' }, authImage(row.photo_file_id, 'Selfie Absensi')) : '—',
             ];
           })));

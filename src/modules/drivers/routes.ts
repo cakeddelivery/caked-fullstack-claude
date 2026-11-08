@@ -5,8 +5,9 @@ import type { FileStorage } from '../../adapters/storage.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { applicationListQuery, applicationSchema, approveSchema, attendanceListQuery, attendanceSchema, driverListQuery, interviewSchema, rejectSchema, statusSchema } from './contracts.js';
+import { applicationListQuery, applicationSchema, approveSchema, attendanceListQuery, attendanceSchema, driverListQuery, interviewAnswerSchema, interviewAttendanceSchema, interviewSchema, rejectSchema, statusSchema } from './contracts.js';
 import { createDriverOperations } from './operations.js';
+import { createInterviewConfirmation } from './interview.js';
 import { createDriverService, type DriverService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
@@ -64,6 +65,21 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
     }));
     return send(reply, request, result);
   });
+  app.post('/api/v1/admin/driver-applications/:application_id/attendance', async (request, reply) => {
+    const principal = await authenticate(request);
+    const applicationId = uuid(request.params, 'application_id');
+    const input = interviewAttendanceSchema.parse(request.body);
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/driver-applications/' + applicationId + '/attendance', key: idempotencyKey(request), payload: input }, async () => ({
+      status: 200, body: envelope(request, await service.markInterviewAttendance(principal, applicationId, input.result, request.id)),
+    }));
+    return send(reply, request, result);
+  });
+  // The applicant's own confirmation page: the random token in the WhatsApp link is the only credential.
+  const confirmation = createInterviewConfirmation(db);
+  const interviewToken = (params: unknown): string => z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).parse(params).token;
+  const interviewLimit = { config: { rateLimit: { max: 60, timeWindow: '1 hour' } } };
+  app.get('/api/v1/public/interviews/:token', interviewLimit, async (request, reply) => reply.header('cache-control', 'no-store').send(envelope(request, await confirmation.view(interviewToken(request.params)))));
+  app.post('/api/v1/public/interviews/:token/respond', interviewLimit, async (request, reply) => reply.header('cache-control', 'no-store').send(envelope(request, await confirmation.respond(interviewToken(request.params), interviewAnswerSchema.parse(request.body), request.id))));
   app.post('/api/v1/admin/driver-applications/:application_id/reject', async (request, reply) => {
     const principal = await authenticate(request);
     const applicationId = uuid(request.params, 'application_id');
