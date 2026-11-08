@@ -37,6 +37,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'jawaban', 'catatan', 'link', 'usaha'] as const,
     body: '{nama} menjawab undangan interview: {jawaban}{catatan}.\nBuka pengajuan: {link}\n— {usaha}',
   },
+  DRIVER_APPROVED: {
+    label: 'Pendaftaran disetujui (ke driver baru, berisi username, password awal, dan cara ganti password)',
+    placeholders: ['nama', 'username', 'password', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, selamat! Pendaftaran Anda sebagai driver {usaha} sudah DISETUJUI.\n\nData login portal driver:\nLink: {link}\nUsername (Nama Stay): {username}\nPassword: {password}\n\nCara ganti password:\n1. Login di {link}\n2. Buka menu Profil, lalu Pengaturan, lalu Kata Sandi\n3. Verifikasi ulang dengan password di atas\n4. Isi Kata Sandi Saat Ini dengan password di atas, lalu isi Kata Sandi Baru (minimal 8 karakter, huruf dan angka) dan simpan\n\nPENTING: setelah berhasil login, WAJIB segera ganti password demi keamanan data Anda. Jangan bagikan password ke siapa pun.',
+  },
   INVOICE_SHARE: {
     label: 'Kirim invoice (dari driver atau admin lewat tombol WhatsApp, ke pelanggan)',
     placeholders: ['nama', 'kode_order', 'link', 'usaha'] as const,

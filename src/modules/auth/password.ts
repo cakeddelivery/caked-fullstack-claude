@@ -94,9 +94,28 @@ export function createPasswordAuthService(db: Database, config: Config, authServ
       }
       const passwordHash = await hashSecret(input.new_password);
       const now = new Date();
-      await db.insert(userPasswords).values({ userId: context.user.id, passwordHash, updatedAt: now }).onConflictDoUpdate({ target: userPasswords.userId, set: { passwordHash, failedAttempts: 0, lockedUntil: null, updatedAt: now } });
+      await db.insert(userPasswords).values({ userId: context.user.id, passwordHash, updatedAt: now }).onConflictDoUpdate({ target: userPasswords.userId, set: { passwordHash, mustChange: false, failedAttempts: 0, lockedUntil: null, updatedAt: now } });
       await writeAudit(db, { correlationId: requestId, actorId: context.user.id, action: existing ? 'auth.password.changed' : 'auth.password.set', entityType: 'user', entityId: context.user.id });
       return { has_password: true };
+    },
+
+    /**
+     * Forced change of the shared starting password (Owner, 8 Nov 2026). No elevated session needed: the caller proves they know the
+     * current password, which is checked with the normal lockout bookkeeping. Only works while the account is flagged must_change.
+     */
+    async firstChange(p: Principal, input: { current_password: string; new_password: string }, requestId: string) {
+      requireEnabled();
+      const context = await requireElevatedPortalAccount(p);
+      const [row] = await db.select({ mustChange: userPasswords.mustChange }).from(userPasswords).where(eq(userPasswords.userId, context.user.id));
+      if (!row?.mustChange) throw new AppError(409, 'PASSWORD_CHANGE_NOT_REQUIRED', 'Kata sandi akun ini tidak perlu diganti paksa.');
+      await check(context.user.id, input.current_password, requestId);
+      if (input.new_password === input.current_password) throw new AppError(422, 'PASSWORD_TOO_WEAK', 'Kata sandi baru harus berbeda dari kata sandi awal.');
+      const lowered = input.new_password.toLowerCase();
+      if (lowered === (context.user.email ?? '').toLowerCase() || input.new_password.replace(/\D/g, '') === context.user.whatsappNumber.replace(/\D/g, '')) throw new AppError(422, 'PASSWORD_TOO_WEAK', 'Kata sandi tidak boleh sama dengan email atau nomor WhatsApp.');
+      const now = new Date();
+      await db.update(userPasswords).set({ passwordHash: await hashSecret(input.new_password), mustChange: false, failedAttempts: 0, lockedUntil: null, updatedAt: now }).where(eq(userPasswords.userId, context.user.id));
+      await writeAudit(db, { correlationId: requestId, actorId: context.user.id, action: 'auth.password.first_changed', entityType: 'user', entityId: context.user.id });
+      return { must_change_password: false };
     },
 
     /** For someone who forgot the password: needs an elevated session (a fresh Google login), then they can set a new one. */
@@ -143,6 +162,11 @@ export function registerPasswordRoutes(app: FastifyInstance, service: ReturnType
     const principal = await authenticate(request);
     const input = z.object({ new_password: z.string().min(MIN_LENGTH, 'Kata sandi minimal ' + MIN_LENGTH + ' karakter.').max(128).regex(/[A-Za-z]/, 'Kata sandi harus memuat huruf dan angka.').regex(/\d/, 'Kata sandi harus memuat huruf dan angka.'), current_password: password.optional() }).strict().parse(request.body);
     return envelope(request, await service.set(principal, input, request.id));
+  });
+  app.post('/api/v1/auth/password/first-change', limit, async (request) => {
+    const principal = await authenticate(request);
+    const input = z.object({ current_password: password, new_password: z.string().min(MIN_LENGTH, 'Kata sandi minimal ' + MIN_LENGTH + ' karakter.').max(128).regex(/[A-Za-z]/, 'Kata sandi harus memuat huruf dan angka.').regex(/\d/, 'Kata sandi harus memuat huruf dan angka.') }).strict().parse(request.body);
+    return envelope(request, await service.firstChange(principal, input, request.id));
   });
   app.delete('/api/v1/auth/password', limit, async (request) => envelope(request, await service.remove(await authenticate(request), request.id)));
   app.post('/api/v1/auth/password/step-up', limit, async (request) => {
