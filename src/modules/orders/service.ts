@@ -125,8 +125,8 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
   if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);
   // Driver found the shop closed: the trip is paid by the places visited and counts as the driver's order (Cak Ed, 8 Nov 2026).
   const closedShop = reason.code === 'MERCHANT_CLOSED' && by.type === 'DRIVER';
-  // 0 places (the default) is a plain cancel: no ongkir, no commission, not the driver's order (Cak Ed, 8 Nov 2026).
-  const places = closedShop && (input.place_count ?? 0) >= 2 ? input.place_count! : null;
+  // 1 place (the default) is a plain cancel: no ongkir, no commission, not the driver's order (Cak Ed, 8 Nov 2026).
+  const places = closedShop && (input.place_count ?? 1) >= 2 ? input.place_count! : null;
   const fee = places !== null ? closedShopFee(places) : Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
   const closedCommission = places !== null ? Math.round(fee * Number(order.commissionPercent) / 100) : null;
   const now = new Date();
