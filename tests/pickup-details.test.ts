@@ -88,6 +88,18 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     expect(detail.pickup.additional?.map((place) => place.outlet_name)).toEqual(['Warung Dua']);
   });
 
+  it('charges no Tambah Tempat when the driver says the place is within 25 m, and the usual charge when it is farther (Owner, 8 Nov 2026)', async () => {
+    const order = await created('ED_FOOD');
+    const near = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Warung Dekat', address: 'Jl. Raya Lamongan 6', over_25m: false });
+    expect(near.statusCode).toBe(200);
+    const far = await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Warung Jauh', address: 'Jl. Raya Lamongan 90', over_25m: true });
+    expect(far.statusCode).toBe(200);
+    const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { pickup: { additional?: { outlet_name: string | null; stop_amount?: number }[] } };
+    const byName = Object.fromEntries((detail.pickup.additional ?? []).map((place) => [place.outlet_name, place.stop_amount]));
+    expect(byName['Warung Dekat']).toBe(0);
+    expect(byName['Warung Jauh']).toBeGreaterThan(0);
+  });
+
   it('adds a Shop place on the way to the customer, sends the progress back to the new place, and stops at Tiba di Customer (Owner, 2 Nov 2026)', async () => {
     const order = await created('ED_FOOD');
     await toArrived(order.id);

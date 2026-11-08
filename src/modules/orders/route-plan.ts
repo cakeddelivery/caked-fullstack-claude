@@ -10,7 +10,7 @@ import { ceilToThousand, rateInfo, type PricingRules, type Rate, type RouteType,
  * Stop keys: P0 = titik nol, P1.. = added pickups, D0 = main destination, D1.. = added destinations (Ed Send recipients).
  */
 export type RoutePlan = { order: string[]; links: Record<string, RouteType> };
-type Place = { address?: string | null | undefined; outlet_name?: string | null | undefined; region_name?: string | null | undefined; recipient_name?: string | null | undefined; stop_amount?: number | undefined };
+type Place = { address?: string | null | undefined; outlet_name?: string | null | undefined; region_name?: string | null | undefined; recipient_name?: string | null | undefined; stop_amount?: number | undefined; over_25m?: boolean | undefined };
 export type PlanPickup = Place & { additional?: Place[] | undefined; route_plan?: RoutePlan | undefined };
 export type PlanDestination = Place & { additional?: Place[] | undefined };
 
@@ -77,6 +77,12 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
     const label = place.outlet_name || place.recipient_name || place.address || key;
     let amount = 0;
     let note = '';
+    // Owner, 8 Nov 2026: a place the driver declared within 25 m of the origin has no charge and does not take part in the Rute chain.
+    if (!main && place.over_25m === false) {
+      amounts[key] = 0;
+      stops.push({ key, kind, label, region_name: place.region_name ?? null, no_lamkot: false, amount: 0, note: 'Dalam 25 Meter, Tanpa Charge' });
+      continue;
+    }
     if (noLamkot && previous) {
       const toOrderRoute = key === 'D0';
       const route = toOrderRoute ? input.orderRoute : (input.plan.links[linkKey(previous.key, key)] ?? input.orderRoute);
