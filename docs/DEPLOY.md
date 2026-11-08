@@ -80,7 +80,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml exec app no
 docker compose --env-file .env.production -f docker-compose.prod.yml exec app node dist/scripts/sync-storage-to-r2.js --delete-local
 ```
 
-Cadangan harian sudah dienkripsi dan diunggah ke bucket cadangan (lihat `BACKUP_OFFSITE_PATH`); salinan lokal hanya disimpan `BACKUP_KEEP_LOCAL_DAYS` hari. Setelah media pindah ke R2, arsip media di cadangan otomatis kosong; isi bucket media bisa disalin ke bucket cadangan lewat `MEDIA_MIRROR_SOURCE` (opsional).
+Cadangan (tiap 4 jam, lihat `docs/PEMULIHAN_BENCANA.md`) sudah dienkripsi dan diunggah ke bucket cadangan (lihat `BACKUP_OFFSITE_PATH`); salinan lokal hanya disimpan `BACKUP_KEEP_LOCAL_DAYS` hari. Setelah media pindah ke R2, arsip media di cadangan otomatis kosong; isi bucket media bisa disalin ke bucket cadangan lewat `MEDIA_MIRROR_SOURCE` (opsional).
 
 ### Membersihkan image Docker lama (penyebab utama disk penuh)
 

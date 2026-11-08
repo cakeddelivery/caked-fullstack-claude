@@ -161,6 +161,18 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
 const previousDay = previousBusinessDate;
 
 /** Polls once a minute; the close is idempotent, so a restart around 23:59 or a missed tick only delays it. */
+/**
+ * Whether yesterday's close still has to be (re)run: never started, FAILED, or stuck in RUNNING (the app was restarted mid-close).
+ * A restart or deploy around 23:59 therefore never leaves the day open (audit kesiapan rilis, 8 Nov 2026). runDailyClose re-claims
+ * a RUNNING row only after 10 minutes and every posting is idempotent, so retrying is safe. FAILED is retried at most every 15 minutes.
+ */
+export function needsCatchUp(run: { status: string; startedAt: Date } | undefined, nowMs: number): boolean {
+  if (!run) return true;
+  if (run.status === 'COMPLETED') return false;
+  const age = nowMs - run.startedAt.getTime();
+  return run.status === 'RUNNING' ? age > 10 * 60 * 1000 : age > 15 * 60 * 1000;
+}
+
 export function startDailyCloseScheduler(db: Database, log: { info: (message: string) => void; error: (message: string) => void }): () => void {
   let busy = false;
   const tick = async () => {
@@ -172,8 +184,8 @@ export function startDailyCloseScheduler(db: Database, log: { info: (message: st
       const [hour, minute] = jakartaHourMinute(now);
       const due = hour === 23 && minute >= 59;
       const yesterday = previousDay(today);
-      const [missed] = await db.select({ status: dailyCloseRuns.status }).from(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, yesterday));
-      if (!missed) await runDailyClose(db, { date: yesterday, trigger: 'SCHEDULE', runBy: null, requestId: 'daily-close-catch-up' });
+      const [missed] = await db.select({ status: dailyCloseRuns.status, startedAt: dailyCloseRuns.startedAt }).from(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, yesterday));
+      if (needsCatchUp(missed, Date.now())) await runDailyClose(db, { date: yesterday, trigger: 'SCHEDULE', runBy: null, requestId: 'daily-close-catch-up' });
       if (due) await runDailyClose(db, { date: today, trigger: 'SCHEDULE', runBy: null, requestId: 'daily-close-' + today });
     } catch (error) {
       log.error('Daily close failed: ' + (error instanceof Error ? error.message : 'unknown'));
