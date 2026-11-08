@@ -42,3 +42,15 @@ describe('health alert decisions', () => {
     expect(evaluateHealthAlert(recovered.state, ok, 3).message).toBeNull();
   });
 });
+
+describe('disk early warning', () => {
+  it('warns once a day between 10% and 20% free, never above, never twice', async () => {
+    const { diskWarningMessage } = await import('../src/modules/health/alert.js');
+    expect(diskWarningMessage(0.5, null, '2026-11-08')).toBeNull();
+    expect(diskWarningMessage(null, null, '2026-11-08')).toBeNull();
+    expect(diskWarningMessage(0.15, null, '2026-11-08')).toContain('15%');
+    expect(diskWarningMessage(0.15, '2026-11-08', '2026-11-08')).toBeNull();
+    expect(diskWarningMessage(0.15, '2026-11-07', '2026-11-08')).not.toBeNull();
+    expect(diskWarningMessage(0.05, null, '2026-11-08')).toBeNull();
+  });
+});

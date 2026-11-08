@@ -1,0 +1,71 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
+import { createDatabase } from '../src/db/client.js';
+import { driverBalanceEntries, drivers, idempotencyRecords, notificationOutbox, otpChallenges } from '../src/db/schema.js';
+import { balanceAuditMessage, findBalanceMismatches } from '../src/modules/maintenance/balance-audit.js';
+import { purgeOldData } from '../src/modules/maintenance/retention.js';
+import { postEntry } from '../src/modules/finance/ledger.js';
+import { createDriver, prepareDatabase, requireTestDatabase } from './helpers.js';
+
+describe('balance audit message', () => {
+  it('lists mismatches in plain Indonesian and caps the list', () => {
+    const items = Array.from({ length: 12 }, (_, i) => ({ kind: 'DRIVER_SUM' as const, id: String(i), label: 'DRV-' + i, stored: 1000, expected: 2000 }));
+    const text = balanceAuditMessage(items);
+    expect(text).toContain('DRV-0');
+    expect(text).not.toContain('DRV-11');
+    expect(text).toContain('dan 2 lainnya');
+  });
+});
+
+const databaseUrl = requireTestDatabase();
+
+describe.skipIf(!databaseUrl)('nightly maintenance', () => {
+  const resources = createDatabase(databaseUrl!);
+  const db = resources.db;
+  let areaId: string;
+  beforeAll(async () => { ({ areaId } = await prepareDatabase(db)); });
+  afterAll(async () => { await resources.client.end(); });
+
+  it('finds a driver whose saldo drifted from the ledger, and ignores consistent ones', async () => {
+    const good = await createDriver(db, areaId, { balanceAmount: 0 });
+    await db.transaction((tx) => postEntry(tx, { driverId: good.driverId, type: 'DEPOSIT', amount: 50_000, businessDate: '2026-11-08', description: 'tes' }));
+    const bad = await createDriver(db, areaId, { balanceAmount: 0 });
+    await db.transaction((tx) => postEntry(tx, { driverId: bad.driverId, type: 'DEPOSIT', amount: 50_000, businessDate: '2026-11-08', description: 'tes' }));
+    await db.update(drivers).set({ balanceAmount: 49_000 }).where(eq(drivers.id, bad.driverId));
+    const found = await findBalanceMismatches(db);
+    expect(found.some((item) => item.id === bad.driverId && item.stored === 49_000 && item.expected === 50_000)).toBe(true);
+    expect(found.some((item) => item.id === good.driverId)).toBe(false);
+    await db.update(drivers).set({ balanceAmount: 50_000 }).where(eq(drivers.id, bad.driverId));
+    expect((await findBalanceMismatches(db)).some((item) => item.id === bad.driverId)).toBe(false);
+    void driverBalanceEntries;
+  });
+
+  it('purges only old, finished housekeeping rows', async () => {
+    const old = new Date(Date.now() - 200 * 24 * 60 * 60_000);
+    const fresh = new Date();
+    const oldOtp = randomUUID(); const freshOtp = randomUUID();
+    await db.insert(otpChallenges).values([
+      { id: oldOtp, whatsappNumber: '+62800000001', purpose: 'LOGIN', codeHash: 'x', expiresAt: old },
+      { id: freshOtp, whatsappNumber: '+62800000002', purpose: 'LOGIN', codeHash: 'x', expiresAt: new Date(fresh.getTime() + 60_000) },
+    ]);
+    const oldKey = 'purge-old-' + randomUUID(); const freshKey = 'purge-new-' + randomUUID();
+    await db.insert(idempotencyRecords).values([
+      { actorKey: 'a', path: '/p', idempotencyKey: oldKey, fingerprint: 'f', status: 'COMPLETED', responseStatus: 200, createdAt: old },
+      { actorKey: 'a', path: '/p', idempotencyKey: freshKey, fingerprint: 'f', status: 'COMPLETED', responseStatus: 200, createdAt: fresh },
+    ]);
+    const pendingOld = randomUUID();
+    await db.insert(notificationOutbox).values([
+      { kind: 'T', recipient: '+62800000003', body: '', dedupeKey: 'purge-sent-' + randomUUID(), status: 'SENT', expiresAt: old, createdAt: old },
+      { kind: 'T', recipient: '+62800000004', body: 'x', dedupeKey: pendingOld, status: 'PENDING', expiresAt: new Date(fresh.getTime() + 60_000), createdAt: old },
+    ]);
+    const result = await purgeOldData(db);
+    expect(result.otp_challenges).toBeGreaterThanOrEqual(1);
+    expect(result.idempotency_records).toBeGreaterThanOrEqual(1);
+    expect(result.notification_outbox_sent).toBeGreaterThanOrEqual(1);
+    expect(await db.select().from(otpChallenges).where(eq(otpChallenges.id, oldOtp))).toHaveLength(0);
+    expect(await db.select().from(otpChallenges).where(eq(otpChallenges.id, freshOtp))).toHaveLength(1);
+    expect(await db.select().from(idempotencyRecords).where(eq(idempotencyRecords.idempotencyKey, freshKey))).toHaveLength(1);
+    expect(await db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, pendingOld))).toHaveLength(1);
+  });
+});

@@ -14,6 +14,13 @@ const OUTBOX_FAILED_WINDOW_MS = 24 * 60 * 60_000;
 const OUTBOX_STUCK_PENDING_THRESHOLD = 20;
 const OUTBOX_STUCK_AGE_MS = 10 * 60_000;
 const DISK_FREE_RATIO_MIN = 0.1;
+/** Early warning: below this the Owner gets one WhatsApp per day, long before the 10% emergency line (audit kesiapan rilis, 8 Nov 2026). */
+export const DISK_FREE_RATIO_WARN = 0.2;
+
+/** Free-space ratio of the root disk, or null where the platform cannot tell. */
+export function diskFreeRatio(): number | null {
+  try { const free = statfsSync('/'); return Number(free.bavail) / Number(free.blocks); } catch { return null; }
+}
 
 /** The checks behind /health/ready, shared with the alert scheduler so the page and the WhatsApp alert never disagree. */
 export async function runHealthChecks(db: Database): Promise<HealthChecks> {
