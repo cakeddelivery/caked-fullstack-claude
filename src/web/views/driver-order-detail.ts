@@ -209,12 +209,15 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     attachRegionSuggestion(address, region, () => regions.map((option) => option.name), { quietWhenNone: true });
     const ownService = order.service_code && ADD_PLACE_SERVICES.some((option) => option.value === order.service_code) ? order.service_code : 'ED_FOOD';
     const service = field({ name: 'service_code', label: 'Layanan Tempat Ini', buttons: true, required: true, options: ADD_PLACE_SERVICES, value: ownService });
+    // Owner, 8 Nov 2026: the driver declares whether the place is more than 25 m from the origin/pickup; if not, no charge.
+    const far = switchRow('Jarak Lebih Dari 25 Meter Dari Tempat Awal, Asal, Pembelian, Atau Penjemputan', false);
+    const farHint = h('small', { class: 'ce-hint' }, 'Jika Tidak Lebih Dari 25 Meter, Charge Tempat Rp0. Jika Lebih, Charge Tempat Berlaku Seperti Biasa.');
     const save = button('Tambah ' + word.toLowerCase(), { variant: 'primary', icon: 'plus', full: true });
-    const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [service.root, name.root, address.root, region.root], footer: save });
+    const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [service.root, name.root, address.root, region.root, far.root, farHint], footer: save });
     save.addEventListener('click', () => {
       if (!address.value().trim()) { address.setError('Isi Alamat ' + word.toLowerCase() + ' ini.'); return; }
       void withBusy(save, async () => {
-        await post('driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}) }, { idempotent: true });
+        await post('driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), over_25m: far.on() }, { idempotent: true });
         dialog.close();
         toast(word + ' Ditambahkan. Tagihan Ikut Diperbarui.', 'success');
         await load();
