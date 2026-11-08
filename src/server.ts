@@ -8,6 +8,9 @@ import { startWeeklyMerchantSettlementScheduler } from './modules/finance/mercha
 import { startWeeklyAttendanceScheduler } from './modules/finance/weekly-attendance.js';
 import { parseRecipients, startDailyReportScheduler } from './modules/reports/daily-report.js';
 import { startHealthAlertScheduler } from './modules/health/alert.js';
+import { startMonitoringAlertScheduler } from './modules/monitoring/alerts.js';
+import { createRequestMetrics } from './modules/monitoring/metrics.js';
+import { createMonitoring } from './modules/monitoring/service.js';
 import { startInterviewReminderScheduler } from './modules/drivers/interview.js';
 import { startMaintenanceScheduler } from './modules/maintenance/scheduler.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
@@ -20,7 +23,8 @@ async function main() {
   process.on('unhandledRejection', (reason) => { captureError(reason); console.error('Unhandled rejection:', reason instanceof Error ? reason.message : reason); });
   const database = createDatabase(config.databaseUrl, config.dbPoolMax);
   const messaging = createMessagingSettings(database.db, config);
-  const app = await buildApp(config, { messaging });
+  const monitoring = createMonitoring({ db: database.db, config, messaging, metrics: createRequestMetrics() });
+  const app = await buildApp(config, { messaging, monitoring });
   // The nightly close runs inside this process. Hooks must be registered before listen(), or Fastify refuses them.
   const stopScheduler = startDailyCloseScheduler(database.db, app.log);
   const stopMerchantSettlement = startWeeklyMerchantSettlementScheduler(database.db, app.log);
@@ -32,11 +36,13 @@ async function main() {
   ], 'Cak Ed', app.log);
   // WhatsApp alert to the Owner when the readiness checks stay red. HEALTH_ALERT_WHATSAPP wins; otherwise the Owner's daily-report number is used.
   const stopHealthAlert = startHealthAlertScheduler(database.db, parseRecipients(process.env.HEALTH_ALERT_WHATSAPP ?? process.env.DAILY_REPORT_OWNER_WHATSAPP), app.log);
+  // Monitoring page alerts (disk/RAM/backup age/SSL/Cloudflare/Fonnte and the 7-day renewal reminders) go to the same Owner number.
+  const stopMonitoringAlert = startMonitoringAlertScheduler(database.db, parseRecipients(process.env.HEALTH_ALERT_WHATSAPP ?? process.env.DAILY_REPORT_OWNER_WHATSAPP), () => monitoring.snapshot(), app.log);
   const stopMaintenance = startMaintenanceScheduler(database.db, parseRecipients(process.env.HEALTH_ALERT_WHATSAPP ?? process.env.DAILY_REPORT_OWNER_WHATSAPP), app.log);
   const stopInterviewReminders = startInterviewReminderScheduler(database.db, app.log);
   const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
   const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
-  app.addHook('onClose', async () => { stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopHealthAlert(); stopMaintenance(); stopInterviewReminders(); stopOutbox(); await database.client.end({ timeout: 5 }); });
+  app.addHook('onClose', async () => { stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {
     if (closing) return;
