@@ -1,0 +1,1 @@
+ALTER TABLE "orders" ADD COLUMN "closed_shop_place_count" integer;

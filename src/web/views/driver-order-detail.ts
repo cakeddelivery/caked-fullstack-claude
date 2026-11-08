@@ -412,17 +412,25 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib Diisi Bila Memilih "Alasan Lain".', capitalize: true });
     const warning = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
     const confirm = button('Batalkan Order', { variant: 'danger', icon: 'cross', full: true });
+    // Shop found closed (Cak Ed, 8 Nov 2026): the driver says how many places were visited and the ongkir fills itself. Same formula as the server.
+    const places = field({ name: 'place_count', label: 'Jumlah Tempat', required: true, options: Array.from({ length: 9 }, (_, index) => ({ value: String(index + 2), label: String(index + 2) })), value: '2' });
+    const ongkir = field({ name: 'closed_shop_fee', label: 'Ongkir', value: rupiah(3000), hint: 'Terisi Otomatis Sesuai Jumlah Tempat.' });
+    (ongkir.input as HTMLInputElement).readOnly = true;
+    const closedShop = h('div', { hidden: true }, places.root, ongkir.root);
+    const refreshFee = () => { const count = Number(places.value()); ongkir.input.value = rupiah(count < 3 ? 3000 : 7000 + (count - 3) * 2000); };
+    places.input.addEventListener('change', refreshFee);
     choice.input.addEventListener('change', () => {
+      closedShop.hidden = choice.value() !== 'MERCHANT_CLOSED';
       const reason = reasons.find((item) => item.code === choice.value());
       warning.hidden = !reason || reason.fee_percent === 0;
       if (reason && reason.fee_percent > 0) warning.textContent = 'Alasan Ini Dikenakan Biaya ' + reason.fee_percent + '% Dari Ongkos Kirim (' + rupiah(Math.round(order.delivery_fee * reason.fee_percent / 100)) + ') Kepada Pelanggan.';
     });
-    const dialog = openDialog({ title: 'Batalkan Order ' + order.order_code, variant: 'sheet', body: [choice.root, warning, note.root], footer: confirm });
+    const dialog = openDialog({ title: 'Batalkan Order ' + order.order_code, variant: 'sheet', body: [choice.root, closedShop, warning, note.root], footer: confirm });
     confirm.addEventListener('click', () => {
       choice.setError(null); note.setError(null);
       if (!choice.value()) { choice.setError('Pilih Alasan Pembatalan.'); return; }
       void withBusy(confirm, async () => {
-        await post('driver/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
+        await post('driver/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}), ...(choice.value() === 'MERCHANT_CLOSED' ? { place_count: Number(places.value()) } : {}) }, { idempotent: true });
         toast('Order Dibatalkan.', 'success');
         dialog.close();
         await load();

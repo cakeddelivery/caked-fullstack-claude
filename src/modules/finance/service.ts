@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, ilike, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, driverWeeklyCloseRuns, drivers, fileAssets, merchants, merchantSettlements, orders, users } from '../../db/schema.js';
@@ -67,8 +67,12 @@ export function createFinanceService(db: Database, storage: FileStorage) {
     const involved = await store.select().from(orders).where(and(or(eq(orders.assignedDriverId, driverId), eq(orders.boncenganDriverId, driverId)), ...range));
     const commission = involved.reduce((sum, order) => sum + (order.boncenganDriverId ? (order.boncenganDriverId === driverId ? boncenganSplit(order).partner.commission : boncenganSplit(order).main.commission) : order.commissionAmount), 0);
     const [partner] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders).where(and(eq(orders.boncenganDriverId, driverId), ...range));
+    // A cancelled order with a paid ongkir (shop found closed) counts as the driver's order and its commission is already taken.
+    const closedRange = [eq(orders.status, 'CANCELLED'), isNotNull(orders.closedShopPlaceCount), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end)] as const;
+    const [closed] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.cancellationFeeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
+      .from(orders).where(and(eq(orders.assignedDriverId, driverId), ...closedRange));
     // A Boncengan order counts in full for both drivers (Owner, 1 Nov 2026).
-    return { orders: (row?.total ?? 0) + (partner?.total ?? 0), omset: (row?.omset ?? 0) + (partner?.omset ?? 0), commission };
+    return { orders: (row?.total ?? 0) + (partner?.total ?? 0) + (closed?.total ?? 0), omset: (row?.omset ?? 0) + (partner?.omset ?? 0) + (closed?.omset ?? 0), commission: commission + (closed?.commission ?? 0) };
   }
 
   const pageCursor = <T extends { created_at: Date; id: string }>(rows: T[], limit: number) => pageOf(rows, limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
