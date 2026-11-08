@@ -22,9 +22,17 @@ for (const file of ['tokens.css', 'auth.css', 'ui.css']) await copyFile('src/web
 // The service worker's cache-bust version is derived from the shell it actually serves offline (app.js + the three
 // top-level stylesheets), so any change to what SHELL caches automatically invalidates old clients' caches on their
 // next visit — no developer has to remember to hand-bump a version string (see src/web/sw.js's own comment).
-const shellFiles = ['app.js', 'tokens.css', 'auth.css', 'ui.css'];
+// Versioned assets are cached by URL, so the cache name must roll over with any asset change to drop the old entries.
+async function listFiles(directory) {
+  const found = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) found.push(...(await listFiles(path))); else found.push(path);
+  }
+  return found.sort();
+}
 const hash = createHash('sha256');
-for (const file of shellFiles) hash.update(await readFile(join(target, file)));
+for (const file of await listFiles(target)) hash.update(await readFile(file));
 const buildHash = hash.digest('hex').slice(0, 10);
 const swTemplate = await readFile('src/web/sw.js', 'utf8');
 await writeFile('public/sw.js', swTemplate.replace('__BUILD_HASH__', buildHash));

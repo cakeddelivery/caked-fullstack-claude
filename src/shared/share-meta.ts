@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { versionAssets } from './asset-version.js';
 import type { PortalKind } from './portal-host.js';
 
 /**
@@ -44,5 +45,5 @@ export function renderHtml(file: string, kind: PortalKind, host: string | undefi
   if (html === undefined) { html = readFileSync(join(process.cwd(), 'public', file), 'utf8'); cache.set(file, html); }
   const face = { ...FACES[kind], ...own };
   if (own === undefined) html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(face.title)}</title>`).replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${esc(face.description)}" />`);
-  return html.replace('<!--share-meta-->', () => shareMetaTags(kind, host, own) + (extraHead ? '\n    ' + extraHead : ''));
+  return versionAssets(html.replace('<!--share-meta-->', () => shareMetaTags(kind, host, own) + (extraHead ? '\n    ' + extraHead : '')));
 }
