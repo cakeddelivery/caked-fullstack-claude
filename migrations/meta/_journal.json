@@ -554,6 +554,13 @@
       "when": 1793694577583,
       "tag": "0078_interview_confirmation",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1794137998617,
+      "tag": "0079_closed_shop_cancel",
+      "breakpoints": true
     }
   ]
 }

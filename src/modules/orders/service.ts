@@ -110,14 +110,27 @@ export type OrderService = ReturnType<typeof createOrderService>;
 /** Shared by driver, admin, and Merchant-reject cancellation so all three apply the same reasons, fee and side
  * effects. Merchant rejection always carries fee 0 (never the Customer's or Driver's fault) — enforced by only
  * ever calling this with the MERCHANT_REJECTED reason (feePercent 0), never by a special-case here. */
-export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
+/** Ongkir when a driver finds the shop closed (Cak Ed, 8 Nov 2026): 2 places Rp3.000, 3 places Rp7.000, then Rp2.000 per extra place. */
+export const CLOSED_SHOP_MIN_PLACES = 2;
+export const CLOSED_SHOP_MAX_PLACES = 10;
+export function closedShopFee(places: number): number {
+  if (places < 3) return 3000;
+  return 7000 + (places - 3) * 2000;
+}
+
+export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined; place_count?: number | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
   if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
   const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
   if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
   if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);
-  const fee = Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
+  // Driver found the shop closed: the trip is paid by the places visited and counts as the driver's order (Cak Ed, 8 Nov 2026).
+  const closedShop = reason.code === 'MERCHANT_CLOSED' && by.type === 'DRIVER';
+  if (closedShop && input.place_count === undefined) throw new AppError(400, 'VALIDATION_ERROR', 'Pilih Jumlah Tempat.', [{ field: 'place_count', code: 'required' }]);
+  const places = closedShop ? input.place_count! : null;
+  const fee = places !== null ? closedShopFee(places) : Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
+  const closedCommission = places !== null ? Math.round(fee * Number(order.commissionPercent) / 100) : null;
   const now = new Date();
-  const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee }).where(eq(orders.id, order.id)).returning();
+  const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee, ...(places !== null ? { closedShopPlaceCount: places, commissionAmount: closedCommission! } : {}) }).where(eq(orders.id, order.id)).returning();
   const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
   if (invoice) {
     if (fee > 0) {
@@ -127,9 +140,15 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
     } else await tx.update(invoices).set({ status: 'VOID', updatedAt: now }).where(eq(invoices.id, invoice.id));
   }
   await tx.update(orderAssignments).set({ status: 'ENDED', endedAt: now }).where(and(eq(orderAssignments.orderId, order.id), eq(orderAssignments.status, 'ACTIVE')));
-  await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee } });
+  await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee, ...(places !== null ? { place_count: places } : {}) } });
   await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
   await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
+  if (places !== null) {
+    // The ongkir is billed to the customer, the commission is taken from the driver now, and the trip counts toward reward/denda.
+    await tx.update(payments).set({ amount: fee, ...(order.paymentMethod === 'CASH_COD' ? { status: 'VERIFIED' } : {}), updatedAt: now }).where(eq(payments.orderId, order.id));
+    if (order.paymentMethod === 'CASH_COD') await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(eq(orders.id, order.id));
+    if (order.assignedDriverId && closedCommission! > 0) await postEntry(tx, { driverId: order.assignedDriverId, type: 'ORDER_COMMISSION', amount: -closedCommission!, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + ' (batal, toko tutup)', createdBy: by.actorId, metadata: { commission_percent: Number(order.commissionPercent), role: 'MAIN', closed_shop_places: places } });
+  }
   if (order.assignedDriverId) await syncDriverState(tx, order.assignedDriverId);
   if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
   return updated!;
@@ -1335,7 +1354,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Cancellation -------------------------------------------------------------------------------
-    async cancel(principal: Principal, orderId: string, input: { reason_code: string; note?: string | undefined }, requestId: string) {
+    async cancel(principal: Principal, orderId: string, input: { reason_code: string; note?: string | undefined; place_count?: number | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.cancel.own');
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);

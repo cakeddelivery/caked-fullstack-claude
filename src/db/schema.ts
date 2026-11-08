@@ -578,6 +578,8 @@ export const orders = pgTable('orders', {
   cancellationNote: text('cancellation_note'),
   cancelledByType: text('cancelled_by_type'),
   cancellationFeeAmount: integer('cancellation_fee_amount').notNull().default(0),
+  /** Set when a driver cancels because the shop/outlet was closed (Cak Ed, 8 Nov 2026): the number of places visited, 2-10. Such an order carries an ongkir and counts as the driver's order. */
+  closedShopPlaceCount: integer('closed_shop_place_count'),
   completedAt: time('completed_at'),
   /** Set when the 23:59 close finished an order the driver left open; null for orders the driver completed themselves. */
   autoCompletedAt: time('auto_completed_at'),

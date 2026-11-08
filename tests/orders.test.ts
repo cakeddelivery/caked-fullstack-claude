@@ -266,6 +266,26 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     }
   });
 
+  it('closed shop cancel: ongkir by places, counts as the driver\'s order and takes commission', async () => {
+    const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const closed = (await create(solo.token)).json().data;
+    expect((await call('POST', '/driver/orders/' + closed.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED' })).statusCode).toBe(400);
+    expect((await call('POST', '/driver/orders/' + closed.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 11 })).statusCode).toBe(400);
+    const [before] = await resources.db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, solo.driverId));
+    const res = await call('POST', '/driver/orders/' + closed.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: 6 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({ status: 'CANCELLED', cancellation_fee: 13000 });
+    const [row] = await resources.db.select().from(orders).where(eq(orders.id, closed.id));
+    expect(row).toMatchObject({ closedShopPlaceCount: 6, cancellationFeeAmount: 13000 });
+    const [after] = await resources.db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, solo.driverId));
+    expect(before!.balance - after!.balance).toBe(row!.commissionAmount);
+    expect(row!.commissionAmount).toBeGreaterThan(0);
+    for (const [places, fee] of [[2, 3000], [3, 7000], [4, 9000], [10, 21000]] as const) {
+      const extra = (await create(solo.token)).json().data;
+      expect((await call('POST', '/driver/orders/' + extra.id + '/cancel', solo.token, { reason_code: 'MERCHANT_CLOSED', place_count: places })).json().data.cancellation_fee).toBe(fee);
+    }
+  });
+
   it('cancels with a structured reason and charges 100 percent ongkir only for a location that cannot be found', async () => {
     const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const lost = (await create(solo.token)).json().data;

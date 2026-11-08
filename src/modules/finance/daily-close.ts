@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -92,6 +92,10 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       const partnerStats = await db.select({ driverId: orders.boncenganDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` })
         .from(orders).where(and(inArray(orders.boncenganDriverId, driverIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end))).groupBy(orders.boncenganDriverId);
       const dayStats = new Map<string | null, { total: number; omset: number }>(stats.map((row) => [row.driverId, { total: row.total, omset: row.omset }]));
+      // A cancelled order whose ongkir was paid (shop found closed, Cak Ed 8 Nov 2026) counts as the driver's order for reward and denda.
+      const closedShop = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.cancellationFeeAmount}), 0)::int` })
+        .from(orders).where(and(inArray(orders.assignedDriverId, driverIds), eq(orders.status, 'CANCELLED'), isNotNull(orders.closedShopPlaceCount), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end))).groupBy(orders.assignedDriverId);
+      for (const row of closedShop) dayStats.set(row.driverId, { total: (dayStats.get(row.driverId)?.total ?? 0) + row.total, omset: (dayStats.get(row.driverId)?.omset ?? 0) + row.omset });
       // A Boncengan order counts in full for both drivers (Owner, 1 Nov 2026).
       for (const row of partnerStats) dayStats.set(row.driverId, { total: (dayStats.get(row.driverId)?.total ?? 0) + row.total, omset: (dayStats.get(row.driverId)?.omset ?? 0) + row.omset });
       const rows = await db.select().from(drivers).where(inArray(drivers.id, driverIds));
