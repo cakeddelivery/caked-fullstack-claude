@@ -4,7 +4,7 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { join } from 'node:path';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
 import { driverApplications, fileAssets } from './db/schema.js';
 import type { Config } from './config/env.js';
@@ -335,11 +335,11 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   app.get('/', async (request, reply) => sendPage(request, reply, portalKindOf(config, request.headers.host) === 'app' ? 'marketplace.html' : 'index.html', portalKindOf(config, request.headers.host) === 'app' ? MARKETPLACE_FACE : undefined));
   // One address per new driver applicant (sent to admins by WhatsApp): the page carries a link preview with the applicant's
   // selfie and then forwards to that applicant's review popup. The id is a random UUID (the address is the secret) and the
-  // preview exists only while the application is still open for review; the selfie is the only document ever shown here.
+  // preview exists only while the application is still open for review and at most 14 days old (audit 7 Nov 2026, N4); the selfie is the only document ever shown here.
   const applicantParams = z.object({ id: z.string().uuid() });
   const openApplicant = async (id: string) => {
     const [row] = await resources.db.select({ name: driverApplications.fullName, region: driverApplications.regionName, selfie: driverApplications.selfieAssetId })
-      .from(driverApplications).where(and(eq(driverApplications.id, id), inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
+      .from(driverApplications).where(and(eq(driverApplications.id, id), inArray(driverApplications.status, ['PENDING', 'INTERVIEW']), gte(driverApplications.submittedAt, new Date(Date.now() - 14 * 86_400_000))));
     return row ?? null;
   };
   app.get('/driver/verifikasi/:id', async (request, reply) => {
@@ -355,7 +355,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
       // refresh cookie and then reload mid-request, so the real page afterwards found a spent cookie and showed the login.
       .send(renderHtml('index.html', kind, request.headers.host, face, `<meta http-equiv="refresh" content="0;url=${target}" />\n    <meta name="robots" content="noindex" />`).replace(/<script\b[^>]*>\s*<\/script>/g, ''));
   });
-  app.get('/pratinjau/pendaftar/:id', async (request, reply) => {
+  app.get('/pratinjau/pendaftar/:id', { config: { rateLimit: { max: 60, timeWindow: '1 hour' } } }, async (request, reply) => {
     const { id } = applicantParams.parse(request.params);
     const row = await openApplicant(id);
     if (!row) return reply.code(404).send();

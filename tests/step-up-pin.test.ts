@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { InjectOptions } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { userStepUpPins } from '../src/db/schema.js';
+import { notificationOutbox, userStepUpPins } from '../src/db/schema.js';
 import { isWeakPin } from '../src/modules/auth/step-up-pin.js';
 import { authHeader, createActor, issueSession, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
@@ -60,6 +60,9 @@ describe.skipIf(!databaseUrl)('Verifikasi tambahan dengan PIN 6 digit (PostgreSQ
     for (let i = 0; i < 3; i++) expect((await verify(plain, '999000')).statusCode).toBe(401);
     expect((await verify(plain, '999000')).statusCode).toBe(401);
     expect((await verify(plain, '735192')).statusCode).toBe(429);
+    // Audit 7 Nov 2026 (N6): the locked account's owner is told by WhatsApp.
+    const notices = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.kind, 'STEP_UP_PIN_LOCKED'));
+    expect(notices.filter((row) => row.entityId === actor.userId)).toHaveLength(1);
   });
 
   it('lets a forgotten PIN be removed only from an elevated session', async () => {
