@@ -128,7 +128,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk', '/daftar']);
   await app.register(rateLimit, {
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
-    allowList: (request) => { const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
+    allowList: (request) => { if (config.rateLimitAllowIps?.includes(request.ip)) return true; const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
   });
   // `/` is routed by host below (marketplace on the customer host, the portal app on the portal hosts), so the static plugin must not claim it.
   await app.register(fastifyStatic, { root: join(process.cwd(), 'public'), wildcard: false, index: false });

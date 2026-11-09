@@ -39,6 +39,8 @@ const envSchema = z.object({
    * hops inside that range are trusted, so a spoofed X-Forwarded-For prefix is discarded and the real client
    * address (appended by Caddy, which the client cannot control) is used instead (audit, 12 Okt 2026). */
   TRUST_PROXY: z.string().default('false'),
+  /** Comma-separated client IPs exempt from every rate limit (load testing from the server itself on staging). Empty = none. Never set in production. */
+  RATE_LIMIT_ALLOW_IPS: z.string().default(''),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   /** Google AI Studio key for the order parser and the Ed Send item photo check (Owner, 5 Okt 2026). */
   GEMINI_API_KEY: z.string().min(10).optional(),
@@ -117,6 +119,7 @@ export interface Config {
    * (only safe if the app is truly unreachable except via that proxy); a string is a CIDR/preset (e.g.
    * 'uniquelocal') naming exactly which hop to trust, so a client-supplied X-Forwarded-For prefix can't spoof it. */
   trustProxy?: boolean | string;
+  rateLimitAllowIps?: string[];
   aiParserModel?: string;
   /** Vector style URL for the Live Tracking map (OpenFreeMap by default). */
   map?: { styleUrl: string; attribution: string };
@@ -184,6 +187,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.STORAGE_DIR ? { storageDir: value.STORAGE_DIR } : {}),
     ...(value.COMPANY_SITE_DIR ? { companySiteDir: value.COMPANY_SITE_DIR } : {}),
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
+    rateLimitAllowIps: value.RATE_LIMIT_ALLOW_IPS.split(',').map(ip => ip.trim()).filter(Boolean),
     trustProxy: value.TRUST_PROXY === 'false' ? false : value.TRUST_PROXY === 'true' ? true : value.TRUST_PROXY,
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),
     ...(value.GEMINI_API_KEY ? { geminiApiKey: value.GEMINI_API_KEY } : {}),
