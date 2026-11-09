@@ -107,9 +107,12 @@ Ikuti *Latihan "VPS mati total"* di bawah sampai langkah 4, lalu ganti langkah 5
 | 9 Nov 2026 | Produksi: `--drill` dari cadangan dasar 17.34 | 10 dtk | users 63, drivers 59, orders 10, invoices 10, ledger 168, cocok dengan data hidup. Gagal pertama kali karena objek R2 tidak ada dikembalikan sebagai sukses (diperbaiki #152) |
 | 9 Nov 2026 | Server lain: `--live` (Stage B) | 10 dtk | Jumlah baris cocok. Temuan: `--live` mengunggah timeline history ke arsip produksi; sekarang hanya dengan `--publish-timeline` |
 | 9 Nov 2026 | Uji lokal (PostgreSQL 16 asli, penyimpanan lokal sebagai pengganti R2) | 5 dtk | Pulih ke menit tertentu (10 dari 50 order) dan pulih penuh (50 order) benar; kunci salah ditolak; konflik segmen terdeteksi; pemangkasan benar |
+| 9 Nov 2026 | **VPS mati total** di server kosong lain (2 core, 4 GB RAM), hanya berbekal kata sandi backup, `.env.production`, dan akses R2/GitHub | Pulih DB 10 dtk; image dibangun + aplikasi hidup ±8 mnt dari nol | `PITR RESTORE OK`, jumlah data sama dengan produksi (63 user, 59 driver, 168 mutasi saldo). Aplikasi jalan di jaringan internal tanpa internet: `/health/ready` 200, tutup buku harian `COMPLETED`; uji keluar ke internet gagal (sesuai rencana). Temuan: `--live` mengunggah `*.history` ke arsip produksi (lihat peringatan di bawah) |
+
+**Peringatan latihan di server lain:** `pitr-restore.sh --live` mengunggah file `NNNNNNNN.history` (timeline baru) ke arsip WAL di R2 memakai kunci yang ada di `.env.production`. Pada latihan, itu mencemari arsip **produksi** dan harus dihapus manual (`rclone deletefile offsite:<WAL_OFFSITE_PATH>/segments/00000002.history.gz.enc`; jangan hapus `00000001.history`). Selama skrip belum punya opsi menahan unggahan itu, jalankan latihan di server lain dengan `WAL_OFFSITE_PATH` menunjuk folder lain, atau hapus file history timeline baru sesudahnya. Latihan juga jangan menjalankan `backup`/`wal`/pengiriman WA dengan kunci produksi, dan jangan mengubah DNS.
 
 ## Cloudflare (dicek Cak Ed)
 - Proxy (awan oranye) hanya untuk `www` dan `staging*`; portal `app`, `admin`, `driver`, `merchant` memakai DNS only karena proxy lewat Singapura terlalu lambat (8 Nov 2026). SSL mode **Full (strict)**.
-- Firewall VPS (ufw) hanya menerima 80/443 dari rentang IP Cloudflare, SSH dibatasi.
+- Firewall VPS: pembatasan 80/443 ke rentang IP Cloudflare **belum** dipasang dan tidak boleh dipasang selama portal DNS only (portal jadi tidak terjangkau). SSH dibatasi.
 - Bucket `caked-media` dan `caked-backup` berstatus privat (tanpa domain publik / r2.dev dimatikan).
 - Verifikasi 2 langkah aktif di akun Cloudflare dan GitHub.
