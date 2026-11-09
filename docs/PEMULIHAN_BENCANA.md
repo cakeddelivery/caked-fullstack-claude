@@ -86,20 +86,26 @@ Data lama di volume `pgdata` **tidak disentuh**: hasil pemulihan ditulis ke volu
 2. Buat volume kosong: `docker volume create cak-ed_pgdata_pulih`
 3. Pulihkan ke volume itu (contoh titik 14:31 WIB, satu menit sebelum kejadian):
    ```
-   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps -v cak-ed_pgdata_pulih:/pgdata --entrypoint pitr-restore.sh backup --live --target-dir /pgdata --target-time "2026-11-10 14:31"
+   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps -v cak-ed_pgdata_pulih:/pgdata --entrypoint pitr-restore.sh backup --live --publish-timeline --target-dir /pgdata --target-time "2026-11-10 14:31"
    ```
+   `--publish-timeline` mengunggah berkas riwayat timeline baru ke arsip supaya pemulihan berikutnya bisa mengikutinya. Pakai **hanya** untuk pemulihan sungguhan yang hasilnya menjadi produksi.
    Tanpa `--target-time` skrip mengulang semua WAL yang ada (kasus server mati: data terakhir ±5 menit sebelum mati). `--base <stempel>` memilih cadangan dasar tertentu (daftarnya ditampilkan skrip). Hasil akhir harus `PITR RESTORE OK` dengan jumlah baris yang masuk akal.
 4. Arahkan database ke volume hasil pemulihan: tambahkan `PGDATA_VOLUME=cak-ed_pgdata_pulih` di `.env.production`, lalu `docker compose ... up -d --no-deps db wal`. Cek data (login Owner, saldo beberapa driver), baru `up -d --no-deps app`.
 5. Minta cadangan dasar baru pada timeline baru: `docker compose ... exec wal touch /wal-spool/BASE_NOW` (diambil dalam 1 menit, lihat `logs wal`).
 6. Mundur (batal): hapus baris `PGDATA_VOLUME` dan `up -d --no-deps db`; volume `pgdata` lama masih utuh. Hapus volume lama hanya setelah yakin.
 Catatan: pemulihan ke titik waktu **membuang** semua perubahan sesudah titik itu, termasuk order/top-up yang sah. Putuskan titiknya bersama Owner dan catat data yang harus diinput ulang. Kalau salah pilih titik, ulangi langkah 2-4 dengan volume baru dan titik lain (selama cadangan dasar 7 hari masih ada).
 
+### Latihan di server lain (bukan pemulihan sungguhan)
+Pakai `--live` **tanpa** `--publish-timeline`. Dengan begitu tidak ada yang ditulis ke arsip produksi di R2. Jangan pernah memakai `--publish-timeline` di server latihan: berkas `00000002.history` di arsip membuat pemulihan berikutnya (timeline `latest`) mengikuti cabang latihan dan berhenti di titik cabang. Kalau sudah terlanjur, hapus `caked-backup/db-wal/segments/00000002.history.gz.enc` (jangan sentuh `00000001.history`) di R2.
+
 ### VPS mati total dengan arsip WAL
-Ikuti *Latihan "VPS mati total"* di bawah sampai langkah 4, lalu ganti langkah 5-6 dengan: pasang `docker compose ... build db backup wal`, jalankan `pitr-restore.sh --live --target-dir /pgdata` (tanpa `--target-time`) pada volume `pgdata` baru, lalu `up -d --no-deps db wal` dan sisanya. Kehilangan data ±5 menit, bukan ±4 jam. Bila arsip WAL tidak bisa dipakai, cadangan dump 4 jam di atas tetap jalan.
+Ikuti *Latihan "VPS mati total"* di bawah sampai langkah 4, lalu ganti langkah 5-6 dengan: pasang `docker compose ... build db backup wal`, jalankan `pitr-restore.sh --live --publish-timeline --target-dir /pgdata` (tanpa `--target-time`) pada volume `pgdata` baru, lalu `up -d --no-deps db wal` dan sisanya. Kehilangan data ±5 menit, bukan ±4 jam. Bila arsip WAL tidak bisa dipakai, cadangan dump 4 jam di atas tetap jalan.
 
 ### Hasil latihan
 | Tanggal | Jenis | Waktu | Catatan |
 |---|---|---|---|
+| 9 Nov 2026 | Produksi: `--drill` dari cadangan dasar 17.34 | 10 dtk | users 63, drivers 59, orders 10, invoices 10, ledger 168, cocok dengan data hidup. Gagal pertama kali karena objek R2 tidak ada dikembalikan sebagai sukses (diperbaiki #152) |
+| 9 Nov 2026 | Server lain: `--live` (Stage B) | 10 dtk | Jumlah baris cocok. Temuan: `--live` mengunggah timeline history ke arsip produksi; sekarang hanya dengan `--publish-timeline` |
 | 9 Nov 2026 | Uji lokal (PostgreSQL 16 asli, penyimpanan lokal sebagai pengganti R2) | 5 dtk | Pulih ke menit tertentu (10 dari 50 order) dan pulih penuh (50 order) benar; kunci salah ditolak; konflik segmen terdeteksi; pemangkasan benar |
 
 ## Cloudflare (dicek Cak Ed)
