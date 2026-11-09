@@ -49,6 +49,7 @@ import { registerMerchantRoutes } from './modules/merchant/routes.js';
 import { registerMerchantApplicationRoutes } from './modules/merchant/applications.js';
 import { registerMarketplaceRoutes } from './modules/marketplace/routes.js';
 import { registerSettingsRoutes } from './modules/settings/service.js';
+import { registerAppIconRoutes } from './modules/settings/app-icons.js';
 import { registerCompanySiteRoutes } from './modules/settings/company-site.js';
 import { createMessagingSettings, registerMessagingRoutes, type MessagingSettings } from './modules/settings/messaging.js';
 import { createSystemStatus, registerSystemRoutes } from './modules/settings/system.js';
@@ -288,6 +289,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerInsightRoutes(app, resources.db, authenticate);
   registerDriverRiskRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
+  registerAppIconRoutes(app, resources.db, storage, config, authenticate);
   registerCompanySiteRoutes(app, resources.db, storage, config.companySiteDir, authenticate);
   registerMessagingRoutes(app, messaging, authenticate);
   registerSystemRoutes(app, createSystemStatus(resources.db, storage, config, messaging), authenticate);

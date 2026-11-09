@@ -2,6 +2,7 @@ import { credentials, get, post, type ApiError } from '../ui/api.js';
 import { button, field, showIssues, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
+import { installLoginButton } from '../ui/install-app.js';
 import { portalKind, portalName, registrationKinds } from '../ui/portal.js';
 
 type AuthResult = { guest: boolean; session: { access_token: string; expires_at: string } };
@@ -196,6 +197,7 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
         h(
           'div', { class: 'ce-auth-body' },
           notice, password.form, otherBlock, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm,
+          installLoginButton(),
           kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => goRegister(kind) }))) : null,
         ),
       ),
