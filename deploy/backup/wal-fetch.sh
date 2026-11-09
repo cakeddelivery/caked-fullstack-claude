@@ -15,6 +15,9 @@ attempt=0
 while [ "$attempt" -lt 6 ]; do
   attempt=$((attempt + 1))
   rclone copyto "$remote" "$tmp.enc" --s3-no-check-bucket --retries 1 --low-level-retries 2 > /dev/null 2>&1; code=$?
+  # S3-compatible storage (R2) can answer "no such object" with exit 0 and no file at all (rclone copies an empty "directory"):
+  # no file means the archive does not have it, which is normal for timeline history files and at the end of the archive.
+  if [ "$code" -eq 0 ] && [ ! -f "$tmp.enc" ]; then exit 1; fi
   if [ "$code" -eq 0 ]; then
     if openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:BACKUP_PASSPHRASE -in "$tmp.enc" | gunzip -c > "$tmp"; then
       rm -f "$tmp.enc"; mv "$tmp" "$dest"; exit 0
