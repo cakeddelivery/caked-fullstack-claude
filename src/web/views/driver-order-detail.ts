@@ -1,5 +1,7 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
+import { cachedUnder, getCached } from '../ui/offline-cache.js';
+import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
@@ -7,7 +9,7 @@ import { authImage } from '../ui/files.js';
 import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
-import { enqueue, list as offlineQueue, subscribe as subscribeOfflineQueue } from '../ui/offline-queue.js';
+import { enqueue, forOrder, StorageUnavailableError, subscribe as subscribeOfflineQueue, type QueuedKind } from '../ui/offline-queue.js';
 import { readPosition, type Position } from './attendance-dialog.js';
 import { DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
@@ -68,6 +70,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   let reasons: Reason[] = [];
   let currentOrder: Detail | null = null;
   let hadQueuedProgress = false;
+  /** True while the order on screen is the copy stored on this phone because there is no usable signal. */
+  let shownFromCache = false;
   void load();
 
   // Offline progress/photo queue (AC-DRV-007): once this order's queued step disappears (a successful reconnect
@@ -76,21 +80,64 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   const unsubscribeQueue = subscribeOfflineQueue(() => {
     if (!host.isConnected) { unsubscribeQueue(); return; }
     if (!currentOrder) return;
-    const stillQueued = offlineQueue().some((item) => item.kind === 'driver-progress' && item.path === progressPath(currentOrder!));
+    const stillQueued = forOrder(currentOrder.id).length > 0;
     if (hadQueuedProgress && !stillQueued) void load();
     else draw(currentOrder);
   });
 
   async function load(): Promise<void> {
     try {
-      const [{ data }, form] = await Promise.all([get<Detail>('driver/orders/' + orderId), get<{ cancel_reasons: Reason[] }>('driver/order-form').catch(() => null)]);
+      const [{ data, fromCache }, form] = await Promise.all([getCached<Detail>('driver/orders/' + orderId), getCached<{ cancel_reasons: Reason[] }>('driver/order-form').catch(() => null)]);
       reasons = form?.data.cancel_reasons ?? [];
+      shownFromCache = fromCache;
       draw(data);
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)), button('Kembali', { onClick: () => navigate('/riwayat') })); }
   }
 
   /** Progress path for this order, used both to submit and to look this order up in the offline queue. */
   const progressPath = (order: Detail) => 'driver/orders/' + order.id + '/progress';
+
+  /**
+   * Sends one change now, or keeps it on the phone when there is no usable signal (offline or too weak to answer). The same
+   * idempotency key is used for the attempt and for the saved copy, so a request that reached the server after all is never
+   * done twice. Returns 'sent', or 'queued' once the phone has really written it; a full phone is reported, never hidden.
+   */
+  async function sendOrKeep(order: Detail, kind: QueuedKind, path: string, body: unknown, label: string, options: { refreshVersion?: boolean } = {}): Promise<'sent' | 'queued' | 'failed'> {
+    const idempotencyKey = crypto.randomUUID();
+    const keep = async (): Promise<'queued' | 'failed'> => {
+      try {
+        await enqueue(kind, 'POST', path, body, label, { idempotencyKey, ...options });
+        toast('Tidak Ada Sinyal. Tersimpan Di HP Dan Terkirim Otomatis Saat Online.', 'info');
+        draw(order);
+        return 'queued';
+      } catch (error) {
+        if (error instanceof StorageUnavailableError) { toast('Belum Tersimpan: ' + error.message + ' Kosongkan Ruang Di HP Lalu Coba Lagi.', 'error'); return 'failed'; }
+        throw error;
+      }
+    };
+    if (!navigator.onLine) return keep();
+    try {
+      await post(path, body, { idempotencyKey, timeoutMs: 30_000 });
+      return 'sent';
+    } catch (error) {
+      if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return keep();
+      throw error;
+    }
+  }
+
+  /** Steps of this order: Ride skips the pickup photo steps. */
+  const stepsOf = (order: Detail): readonly string[] => (order.service_family === 'RIDE' ? RIDE_STEPS : STEPS);
+  /** An order with several pickup places repeats the pickup steps, so its next step cannot be worked out from the plain list: one step waits at a time. */
+  const multiPlace = (order: Detail): boolean => (order.pickup_stops?.total ?? 1) > 1;
+  const waitingProgress = (order: Detail) => forOrder(order.id).filter((item) => item.kind === 'driver-progress');
+  /** What the driver can do next: after steps saved offline, the step that follows the last of them. */
+  function nextStep(order: Detail): string | null {
+    if (forOrder(order.id).some((item) => item.kind === 'driver-order-cancel')) return null;
+    const waiting = waitingProgress(order);
+    if (!waiting.length) return order.next_progress;
+    if (multiPlace(order)) return null;
+    return effectiveNext(stepsOf(order), order.next_progress, (waiting[waiting.length - 1]!.body as { progress_type: string }).progress_type);
+  }
 
   async function submitProgress(order: Detail, next: string, photo = '', details?: PickupDetails): Promise<void> {
     const position = await tryPosition();
@@ -99,23 +146,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       ...(position ? { latitude: position.latitude, longitude: position.longitude, accuracy_m: position.accuracy_m } : {}), ...(photo ? { evidence_photo: photo } : {}),
       ...(details ? { pickup_details: details } : {}),
     };
-    if (!navigator.onLine) {
-      enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code));
-      toast('Tidak Ada Koneksi. Progress Disimpan Dan Akan Terkirim Otomatis Saat Online.', 'info');
-      draw(order);
-      return;
-    }
-    try {
-      await post(progressPath(order), body, { idempotent: true, timeoutMs: 45_000 });
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'NETWORK') {
-        enqueue('driver-progress', 'POST', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code));
-        toast('Tidak Ada Koneksi. Progress Disimpan Dan Akan Terkirim Otomatis Saat Online.', 'info');
-        draw(order);
-        return;
-      }
-      throw error;
-    }
+    // A step behind another waiting step of this order asks the server for the then-current version just before it is sent.
+    const result = await sendOrKeep(order, 'driver-progress', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code), { refreshVersion: waitingProgress(order).length > 0 });
+    if (result !== 'sent') return;
     toast(next === 'COMPLETED' ? 'Pesanan Selesai. Invoice Difinalisasi.' : 'Progress Diperbarui.', 'success');
     await load();
   }
@@ -129,14 +162,15 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
   /** Saves a change to the pickup charges on an order that is already picked up. The server re-prices it. */
   async function saveCharges(order: Detail, details: PickupDetails): Promise<void> {
-    await post('driver/orders/' + order.id + '/pickup-details', details, { idempotent: true });
+    const result = await sendOrKeep(order, 'driver-pickup-details', 'driver/orders/' + order.id + '/pickup-details', details, order.order_code + ' — Rincian Charge');
+    if (result !== 'sent') return;
     toast('Rincian Charge Diperbarui.', 'success');
     await load();
   }
 
   /** Pesanan diambil opens the nota popup (mode 'pickup'); Ubah pembelian reuses it after pickup without a new nota (mode 'edit'). */
   async function openPickupFlow(order: Detail, mode: 'pickup' | 'edit' = 'pickup'): Promise<void> {
-    const context = await get<{ item_size_tiers: SizeTier[]; units: { service_family: Family; name: string }[] }>('driver/order-form').then(({ data }) => data).catch(() => ({ item_size_tiers: [] as SizeTier[], units: [] as { service_family: Family; name: string }[] }));
+    const context = await getCached<{ item_size_tiers: SizeTier[]; units: { service_family: Family; name: string }[] }>('driver/order-form').then(({ data }) => data).catch(() => ({ item_size_tiers: [] as SizeTier[], units: [] as { service_family: Family; name: string }[] }));
     // Every satuan goes to the popup; each place lists only its own service's satuan (Owner, 2 Nov 2026). Filtering by the order's
     // family here left Food/Shop orders with no satuan at all, so new satuan never showed on an active order.
     openPickupDialog({ order: { ...order, units: context.units, purchases: order.purchases ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
@@ -190,12 +224,15 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
    */
   async function openAddPlace(order: Detail): Promise<void> {
     const word = 'Tempat';
-    const regions = await get<{ regions: { name: string; tariff_types: string[] }[] }>('driver/order-form').then(({ data }) => data.regions).catch(() => [] as { name: string; tariff_types: string[] }[]);
+    const regions = await getCached<{ regions: { name: string; tariff_types: string[] }[] }>('driver/order-form').then(({ data }) => data.regions).catch(() => [] as { name: string; tariff_types: string[] }[]);
     type OutletHit = { id: string; name: string; address: string; region_name: string | null };
     const name = suggestField<OutletHit>({
       name: 'outlet_name', label: 'Nama Outlet Atau Toko', placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
       search: async (typed) => {
-        const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed));
+        const { data } = await get<OutletHit[]>('driver/outlets?q=' + encodeURIComponent(typed), { timeoutMs: 8000 }).catch(async (error: unknown) => {
+          if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: (await cachedUnder<OutletHit>('driver/outlets')).filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
+          throw error;
+        });
         return data.map((row) => ({ label: row.name, data: row }));
       },
       isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
@@ -217,8 +254,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     save.addEventListener('click', () => {
       if (!address.value().trim()) { address.setError('Isi Alamat ' + word.toLowerCase() + ' ini.'); return; }
       void withBusy(save, async () => {
-        await post('driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), over_25m: far.on() }, { idempotent: true });
+        const result = await sendOrKeep(order, 'driver-add-place', 'driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), over_25m: far.on() }, order.order_code + ' — Tambah ' + word);
+        if (result === 'failed') return;
         dialog.close();
+        if (result !== 'sent') return;
         toast(word + ' Ditambahkan. Tagihan Ikut Diperbarui.', 'success');
         await load();
       });
@@ -300,8 +339,10 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     save.addEventListener('click', () => {
       if (payer.value() === order.delivery_fee_payer) { dialog.close(); return; }
       void withBusy(save, async () => {
-        await post('driver/orders/' + order.id + '/fee-payer', { delivery_fee_payer: payer.value() });
+        const result = await sendOrKeep(order, 'driver-fee-payer', 'driver/orders/' + order.id + '/fee-payer', { delivery_fee_payer: payer.value() }, order.order_code + ' — Pembayar Ongkir');
+        if (result === 'failed') return;
         dialog.close();
+        if (result !== 'sent') return;
         toast('Pembayar Ongkir Diperbarui.', 'success');
         await load();
       });
@@ -327,9 +368,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const photo = proof.value();
       if (value === 'BANK_TRANSFER' && !photo) { toast('Unggah Bukti Transfer Terlebih Dahulu.', 'error'); return; }
       void withBusy(save, async () => {
-        await post('driver/orders/' + order.id + '/payment', { payment_method: value, ...(value === 'BANK_TRANSFER' ? { payment_proof: photo } : {}) }, { idempotent: true });
+        const result = await sendOrKeep(order, 'driver-payment', 'driver/orders/' + order.id + '/payment', { payment_method: value, ...(value === 'BANK_TRANSFER' ? { payment_proof: photo } : {}) }, order.order_code + ' — Metode Pembayaran');
         proof.stop();
+        if (result === 'failed') return;
         dialog.close();
+        if (result !== 'sent') return;
         toast('Metode Pembayaran Diperbarui.', 'success');
         await load();
       });
@@ -433,9 +476,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       choice.setError(null); note.setError(null);
       if (!choice.value()) { choice.setError('Pilih Alasan Pembatalan.'); return; }
       void withBusy(confirm, async () => {
-        await post('driver/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}), ...(choice.value() === 'MERCHANT_CLOSED' ? { place_count: Number(places.value()) } : {}) }, { idempotent: true });
-        toast('Order Dibatalkan.', 'success');
+        const result = await sendOrKeep(order, 'driver-order-cancel', 'driver/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}), ...(choice.value() === 'MERCHANT_CLOSED' ? { place_count: Number(places.value()) } : {}) }, order.order_code + ' — Batalkan Order');
+        if (result === 'failed') return;
         dialog.close();
+        if (result !== 'sent') return;
+        toast('Order Dibatalkan.', 'success');
         await load();
       }, (error) => { if (error.issues.some((issue) => issue.field === 'note')) note.setError(error.message); else toast(error.message, 'error'); });
     });
@@ -567,10 +612,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function draw(order: Detail): void {
     currentOrder = order;
     if (order.my_role === 'BONCENGAN') { drawPartner(order); return; }
-    const next = order.next_progress;
+    const waitingAll = forOrder(order.id);
+    const next = nextStep(order);
     const terminal = order.status === 'COMPLETED' || order.status === 'CANCELLED';
-    const queuedProgress = offlineQueue().find((item) => item.kind === 'driver-progress' && item.path === progressPath(order));
-    hadQueuedProgress = Boolean(queuedProgress);
+    const needsReview = waitingAll.some((item) => item.status === 'conflict');
+    hadQueuedProgress = waitingAll.length > 0;
     // Rotating the link is an implementation detail the driver shouldn't have to think about — these two buttons
     // each fetch a fresh link and act on it immediately (copy, or open WhatsApp), instead of a separate "buat
     // ulang" step whose result then had to be copied/sent as a second action.
@@ -588,8 +634,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
     const cancelBtn = button('Cancel', { icon: 'cross', onClick: () => openCancel(order) });
     cancelBtn.classList.add('ce-btn-danger-solid');
-    const nextControl = !next ? h('span') : queuedProgress
-      ? badge(queuedProgress.status === 'conflict' ? 'Gagal Disinkron — Buka Antrian Offline' : 'Menunggu Koneksi Untuk Mengirim Progress', queuedProgress.status === 'conflict' ? 'danger' : 'info', queuedProgress.status === 'conflict' ? 'alert' : 'progress')
+    const nextControl = needsReview
+      ? badge('Gagal Disinkron — Buka Antrian Offline', 'danger', 'alert')
+      : !next ? (waitingAll.length ? badge('Menunggu Koneksi Untuk Mengirim', 'info', 'progress') : h('span'))
       : button(stepLabel(order, next), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
           if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
           else void withBusy(target, () => submitProgress(order, next));
@@ -601,6 +648,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
       h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), h('span', { class: 'ce-hint' }, SERVICE_LABEL[order.service_code ?? ''] ?? order.service_code ?? '')),
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya Pembatalan', rupiah(order.cancellation_fee)]])) : null,
+      shownFromCache ? h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Ini Data Order Terakhir Yang Tersimpan Di HP; Perubahan Anda Disimpan Dan Terkirim Otomatis.') : null,
+      waitingAll.length ? card('Menunggu Sinkron', h('div', { class: 'ce-list' }, waitingAll.map((item) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, item.label), h('br', null), h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal Disinkronkan.' : 'Disimpan ' + dateTime(new Date(item.queuedAt).toISOString()) + ' · Menunggu Koneksi')))))) : null,
       progressCard(order),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),

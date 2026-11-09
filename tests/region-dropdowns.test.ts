@@ -41,7 +41,7 @@ describe('region dropdown master ongkir states', () => {
 
   it('wires both controls to the authenticated master source, including loading/error retry', () => {
     const source = readFileSync('src/web/views/driver-order-form.ts', 'utf8');
-    expect(source).toContain("get<FormData['regions']>('driver/order-regions')");
+    expect(source).toContain("getCached<FormData['regions']>('driver/order-regions')");
     expect(source).toContain('attachRegionCombobox(f.destination_region, () => form.regions, regionLoad)');
     expect(source).toContain('attachRegionCombobox(region, () => form.regions, regionLoad)');
     expect(source).toContain('regionLoad.status = \'loading\'');

@@ -1,8 +1,9 @@
-import { loadIdentity, shellFor, type AppContext } from './session.js';
-import { credentials, onSessionExpired, post, restoreSession } from './ui/api.js';
+import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
+import { credentials, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
 import { button, card, openDialog, toast } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { locationReporter } from './ui/location-reporter.js';
+import { pruneCache, recallIdentity, rememberIdentity } from './ui/offline-cache.js';
 import { clear as clearOfflineQueue, discard, list, retry, setOwner as setQueueOwner, startAutoFlush, subscribe, type QueuedAction } from './ui/offline-queue.js';
 import { brandHeader, renderLogin } from './views/login.js';
 import { renderRegister } from './views/register.js';
@@ -75,11 +76,15 @@ async function logout(): Promise<void> {
   showLogin('Anda Berhasil Keluar. Sesi Telah Dicabut.');
 }
 
-async function enter(): Promise<void> {
+/** True while the app runs on the identity remembered from the last sign-in because it was opened with no signal (the Driver can still work: see offline-queue). */
+let offlineStart = false;
+
+async function enter(remembered?: Identity): Promise<void> {
   reset();
-  const identity = await loadIdentity();
+  const identity = remembered ?? await loadIdentity();
+  if (!remembered) { void rememberIdentity(identity); void pruneCache(); }
   setQueueOwner(identity.id ?? null);
-  const app: AppContext = { identity, logout, reloadIdentity: async () => { app.identity = await loadIdentity(); } };
+  const app: AppContext = { identity, logout, reloadIdentity: async () => { if (!offlineStart) app.identity = await loadIdentity(); } };
   const kind = shellFor(identity);
   if (kind === 'none') {
     mount(root!, h('main', { class: 'ce-auth', id: 'main' }, h('section', { class: 'ce-auth-card' }, h('div', { class: 'ce-auth-body' },
@@ -87,7 +92,7 @@ async function enter(): Promise<void> {
       button('Keluar', { onClick: () => { void logout(); } })))));
     return;
   }
-  if (kind === 'driver' && identity.must_change_password) {
+  if (kind === 'driver' && identity.must_change_password && !remembered) {
     const { renderForcePasswordChange } = await import('./views/force-password.js');
     renderForcePasswordChange(root!, { onDone: () => { void enter(); }, onLogout: () => { void logout(); } });
     return;
@@ -114,6 +119,16 @@ function showUnreachable(): void {
     h('div', { class: 'ce-auth-body' }, h('p', { class: 'ce-muted' }, 'Sesi Anda Masih Tersimpan. Periksa Koneksi Internet Lalu Coba Lagi.'), button('Coba Lagi', { variant: 'primary', icon: 'refresh', full: true, onClick: () => { void boot(); } })))));
 }
 
+/** No signal at all at start-up: a Driver who signed in on this phone before can still open the app and record transactions; they are sent once the connection is back. */
+async function enterOffline(): Promise<boolean> {
+  const remembered = await recallIdentity<Identity>();
+  if (!remembered || shellFor(remembered) !== 'driver') return false;
+  offlineStart = true;
+  await enter(remembered);
+  syncOnline();
+  return true;
+}
+
 /** Reopening the app, or reloading it, restores the session from the refresh cookie instead of asking for a new OTP. */
 async function boot(): Promise<void> {
   const registering = registrationRoute();
@@ -123,18 +138,25 @@ async function boot(): Promise<void> {
   const stepUpNotice = takeStepUpError();
   showLoading();
   const state = await restoreSession();
-  if (state === 'unreachable') { showUnreachable(); return; }
+  if (state === 'unreachable') { if (await enterOffline()) return; showUnreachable(); return; }
   if (state === 'denied') { showLogin(googleNotice, true); return; }
-  try { await enter(); if (stepUpNotice) toast(stepUpNotice, 'error'); } catch { if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
+  try { await enter(); if (stepUpNotice) toast(stepUpNotice, 'error'); } catch { if (await enterOffline()) return; if (credentials.token) showUnreachable(); else showLogin(googleNotice); }
 }
 
 // A thin banner tells people why nothing loads when the phone loses signal.
-const offlineBanner = h('div', { class: 'ce-offline', role: 'status', hidden: true }, 'Tidak Ada Koneksi Internet. Aksi Baru Belum Dapat Dikirim Sampai Tersambung Kembali.');
+const offlineBanner = h('div', { class: 'ce-offline', role: 'status', hidden: true }, 'Tidak Ada Koneksi Internet. Transaksi Yang Anda Input Tersimpan Di HP Dan Terkirim Otomatis Saat Tersambung Kembali.');
 const queueChip = h('button', { type: 'button', class: 'ce-offline-queue', hidden: true }) as HTMLButtonElement;
 queueChip.addEventListener('click', () => openQueuePanel());
 document.body.append(offlineBanner, queueChip);
-const syncOnline = () => { offlineBanner.hidden = navigator.onLine; };
-window.addEventListener('online', syncOnline);
+const syncOnline = () => { offlineBanner.hidden = navigator.onLine && !(offlineStart && !credentials.token); };
+window.addEventListener('online', () => {
+  syncOnline();
+  if (!offlineStart) return;
+  void refreshSession().then((state) => {
+    if (state === 'ok') { offlineStart = false; syncOnline(); toast('Koneksi Kembali. Transaksi Yang Tersimpan Dikirim Otomatis.', 'success'); }
+    else if (state === 'denied') { offlineStart = false; showLogin('Sesi Berakhir. Masuk Kembali; Transaksi Yang Tersimpan Tetap Aman Dan Dikirim Setelah Masuk.'); }
+  });
+});
 window.addEventListener('offline', syncOnline);
 syncOnline();
 
