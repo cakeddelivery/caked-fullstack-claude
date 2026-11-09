@@ -41,6 +41,17 @@ describe.skipIf(!databaseUrl)('nightly maintenance', () => {
     void driverBalanceEntries;
   });
 
+  it('does not flag a driver whose same-transaction entries share one timestamp (daily close)', async () => {
+    const driver = await createDriver(db, areaId, { balanceAmount: 0 });
+    const stamp = new Date();
+    const rows = [{ amount: -3000, after: -3000 }, { amount: -7000, after: -10_000 }];
+    await db.insert(driverBalanceEntries).values(rows.map((row, i) => ({ driverId: driver.driverId, entryType: 'ADJUSTMENT', amount: row.amount, balanceAfter: row.after, businessDate: '2026-11-08', description: 'tie ' + i, createdAt: stamp })));
+    await db.update(drivers).set({ balanceAmount: -10_000 }).where(eq(drivers.id, driver.driverId));
+    expect((await findBalanceMismatches(db)).some((item) => item.id === driver.driverId)).toBe(false);
+    await db.update(drivers).set({ balanceAmount: -9_000 }).where(eq(drivers.id, driver.driverId));
+    expect((await findBalanceMismatches(db)).some((item) => item.id === driver.driverId)).toBe(true);
+  });
+
   it('purges only old, finished housekeeping rows', async () => {
     const old = new Date(Date.now() - 200 * 24 * 60 * 60_000);
     const fresh = new Date();
