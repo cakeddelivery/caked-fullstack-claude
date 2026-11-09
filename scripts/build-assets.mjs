@@ -1,23 +1,32 @@
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-// Compiled web modules keep their folder layout so relative ES imports resolve under /assets.
-const source = 'dist/src/web';
+// The web app is bundled from the TypeScript sources with esbuild: one file per page entry plus shared chunks that
+// load on demand (the role shells and views are dynamic imports). Compared with ~120 separate modules this is a handful
+// of small requests, which is what dominates load time on a slow 3G phone, and the minified code is also cheaper to parse
+// on a low-end CPU. esbuild comes with the build toolchain (tsx/vitest); it is only needed here, never at runtime.
+import { build, transform } from 'esbuild';
 const target = 'public/assets';
+await rm(target, { recursive: true, force: true });
 await mkdir(target, { recursive: true });
-for (const stale of ['ui', 'views', 'shell']) await rm(join(target, stale), { recursive: true, force: true });
-await rm(join(target, 'orders.js'), { force: true });
-
-async function copyScripts(directory) {
-  for (const entry of await readdir(join(source, directory), { withFileTypes: true })) {
-    const relative = join(directory, entry.name);
-    if (entry.isDirectory()) { await mkdir(join(target, relative), { recursive: true }); await copyScripts(relative); }
-    else if (entry.name.endsWith('.js')) await copyFile(join(source, relative), join(target, relative));
-  }
+await build({
+  entryPoints: ['app', 'portal', 'marketplace', 'interview', 'riwayat'].map((name) => 'src/web/' + name + '.ts'),
+  outdir: target,
+  bundle: true,
+  splitting: true,
+  format: 'esm',
+  target: 'es2020',
+  minify: true,
+  sourcemap: false,
+  chunkNames: 'chunks/[name]-[hash]',
+  legalComments: 'none',
+  logLevel: 'warning',
+});
+for (const file of ['tokens.css', 'auth.css', 'ui.css']) {
+  const css = await transform(await readFile('src/web/' + file, 'utf8'), { loader: 'css', minify: true });
+  await writeFile(join(target, file), css.code);
 }
-await copyScripts('');
-for (const file of ['tokens.css', 'auth.css', 'ui.css']) await copyFile('src/web/' + file, join(target, file));
 
 // The service worker's cache-bust version is derived from the shell it actually serves offline (app.js + the three
 // top-level stylesheets), so any change to what SHELL caches automatically invalidates old clients' caches on their
