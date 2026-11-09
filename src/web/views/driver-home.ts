@@ -1,5 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
+import { getCached } from '../ui/offline-cache.js';
+import { queuedOrderRows } from './queued-order.js';
 import { badge, button, card, errorState, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
@@ -62,14 +64,16 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     redraw();
   }
 
+  let homeFromCache = false;
   async function load(): Promise<void> {
     try {
-      const [{ data }, orders, announcements, queue, wallet] = await Promise.all([
-        get<Home>('driver/home'), get<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null),
+      const [{ data, fromCache }, orders, announcements, queue, wallet] = await Promise.all([
+        getCached<Home>('driver/home'), getCached<OrderRow[]>('driver/orders?scope=active&limit=3').catch(() => null),
         get<Announcement[]>('driver/announcements').catch(() => null),
         get<StayQueue>('driver/stay-queue').catch(() => null),
-        get<Wallet>('driver/wallet').catch(() => null),
+        getCached<Wallet>('driver/wallet').catch(() => null),
       ]);
+      homeFromCache = fromCache;
       latest = { data, orders: orders?.data ?? [], announcements: announcements?.data ?? [], queue: queue?.data ?? null, wallet: wallet?.data ?? null };
       redraw();
     } catch (error) {
@@ -176,6 +180,11 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
           activeOrders.length > 1 ? h('button', { type: 'button', class: 'ce-dh-link', onClick: () => navigate('/riwayat') }, 'Lihat Semua Order Aktif (' + driver.active_order_count + ')') : null,
         ]
         : h('p', { class: 'ce-muted' }, onBid ? 'Belum Ada Order Aktif.' : 'Aktifkan ON BID Untuk Mulai Menerima Order.'));
+
+    // Orders saved on this phone while there was no signal, until they are sent.
+    const waitingOrders = queuedOrderRows(navigate);
+    if (waitingOrders.length) orderCardNode.append(h('strong', null, 'Menunggu Sinkron (' + waitingOrders.length + ')'), h('div', { class: 'ce-list' }, waitingOrders));
+    if (homeFromCache) orderCardNode.append(h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Data Terakhir Yang Tersimpan Di HP.'));
 
     const today = h('section', { class: 'ce-dh-today', 'aria-label': 'Hari Ini' },
       h('div', { class: 'ce-dh-card' }, h('small', null, 'Order Selesai Hari Ini'), h('strong', null, String(wallet ? wallet.today.completed_orders : driver.completed_order_count))),

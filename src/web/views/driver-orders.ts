@@ -1,5 +1,8 @@
 import type { AppContext } from '../session.js';
 import { get, type PageInfo } from '../ui/api.js';
+import { getCached } from '../ui/offline-cache.js';
+import { subscribe as subscribeQueue } from '../ui/offline-queue.js';
+import { queuedOrderRows } from './queued-order.js';
 import { badge, button, countLabel, emptyState, errorState, skeleton, tabCount, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
@@ -38,10 +41,13 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(3));
     try {
-      const { data, page } = await get<OrderRow[]>('driver/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const path = 'driver/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const { data, page, fromCache } = append ? { ...(await get<OrderRow[]>(path)), fromCache: false } : await getCached<OrderRow[]>(path);
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Aktif' : 'Belum Ada Riwayat', scope === 'active' ? 'Ketuk Tombol + Untuk Membuat Order Baru.' : 'Order Yang Selesai Atau Dibatalkan Tampil Di Sini.', scope === 'active' ? button('Order Baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') }) : undefined));
+      if (!append && scope === 'active') list.append(...queuedOrderRows(navigate));
+      if (fromCache) list.append(h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Daftar Terakhir Yang Tersimpan Di HP.'));
+      if (!data.length && !append && !(scope === 'active' && queuedOrderRows(navigate).length)) list.append(emptyState('package', scope === 'active' ? 'Belum Ada Order Aktif' : 'Belum Ada Riwayat', scope === 'active' ? 'Ketuk Tombol + Untuk Membuat Order Baru.' : 'Order Yang Selesai Atau Dibatalkan Tampil Di Sini.', scope === 'active' ? button('Order Baru', { variant: 'primary', icon: 'plus', onClick: () => navigate('/order-baru') }) : undefined));
       for (const row of data) list.append(orderCard(row, (id) => navigate('/order/' + id)));
       const info: PageInfo | null = page;
       cursor = info?.next_cursor ?? null;
@@ -54,4 +60,11 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
   mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Riwayat Order'), tabs, list, more));
   drawTabs();
   void load(false);
+  // Orders waiting for a signal appear, move or disappear here without leaving the page.
+  let sentBefore = queuedOrderRows(navigate).length;
+  const unsubscribe = subscribeQueue(() => {
+    if (!host.isConnected) { unsubscribe(); return; }
+    const now = queuedOrderRows(navigate).length;
+    if (now !== sentBefore) { sentBefore = now; void load(false); }
+  });
 }
