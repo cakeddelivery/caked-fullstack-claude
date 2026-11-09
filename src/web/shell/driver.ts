@@ -7,6 +7,7 @@ import { icon, type IconName } from '../ui/icons.js';
 import { renderDriverCollect } from '../views/driver-collect.js';
 import { renderDriverHome } from '../views/driver-home.js';
 import { renderDriverOrderDetail } from '../views/driver-order-detail.js';
+import { LOCAL_ORDER_PREFIX, renderQueuedOrder } from '../views/queued-order.js';
 import { renderDriverOrderForm } from '../views/driver-order-form.js';
 import { renderDriverOrders } from '../views/driver-orders.js';
 import { renderDriverProfile } from '../views/driver-profile.js';
@@ -57,7 +58,7 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
       '/beranda': (_route, host) => { setActive('/beranda'); renderDriverHome(host, app, router.navigate); },
       '/riwayat': (_route, host) => { setActive('/riwayat'); renderDriverOrders(host, app, router.navigate); },
       '/order-baru': (_route, host) => { setActive('/order-baru'); renderDriverOrderForm(host, app, router.navigate); },
-      '/order/:id': (route, host) => { setActive('/riwayat'); renderDriverOrderDetail(host, app, route.params.id ?? '', router.navigate); },
+      '/order/:id': (route, host) => { setActive('/riwayat'); const id = route.params.id ?? ''; if (id.startsWith(LOCAL_ORDER_PREFIX)) renderQueuedOrder(host, id.slice(LOCAL_ORDER_PREFIX.length), router.navigate); else renderDriverOrderDetail(host, app, id, router.navigate); },
       '/collect': (_route, host) => { setActive('/beranda'); renderDriverCollect(host, app, router.navigate); },
       '/saldo': (_route, host) => { setActive('/saldo'); renderDriverWallet(host, app); },
       '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },

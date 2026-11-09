@@ -13,7 +13,9 @@ import { h, mount } from '../ui/dom.js';
 import { cameraField } from '../ui/camera-field.js';
 import { lineLabel, localPhone, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
-import { enqueue } from '../ui/offline-queue.js';
+import { getCached } from '../ui/offline-cache.js';
+import { enqueue, StorageUnavailableError, type ResolveOutlet } from '../ui/offline-queue.js';
+import { LOCAL_ORDER_PREFIX } from './queued-order.js';
 import { attachRegionCombobox, type RegionLoad } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { switchOnBid } from './driver-bid.js';
@@ -158,8 +160,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
   // Outlets are only a suggestion extra, used when the driver types or picks one, so the form no longer waits for them:
   // the list is filled in place once it arrives.
   const extras: Extras = { outlets: [] };
-  void get<Outlet[]>('driver/outlets').then((result) => { extras.outlets.push(...result.data); }, () => undefined);
-  void get<FormData>('driver/order-form').then(({ data }) => draw(data, extras), (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form Tidak Dapat Dimuat.', () => renderDriverOrderForm(host, app, navigate))));
+  void getCached<Outlet[]>('driver/outlets').then((result) => { extras.outlets.push(...result.data); }, () => undefined);
+  void getCached<FormData>('driver/order-form').then(({ data, fromCache }) => { draw(data, extras); if (fromCache) toast('Tidak Ada Sinyal. Memakai Data Tarif Dan Daerah Terakhir Yang Tersimpan; Harga Final Dihitung Server Saat Terkirim.', 'info'); }, (error: unknown) => mount(host, errorState(error instanceof Error ? error.message : 'Form Tidak Dapat Dimuat.', () => renderDriverOrderForm(host, app, navigate))));
 
   function draw(form: FormData, extras: Extras): void {
     const regionNames = new Set(form.regions.map((region) => region.name.trim().toLowerCase()));
@@ -171,7 +173,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       regionLoad.status = 'loading';
       regionLoad.listeners.forEach(update => update());
       try {
-        const { data } = await get<FormData['regions']>('driver/order-regions');
+        const { data } = await getCached<FormData['regions']>('driver/order-regions');
         if (request !== regionRequest) return;
         form.regions = data;
         regionNames.clear();
@@ -343,7 +345,11 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       const outlet = suggestField<Outlet>({
         name: 'stop' + id + '.outlet', label: OUTLET_LABEL, placeholder: 'Ketik Nama, Pilih Yang Ada Atau Buat Baru', capitalize: true, minChars: 2,
         search: async (typed) => {
-          const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed));
+          // Without signal the outlets already seen on this phone answer instead.
+          const { data } = await get<{ id: string; name: string }[]>('driver/outlets?q=' + encodeURIComponent(typed), { timeoutMs: 8000 }).catch((error: unknown) => {
+            if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: extras.outlets.filter((row) => row.name.toLowerCase().includes(typed.trim().toLowerCase())).slice(0, 10) };
+            throw error;
+          });
           return data.map((row) => ({ label: row.name, data: extras.outlets.find((known) => known.id === row.id) ?? { id: row.id, name: row.name, address: '', region_name: null } }));
         },
         isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
@@ -591,7 +597,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       name: 'customer_whatsapp', label: 'Nomor WhatsApp Pelanggan', type: 'tel', inputmode: 'tel', required: true, placeholder: 'Contoh: 081234567890', maxlength: 20,
       measure: (typed) => typed.replace(/\D/g, '').length, minChars: 4,
       search: async (typed) => {
-        const { data } = await get<CustomerHit[]>('driver/customers/search?q=' + encodeURIComponent(typed));
+        const { data } = await getCached<CustomerHit[]>('driver/customers/search?q=' + encodeURIComponent(typed), 8000).catch((error: unknown) => {
+          if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) return { data: [] as CustomerHit[] };
+          throw error;
+        });
         return data.map((row) => ({ label: row.name, detail: localPhone(row.whatsapp), data: row }));
       },
       isExact: (typed, item) => phoneDigits(typed) === phoneDigits(item.data.whatsapp),
@@ -884,17 +893,18 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       }
       const family = familyNow();
       const namedStops = family === 'MARKETPLACE' ? stops.filter((stop) => stop.outlet.value() && !stop.resolvedOutletId) : [];
-      // A brand-new outlet only gets an id from the server (driver/outlets/resolve), so offline drafting is limited
-      // to existing outlets or no outlet at all (AC-DRV-007's "limited" offline mode, not full offline-first).
-      if (!navigator.onLine && namedStops.length) {
-        summary.hidden = false; summary.textContent = 'Outlet Baru Memerlukan Koneksi Internet Untuk Disimpan. Pilih Outlet Yang Sudah Pernah Dipakai, Atau Coba Lagi Setelah Online.';
-        return;
-      }
       void withBusy(submit, async () => {
-        if (navigator.onLine) {
-          for (const stop of namedStops) {
-            const { data } = await post<Outlet>('driver/outlets/resolve', { name: stop.outlet.value(), address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}) });
-            stop.resolvedOutletId = data.id;
+        // A brand-new outlet gets its id from the server (driver/outlets/resolve). Without signal that step is kept in the
+        // queue and done just before the order is sent, so a new outlet no longer blocks saving the order.
+        let keepOffline = !navigator.onLine;
+        if (!keepOffline) {
+          try {
+            for (const stop of namedStops) {
+              const { data } = await post<Outlet>('driver/outlets/resolve', { name: stop.outlet.value(), address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}) }, { timeoutMs: 15_000 });
+              stop.resolvedOutletId = data.id;
+            }
+          } catch (error) {
+            if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) keepOffline = true; else throw error;
           }
         }
         const stopPayload = (stop: Stop) => ({
@@ -917,23 +927,31 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
             ...(item.phone.value() ? { recipient_whatsapp: draftWhatsapp(item.phone.value())! } : {}), ...(item.slot.check ? { item_check: item.slot.check } : {}),
           })) } : {}),
         };
-        if (!navigator.onLine) {
-          enqueue('driver-order-create', 'POST', 'driver/orders', payload, partyPayload.customer_name + ' — ' + f.destination_region.value());
+        const localRef = crypto.randomUUID();
+        const unresolved: ResolveOutlet[] = namedStops.filter((stop) => !stop.resolvedOutletId).map((stop) => ({
+          slot: stops.indexOf(stop) === 0 ? 'pickup' as const : stops.indexOf(stop) - 1,
+          body: { name: stop.outlet.value(), address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}) },
+        }));
+        const label = partyPayload.customer_name + ' — ' + f.destination_region.value();
+        /** Keeps the order on the phone. Only says "saved" once the phone has really written it. */
+        const saveOffline = async (): Promise<void> => {
+          try {
+            await enqueue('driver-order-create', 'POST', 'driver/orders', payload, label, { idempotencyKey, ref: localRef, ...(unresolved.length ? { resolveOutlets: unresolved } : {}) });
+          } catch (error) {
+            if (error instanceof StorageUnavailableError) { summary.hidden = false; summary.textContent = 'Order Belum Tersimpan: ' + error.message + ' Kosongkan Ruang Di HP Lalu Kirim Lagi. Isian Anda Masih Ada Di Layar.'; return; }
+            throw error;
+          }
           finish();
-          drawQueued(partyPayload.customer_name);
-          return;
-        }
+          drawQueued(partyPayload.customer_name, localRef);
+        };
+        if (keepOffline) { await saveOffline(); return; }
         try {
-          const { data } = await post<Created>('driver/orders', payload, { idempotencyKey, timeoutMs: 45_000 });
+          const { data } = await post<Created>('driver/orders', payload, { idempotencyKey, timeoutMs: 30_000 });
           finish();
           drawDone(data);
         } catch (error) {
-          if (error instanceof ApiError && error.code === 'NETWORK') {
-            enqueue('driver-order-create', 'POST', 'driver/orders', payload, partyPayload.customer_name + ' — ' + f.destination_region.value());
-            finish();
-            drawQueued(partyPayload.customer_name);
-            return;
-          }
+          // A timeout (weak signal) may still have reached the server: the queued copy reuses the same key, so it is never created twice.
+          if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) { await saveOffline(); return; }
           throw error;
         }
       }, (error) => {
@@ -950,11 +968,12 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
 
     /** Order accepted locally but not yet sent to the server (AC-DRV-007): no order code or invoice link exists
      * until the queue flushes, so this is deliberately a different, more limited screen than drawDone. */
-    function drawQueued(customerName: string): void {
+    function drawQueued(customerName: string, localRef: string): void {
       mount(host, h('div', { class: 'ce-stack' },
         h('div', { class: 'ce-success' }, icon('history', { size: 32 }), h('h1', { class: 'ce-page-title' }, 'Order Disimpan, Menunggu Koneksi'),
           h('p', { class: 'ce-muted' }, 'Order Untuk ' + customerName + ' Akan Dikirim Otomatis Begitu Perangkat Tersambung Internet Kembali. Kode Order Dan Link Invoice Baru Tersedia Setelah Terkirim — Pantau Lewat Lencana "Antrian Offline".')),
-        button('Ke Beranda', { variant: 'primary', full: true, icon: 'home', onClick: () => navigate('/beranda') }),
+        button('Buka Order', { variant: 'primary', full: true, icon: 'route', onClick: () => navigate('/order/' + LOCAL_ORDER_PREFIX + localRef) }),
+        button('Ke Beranda', { full: true, icon: 'home', onClick: () => navigate('/beranda') }),
         button('Buat Order Lagi', { full: true, icon: 'plus', onClick: () => renderDriverOrderForm(host, app, navigate) })));
     }
 
