@@ -14,6 +14,7 @@ type Snapshot = {
   app: { since: string; last_15m: Win; last_hour: Win; last_24h: Win; hourly: { hour_start: string; requests: number; errors_5xx: number; p95_ms: number | null }[] };
   health: { ok: boolean; failing: string[]; checks: Record<string, { status: 'ok' | 'fail'; detail?: Record<string, unknown> }> };
   backups: { configured: boolean; ok: boolean; error: string | null; bucket: string | null; prefix: string | null; items: { stamp: string; at: string; size_bytes: number; files: number; has_database: boolean }[]; last_at: string | null; age_hours: number | null; total_bytes: number; truncated: boolean };
+  wal: { configured: boolean; ok: boolean; missing: boolean; error: string | null; location: string | null; age_minutes: number | null; status: { updated_at: string; healthy: boolean; spool_files: number; spool_oldest_age_seconds: number; conflicts: number; last_upload_at: string | null; last_base_stamp: string | null; last_base_at: string | null; pg_last_archived_at: string | null; pg_archive_failed_count: number; error: string } | null };
   cloudflare: { configured: boolean; ok: boolean; error: string | null; zone: { name: string; status: string; plan: string | null; paused: boolean } | null; dns: { name: string; type: string; proxied: boolean }[]; buckets: { name: string; ok: boolean; object_count: number | null; payload_bytes: number | null; error: string | null }[]; r2_free_bytes: number };
   fonnte: { state: string; device_name: string | null; device_number: string | null; message: string; subscription?: { package: string | null; quota: number | null; expires_on: string | null } | null } | null;
   ssl: { domain: string; valid_to: string | null; days_left: number | null; error: string | null }[];
@@ -88,6 +89,25 @@ function backupCard(data: Snapshot): HTMLElement {
     ]),
     dataTable([{ label: 'Waktu', title: true }, { label: 'Nama Folder' }, { label: 'Berkas', num: true }, { label: 'Ukuran', num: true }, { label: 'Database' }],
       b.items.slice(0, 20).map((item) => [dateTime(item.at), item.stamp, String(item.files), bytes(item.size_bytes), item.has_database ? badge('Ada', 'success') : badge('Tidak Ada', 'warning')]))));
+}
+
+function walCard(data: Snapshot): HTMLElement | null {
+  const w = data.wal;
+  if (!w.configured) return null;
+  if (!w.ok) return card('Arsip WAL (Pulih Ke Menit Tertentu)', h('div', { class: 'ce-inline-notice ce-inline-notice-danger' }, w.error ?? 'Gagal Membaca.'));
+  if (w.missing || !w.status) return card('Arsip WAL (Pulih Ke Menit Tertentu)', h('p', { class: 'ce-muted' }, 'Belum Aktif: Container wal Belum Melapor. Lihat docs/PEMULIHAN_BENCANA.md.'));
+  const s = w.status;
+  const stale = (w.age_minutes ?? 0) > 10;
+  return card('Arsip WAL (Pulih Ke Menit Tertentu)', h('div', { class: 'ce-stack' },
+    s.error ? h('div', { class: 'ce-inline-notice ce-inline-notice-danger' }, s.error) : null,
+    keyValues([
+      ['Status', stale ? badge('Berhenti', 'danger') : s.healthy ? badge('Normal', 'success') : badge('Bermasalah', 'danger')],
+      ['Laporan Terakhir', dateTime(s.updated_at) + ' (' + (w.age_minutes ?? 0) + ' Menit Lalu)'],
+      ['Segmen Terakhir Terkirim', s.last_upload_at ? dateTime(s.last_upload_at) : '-'],
+      ['Antrean Menunggu Kirim', String(s.spool_files) + ' Segmen'],
+      ['Cadangan Dasar Terakhir', s.last_base_at ? dateTime(s.last_base_at) : 'Belum Ada'],
+      ['Lokasi', 'R2 ' + (w.location ?? '')],
+    ])));
 }
 
 function cloudflareCard(data: Snapshot): HTMLElement {
@@ -167,7 +187,7 @@ export function renderAdminMonitoring(host: HTMLElement, _app: AppContext): void
       const { data } = await get<Snapshot>('admin/monitoring');
       stamp.textContent = 'Diperbarui ' + dateTime(data.generated_at);
       const left = h('div', { class: 'ce-stack' }, serverCard(data), trafficCard(data), healthCard(data));
-      const right = h('div', { class: 'ce-stack' }, backupCard(data), cloudflareCard(data), servicesCard(data), sslDockerCard(data), renewalCard(data, () => { void load(); }));
+      const right = h('div', { class: 'ce-stack' }, backupCard(data), walCard(data), cloudflareCard(data), servicesCard(data), sslDockerCard(data), renewalCard(data, () => { void load(); }));
       // Keep a half-typed date form from being wiped by the poll: only redraw the cards when no field is focused.
       if (!body.contains(document.activeElement) || document.activeElement === document.body) mount(body, alertsCard(data), h('div', { class: 'ce-monitor-grid' }, left, right));
     } catch (error) {

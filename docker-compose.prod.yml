@@ -3,9 +3,23 @@
 name: cak-ed
 
 services:
+  # PostgreSQL with continuous WAL archiving (point-in-time recovery): finished WAL segments go to the wal-spool volume
+  # (deploy/db/wal-archive.sh) and the "wal" service below encrypts and ships them to R2. Set WAL_ARCHIVE=off (e.g. staging
+  # without R2) to turn archiving off; the spool would otherwise grow with nothing to empty it.
   db:
-    image: postgres:16-alpine
+    build: ./deploy/db
+    image: cak-ed-db:latest
     restart: unless-stopped
+    command:
+      - postgres
+      - -c
+      - archive_mode=${WAL_ARCHIVE:-on}
+      - -c
+      - archive_command=/usr/local/bin/wal-archive.sh %p %f
+      - -c
+      - archive_timeout=${WAL_ARCHIVE_TIMEOUT:-300}
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
     environment:
       POSTGRES_USER: cak_ed
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.production}
@@ -13,6 +27,7 @@ services:
       TZ: Asia/Jakarta
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - walspool:/wal-spool
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U cak_ed -d cak_ed"]
       interval: 10s
@@ -120,8 +135,31 @@ services:
         condition: service_completed_successfully
     networks: [internal]
 
+  # Ships WAL segments and daily base backups to R2 (deploy/backup/wal-agent.sh). Needs the same RCLONE_CONFIG_OFFSITE_*,
+  # BACKUP_OFFSITE_PATH and BACKUP_PASSPHRASE as the backup service; archives to <BACKUP_OFFSITE_PATH>-wal unless WAL_OFFSITE_PATH is set.
+  wal:
+    build: ./deploy/backup
+    restart: unless-stopped
+    entrypoint: ["/usr/local/bin/wal-agent.sh"]
+    env_file: ${ENV_FILE:-.env.production}
+    environment:
+      PGHOST: db
+      PGUSER: cak_ed
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: cak_ed
+      TZ: Asia/Jakarta
+    volumes:
+      - walspool:/wal-spool
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
 volumes:
   pgdata:
+    # Same volume as before (cak-ed_pgdata). Only changed by hand after a point-in-time restore (docs/PEMULIHAN_BENCANA.md).
+    name: ${PGDATA_VOLUME:-cak-ed_pgdata}
+  walspool:
   media:
   company_site_config:
   backups:

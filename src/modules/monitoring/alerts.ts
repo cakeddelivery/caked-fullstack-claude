@@ -8,7 +8,7 @@ export type Alert = { key: string; severity: 'critical' | 'warning'; title: stri
 // Thresholds (Owner, 8 Nov 2026: warn near limits and before anything expires). Renewals warn at 7 days.
 export const T = {
   diskFreeWarn: 0.2, diskFreeCritical: 0.1, ramUsedWarn: 85, ramUsedCritical: 95, loadPerCoreWarn: 1.5, cpuWarn: 90,
-  backupMaxAgeHours: 9, hostStatsMaxAgeHours: 36, imagesWarnBytes: 20_000_000_000, imagesWarnCount: 40,
+  backupMaxAgeHours: 9, walHeartbeatMaxMinutes: 10, hostStatsMaxAgeHours: 36, imagesWarnBytes: 20_000_000_000, imagesWarnCount: 40,
   sslWarnDays: 14, r2UsedWarn: 0.8, errorRateWarn: 0.05, errorMinRequests: 30, dbConnectionsWarn: 0.8, dbSizeWarnBytes: 20_000_000_000,
   renewalDays: 7, fonnteQuotaWarn: 100,
 } as const;
@@ -20,7 +20,7 @@ export const RENEWAL_LABEL: Record<string, string> = { domain: 'Domain', vps: 'V
 export function evaluateAlerts(snapshot: Snapshot): Alert[] {
   const alerts: Alert[] = [];
   const add = (key: string, severity: Alert['severity'], title: string, detail: string) => alerts.push({ key, severity, title, detail });
-  const { server, database, app, backups, cloudflare, fonnte, ssl, docker, renewals, kelontong } = snapshot;
+  const { server, database, app, backups, wal, cloudflare, fonnte, ssl, docker, renewals, kelontong } = snapshot;
 
   if (server.disk) {
     const free = 1 - server.disk.used_percent / 100;
@@ -43,6 +43,14 @@ export function evaluateAlerts(snapshot: Snapshot): Alert[] {
   else if (!backups.ok) add('backup-read', 'warning', 'Riwayat cadangan tidak terbaca', backups.error ?? '');
   else if (backups.age_hours === null) add('backup-none', 'critical', 'Belum ada cadangan database di R2', 'Jalankan cadangan manual dan cek container backup.');
   else if (backups.age_hours > T.backupMaxAgeHours) add('backup-old', 'critical', 'Cadangan terakhir sudah lama', 'Cadangan database terakhir ' + backups.age_hours + ' jam lalu (jadwal tiap 4 jam). Cek container backup.');
+
+  // Continuous WAL archiving (point-in-time recovery). WAL_ARCHIVE=off in .env.production silences this on installations without it.
+  if (wal.configured && process.env.WAL_ARCHIVE !== 'off') {
+    if (!wal.ok) add('wal-read', 'warning', 'Status arsip WAL tidak terbaca', wal.error ?? '');
+    else if (wal.missing || !wal.status) add('wal-none', 'warning', 'Arsip WAL belum aktif', 'Belum ada status dari container wal di R2. Ikuti langkah di docs/PEMULIHAN_BENCANA.md, atau isi WAL_ARCHIVE=off di .env.production jika memang tidak dipakai.');
+    else if (wal.age_minutes !== null && wal.age_minutes > T.walHeartbeatMaxMinutes) add('wal-stale', 'critical', 'Arsip WAL berhenti', 'Container wal terakhir melapor ' + wal.age_minutes + ' menit lalu. Cek: docker compose logs --tail 50 wal');
+    else if (!wal.status.healthy) add('wal-unhealthy', 'critical', 'Arsip WAL bermasalah', (wal.status.error || 'Antrean segmen menumpuk atau cadangan dasar terlambat') + ' (antrean ' + wal.status.spool_files + ' segmen, ' + wal.status.conflicts + ' konflik). Cek: docker compose logs --tail 50 wal');
+  }
 
   if (cloudflare.configured) {
     if (!cloudflare.ok && cloudflare.error) add('cloudflare', 'warning', 'Data Cloudflare tidak terbaca', cloudflare.error);

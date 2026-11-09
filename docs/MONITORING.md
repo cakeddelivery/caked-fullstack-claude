@@ -9,6 +9,7 @@ Halaman: portal admin > Pengaturan > **Monitoring Sistem** (`/monitoring`, izin 
 | Permintaan, galat 5xx/4xx, kecepatan (P95) 15 menit, 1 jam, 24 jam | Penghitung di memori aplikasi (reset tiap deploy) | Tidak ada |
 | Kesehatan (database, antrean WA, disk, tutup buku) | Sama dengan `/health/ready` | Tidak ada |
 | Riwayat cadangan | Daftar objek di bucket R2 cadangan (`BACKUP_OFFSITE_PATH`) | Kunci R2 sudah ada di `.env.production` (`RCLONE_CONFIG_OFFSITE_*`). Bila token itu tidak boleh membaca daftar, isi `MONITOR_BACKUP_ACCESS_KEY_ID/SECRET_ACCESS_KEY` |
+| Arsip WAL (pulih ke menit tertentu) | Berkas `status.json` yang ditulis container `wal` tiap menit ke R2 (`<BACKUP_OFFSITE_PATH>-wal`) | Sama dengan cadangan; lihat `docs/PEMULIHAN_BENCANA.md` |
 | Cloudflare (zona, proxy DNS, pemakaian R2) | API Cloudflare | Token read-only, lihat di bawah |
 | Fonnte (status perangkat, paket, sisa kuota, masa aktif) | API Fonnte `/device` | Token Fonnte yang sudah dipakai aplikasi |
 | KelontongAI | Log parser di database (permintaan dan gagal) | Tidak ada. Pemakaian dihitung dari log aplikasi ini, bukan dasbor KelontongAI |
@@ -22,6 +23,7 @@ Ke nomor `HEALTH_ALERT_WHATSAPP` (atau `DAILY_REPORT_OWNER_WHATSAPP`). Dicek tia
 - Database tidak bisa diakses, koneksi di atas 80%, ukuran lebih dari 20 GB
 - 5xx di atas 5% dari 15 menit terakhir (minimal 30 permintaan)
 - Cadangan terakhir lebih dari 9 jam (jadwal tiap 4 jam), atau belum ada
+- Arsip WAL: container `wal` diam lebih dari 10 menit, antrean segmen tertahan lebih dari 20 menit, cadangan dasar lebih dari 32 jam, atau segmen konflik; peringatan juga bila belum aktif (isi `WAL_ARCHIVE=off` di `.env.production` bila memang tidak dipakai)
 - Zona Cloudflare bermasalah; R2 mencapai 80% batas gratis
 - Fonnte terputus / token ditolak / kuota di bawah 100
 - SSL kurang dari 14 hari

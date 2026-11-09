@@ -8,7 +8,7 @@ import { parseFonnteExpiry } from '../src/adapters/messaging.js';
 import { evaluateAlerts, shouldSend } from '../src/modules/monitoring/alerts.js';
 import { createRequestMetrics, parseMeminfo } from '../src/modules/monitoring/metrics.js';
 import { daysUntil, type Snapshot } from '../src/modules/monitoring/service.js';
-import { backupSource, loadCloudflare, parseDockerSize, summarizeBackups } from '../src/modules/monitoring/sources.js';
+import { backupSource, loadCloudflare, loadWal, walSource, parseDockerSize, summarizeBackups } from '../src/modules/monitoring/sources.js';
 import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const win = { requests: 0, errors_5xx: 0, errors_4xx: 0, avg_ms: null, p95_ms: null };
@@ -19,6 +19,7 @@ const healthy = (): Snapshot => ({
   app: { since: new Date().toISOString(), last_15m: win, last_hour: win, last_24h: win, hourly: [] },
   health: { ok: true, failing: [], checks: {} },
   backups: { configured: true, ok: true, error: null, bucket: 'b', prefix: 'db', items: [], last_at: new Date().toISOString(), age_hours: 1, total_bytes: 1, truncated: false },
+  wal: { configured: false, ok: false, missing: false, error: null, location: null, status: null, age_minutes: null },
   cloudflare: { configured: false, ok: false, error: null, zone: null, dns: [], buckets: [], r2_free_bytes: 10e9 },
   fonnte: { state: 'CONNECTED', source: 'environment', device_name: null, device_number: null, message: '', checked_at: '' },
   ssl: [{ domain: 'app.caked.id', valid_to: null, days_left: 60, error: null }],
@@ -97,6 +98,43 @@ describe('monitoring: alerts', () => {
     snapshot.fonnte = { ...snapshot.fonnte!, subscription: { package: 'x', quota: 20, expires_on: null } };
     snapshot.kelontong = { configured: true, last_24h: { requests: 20, errors: 15 }, last_30d: { requests: 20, errors: 15 } };
     expect(evaluateAlerts(snapshot).map((alert) => alert.key).sort()).toEqual(['fonnte-quota', 'kelontong-errors']);
+  });
+});
+
+describe('monitoring: WAL archiving', () => {
+  const status = { updated_at: '2026-11-09T05:00:00Z', healthy: true, spool_files: 0, spool_oldest_age_seconds: 0, conflicts: 0, last_upload_at: '2026-11-09T04:58:00Z', last_base_stamp: '2026-11-09_03-15', last_base_at: '2026-11-08T20:15:00Z', pg_last_archived_at: '2026-11-09T04:58:00Z', pg_archive_failed_count: 0, error: '' };
+  const withWal = (patch: Omit<Partial<Snapshot['wal']>, 'status'> & { status?: Partial<typeof status> | null }): Snapshot => {
+    const snapshot = healthy();
+    snapshot.wal = { configured: true, ok: true, missing: false, error: null, location: 'b/db-wal', age_minutes: 1, ...patch, status: patch.status === null ? null : { ...status, ...patch.status } } as Snapshot['wal'];
+    return snapshot;
+  };
+  it('finds status.json next to the nightly backups (BACKUP_OFFSITE_PATH + "-wal") unless told otherwise', () => {
+    const keys = { RCLONE_CONFIG_OFFSITE_ENDPOINT: 'https://x', RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: 'a', RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: 's' };
+    expect(walSource({ ...keys, BACKUP_OFFSITE_PATH: 'caked-backup/db' })).toMatchObject({ bucket: 'caked-backup', key: 'db-wal/status.json' });
+    expect(walSource({ ...keys, BACKUP_OFFSITE_PATH: 'caked-backup/db', WAL_OFFSITE_PATH: 'caked-wal/prod' })).toMatchObject({ bucket: 'caked-wal', key: 'prod/status.json' });
+    expect(walSource({})).toBeNull();
+  });
+  it('reads the heartbeat, treats a missing file as "not active yet" and a failing read as an error', async () => {
+    const env = { BACKUP_OFFSITE_PATH: 'b/db' };
+    const media = { endpoint: 'https://x', accessKeyId: 'a', secretAccessKey: 's' };
+    const ok = await loadWal(env, media, async () => ({ Body: { transformToString: async () => JSON.stringify(status) } }), Date.parse('2026-11-09T05:03:00Z'));
+    expect(ok).toMatchObject({ configured: true, ok: true, missing: false, age_minutes: 3, status: { healthy: true } });
+    const missing = await loadWal(env, media, async () => { throw Object.assign(new Error('x'), { name: 'NoSuchKey' }); });
+    expect(missing).toMatchObject({ configured: true, ok: true, missing: true, status: null });
+    const broken = await loadWal(env, media, async () => { throw Object.assign(new Error('x'), { name: 'AccessDenied' }); });
+    expect(broken).toMatchObject({ configured: true, ok: false });
+    expect(broken.error).toContain('AccessDenied');
+    expect((await loadWal({}, undefined)).configured).toBe(false);
+  });
+  it('stays quiet while healthy and when WAL is not monitored', () => {
+    expect(evaluateAlerts(withWal({}))).toEqual([]);
+    expect(evaluateAlerts(healthy())).toEqual([]);
+  });
+  it('raises alerts for a missing, silent or unhealthy archiver', () => {
+    expect(evaluateAlerts(withWal({ missing: true, status: null })).map((alert) => alert.key)).toEqual(['wal-none']);
+    expect(evaluateAlerts(withWal({ age_minutes: 25 }))).toMatchObject([{ key: 'wal-stale', severity: 'critical' }]);
+    expect(evaluateAlerts(withWal({ status: { healthy: false, spool_files: 12, error: 'upload of 0001 failed' } }))).toMatchObject([{ key: 'wal-unhealthy', severity: 'critical' }]);
+    expect(evaluateAlerts(withWal({ ok: false, status: null, error: 'Status arsip WAL tidak bisa dibaca (AccessDenied).' })).map((alert) => alert.key)).toEqual(['wal-read']);
   });
 });
 
