@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { versionAssets } from './asset-version.js';
+import { appShortName, isAppRole } from './app-manifest.js';
 import type { PortalKind } from './portal-host.js';
 
 /**
@@ -19,6 +20,8 @@ const FACES: Record<PortalKind, Face> = {
 };
 const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const FAVICON = '<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />\n    <link rel="apple-touch-icon" href="/icons/icon-192.png" />';
+/** A portal host shows its own role's icon (Admin-uploaded or the default) as favicon and iOS home-screen icon. */
+const faviconFor = (kind: PortalKind): string => (isAppRole(kind) ? `<link rel="icon" type="image/png" href="/api/v1/public/app-icon/${kind}" />\n    <link rel="apple-touch-icon" href="/api/v1/public/app-icon/${kind}" />` : FAVICON);
 const cache = new Map<string, string>();
 
 export function shareMetaTags(kind: PortalKind, host: string | undefined, own?: Partial<Face>): string {
@@ -27,7 +30,7 @@ export function shareMetaTags(kind: PortalKind, host: string | undefined, own?: 
   const origin = safeHost ? `${kind === 'other' ? 'http' : 'https'}://${safeHost}` : '';
   const absolute = (value: string) => origin + value;
   return [
-    FAVICON,
+    faviconFor(kind),
     `<meta property="og:site_name" content="Cak Ed Delivery" />`,
     `<meta property="og:type" content="website" />`,
     `<meta property="og:title" content="${esc(face.title)}" />`,
@@ -45,5 +48,6 @@ export function renderHtml(file: string, kind: PortalKind, host: string | undefi
   if (html === undefined) { html = readFileSync(join(process.cwd(), 'public', file), 'utf8'); cache.set(file, html); }
   const face = { ...FACES[kind], ...own };
   if (own === undefined) html = html.replace(/<title>[^<]*<\/title>/, `<title>${esc(face.title)}</title>`).replace(/<meta name="description" content="[^"]*" \/>/, `<meta name="description" content="${esc(face.description)}" />`);
+  html = html.replace(/(<meta name="apple-mobile-web-app-title" content=")[^"]*(")/, (_all, open: string, close: string) => open + esc(appShortName(kind)) + close);
   return versionAssets(html.replace('<!--share-meta-->', () => shareMetaTags(kind, host, own) + (extraHead ? '\n    ' + extraHead : '')));
 }

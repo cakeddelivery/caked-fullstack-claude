@@ -1909,3 +1909,6 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-bars { display: flex; align-items: flex-end; gap: 2px; height: 64px; }
 .ce-bar { flex: 1; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--brand-accent); }
 .ce-bar.is-error { background: var(--danger, #c0392b); }
+
+/* "Pasang Aplikasi" guide: numbered steps for browsers without an install prompt. */
+.ce-install-steps { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-3); }

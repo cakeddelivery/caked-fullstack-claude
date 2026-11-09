@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { siblingPortalUrl, portalKind } from '../ui/portal.js';
+import { installTile } from '../ui/install-app.js';
 import { enablePush, pushPermission } from '../ui/push.js';
 
 type Entry = { id: string; name?: string; platform?: string; current: boolean; issued_at: string; expires_at?: string; revoked_at: string | null; last_seen_at: string | null };
@@ -553,6 +554,7 @@ export function renderAccount(host: HTMLElement, app: AppContext, options: { pro
         showSettings ? h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain()) },
           h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, Login, Sesi, Dan Perangkat')),
           icon('chevron', { size: 18 })) : null,
+        installTile(),
         portalSwitchTile(app),
         showLogout ? logoutButton(app) : null,
       ),

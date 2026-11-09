@@ -157,6 +157,80 @@ async function brandingTab(host: HTMLElement, canWrite: boolean): Promise<void> 
   async function show(): Promise<void> { await brandingTab(host, canWrite); }
 }
 
+// ---- App icons (Pasang Aplikasi) ---------------------------------------------------------------------
+
+type AppIcons = { limits: { format: string; min_px: number; max_px: number; max_bytes: number }; roles: { role: 'admin' | 'driver' | 'merchant'; custom: boolean; url: string }[] };
+const ROLE_LABEL = { admin: 'Admin', driver: 'Driver', merchant: 'Merchant' } as const;
+
+/** PNG picker that keeps the file byte-for-byte (the photo picker would re-compress it to a JPEG) and checks format, size and dimensions before upload. */
+function iconPicker(limits: AppIcons['limits']): { root: HTMLElement; value: () => string; setError: (message: string | null) => void } {
+  let dataUrl = '';
+  const errorNode = h('small', { class: 'ce-field-error', role: 'alert' });
+  const preview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau Logo Aplikasi', hidden: true });
+  const input = h('input', { id: 'f-app-icon', name: 'app_icon', type: 'file', accept: 'image/png', 'aria-describedby': 'f-app-icon-hint' });
+  const fail = (message: string): void => { dataUrl = ''; preview.hidden = true; input.value = ''; errorNode.textContent = message; };
+  input.addEventListener('change', () => {
+    dataUrl = ''; preview.hidden = true; errorNode.textContent = '';
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.type !== 'image/png') { fail('File Harus Berformat PNG.'); return; }
+    if (file.size > limits.max_bytes) { fail('Ukuran File ' + Math.ceil(file.size / 1000) + ' KB, Melebihi Batas ' + limits.max_bytes / 1000 + ' KB.'); return; }
+    const reader = new FileReader();
+    reader.addEventListener('load', () => {
+      const result = String(reader.result);
+      const probe = new Image();
+      probe.addEventListener('load', () => {
+        if (probe.naturalWidth !== probe.naturalHeight) { fail('Gambar Harus Persegi. Gambar Ini ' + probe.naturalWidth + ' x ' + probe.naturalHeight + ' px.'); return; }
+        if (probe.naturalWidth < limits.min_px || probe.naturalWidth > limits.max_px) { fail('Ukuran Harus ' + limits.min_px + '–' + limits.max_px + ' px. Gambar Ini ' + probe.naturalWidth + ' x ' + probe.naturalHeight + ' px.'); return; }
+        dataUrl = result; preview.src = result; preview.hidden = false;
+      });
+      probe.addEventListener('error', () => { fail('Gambar Tidak Dapat Dibaca.'); });
+      probe.src = result;
+    });
+    reader.addEventListener('error', () => { fail('File Tidak Dapat Dibaca.'); });
+    reader.readAsDataURL(file);
+  });
+  const root = h('div', { class: 'ce-field' }, h('label', { for: 'f-app-icon' }, 'Logo Aplikasi (PNG)'), input, preview,
+    h('small', { id: 'f-app-icon-hint', class: 'ce-hint' }, 'PNG, Persegi, ' + limits.min_px + 'x' + limits.min_px + ' Sampai ' + limits.max_px + 'x' + limits.max_px + ' px, Maks. ' + limits.max_bytes / 1000 + ' KB.'), errorNode);
+  return { root, value: () => dataUrl, setError(message) { errorNode.textContent = message ?? ''; } };
+}
+
+/** Icon of each installable app (Admin, Driver, Merchant); the Owner can replace the default with a logo of their own. */
+async function appIconsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<AppIcons>('admin/settings/app-icons');
+  const { limits } = data;
+  const reload = (): void => { void appIconsTab(host, canWrite); };
+  const hint = h('div', { class: 'ce-stack' },
+    h('p', { class: 'ce-muted' }, 'Logo Ini Menjadi Ikon Aplikasi Di Layar Utama HP Saat Pengguna Menekan "Pasang Aplikasi", Dan Ikon Tab Browser. Tiap Peran Punya Ikon Sendiri.'),
+    keyValues([['Format', limits.format + ' (Bukan JPG)'], ['Resolusi', 'Persegi, ' + limits.min_px + ' x ' + limits.min_px + ' Sampai ' + limits.max_px + ' x ' + limits.max_px + ' px'], ['Ukuran File Maks.', limits.max_bytes / 1000 + ' KB']]),
+    h('p', { class: 'ce-hint' }, 'Letakkan Logo Di Tengah Dengan Ruang Kosong Sekitar 10% Di Tepi Supaya Tidak Terpotong Pada Ikon Bulat Android, Dan Pakai Latar Berwarna (Bukan Transparan). Aplikasi Yang Sudah Terpasang Memperbarui Ikon Sendiri Dalam Beberapa Hari; Pasang Ulang Bila Ingin Langsung Berubah.'));
+  const roleCard = (item: AppIcons['roles'][number]): HTMLElement => {
+    const label = ROLE_LABEL[item.role];
+    const openUpload = (): void => {
+      const picker = iconPicker(limits);
+      const failure = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+      const upload = button('Unggah Logo', { variant: 'primary', icon: 'upload', onClick: (_event, target) => {
+        failure.hidden = true;
+        if (!picker.value()) { picker.setError('Pilih File PNG Yang Sesuai Ketentuan.'); return; }
+        picker.setError(null);
+        void withBusy(target, async () => { await post('admin/settings/app-icons/' + item.role, { image: picker.value() }, { timeoutMs: 45_000 }); toast('Logo Aplikasi ' + label + ' Diperbarui.', 'success'); dialog.close(); reload(); }, (error) => { failure.hidden = false; failure.textContent = friendlyError(error); });
+      } });
+      const dialog = openDialog({ title: 'Ganti Logo Aplikasi ' + label, variant: 'drawer', body: h('div', { class: 'ce-form' }, picker.root, failure, h('div', { class: 'ce-dialog-foot' }, upload)) });
+    };
+    const useDefault = (target: HTMLButtonElement): void => {
+      void confirmDialog('Pakai Logo Bawaan?', 'Logo Yang Diunggah Dilepas Dari Aplikasi ' + label + '.', 'Ya, Pakai Bawaan').then((yes) => {
+        if (!yes) return;
+        void withBusy(target, async () => { await del('admin/settings/app-icons/' + item.role); toast('Logo Bawaan Dipakai.', 'success'); reload(); }, (error) => { toast(friendlyError(error), 'error'); });
+      });
+    };
+    return card('Aplikasi ' + label, h('div', { class: 'ce-stack' },
+      keyValues([['Status', item.custom ? 'Logo Kustom' : 'Logo Bawaan']]),
+      h('img', { class: 'ce-photo-preview', src: item.url, alt: 'Logo Aplikasi ' + label + ' Saat Ini', width: '96', height: '96' }),
+      canWrite ? h('div', { class: 'ce-actions' }, button('Ganti Logo', { icon: 'upload', onClick: openUpload }), item.custom ? button('Pakai Bawaan', { onClick: (_event, target) => { useDefault(target); } }) : null) : null), { className: 'ce-settings' });
+  };
+  mount(host, card('Logo Aplikasi Per Peran', hint, { className: 'ce-settings' }), ...data.roles.map(roleCard));
+}
+
 // ---- Company profile site -------------------------------------------------------------------------
 
 type CompanySite = { hero_title: string; hero_description: string; primary_label: string; secondary_label: string; banner_url: string | null; publish_configured: boolean; published: boolean | null };
@@ -230,6 +304,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     { id: 'rating', label: 'Rating Driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
     { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
+    { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
     { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
     // Connection settings hold credentials, so they belong to the Owner only.
     ...(canWrite ? [
