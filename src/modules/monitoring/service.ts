@@ -12,7 +12,7 @@ import { runHealthChecks, type HealthChecks } from '../health/checks.js';
 import type { LiveStatus } from '../settings/messaging.js';
 import { evaluateAlerts, type Alert } from './alerts.js';
 import { readHostStats, type HostStats, type RequestMetrics, type RequestWindow } from './metrics.js';
-import { loadBackups, loadCloudflare, loadDockerStats, checkCertificate, type BackupInfo, type CloudflareInfo, type DockerStats, type SslInfo } from './sources.js';
+import { loadBackups, loadWal, loadCloudflare, loadDockerStats, checkCertificate, type BackupInfo, type CloudflareInfo, type DockerStats, type SslInfo, type WalInfo } from './sources.js';
 
 export const RENEWAL_KEYS = ['domain', 'vps', 'fonnte', 'kelontong_token'] as const;
 export type RenewalKey = typeof RENEWAL_KEYS[number];
@@ -27,6 +27,7 @@ export type Snapshot = {
   app: { since: string; last_15m: RequestWindow; last_hour: RequestWindow; last_24h: RequestWindow; hourly: ReturnType<RequestMetrics['hourly']> };
   health: { ok: boolean; failing: string[]; checks: HealthChecks };
   backups: BackupInfo;
+  wal: WalInfo;
   cloudflare: CloudflareInfo;
   fonnte: LiveStatus | null;
   ssl: SslInfo[];
@@ -62,6 +63,7 @@ export function createMonitoring(options: MonitoringOptions) {
   const hostFile = env.MONITOR_HOST_STATS_FILE ?? '/host-stats/stats.json';
 
   const backups = cached(60_000, () => loadBackups(env, config.objectStorage));
+  const wal = cached(30_000, () => loadWal(env, config.objectStorage));
   const cloudflare = cached(120_000, () => loadCloudflare(env, options.fetcher));
   const ssl = cached(6 * 3_600_000, () => Promise.all(domains.map(checkCertificate)));
   const docker = cached(30_000, () => loadDockerStats(hostFile));
@@ -98,7 +100,7 @@ export function createMonitoring(options: MonitoringOptions) {
   }
 
   async function snapshot(): Promise<Snapshot> {
-    const [healthChecks, db1, backupInfo, cloudflareInfo, sslInfo, dockerInfo, fonnteInfo, manual, parser] = await Promise.all([runHealthChecks(db), database(), backups(), cloudflare(), ssl(), docker(), fonnte(), manualDates(), kelontong()]);
+    const [healthChecks, db1, backupInfo, walInfo, cloudflareInfo, sslInfo, dockerInfo, fonnteInfo, manual, parser] = await Promise.all([runHealthChecks(db), database(), backups(), wal(), cloudflare(), ssl(), docker(), fonnte(), manualDates(), kelontong()]);
     const failing = Object.entries(healthChecks).filter(([, check]) => check.status === 'fail').map(([name]) => name).sort();
     const renewals = Object.fromEntries(RENEWAL_KEYS.map((key) => {
       const automatic = key === 'fonnte' ? fonnteInfo?.subscription?.expires_on ?? null : null;
@@ -111,7 +113,7 @@ export function createMonitoring(options: MonitoringOptions) {
       database: db1,
       app: { since: new Date(metrics.startedAt).toISOString(), last_15m: metrics.window(15), last_hour: metrics.window(60), last_24h: metrics.window(24 * 60), hourly: metrics.hourly(24) },
       health: { ok: failing.length === 0, failing, checks: healthChecks },
-      backups: backupInfo, cloudflare: cloudflareInfo, fonnte: fonnteInfo, ssl: sslInfo, docker: dockerInfo, renewals, manual_dates: manual, kelontong: parser,
+      backups: backupInfo, wal: walInfo, cloudflare: cloudflareInfo, fonnte: fonnteInfo, ssl: sslInfo, docker: dockerInfo, renewals, manual_dates: manual, kelontong: parser,
     };
     return { ...base, alerts: evaluateAlerts({ ...base, alerts: [] }) };
   }

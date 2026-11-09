@@ -1,4 +1,4 @@
-import { ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { GetObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { readFile } from 'node:fs/promises';
 import tls from 'node:tls';
 import { createR2Client } from '../../adapters/storage.js';
@@ -68,6 +68,41 @@ export async function loadBackups(env: Env, media: Parameters<typeof backupSourc
   }
   const summary = summarizeBackups(objects, source.prefix);
   return { configured: true, ok: true, error: null, bucket: source.bucket, prefix: source.prefix, items: summary.items.slice(0, 40), last_at: summary.last_at, age_hours: summary.age_hours, total_bytes: summary.total_bytes, truncated };
+}
+
+// ---- WAL archiving: heartbeat written by the "wal" container (deploy/backup/wal-agent.sh) to <BACKUP_OFFSITE_PATH>-wal/status.json ----
+
+export type WalStatus = {
+  updated_at: string; healthy: boolean; spool_files: number; spool_oldest_age_seconds: number; conflicts: number;
+  last_upload_at: string | null; last_base_stamp: string | null; last_base_at: string | null; pg_last_archived_at: string | null; pg_archive_failed_count: number; error: string;
+};
+export type WalInfo = { configured: boolean; ok: boolean; missing: boolean; error: string | null; location: string | null; status: WalStatus | null; age_minutes: number | null };
+
+/** Bucket and key of status.json: MONITOR_WAL_PATH / WAL_OFFSITE_PATH ("bucket/path") or, by default, BACKUP_OFFSITE_PATH + "-wal". */
+export function walSource(env: Env, media?: Parameters<typeof backupSource>[1]): { bucket: string; key: string; location: string; client: { endpoint: string; accessKeyId: string; secretAccessKey: string } } | null {
+  const base = backupSource(env, media);
+  if (!base) return null;
+  const path = (env.MONITOR_WAL_PATH ?? env.WAL_OFFSITE_PATH ?? ((env.MONITOR_BACKUP_PATH ?? env.BACKUP_OFFSITE_PATH ?? '') + '-wal')).replace(/^\/+|\/+$/g, '');
+  const [bucket, ...rest] = path.split('/');
+  if (!bucket || rest.length === 0) return null;
+  return { bucket, key: rest.join('/') + '/status.json', location: path, client: base.client };
+}
+
+export async function loadWal(env: Env, media: Parameters<typeof backupSource>[1], send?: (command: unknown) => Promise<unknown>, now = Date.now()): Promise<WalInfo> {
+  const source = walSource(env, media);
+  const empty: WalInfo = { configured: false, ok: false, missing: false, error: null, location: null, status: null, age_minutes: null };
+  if (!source) return empty;
+  const client = send ? { send } : createR2Client(source.client);
+  try {
+    const result = (await client.send(new GetObjectCommand({ Bucket: source.bucket, Key: source.key }))) as { Body?: { transformToString: () => Promise<string> } };
+    const status = JSON.parse((await result.Body?.transformToString()) ?? '') as WalStatus;
+    const age = Math.max(0, Math.round((now - Date.parse(status.updated_at)) / 60_000));
+    return { configured: true, ok: true, missing: false, error: null, location: source.location, status, age_minutes: Number.isFinite(age) ? age : null };
+  } catch (error) {
+    const name = (error as { name?: string }).name;
+    if (name === 'NoSuchKey' || name === 'NotFound') return { ...empty, configured: true, ok: true, missing: true, location: source.location };
+    return { ...empty, configured: true, error: 'Status arsip WAL tidak bisa dibaca (' + (name ?? errorText(error)) + ').', location: source.location };
+  }
 }
 
 // ---- Cloudflare (read-only token): zone status, DNS proxy state, R2 usage per bucket ---------------------------
