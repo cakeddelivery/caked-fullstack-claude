@@ -36,7 +36,17 @@ export const options = {
     steady: { executor: 'constant-vus', vus: 100, duration: '3m', exec: 'browse' },
     spike: { executor: 'ramping-vus', startTime: '3m', stages: [{ duration: '30s', target: 300 }, { duration: '1m', target: 300 }, { duration: '30s', target: 0 }], exec: 'browse' },
   },
-  thresholds: { http_req_failed: ['rate<0.01'], http_req_duration: ['p(95)<800'] },
+  // Ambang utama + rincian per tahap (steady = 100 driver, spike = sampai 300) dan per endpoint; ambang 'max>=0' hanya agar rinciannya tampil di ringkasan.
+  thresholds: {
+    http_req_failed: ['rate<0.01'],
+    http_req_duration: ['p(95)<800'],
+    'http_req_duration{scenario:steady}': ['p(95)<800'],
+    'http_req_duration{scenario:spike}': ['p(95)<800'],
+    'http_req_duration{name:/api/v1/driver/home}': ['max>=0'],
+    'http_req_duration{name:/api/v1/driver/wallet}': ['max>=0'],
+    'http_req_duration{name:/api/v1/driver/orders}': ['max>=0'],
+    'http_req_duration{name:/api/v1/driver/wallet/ledger}': ['max>=0'],
+  },
 };
 
 export function browse(data) {
