@@ -8,13 +8,16 @@
 # Options: --target-time "YYYY-MM-DD HH:MM[:SS]"  (WIB; default: replay everything that is archived)
 #          --base <stamp>   (default: newest complete base backup that is old enough for the target)
 #          --target-dir DIR (default /pgdata; must be empty; --drill uses /tmp/pitr-drill)
-#          --live           (after recovery, upload the new timeline history file so later restores can follow it)
+#          --live           (restore into a real data directory; nothing is written to the archive)
+#          --publish-timeline  (only with --live, ONLY for a real restore that will become production: upload the new timeline history
+#                           file so later restores can follow it. Never use it on a test/rehearsal server: it would pollute the
+#                           production archive and later restores could stop at the fork point)
 #          --keep           (drill only: keep the restored directory)
 set -eu
 : "${BACKUP_PASSPHRASE:?BACKUP_PASSPHRASE is required}"
 WAL_PATH="${WAL_OFFSITE_PATH:-${BACKUP_OFFSITE_PATH:-}-wal}"; WAL_PATH=$(echo "$WAL_PATH" | sed 's#^/*##;s#/*$##')
 RC="--s3-no-check-bucket"; REMOTE="offsite:$WAL_PATH"
-TARGET_TIME=""; BASE=""; DIR=""; LIVE=0; DRILL=0; KEEP=0; TIMEOUT="${PITR_TIMEOUT:-7200}"
+TARGET_TIME=""; BASE=""; DIR=""; LIVE=0; DRILL=0; KEEP=0; PUBLISH=0; TIMEOUT="${PITR_TIMEOUT:-7200}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --target-time) TARGET_TIME="$2"; shift 2 ;;
@@ -23,9 +26,11 @@ while [ $# -gt 0 ]; do
     --live) LIVE=1; shift ;;
     --drill) DRILL=1; shift ;;
     --keep) KEEP=1; shift ;;
+    --publish-timeline) PUBLISH=1; shift ;;
     *) echo "unknown option $1"; exit 2 ;;
   esac
 done
+[ "$PUBLISH" -eq 1 ] && [ "$LIVE" -eq 0 ] && { echo "--publish-timeline only works together with --live"; exit 2; }
 [ "$LIVE" -eq 1 ] && [ "$DRILL" -eq 1 ] && { echo "--live and --drill cannot be combined"; exit 2; }
 [ -n "$DIR" ] || { if [ "$DRILL" -eq 1 ]; then DIR=/tmp/pitr-drill; else DIR=/pgdata; fi; }
 if [ "$DRILL" -eq 0 ] && [ "$LIVE" -eq 0 ]; then echo "choose --drill (scratch test) or --live (real restore)"; exit 2; fi
@@ -93,8 +98,8 @@ psql -h /tmp -U cak_ed -d cak_ed -tAc "select 'newest order: ' || coalesce(max(c
 
 su-exec postgres pg_ctl -D "$DIR" -m fast stop -w >/dev/null
 sed -i '/^# --- pitr-restore.sh/,$d' "$AUTO"
-if [ "$LIVE" -eq 1 ]; then
-  # Make the new timeline's history file available to later restores (the recovery itself ran with archiving off).
+if [ "$PUBLISH" -eq 1 ]; then
+  # Real restore only: make the new timeline's history file available to later restores (the recovery itself ran with archiving off).
   for h in "$DIR"/pg_wal/*.history; do
     [ -f "$h" ] || continue
     name=$(basename "$h")
@@ -103,5 +108,6 @@ if [ "$LIVE" -eq 1 ]; then
   done
 fi
 echo "PITR RESTORE OK in $(( $(date +%s) - START_EPOCH ))s (base $BASE${TARGET_TIME:+, target $TARGET_TIME WIB})"
+if [ "$LIVE" -eq 1 ] && [ "$PUBLISH" -eq 0 ]; then echo "Rehearsal: nothing was written to the archive. For a real restore that becomes production, run again with --publish-timeline."; fi
 [ "$LIVE" -eq 1 ] && echo "Next: start the database normally (docker compose ... up -d --no-deps db wal)."
 exit 0
