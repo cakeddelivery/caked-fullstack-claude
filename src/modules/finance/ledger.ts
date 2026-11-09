@@ -44,6 +44,8 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
   const [entry] = await tx.insert(driverBalanceEntries).values({
     driverId: post.driverId, entryType: post.type, amount: post.amount, balanceAfter, businessDate: post.businessDate, orderId: post.orderId ?? null, depositId: post.depositId ?? null,
     description: post.description, metadata: post.metadata ?? {}, createdBy: post.createdBy ?? null,
+    // clock_timestamp(), not the transaction's now(): entries of one transaction keep their posting order in the mutation list and audit.
+    createdAt: sql`clock_timestamp()` as unknown as Date,
   }).returning();
   await tx.update(drivers).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(drivers.id, post.driverId));
   // A posting that drops the balance to the block threshold takes an ON BID driver off the road immediately.
