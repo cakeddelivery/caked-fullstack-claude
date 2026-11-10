@@ -24,7 +24,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     outlet_name: field({ name: 'outlet_name', label: 'Nama Outlet', required: true, maxlength: 120, capitalize: true, hint: 'Setiap Outlet Punya Pendaftaran Sendiri Dengan Nama Berbeda.' }),
     merchant_type: field({ name: 'merchant_type', label: 'Jenis Usaha', required: true, buttons: true, options: TYPES }),
     address_text: field({ name: 'address_text', label: 'Alamat Outlet', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar', hint: 'Pilih Dari Daftar Desa/Kelurahan Cak Ed. Yang Berlabel LAMKOT Tampil Paling Atas.', capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar', capitalize: true }),
     contact_reference: field({ name: 'contact_reference', label: 'Kontak Outlet (Opsional)', maxlength: 160, hint: 'Nomor Atau Nama Yang Bisa Dihubungi Driver Saat Menjemput Pesanan.', capitalize: true }),
   };
   let regionOptions: RegionOption[] = [];
@@ -110,7 +110,7 @@ export function renderRegisterMerchant(root: HTMLElement, options: { onBack: () 
     card('Data Pemilik', [text.owner_name.root, text.whatsapp_number.root, text.email.root]),
     card('Data Outlet', [text.outlet_name.root, matchHost, text.merchant_type.root, categoryHost, text.address_text.root, text.region_name.root, text.contact_reference.root]),
     card('Logo, Foto, Dan Lokasi', [logo.root, front.root, pinHost]),
-    card('Persetujuan', [h('p', { class: 'ce-muted' }, 'Data Yang Anda Kirim Hanya Dipakai Admin Cak Ed Untuk Memverifikasi Outlet. Setelah Disetujui, Anda Masuk Ke Portal Merchant Dengan Akun Google Memakai Email Di Atas.'), consent.root]),
+    card('Persetujuan', [h('p', { class: 'ce-muted ce-consent-text' }, 'Data Yang Anda Kirim Hanya Dipakai Admin Cak Ed Untuk Memverifikasi Outlet. Setelah Disetujui, Anda Masuk Ke Portal Merchant Dengan Akun Google Memakai Email Di Atas.'), consent.root]),
     submit,
   );
 
