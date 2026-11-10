@@ -157,7 +157,7 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   // Google never creates an account: it signs in only an email already registered to this portal's users.
   const googleButton = h('a', { class: 'ce-btn ce-btn-secondary ce-btn-full ce-btn-lg ce-login-alt', href: '/api/v1/auth/google/login/start' }, brandIcon('/brand/google-g.svg'), h('span', null, 'Login Dengan Google'));
   const googleBlock = h('div', { class: 'ce-stack ce-login-other', hidden: true }, h('div', { class: 'ce-login-divider' }, h('span', null, 'Atau')), googleButton);
-  const googleNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Login Google Hanya Untuk Email Yang Didaftarkan Ke Cak Ed. Kode OTP Jangan Dibagikan Kepada Siapa Pun.');
+  const googleNote = h('p', { class: 'ce-auth-note ce-login-note' }, icon('shield', { size: 14 }), h('span', null, 'Email Google Harus Terdaftar. Jangan Bagikan OTP.'));
 
   const kindOf = (): Detected => detectIdentifier(identifier.input.value);
   function blockedMessage(kind: Detected): string | null {
