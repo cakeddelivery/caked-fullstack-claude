@@ -142,13 +142,12 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
   const submit = button('Lanjut', { variant: 'primary', type: 'submit', full: true, large: true });
   const resend = button('Kirim Ulang Kode', { variant: 'ghost', full: true });
 
-  // Small status tag in the top-right corner of the identifier label; becomes "Ubah" once a code has been sent.
+  // Tiny tab sitting on the top edge of the box (Owner, 10 Nov 2026), so the label stays on one line; becomes "Ubah" once a code was sent.
   const badge = h('span', { class: 'ce-login-badge', hidden: true });
-  const change = h('button', { type: 'button', class: 'ce-login-change', hidden: true }, 'Ubah');
-  const label = identifier.root.querySelector('label')!;
-  const labelRow = h('div', { class: 'ce-login-labelrow' });
-  identifier.root.insertBefore(labelRow, label);
-  labelRow.append(label, badge, change);
+  const change = h('button', { type: 'button', class: 'ce-login-badge ce-login-change', hidden: true }, 'Ubah');
+  const inputBox = h('div', { class: 'ce-login-box' });
+  identifier.input.replaceWith(inputBox);
+  inputBox.append(identifier.input, badge, change);
 
   const unavailable = h('p', { class: 'ce-login-unavailable', role: 'status', hidden: true });
   const otpHint = h('small', { class: 'ce-hint' });
