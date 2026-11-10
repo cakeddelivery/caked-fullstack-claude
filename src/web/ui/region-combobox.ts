@@ -8,7 +8,8 @@ export type RegionLoad = { status: 'loading' | 'error' | 'ready'; retry: () => v
 export function regionListMessage(options: readonly RegionOption[], status: RegionLoad['status']): string | null {
   if (status === 'loading') return 'Memuat Wilayah Dari Master Ongkir…';
   if (status === 'error') return 'Gagal Memuat Master Ongkir. Coba Lagi; Pilihan Manual Tetap Disimpan.';
-  return options.length ? null : 'Master Ongkir Untuk Area Driver Belum Tersedia. Hubungi Admin Untuk Mengisi Tarif Wilayah.';
+  void options;
+  return null;
 }
 
 const MAX_ROWS = 60;

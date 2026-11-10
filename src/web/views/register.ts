@@ -87,7 +87,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     birth_date: field({ name: 'birth_date', label: 'Tanggal Lahir', type: 'date', required: true }),
     education: field({ name: 'education', label: 'Pendidikan Terakhir', options: EDUCATION, hint: 'Opsional.' }),
     address_text: field({ name: 'address_text', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }),
-    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar', hint: 'Pilih Dari Daftar Desa/Kelurahan Cak Ed. Yang Berlabel LAMKOT Tampil Paling Atas.', capitalize: true }),
+    region_name: field({ name: 'region_name', label: 'Desa/Kelurahan', required: true, maxlength: 120, placeholder: 'Ketik Huruf Pertama, Lalu Pilih Dari Daftar', capitalize: true }),
     vehicle_brand_model: field({ name: 'vehicle_brand_model', label: 'Merek Dan Tipe Motor', required: true, maxlength: 120, placeholder: 'Contoh: Honda Vario 125', capitalize: true }),
     plate_number: field({ name: 'plate_number', label: 'Nomor Plat', required: true, maxlength: 12, placeholder: 'Contoh: S 1234 AB' }),
     vehicle_year: field({ name: 'vehicle_year', label: 'Tahun Pembuatan', type: 'number', required: true, inputmode: 'numeric', min: 1990 }),
@@ -133,7 +133,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     { label: 'Berkas', fields: [...Object.values(photos), text.platform_experience, text.platform_name, consent],
       nodes: [card('Foto Dokumen', [...Object.values(photos).map((item) => item.root), text.platform_experience.root, text.platform_name.root]),
         card('Persetujuan', [
-          h('p', { class: 'ce-muted' },
+          h('p', { class: 'ce-muted ce-consent-text' },
             'Data Pribadi Dan Dokumen Yang Anda Kirim Hanya Dipakai Untuk Verifikasi Mitra Driver. Setelah Disetujui Dan Anda Mulai Bertugas, Lokasi GPS Dibagikan Ke Admin Operasional Selama Status ON BID Atau BREAK, Dan Berhenti Dibagikan Begitu Anda OFF BID.'),
           consent.root,
         ])] },

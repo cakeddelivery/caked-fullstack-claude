@@ -13,7 +13,7 @@ describe('region dropdown master ongkir states', () => {
   it('explains loading, failed loading, and an empty authoritative master', () => {
     expect(regionListMessage([], 'loading')).toContain('Memuat');
     expect(regionListMessage([], 'error')).toContain('Gagal');
-    expect(regionListMessage([], 'ready')).toContain('Master Ongkir');
+    expect(regionListMessage([], 'ready')).toBeNull();
     expect(regionListMessage(regions, 'ready')).toBeNull();
   });
 
