@@ -105,30 +105,18 @@ export function otpFlow(kind: 'email' | 'whatsapp', notice: HTMLElement, onLogge
 type RegisterKind = 'driver' | 'merchant';
 type Capabilities = { google_login: boolean; email_login: boolean; staff_otp_login: boolean; password_login: boolean; whatsapp_otp?: boolean };
 
-/** Identifier + password form: the main login path. */
-function passwordFlow(notice: HTMLElement, onLoggedIn: () => Promise<void>) {
-  const email = field({ name: 'identifier', label: 'Username / Email / No. WhatsApp', required: true, autocomplete: 'username', maxlength: 200, placeholder: 'Username, Email, Atau No. WhatsApp' });
-  const password = field({ name: 'password', label: 'Kata Sandi', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 });
-  const submit = button('Login', { variant: 'primary', type: 'submit', full: true, large: true, icon: 'logout' });
-  const form = h('form', { novalidate: true, class: 'ce-form' }, email.root, password.root, submit);
-  const fields: Field[] = [email, password];
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    for (const item of fields) item.setError(null);
-    if (email.value().trim().length < 3) { email.setError('Isi Username, Email, Atau No. WhatsApp.'); email.input.focus(); return; }
-    if (!password.value()) { password.setError('Isi Kata Sandi.'); password.input.focus(); return; }
-    void withBusy(submit, async () => {
-      const { data } = await post<AuthResult>('auth/password/login', { identifier: email.value().trim(), password: password.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
-      credentials.set(data.session.access_token, data.session.expires_at);
-      password.input.value = '';
-      await onLoggedIn();
-    }, (error: ApiError) => {
-      password.input.value = '';
-      if (!showIssues(fields, error)) { notice.hidden = false; notice.textContent = error.message; }
-    });
-  });
-  return { form, focus: () => email.input.focus() };
+type Detected = 'none' | 'username' | 'email' | 'whatsapp';
+
+/** One box for everything (Owner, 10 Nov 2026): an email or a phone number gets a one-time code, anything else is a username with a password. */
+export function detectIdentifier(raw: string): Detected {
+  const value = raw.trim();
+  if (value.length < 3) return 'none';
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) return 'email';
+  if (/^(\+62|62|0)\d{8,14}$/.test(value.replace(/[\s-]/g, ''))) return 'whatsapp';
+  return value.includes('@') ? 'none' : 'username';
 }
+
+const DETECTED_LABEL: Record<Exclude<Detected, 'none'>, string> = { username: 'Username Terdeteksi', email: 'Email Terdeteksi', whatsapp: 'No. WhatsApp Terdeteksi' };
 
 export function renderLogin(root: HTMLElement, options: { notice?: string; onLoggedIn: () => Promise<void>; onRegister: (kind: RegisterKind) => void }): void {
   // Registration lives on the customer host; from a portal host (or the customer host itself) it is a normal page link.
@@ -140,48 +128,138 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
     window.location.href = here === kind ? '/daftar' : '/daftar/' + kind;
   };
   const notice = h('div', { class: 'ce-inline-notice', role: 'status', hidden: !options.notice }, options.notice ?? '');
+  const showNotice = (message: string | null) => { notice.hidden = !message; notice.textContent = message ?? ''; };
+  const head = brandHeader(portalName().toUpperCase(), 'Masuk Dengan Username, Email, Atau No. WhatsApp.');
 
-  const emailFlow = otpFlow('email', notice, options.onLoggedIn);
-  const whatsappFlow = otpFlow('whatsapp', notice, options.onLoggedIn);
-  for (const flow of [emailFlow, whatsappFlow]) { flow.requestForm.hidden = true; flow.verifyForm.hidden = true; }
-  const head = brandHeader(portalName().toUpperCase(), 'Masuk Dengan Username, Email, Atau Nomor WhatsApp Anda.');
+  let caps: Partial<Capabilities> = {};
+  let sent = false;
+  let challengeId = '';
+  let resendTimer = 0;
 
-  // Main path (Owner, 4 Nov 2026): identifier + password + Login; other methods sit underneath.
-  const password = passwordFlow(notice, options.onLoggedIn);
+  const identifier = field({ name: 'identifier', label: 'Username / Email / No. WhatsApp', required: true, autocomplete: 'username', maxlength: 200, placeholder: 'Username, Email, Atau No. WhatsApp' });
+  const password = field({ name: 'password', label: 'Kata Sandi', type: 'password', required: true, autocomplete: 'current-password', maxlength: 128 });
+  const otp = field({ name: 'otp', label: 'Kode OTP', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 6, minlength: 6, pattern: '[0-9]{6}', placeholder: '6 Digit Kode' });
+  const submit = button('Lanjut', { variant: 'primary', type: 'submit', full: true, large: true });
+  const resend = button('Kirim Ulang Kode', { variant: 'ghost', full: true });
+
+  // Small status tag in the top-right corner of the identifier label; becomes "Ubah" once a code has been sent.
+  const badge = h('span', { class: 'ce-login-badge', hidden: true });
+  const change = h('button', { type: 'button', class: 'ce-login-change', hidden: true }, 'Ubah');
+  const label = identifier.root.querySelector('label')!;
+  const labelRow = h('div', { class: 'ce-login-labelrow' });
+  identifier.root.insertBefore(labelRow, label);
+  labelRow.append(label, badge, change);
+
+  const unavailable = h('p', { class: 'ce-login-unavailable', role: 'status', hidden: true });
+  const otpHint = h('small', { class: 'ce-hint' });
+  otp.root.insertBefore(otpHint, otp.root.querySelector('.ce-field-error'));
 
   const brandIcon = (src: string) => h('img', { src, alt: '', width: '20', height: '20', class: 'ce-login-brand-icon', 'aria-hidden': 'true' });
   // Google never creates an account: it signs in only an email already registered to this portal's users.
   const googleButton = h('a', { class: 'ce-btn ce-btn-secondary ce-btn-full ce-btn-lg ce-login-alt', href: '/api/v1/auth/google/login/start' }, brandIcon('/brand/google-g.svg'), h('span', null, 'Login Dengan Google'));
-  const whatsappButton = h('button', { type: 'button', class: 'ce-btn ce-btn-secondary ce-btn-full ce-btn-lg ce-login-alt' }, brandIcon('/brand/whatsapp.svg'), h('span', null, 'Login Dengan WhatsApp'));
-  whatsappButton.addEventListener('click', () => {
-    const open = whatsappFlow.requestForm.hidden && whatsappFlow.verifyForm.hidden;
-    whatsappFlow.requestForm.hidden = !open; whatsappFlow.verifyForm.hidden = true;
-    if (open) whatsappFlow.focus();
-  });
-  const emailButton = button('Login Dengan Kode Email', { variant: 'ghost', full: true, onClick: () => {
-    const open = emailFlow.requestForm.hidden && emailFlow.verifyForm.hidden;
-    emailFlow.requestForm.hidden = !open; emailFlow.verifyForm.hidden = true;
-    if (open) emailFlow.focus();
-  } });
-  googleButton.hidden = true; whatsappButton.hidden = true; emailButton.hidden = true;
-  const otherBlock = h(
-    'section', { class: 'ce-stack ce-login-other', 'aria-label': 'Metode Login Lain', hidden: true },
-    h('div', { class: 'ce-login-divider' }, h('span', null, 'Metode Login Lain')),
-    googleButton, whatsappButton, emailButton,
-  );
+  const googleBlock = h('div', { class: 'ce-stack ce-login-other', hidden: true }, h('div', { class: 'ce-login-divider' }, h('span', null, 'Atau')), googleButton);
   const googleNote = h('p', { class: 'ce-auth-note' }, icon('shield', { size: 14 }), ' Login Google Hanya Untuk Email Yang Didaftarkan Ke Cak Ed. Kode OTP Jangan Dibagikan Kepada Siapa Pun.');
 
-  function showOthers(data: Partial<Capabilities>): void {
-    googleButton.hidden = !data.google_login;
-    whatsappButton.hidden = data.whatsapp_otp === false;
-    emailButton.hidden = !data.email_login;
-    otherBlock.hidden = googleButton.hidden && whatsappButton.hidden && emailButton.hidden;
+  const kindOf = (): Detected => detectIdentifier(identifier.input.value);
+  function blockedMessage(kind: Detected): string | null {
+    if (kind === 'email' && !(caps.email_login && caps.staff_otp_login)) return 'Login Dengan Email Belum Aktif. Gunakan Username Atau Google.';
+    if (kind === 'whatsapp' && caps.whatsapp_otp === false) return 'Login Dengan WhatsApp Sedang Nonaktif. Gunakan Username Atau Google.';
+    if (kind === 'username' && caps.password_login === false) return 'Login Dengan Kata Sandi Belum Aktif. Gunakan Google.';
+    return null;
   }
-  // Password form stays visible until the server says password login is off; WhatsApp stays offered if capabilities fail to load.
+
+  function apply(): void {
+    const kind = sent ? (identifier.input.dataset.kind as Detected) : kindOf();
+    const blocked = sent ? null : blockedMessage(kind);
+    badge.hidden = sent || kind === 'none';
+    if (kind !== 'none') badge.textContent = DETECTED_LABEL[kind];
+    change.hidden = !sent;
+    (identifier.input as HTMLInputElement).readOnly = sent;
+    password.root.hidden = sent || kind !== 'username';
+    otp.root.hidden = !sent;
+    resend.hidden = !sent;
+    unavailable.hidden = !blocked;
+    unavailable.textContent = blocked ?? '';
+    submit.disabled = !sent && (kind === 'none' || Boolean(blocked));
+    const text = sent ? 'MASUK KE APLIKASI' : kind === 'email' || kind === 'whatsapp' ? 'Kirim Kode OTP' : kind === 'username' ? 'Login' : 'Lanjut';
+    if (submit.lastChild) submit.lastChild.textContent = text;
+  }
+
+  function startCooldown(): void {
+    window.clearInterval(resendTimer);
+    let left = RESEND_SECONDS;
+    resend.disabled = true;
+    const tick = () => {
+      if (resend.lastChild) resend.lastChild.textContent = left > 0 ? 'Kirim Ulang Dalam ' + left + ' Dtk' : 'Kirim Ulang Kode';
+      if (left <= 0) { window.clearInterval(resendTimer); resend.disabled = false; }
+      left -= 1;
+    };
+    tick();
+    resendTimer = window.setInterval(tick, 1000);
+  }
+
+  async function requestCode(kind: 'email' | 'whatsapp', button: HTMLButtonElement): Promise<void> {
+    identifier.setError(null);
+    await withBusy(button, async () => {
+      const body = kind === 'email' ? { email: identifier.value() } : { whatsapp_number: identifier.value(), purpose: 'LOGIN' };
+      const { data } = await post<OtpChallenge>(kind === 'email' ? 'auth/email-otp/request' : 'auth/otp/request', body, { anonymous: true });
+      challengeId = data.challenge_id;
+      identifier.input.dataset.kind = kind;
+      sent = true;
+      otpHint.textContent = 'Masukkan 6 Digit Kode Dari ' + (kind === 'email' ? 'Email' : 'WhatsApp') + ' Anda.';
+      showNotice('Kode Dikirim Melalui ' + (kind === 'email' ? 'Email' : 'WhatsApp') + '. Berlaku Beberapa Menit.');
+      apply();
+      startCooldown();
+      otp.input.focus();
+    }, (error) => { if (!showIssues([identifier], error)) showNotice(error.message); });
+  }
+
+  identifier.input.addEventListener('input', () => { if (!sent) { showNotice(null); apply(); } });
+  change.addEventListener('click', () => {
+    window.clearInterval(resendTimer);
+    sent = false; challengeId = ''; otp.input.value = ''; otp.setError(null); showNotice(null);
+    apply();
+    identifier.input.focus();
+  });
+  resend.addEventListener('click', () => { void requestCode(identifier.input.dataset.kind as 'email' | 'whatsapp', resend); });
+
+  const form = h('form', { novalidate: true, class: 'ce-form' }, identifier.root, unavailable, password.root, otp.root, submit, resend);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    for (const item of [identifier, password, otp]) item.setError(null);
+    const kind = sent ? (identifier.input.dataset.kind as Detected) : kindOf();
+    if (kind === 'none') { identifier.setError('Isi Username, Email, Atau No. WhatsApp.'); identifier.input.focus(); return; }
+    if (!sent && blockedMessage(kind)) return;
+    if (kind === 'email' || kind === 'whatsapp') {
+      if (!sent) { void requestCode(kind, submit); return; }
+      if (!/^\d{6}$/.test(otp.value())) { otp.setError('Kode OTP Terdiri Dari 6 Digit Angka.'); otp.input.focus(); return; }
+      void withBusy(submit, async () => {
+        const { data } = await post<AuthResult>(kind === 'email' ? 'auth/email-otp/verify' : 'auth/otp/verify', { challenge_id: challengeId, otp: otp.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
+        window.clearInterval(resendTimer);
+        credentials.set(data.session.access_token, data.session.expires_at);
+        otp.input.value = '';
+        await options.onLoggedIn();
+      }, (error: ApiError) => { otp.input.value = ''; otp.setError(error.message); otp.input.focus(); });
+      return;
+    }
+    if (!password.value()) { password.setError('Isi Kata Sandi.'); password.input.focus(); return; }
+    void withBusy(submit, async () => {
+      const { data } = await post<AuthResult>('auth/password/login', { identifier: identifier.value(), password: password.value(), device: { name: deviceName(), platform: 'web' } }, { anonymous: true });
+      credentials.set(data.session.access_token, data.session.expires_at);
+      password.input.value = '';
+      await options.onLoggedIn();
+    }, (error: ApiError) => {
+      password.input.value = '';
+      if (!showIssues([identifier, password], error)) showNotice(error.message);
+    });
+  });
+
+  apply();
   void get<Capabilities>('auth/capabilities', { anonymous: true }).then(({ data }) => {
-    password.form.hidden = data.password_login === false;
-    showOthers(data);
-  }).catch(() => showOthers({ google_login: false, whatsapp_otp: true }));
+    caps = data;
+    googleBlock.hidden = !data.google_login;
+    apply();
+  }).catch(() => { caps = { google_login: false, email_login: true, staff_otp_login: true, password_login: true, whatsapp_otp: true }; apply(); });
 
   const registerLabel: Record<RegisterKind, string> = { driver: 'Daftar Mitra Driver', merchant: 'Daftar Merchant' };
   const kinds = registrationKinds();
@@ -196,7 +274,7 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
         head,
         h(
           'div', { class: 'ce-auth-body' },
-          notice, password.form, otherBlock, emailFlow.requestForm, emailFlow.verifyForm, whatsappFlow.requestForm, whatsappFlow.verifyForm,
+          notice, form, googleBlock,
           installLoginButton(),
           kinds.length ? h('div', { class: 'ce-auth-foot' }, h('p', null, registerPrompt), kinds.map((kind) => button(registerLabel[kind], { icon: 'users', onClick: () => goRegister(kind) }))) : null,
         ),
@@ -204,4 +282,5 @@ export function renderLogin(root: HTMLElement, options: { notice?: string; onLog
       googleNote,
     ),
   );
+  identifier.input.focus();
 }
