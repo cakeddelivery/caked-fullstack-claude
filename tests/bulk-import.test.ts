@@ -422,4 +422,24 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     expect(await db.select().from(driverBalanceEntries).where(eq(driverBalanceEntries.orderId, done.id))).toHaveLength(0);
     expect(summaryOf(await preview('order', csv))).toMatchObject({ skip: 2, new: 0 });
   });
+
+  it('adds resigned drivers without a login so their old orders can be imported', async () => {
+    const headers = ['ID_Driver', 'Nama_Driver', 'Status', 'WhatsApp', 'Area', 'Nama_Stay', 'ID_Driver_Baru', 'Tanggal_Bergabung'];
+    const code = 'RSG-' + tag.toUpperCase();
+    const wa = '08' + ((Date.now() + 7) % 1_000_000_000).toString().padStart(9, '2');
+    const csv = toCsv(headers, [[code, 'Andi Resign', 'Resign', wa, areaCode, 'Andi' + tag, '', '10/01/2025']]);
+    expect(summaryOf(await preview('driver', toCsv(headers, [[code, 'Andi', 'Aktif', wa, areaCode, '', '', '']])))).toMatchObject({ error: 1 });
+    expect(summaryOf(await preview('driver', toCsv(headers, [[code, 'Andi', 'Resign', '', areaCode, '', '', '']])))).toMatchObject({ error: 1 });
+    expect(summaryOf(await preview('driver', csv))).toMatchObject({ new: 1, error: 0 });
+    expect((await apply('driver', csv)).statusCode).toBe(200);
+    const [created] = await db.select().from(drivers).where(eq(drivers.driverCode, code));
+    expect(created).toMatchObject({ status: 'INACTIVE', balanceAmount: 0, username: 'Andi' + tag });
+    expect(created!.joinedAt.toISOString()).toBe('2025-01-09T17:00:00.000Z');
+    expect(summaryOf(await preview('driver', csv))).toMatchObject({ same: 1, error: 0 });
+    const [service] = await db.select().from(serviceTypes);
+    const orderCsv = toCsv(['Kode_Order', 'Tanggal_Order', 'Status', 'ID_Driver', 'Nama_Pelanggan', 'WhatsApp', 'Layanan', 'Area', 'Ongkir'], [['RSGO-' + tag, '2026-09-01 10:00', 'Selesai', code, 'Pelanggan Lama', '0812' + tag.replace(/\D/g, '').padEnd(7, '3').slice(0, 7), service!.code, areaCode, '6000']]);
+    expect(summaryOf(await preview('order', orderCsv))).toMatchObject({ new: 1, error: 0 });
+    const existing = toCsv(headers, [[code, 'Andi Resign', 'Aktif', '', '', '', '', '']]);
+    expect(summaryOf(await preview('driver', existing))).toMatchObject({ error: 1 });
+  });
 });

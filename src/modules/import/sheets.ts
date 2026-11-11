@@ -618,22 +618,61 @@ const dateColumn = (row: Row, column: string, required = false): Date | undefine
   return value;
 };
 
+const STATUS_TEXT: Record<string, string> = { ACTIVE: 'Aktif', TRAINING: 'Pelatihan', INACTIVE: 'Resign', SUSPENDED: 'Ditangguhkan' };
+
+/** A driver that is not in the app yet: only accepted as a resigned driver, so old orders keep a real owner without giving anyone a login. */
+async function planResigned(row: Row, env: Env, map: Map<string, typeof drivers.$inferSelect>, code: string): Promise<Outcome> {
+  const status = row.get('Status').trim().toLowerCase();
+  if (!['resign', 'nonaktif', 'inactive'].includes(status)) throw new RowError('ID Driver "' + code + '" tidak ditemukan di aplikasi. Untuk menambahkan driver yang sudah resign, isi Status dengan Resign.');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(code)) throw new RowError('ID_Driver "' + code + '" tidak valid (2-32 karakter huruf, angka, titik, minus atau garis bawah, tanpa spasi)');
+  if (row.get('ID_Driver_Baru')) throw new RowError('ID_Driver_Baru dikosongkan untuk driver baru; tulis ID yang diinginkan langsung di ID_Driver.');
+  const name = row.get('Nama_Driver'); if (!name) throw new RowError('Nama_Driver wajib diisi untuk driver baru');
+  const rawWa = row.get('WhatsApp'); if (!rawWa) throw new RowError('WhatsApp wajib diisi untuk driver baru');
+  const whatsapp = normalizeWhatsapp(rawWa);
+  if (!/^\+[1-9]\d{7,14}$/.test(whatsapp)) throw new RowError('WhatsApp "' + rawWa + '" bukan nomor yang valid (contoh 081234567890)');
+  const stay = row.get('Nama_Stay');
+  if (stay && !/^[A-Za-z0-9_.]{3,30}$/.test(stay)) throw new RowError('Nama_Stay "' + stay + '" tidak valid (3-30 karakter: huruf, angka, titik, atau garis bawah, tanpa spasi)');
+  const joined = dateColumn(row, 'Tanggal_Bergabung');
+  const area = await areaOf(row, env);
+  const used = await env.memo('new-driver-claims', async () => ({ whatsapp: new Map<string, number>(), stay: new Map<string, number>(), code: new Map<string, number>(),
+    existingWhatsapp: new Set((await env.store.select({ whatsapp: users.whatsappNumber }).from(users).where(isNull(users.deletedAt))).map((item) => item.whatsapp)) }));
+  if (used.existingWhatsapp.has(whatsapp)) throw new RowError('WhatsApp ' + whatsapp + ' sudah terdaftar di aplikasi sebagai pengguna lain.');
+  if (stay && [...map.values()].some((item) => (item.username ?? '').toLowerCase() === stay.toLowerCase())) throw new RowError('Nama_Stay "' + stay + '" sudah dipakai driver lain.');
+  for (const [claims, value, label] of [[used.whatsapp, whatsapp, 'WhatsApp'], [used.code, code.toLowerCase(), 'ID_Driver'], ...(stay ? [[used.stay, stay.toLowerCase(), 'Nama_Stay'] as const] : [])] as const) {
+    const first = claims.get(value);
+    if (first !== undefined) throw new RowError(label + ' sama dengan baris ' + first + '.');
+    claims.set(value, row.line);
+  }
+  return {
+    status: 'NEW', label: code + ' · ' + name, key: 'new:' + code.toLowerCase(),
+    changes: created([['Driver baru (Resign, tanpa login)', name], ['WhatsApp', whatsapp], ['Area', area.code], ['Nama Stay', stay], ['Bergabung', joined ? dateText(joined).slice(0, 10) : undefined]]),
+    write: async () => {
+      await authorize(env.store, env.principal.userId, env.principal.sessionId, 'owner.users.manage', true);
+      const [user] = await env.store.insert(users).values({ userType: 'DRIVER', displayName: name, whatsappNumber: whatsapp, status: 'INACTIVE' }).returning({ id: users.id });
+      const [made] = await env.store.insert(drivers).values({ userId: user!.id, driverCode: code, username: stay || null, areaId: area.id, status: 'INACTIVE', verificationStatus: 'VERIFIED', bidStatus: 'OFF_BID', balanceAmount: 0, ...(joined ? { joinedAt: joined } : {}) }).returning({ id: drivers.id });
+      await writeAuditBatch(env.store, [{ correlationId: env.requestId, actorId: env.principal.userId ?? null, action: 'driver.import.created_resigned', entityType: 'driver', entityId: made!.id, after: { driver_code: code, name, status: 'INACTIVE' } }]);
+    },
+  };
+}
+
 const driverSheet: SheetDef = {
   key: 'driver', label: 'Driver (ID Driver & Tanggal Bergabung)', order: 16, permission: 'owner.users.manage', elevated: true,
-  description: 'Hanya Owner. Mengganti ID Driver, Nama Stay, dan tanggal bergabung driver yang sudah ada. Baris dicocokkan lewat ID_Driver saat ini; unduh data saat ini lalu isi kolom ID_Driver_Baru dan/atau Tanggal_Bergabung. Saldo tidak berubah.',
-  columns: [{ name: 'ID_Driver', required: true, note: 'ID Driver yang berlaku sekarang (jangan diubah di kolom ini)' }, { name: 'Nama_Driver', note: 'Hanya pengingat, tidak diimpor' }, { name: 'Nama_Stay', note: 'Nama panggilan di peta sekaligus username login (3-30: huruf, angka, titik, garis bawah). Diisi nama saat ini; ubah bila perlu.' }, { name: 'ID_Driver_Baru', note: 'Kosongkan bila ID tidak diganti' }, { name: 'Tanggal_Bergabung', note: 'Contoh 2026-03-15 atau 15/03/2026. Kosongkan bila tidak diubah.' }],
+  description: 'Hanya Owner. Mengganti ID Driver, Nama Stay, dan tanggal bergabung driver yang sudah ada, serta menambahkan driver yang sudah resign (baris dengan ID_Driver baru dan Status Resign) supaya order lamanya bisa diimpor. Driver resign dibuat Nonaktif tanpa akses login dan saldo 0. Baris dicocokkan lewat ID_Driver saat ini; unduh data saat ini lalu isi kolom ID_Driver_Baru dan/atau Tanggal_Bergabung. Saldo tidak berubah.',
+  columns: [{ name: 'ID_Driver', required: true, note: 'ID Driver yang berlaku sekarang (jangan diubah di kolom ini)' }, { name: 'Nama_Driver', note: 'Hanya pengingat, tidak diimpor' }, { name: 'Status', note: 'Pengingat untuk driver yang sudah ada (tidak diubah lewat impor). Untuk driver BARU isi Resign.' }, { name: 'WhatsApp', note: 'Wajib hanya untuk driver baru (resign)' }, { name: 'Area', note: 'Kode area; hanya untuk driver baru. Kosong bila hanya ada satu area.' }, { name: 'Nama_Stay', note: 'Nama panggilan di peta sekaligus username login (3-30: huruf, angka, titik, garis bawah). Diisi nama saat ini; ubah bila perlu.' }, { name: 'ID_Driver_Baru', note: 'Kosongkan bila ID tidak diganti' }, { name: 'Tanggal_Bergabung', note: 'Contoh 2026-03-15 atau 15/03/2026. Kosongkan bila tidak diubah.' }],
   ignored: [],
-  example: [['DRV-001', 'Budi Santoso', 'Budi', 'DRV-0123', '2025-08-20']],
+  example: [['DRV-001', 'Budi Santoso', 'Aktif', '', '', 'Budi', 'DRV-0123', '2025-08-20'], ['LAMA-DRV-09', 'Andi Resign', 'Resign', '081298765432', 'LMG', 'Andi', '', '2025-01-10']],
   async currentRows(env) {
-    const rows = await env.store.select({ code: drivers.driverCode, name: users.displayName, stay: drivers.username, joinedAt: drivers.joinedAt }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(drivers.driverCode);
-    return rows.map((row) => [row.code, row.name, row.stay ?? '', '', dateText(row.joinedAt).slice(0, 10)]);
+    const rows = await env.store.select({ code: drivers.driverCode, name: users.displayName, stay: drivers.username, status: drivers.status, whatsapp: users.whatsappNumber, joinedAt: drivers.joinedAt }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(drivers.driverCode);
+    return rows.map((row) => [row.code, row.name, STATUS_TEXT[row.status] ?? row.status, row.whatsapp, '', row.stay ?? '', '', dateText(row.joinedAt).slice(0, 10)]);
   },
   async plan(row, env) {
     const current = row.get('ID_Driver');
     if (!current) throw new RowError('ID_Driver wajib diisi');
     const map = await env.memo('drivers-by-code', async () => new Map((await env.store.select().from(drivers).where(isNull(drivers.deletedAt))).map((item) => [item.driverCode.toLowerCase(), item])));
     const existing = map.get(current.toLowerCase());
-    if (!existing) throw new RowError('ID Driver "' + current + '" tidak ditemukan di aplikasi');
+    if (!existing) return planResigned(row, env, map, current);
+    const statusRaw = row.get('Status');
+    if (statusRaw && statusRaw.trim().toLowerCase() !== (STATUS_TEXT[existing.status] ?? existing.status).toLowerCase() && statusRaw.trim().toLowerCase() !== existing.status.toLowerCase()) throw new RowError('Status driver yang sudah ada (' + (STATUS_TEXT[existing.status] ?? existing.status) + ') tidak diubah lewat impor. Kembalikan nilai Status seperti di template.');
     const newCode = row.get('ID_Driver_Baru');
     const joined = dateColumn(row, 'Tanggal_Bergabung');
     if (newCode && !/^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(newCode)) throw new RowError('ID_Driver_Baru "' + newCode + '" tidak valid (2-32 karakter huruf, angka, titik, minus atau garis bawah, tanpa spasi)');
