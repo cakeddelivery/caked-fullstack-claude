@@ -523,20 +523,47 @@ type SavedAddress = { slot: number; label: string; address: string; region_name:
 const ADDRESS_LABELS = [['RUMAH', 'Rumah'], ['KANTOR', 'Kantor'], ['SEKOLAH', 'Sekolah'], ['LAINNYA', 'Lainnya']] as const;
 const addressLabelText = (value: string): string => ADDRESS_LABELS.find(([code]) => code === value)?.[1] ?? value;
 
-async function loadSavedAddresses(): Promise<SavedAddress[]> {
-  if (!credentials.token) return [];
-  try { return (await get<SavedAddress[]>('customer/addresses')).data; } catch { return []; }
+let savedAddresses: Promise<SavedAddress[]> | null = null;
+function loadSavedAddresses(force = false): Promise<SavedAddress[]> {
+  if (!credentials.token) return Promise.resolve([]);
+  if (force || !savedAddresses) savedAddresses = get<SavedAddress[]>('customer/addresses').then(({ data }) => data, () => []);
+  return savedAddresses;
 }
 
-/** One chip per saved address; tapping fills the form. Stays empty for guests and customers with no saved address. */
-function addressChips(onPick: (address: SavedAddress) => void): HTMLElement {
-  const host = h('div', { class: 'ce-mp-pills ce-mp-address-chips', role: 'group', 'aria-label': 'Alamat Tersimpan', hidden: true });
-  void loadSavedAddresses().then((rows) => {
-    if (!rows.length) return;
-    host.hidden = false;
-    mount(host, rows.map((row) => h('button', { type: 'button', class: 'ce-mp-pill', title: row.address, onClick: () => onPick(row) }, addressLabelText(row.label))));
+/** Where a trip starts or ends: one row of chips (the saved addresses, then "Ketik Sendiri"). A saved address fills
+ * the form and shows one compact confirmation line (so the customer can check it is the right place); the address
+ * and region fields only appear when the customer types an address themselves. Guests without saved addresses just
+ * see the fields. */
+function addressPicker(options: { label: string; address: Field; region: Field; manualFirst?: boolean }): HTMLElement {
+  const { address, region } = options;
+  const chips = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': options.label, hidden: true });
+  const head = h('div', { class: 'ce-row-between', hidden: true }, h('strong', { class: 'ce-mp-picker-label' }, options.label), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showProfil(); } }, 'Kelola'));
+  const summary = h('div', { class: 'ce-mp-conf', role: 'status', hidden: true });
+  const fields = h('div', { class: 'ce-stack' }, address.root, region.root);
+  let rows: SavedAddress[] = [];
+  let current = -1; // -1 = the customer types the address
+  const fire = (): void => { address.input.dispatchEvent(new Event('input', { bubbles: true })); region.input.dispatchEvent(new Event('change', { bubbles: true })); };
+  const draw = (): void => mount(chips, [...rows.map((row, index) => [addressLabelText(row.label), index] as const), ['Ketik Sendiri', -1] as const].map(([text, index]) =>
+    h('button', { type: 'button', class: 'ce-mp-pill', 'aria-pressed': String(current === index), onClick: () => choose(index) }, text)));
+  const choose = (index: number): void => {
+    const wasSaved = current >= 0;
+    current = index;
+    const row = rows[index];
+    if (row) {
+      address.input.value = row.address; region.input.value = row.region_name; fire();
+      mount(summary, icon('check', { size: 16 }), h('div', null, h('strong', null, row.address), h('small', null, addressLabelText(row.label) + ' · Wilayah ' + row.region_name)));
+    } else if (wasSaved) { address.input.value = ''; region.input.value = ''; fire(); }
+    summary.hidden = !row;
+    fields.hidden = Boolean(row);
+    draw();
+  };
+  void loadSavedAddresses().then((found) => {
+    if (!found.length) return;
+    rows = found;
+    head.hidden = false; chips.hidden = false;
+    choose(options.manualFirst || address.value() ? -1 : 0);
   });
-  return host;
+  return h('div', { class: 'ce-stack ce-mp-picker' }, head, chips, summary, fields);
 }
 
 function openAddressDialog(slot: number, current: SavedAddress | undefined, onDone: () => void): void {
@@ -580,7 +607,7 @@ function openAddressDialog(slot: number, current: SavedAddress | undefined, onDo
 function addressCard(): HTMLElement {
   const list = h('div', { class: 'ce-mp-slots' }, skeleton(1));
   const draw = async (): Promise<void> => {
-    const rows = await loadSavedAddresses();
+    const rows = await loadSavedAddresses(true);
     mount(list, [1, 2, 3].map((slot) => {
       const row = rows.find((item) => item.slot === slot);
       return h('div', { class: 'ce-mp-slot' },
@@ -696,7 +723,7 @@ async function showCheckout(): Promise<void> {
 
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary,
-    h('section', { class: 'ce-mp-card' }, h('h2', null, 'Alamat Pengantaran'), h('div', { class: 'ce-stack' }, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null, addressChips((row) => { address.input.value = row.address; region.input.value = row.region_name; address.input.dispatchEvent(new Event('input', { bubbles: true })); region.input.dispatchEvent(new Event('change', { bubbles: true })); }), address.root, region.root)),
+    h('section', { class: 'ce-mp-card' }, h('h2', null, 'Alamat Pengantaran'), h('div', { class: 'ce-stack' }, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null, addressPicker({ label: 'Antar Ke Alamat Mana?', address, region }))),
     h('section', { class: 'ce-mp-card' },
       h('div', { class: 'ce-row-between' }, h('h2', null, merchant.name), h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showMerchant(merchant, branch); } }, 'Tambah Menu')),
       h('small', { class: 'ce-hint' }, branch.name), lines),
@@ -744,12 +771,20 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const needsIdentity = !credentials.token;
   const name = field({ name: 'name', label: 'Nama Anda', required: true, maxlength: 120, capitalize: true });
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
-  const pickupAddress = addressSuggestions(field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat Pengirim / Jemput Barang' : 'Alamat Jemput', required: true, multiline: true, maxlength: 500, capitalize: true }));
+  const pickupAddress = addressSuggestions(field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat Pengirim' : 'Alamat Jemput', required: true, multiline: true, maxlength: 500, capitalize: true }));
   const destAddress = addressSuggestions(field({ name: 'dest_address', label: kind === 'SEND' ? 'Alamat Penerima' : 'Alamat Tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
   const region = field({ name: 'region', label: 'Wilayah Tujuan', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
   attachRegionSuggestion(destAddress, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
+  // The pickup region sits right under its address too; it is saved with the order (the price still follows the destination region).
+  const pickupRegion = field({ name: 'pickup_region', label: 'Wilayah Asal', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
+  attachRegionCombobox(pickupRegion, () => regionOptions);
+  attachRegionSuggestion(pickupAddress, pickupRegion, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
+  const senderName = field({ name: 'sender_name', label: 'Nama Pengirim (Opsional)', maxlength: 120, capitalize: true });
+  const senderPhone = field({ name: 'sender_whatsapp', label: 'WhatsApp Pengirim (Opsional)', type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
+  // Ed Send: the customer is either the sender (the pickup is their address) or the receiver (the destination is).
+  let role: 'sender' | 'receiver' = 'sender';
   const recipientName = field({ name: 'recipient_name', label: 'Nama Penerima (Opsional)', maxlength: 120, capitalize: true });
   const recipientPhone = field({ name: 'recipient_whatsapp', label: 'WhatsApp Penerima (Opsional)', type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
   const itemDescription = field({ name: 'item_description', label: 'Detail Barang', required: true, multiline: true, maxlength: 1000, capitalize: true, hint: 'Jenis, Ukuran, Dan Berat Perkiraan Barang.' });
@@ -771,7 +806,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const quoteBox = h('div', { class: 'ce-mp-quote', role: 'status' }, h('small', { class: 'ce-hint' }, 'Pilih Wilayah Tujuan Untuk Melihat Estimasi Ongkir.'));
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Buat Pesanan', { variant: 'primary', type: 'submit', icon: 'check', full: true });
-  const all: Field[] = [...(needsIdentity ? [name, phone] : []), pickupAddress, destAddress, region,
+  const all: Field[] = [...(needsIdentity ? [name, phone] : []), pickupAddress, pickupRegion, destAddress, region,
     ...(kind === 'SEND' ? [itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes, payment];
 
   async function refreshQuote(): Promise<void> {
@@ -783,13 +818,34 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   }
   region.input.addEventListener('change', () => { void refreshQuote(); });
 
+  const routeHost = h('div', { class: 'ce-stack' });
+  const section = (title: string, ...children: Child[]) => h('section', { class: 'ce-mp-card' }, h('h2', null, title), ...children);
+  const roleSwitch = h('div', { class: 'ce-stack' }, h('strong', { class: 'ce-mp-picker-label' }, 'Kamu Sebagai'), h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Kamu Sebagai' }));
+  const drawRoute = (): void => {
+    if (kind === 'SEND') {
+      mount(roleSwitch.lastElementChild as HTMLElement, ([['sender', 'Pengirim'], ['receiver', 'Penerima']] as const).map(([value, text]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(role === value), onClick: () => {
+        if (role === value) return;
+        role = value;
+        for (const part of [pickupAddress, pickupRegion, destAddress, region]) { part.input.value = ''; part.setError(null); }
+        drawRoute();
+      } }, text)));
+      mount(routeHost, roleSwitch, role === 'sender'
+        ? [section('Barang Diambil Di', addressPicker({ label: 'Alamat Saya (Pengirim)', address: pickupAddress, region: pickupRegion })),
+          section('Dikirim Ke Penerima', destAddress.root, region.root, recipientName.root, recipientPhone.root)]
+        : [section('Barang Diambil Di', pickupAddress.root, pickupRegion.root, senderName.root, senderPhone.root),
+          section('Dikirim Ke Alamat Saya', addressPicker({ label: 'Alamat Saya (Penerima)', address: destAddress, region }))]);
+      return;
+    }
+    mount(routeHost,
+      section('Posisi Kamu Sekarang', addressPicker({ label: 'Dijemput Dari Alamat Mana?', address: pickupAddress, region: pickupRegion })),
+      section('Tujuan', addressPicker({ label: 'Diantar Ke Alamat Mana?', address: destAddress, region, manualFirst: true })));
+  };
+  drawRoute();
+
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null,
-    addressChips((row) => { pickupAddress.input.value = row.address; pickupAddress.input.dispatchEvent(new Event('input', { bubbles: true })); }),
-    pickupAddress.root,
-    addressChips((row) => { destAddress.input.value = row.address; region.input.value = row.region_name; destAddress.input.dispatchEvent(new Event('input', { bubbles: true })); region.input.dispatchEvent(new Event('change', { bubbles: true })); }),
-    destAddress.root, region.root,
-    ...(kind === 'SEND' ? [recipientName.root, recipientPhone.root, itemDescription.root] : []),
+    routeHost,
+    ...(kind === 'SEND' ? [itemDescription.root] : []),
     ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
     notes.root, payment.root, proofField, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
 
@@ -800,15 +856,15 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
     const missing = all.filter((part) => part.input.required && part.value() === '');
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
     // Recipient is optional, but a half-filled recipient is not accepted by the server: both or neither.
-    if (kind === 'SEND' && (recipientName.value() === '') !== (recipientPhone.value() === '')) { const empty = recipientName.value() === '' ? recipientName : recipientPhone; empty.setError('Isi Nama Dan WhatsApp Penerima, Atau Kosongkan Keduanya.'); empty.input.focus(); return; }
+    if (kind === 'SEND' && role === 'sender' && (recipientName.value() === '') !== (recipientPhone.value() === '')) { const empty = recipientName.value() === '' ? recipientName : recipientPhone; empty.setError('Isi Nama Dan WhatsApp Penerima, Atau Kosongkan Keduanya.'); empty.input.focus(); return; }
     if (payment.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah Bukti Transfer Terlebih Dahulu.'; return; }
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
       const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
         service_code: service.code,
-        pickup: { address: pickupAddress.value() },
+        pickup: { address: pickupAddress.value(), region_name: pickupRegion.value(), ...(kind === 'SEND' && role === 'receiver' && (senderName.value() || senderPhone.value()) ? { notes: ('Pengirim: ' + senderName.value() + ' ' + senderPhone.value()).trim().slice(0, 300) } : {}) },
         destination: { address: destAddress.value(), region_name: region.value() },
-        ...(kind === 'SEND' ? { ...(recipientName.value() ? { recipient: { name: recipientName.value(), whatsapp: recipientPhone.value() } } : {}), item_description: itemDescription.value() } : {}),
+        ...(kind === 'SEND' ? { ...(role === 'sender' && recipientName.value() ? { recipient: { name: recipientName.value(), whatsapp: recipientPhone.value() } } : {}), item_description: itemDescription.value() } : {}),
         ...(kind === 'CAR' ? { passenger_count: Number(passengers.value()) || undefined, ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
         ...(notes.value() ? { notes: notes.value() } : {}),
         payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),

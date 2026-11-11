@@ -1978,3 +1978,9 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp-slot-text small { overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .ce-mp-address-chips { margin-bottom: calc(var(--space-2) * -1); }
 .ce-mp-dialog-actions { width: 100%; }
+.ce-mp-picker-label { font-size: var(--text-small); font-weight: 600; color: var(--text-secondary); }
+.ce-mp-conf { display: flex; align-items: flex-start; gap: var(--space-2); padding: 10px 12px; color: var(--status-success); border-radius: 12px; background: var(--brand-primary-soft); }
+.ce-mp-conf > div { display: grid; min-width: 0; color: var(--text-primary); }
+.ce-mp-conf strong { display: -webkit-box; overflow: hidden; font-size: var(--text-small); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ce-mp-conf small { color: var(--text-secondary); }
+.ce-mp-conf .ce-icon { flex: none; margin-top: 2px; }
