@@ -1,3 +1,4 @@
+import './ui/no-zoom.js';
 import { get, post } from './ui/api.js';
 import { badge, button, card, errorState, field, keyValues, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';

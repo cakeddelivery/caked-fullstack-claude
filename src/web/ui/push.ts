@@ -43,3 +43,36 @@ export async function enablePush(swPath: string, subscribeUrl: string, options: 
     return false;
   }
 }
+
+/** iPhone/iPad: web push exists only for a web app added to the Home Screen and opened from its icon, never in a Safari tab (iOS 16.4+). */
+export const isIos = (): boolean => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+export const isStandalone = (): boolean => window.matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+
+/** Why notifications cannot be switched on here, in words for the user; null when they can. */
+export function pushBlockedReason(): string | null {
+  if (pushSupported()) return null;
+  if (isIos() && !isStandalone()) return 'Di iPhone/iPad, Notifikasi Hanya Bisa Aktif Setelah Aplikasi Dipasang Ke Layar Utama (Safari › Bagikan › Tambah Ke Layar Utama), Lalu Dibuka Dari Ikon Itu. Butuh iOS 16.4 Atau Lebih Baru.';
+  return 'Peramban Ini Tidak Mendukung Notifikasi Push. Pakai Chrome Atau Safari Terbaru.';
+}
+
+/**
+ * Keeps this device's subscription fresh once notifications are already allowed: browsers rotate push endpoints now and then
+ * (and a reinstalled app starts with none), so the current subscription is re-posted to the server on every launch.
+ * Never asks for permission and never throws.
+ */
+export async function syncPush(swPath: string, subscribeUrl: string, options: { anonymous?: boolean } = {}): Promise<boolean> {
+  if (!pushSupported() || Notification.permission !== 'granted') return false;
+  try {
+    const { data } = await get<{ public_key: string }>('public/push/vapid-key', { anonymous: true });
+    const registration = await navigator.serviceWorker.register(swPath);
+    await navigator.serviceWorker.ready;
+    const subscription = (await registration.pushManager.getSubscription())
+      ?? await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(data.public_key) as unknown as BufferSource });
+    const json = subscription.toJSON() as { endpoint?: string; keys?: { p256dh?: string; auth?: string } };
+    if (!json.endpoint || !json.keys?.p256dh || !json.keys.auth) return false;
+    await post(subscribeUrl, { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } }, options.anonymous ? { anonymous: true } : {});
+    return true;
+  } catch {
+    return false;
+  }
+}

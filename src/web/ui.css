@@ -2005,3 +2005,10 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp-opt-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .ce-mp-opt-price { flex: none; color: var(--text-secondary); font-weight: 600; }
 .ce-mp-opt:has(input:checked) { border-color: var(--mp-deep, var(--brand-primary)); background: var(--surface-page, var(--surface-card)); }
+
+/* No zoom on phones, in any portal: touch-action stops pinch and double-tap zoom, and 16px text fields stop the
+   zoom-in that iOS applies when a smaller field gets focus. */
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea, .ce-search-input { font-size: 16px !important; }
+}

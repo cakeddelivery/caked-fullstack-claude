@@ -21,7 +21,7 @@ export async function businessName(store: Store): Promise<string> {
 
 export type NotifyTarget = { type: 'USER' | 'ORDER'; id: string; phone: string };
 export type NotifyInput = {
-  kind: string; dedupeKey: string; whatsappBody: string; pushTitle: string; pushBody: string; pushUrl?: string | null;
+  kind: string; dedupeKey: string; whatsappBody: string; pushTitle: string; pushBody: string; pushUrl?: string | null; pushTag?: string;
   entityType?: string; entityId?: string; ttlHours?: number;
 };
 
@@ -38,7 +38,7 @@ export async function notify(store: Store, target: NotifyTarget, input: NotifyIn
     ...(input.entityType ? { entityType: input.entityType } : {}), ...(input.entityId ? { entityId: input.entityId } : {}), ...(input.ttlHours ? { ttlHours: input.ttlHours } : {}),
   };
   if (push) {
-    await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: target.type.toLowerCase() + ':' + target.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: input.pushUrl ?? null }) });
+    await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: target.type.toLowerCase() + ':' + target.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: input.pushUrl ?? null, ...(input.pushTag ? { tag: input.pushTag } : {}) }) });
   } else {
     await enqueueMessage(store, { ...base, channel: 'WHATSAPP', recipient: target.phone, body: input.whatsappBody });
   }
@@ -93,7 +93,7 @@ export const applicationLink = (applicationId: string): string => adminBase() + 
 export const interviewConfirmLink = (token: string): string => (process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '') + '/interview/' + token;
 
 /** Driver-portal address for deep links in driver messages. */
-function driverBase(): string {
+export function driverBase(): string {
   return (process.env.DRIVER_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
 }
 

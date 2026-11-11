@@ -123,17 +123,21 @@ export function startOutboxWorker(db: Database, source: MessageSender | (() => P
   // Push-only pass, started a moment after a push is queued (see enqueueMessage). Leasing (skipLocked) keeps it from clashing with the 5 second pass.
   let pushBusy = false;
   let pushScheduled = false;
+  let lateScheduled = false;
+  const pushPass = (): void => {
+    if (pushBusy) return;
+    pushBusy = true;
+    Promise.resolve(typeof pushSource === 'function' ? pushSource() : pushSource)
+      .then(async (pushSender) => {
+        // A broadcast to every driver queues hundreds of pushes at once: keep going until the queue is empty (bounded).
+        for (let round = 0; round < 10; round += 1) { const run = await runOutboxOnce(db, disabledSender, pushSender, { only: 'PUSH', limit: 100 }); if (run.sent + run.retrying + run.failed < 100) break; }
+      })
+      .catch((error: unknown) => log.error('Push pass failed: ' + (error instanceof Error ? error.message : 'unknown'))).finally(() => { pushBusy = false; });
+  };
   kickPush = () => {
-    if (pushScheduled) return;
-    pushScheduled = true;
-    setTimeout(() => {
-      pushScheduled = false;
-      if (pushBusy) return;
-      pushBusy = true;
-      Promise.resolve(typeof pushSource === 'function' ? pushSource() : pushSource)
-        .then((pushSender) => runOutboxOnce(db, disabledSender, pushSender, { only: 'PUSH' }))
-        .catch((error: unknown) => log.error('Push pass failed: ' + (error instanceof Error ? error.message : 'unknown'))).finally(() => { pushBusy = false; });
-    }, 300).unref();
+    if (!pushScheduled) { pushScheduled = true; setTimeout(() => { pushScheduled = false; pushPass(); }, 300).unref(); }
+    // The first pass can run before a long caller transaction has committed; one more a little later picks up what it missed.
+    if (!lateScheduled) { lateScheduled = true; setTimeout(() => { lateScheduled = false; pushPass(); }, 3000).unref(); }
   };
   return () => { clearInterval(timer); kickPush = null; };
 }
