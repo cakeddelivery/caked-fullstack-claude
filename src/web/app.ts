@@ -1,3 +1,4 @@
+import { watchForNewVersion } from './ui/auto-update.js';
 import './ui/no-zoom.js';
 import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
 import { credentials, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
@@ -188,6 +189,7 @@ function queueRow(item: QueuedAction, onChange: () => void): HTMLElement {
 }
 
 startAutoFlush();
+watchForNewVersion();
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });

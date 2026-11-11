@@ -1,3 +1,4 @@
+import { watchForNewVersion } from './ui/auto-update.js';
 import './ui/no-zoom.js';
 import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession } from './ui/api.js';
 import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
@@ -1028,4 +1029,5 @@ async function showProfil(): Promise<void> {
 // ---- Bootstrap -------------------------------------------------------------------------------
 
 void showBeranda();
+watchForNewVersion();
 if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });

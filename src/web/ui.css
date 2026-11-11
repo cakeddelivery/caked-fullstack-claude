@@ -1654,6 +1654,12 @@ body.is-chat-open .ce-portal-head { display: none; }
 .ce-shell-admin .ce-queue strong { font-size: var(--text-large); }
 .ce-shell-admin .ce-kpi-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap: var(--space-3); }
 .ce-shell-admin .ce-kpi { padding: var(--space-3); border-radius: 16px; }
+/* Owner, 11 Nov 2026: di HP, kartu ringkasan Admin berjajar 3 dalam satu baris (bukan 2 + 1 turun ke baris kedua). */
+@media (max-width: 767px) {
+  .ce-shell-admin .ce-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); }
+  .ce-shell-admin .ce-kpi { padding: var(--space-3) var(--space-2); }
+  .ce-shell-admin .ce-kpi-icon { display: none; }
+}
 .ce-shell-admin .ce-kpi-icon { width: 36px; height: 36px; border-radius: 12px; }
 .ce-shell-admin .ce-kpi-value { font-size: clamp(15px, calc((100cqi - 84px) / (var(--kpi-chars, 4) * .58)), 22px); }
 .ce-shell-admin .ce-list-item { padding: var(--space-2) var(--space-3); border-radius: 12px; }
