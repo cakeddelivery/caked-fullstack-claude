@@ -5,9 +5,20 @@ import { join } from 'node:path';
 import { and, eq, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { additionalCharges, areas, auditLogs, commissionRules, driverFeeRules, geofenceConfigs, operatingHours, outlets, products, ratingConfigs, rewardRules, serviceTypes, setupCharges } from '../src/db/schema.js';
+import { additionalCharges, areas, auditLogs, commissionRules, driverFeeRules, driverBalanceEntries, drivers, orders, geofenceConfigs, operatingHours, outlets, products, ratingConfigs, rewardRules, serviceTypes, setupCharges } from '../src/db/schema.js';
+import { parseDateTimeWib } from '../src/modules/import/sheets.js';
 import { parseCsv, parseNumber, parseClock, parseStatus, toCsv } from '../src/modules/import/csv.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+describe('Import date reader', () => {
+  it('reads day-first and ISO dates as Jakarta time and rejects impossible dates', () => {
+    expect(parseDateTimeWib('2026-10-05 14:30')!.toISOString()).toBe('2026-10-05T07:30:00.000Z');
+    expect(parseDateTimeWib('05/10/2026 14:30')!.toISOString()).toBe('2026-10-05T07:30:00.000Z');
+    expect(parseDateTimeWib('15-03-2025')!.toISOString()).toBe('2025-03-14T17:00:00.000Z');
+    expect(parseDateTimeWib('31/02/2026')).toBeNull();
+    expect(parseDateTimeWib('besok')).toBeNull();
+  });
+});
 
 describe('CSV reader', () => {
   it('reads quotes, CRLF, BOM and the semicolon separator', () => {
@@ -97,7 +108,7 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
 
   it('lists the sheets with what each account may use, and refuses drivers', async () => {
     const asOps = (await app.inject({ method: 'GET', url: '/api/v1/admin/import/sheets', headers: authHeader(ops.token) })).json().data as { key: string; allowed: boolean; columns: { name: string }[]; example: string[][] }[];
-    expect(asOps).toHaveLength(15);
+    expect(asOps).toHaveLength(17);
     expect(asOps.find((sheet) => sheet.key === 'produk')!.allowed).toBe(true);
     expect(asOps.find((sheet) => sheet.key === 'rates')!.allowed).toBe(false);
     expect(asOps.find((sheet) => sheet.key === 'rates')!.columns.map((column) => column.name)).toEqual(['Area', 'Region', 'Tipe', 'Ongkir']);
@@ -360,5 +371,53 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     const single = toCsv(['Nama_Level', 'Min_Transaksi', 'Min_Total_Ongkir', 'Persen_Reward', 'Status'], [['Level Uji ' + tag, '12', '0', '6,5', 'Aktif']]);
     expect((await apply('driver-rewards', single, finance.token)).statusCode).toBe(200);
     expect(summaryOf(await preview('driver-rewards', single, finance.token))).toMatchObject({ same: 1 });
+  });
+
+  it('lets only the Owner change driver IDs and join dates, and reports clashes', async () => {
+    const target = await createDriver(db, areaId);
+    const other = await createDriver(db, areaId);
+    const [before] = await db.select().from(drivers).where(eq(drivers.id, target.driverId));
+    const [otherRow] = await db.select().from(drivers).where(eq(drivers.id, other.driverId));
+    const headers = ['ID_Driver', 'Nama_Driver', 'ID_Driver_Baru', 'Tanggal_Bergabung'];
+    const newCode = 'IMP-' + tag.toUpperCase();
+    const csv = toCsv(headers, [[before!.driverCode, '', newCode, '15/03/2025']]);
+    expect((await preview('driver', csv, ops.token)).statusCode).toBe(403);
+    const clash = await preview('driver', toCsv(headers, [[before!.driverCode, '', otherRow!.driverCode, '']]));
+    expect(summaryOf(clash)).toMatchObject({ error: 1 });
+    expect(summaryOf(await preview('driver', toCsv(headers, [['TIDAK-ADA', '', 'X-1', '']])))).toMatchObject({ error: 1 });
+    expect((await apply('driver', csv)).statusCode).toBe(200);
+    const [after] = await db.select().from(drivers).where(eq(drivers.id, target.driverId));
+    expect(after!.driverCode).toBe(newCode);
+    expect(after!.joinedAt.toISOString()).toBe('2025-03-14T17:00:00.000Z');
+    expect(after!.balanceAmount).toBe(before!.balanceAmount);
+    expect(summaryOf(await preview('driver', toCsv(headers, [[newCode, '', '', '2025-03-15']])))).toMatchObject({ same: 1 });
+  });
+
+  it('imports historical orders as an archive: reports see them, balances and ledger do not change, rerun skips', async () => {
+    const worker = await createDriver(db, areaId);
+    const [driverRow] = await db.select().from(drivers).where(eq(drivers.id, worker.driverId));
+    const [service] = await db.select().from(serviceTypes);
+    const whatsapp = '08' + (Date.now() % 1_000_000_000).toString().padStart(9, '1');
+    const headers = ['Kode_Order', 'Tanggal_Order', 'Tanggal_Selesai', 'Status', 'ID_Driver', 'Nama_Pelanggan', 'WhatsApp', 'Layanan', 'Area', 'Subtotal', 'Ongkir', 'Biaya_Tambahan', 'Diskon', 'Total', 'Persen_Komisi'];
+    const code = 'LAMA-' + tag;
+    const good = ['2026-10-05 14:30', '2026-10-05 15:10', 'Selesai', driverRow!.driverCode, 'Budi Impor', whatsapp, service!.code, areaCode, '36.000', '8.000', '0', '0', '44000', '20'];
+    const csv = toCsv(headers, [[code + '-1', ...good], [code + '-2', '05/10/2026 16:00', '', 'Batal', driverRow!.driverCode, 'Budi Impor', '+62' + whatsapp.slice(1), service!.code, areaCode, '0', '8000', '0', '0', '', '']]);
+    expect((await preview('order', csv, ops.token)).statusCode).toBe(403);
+    const bad = await preview('order', toCsv(headers, [[code + '-x', ...good.slice(0, 12), '99999', '20']]));
+    expect(summaryOf(bad)).toMatchObject({ error: 1 });
+    expect(summaryOf(await preview('order', csv))).toMatchObject({ new: 2, error: 0 });
+    expect(await db.select().from(orders).where(eq(orders.orderCode, code + '-1'))).toHaveLength(0);
+
+    expect((await apply('order', csv)).statusCode).toBe(200);
+    const rows = await db.select().from(orders).where(eq(orders.assignedDriverId, worker.driverId));
+    expect(rows.map((row) => row.status).sort()).toEqual(['CANCELLED', 'COMPLETED']);
+    const done = rows.find((row) => row.status === 'COMPLETED')!;
+    expect(done).toMatchObject({ totalAmount: 44000, deliveryFeeAmount: 8000, commissionAmount: 1600, customerWhatsappSnapshot: '+62' + whatsapp.slice(1) });
+    expect(done.completedAt!.toISOString()).toBe('2026-10-05T08:10:00.000Z');
+    expect(rows.every((row) => row.customerId === done.customerId)).toBe(true);
+    const [afterDriver] = await db.select().from(drivers).where(eq(drivers.id, worker.driverId));
+    expect(afterDriver!.balanceAmount).toBe(driverRow!.balanceAmount);
+    expect(await db.select().from(driverBalanceEntries).where(eq(driverBalanceEntries.orderId, done.id))).toHaveLength(0);
+    expect(summaryOf(await preview('order', csv))).toMatchObject({ skip: 2, new: 0 });
   });
 });
