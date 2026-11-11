@@ -9,6 +9,7 @@ import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
+import { installTile } from './ui/install-app.js';
 import { categoryArt, merchantArt, serviceArt } from './marketplace-art.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
@@ -490,16 +491,16 @@ function openCustomize(product: Product, onAdded: () => void): void {
   };
   const body = h('div', { class: 'ce-stack' },
     product.description ? h('p', { class: 'ce-muted' }, product.description) : null,
-    ...groupInputs.map(({ group, rows }) => h('div', { class: 'ce-field' },
-      h('label', null, group.name, group.required ? h('span', { class: 'ce-required' }, ' *') : null),
-      h('div', { class: 'ce-list' }, rows.map(({ choice, input }) => {
+    ...groupInputs.map(({ group, rows }) => h('div', { class: 'ce-mp-opt-group', role: group.selection_type === 'SINGLE' ? 'radiogroup' : 'group', 'aria-label': group.name },
+      h('strong', { class: 'ce-mp-opt-title' }, group.name, group.required ? h('span', { class: 'ce-required' }, ' *') : null),
+      rows.map(({ choice, input }) => {
         input.addEventListener('change', updateTotal);
-        return h('label', { class: 'ce-qty-stepper' }, input, h('span', null, choice.name + (choice.price_delta > 0 ? ' (+' + rupiah(choice.price_delta) + ')' : '')));
-      })))),
-    h('div', { class: 'ce-qty-stepper' },
+        return h('label', { class: 'ce-mp-opt' }, input, h('span', { class: 'ce-mp-opt-name' }, choice.name), choice.price_delta > 0 ? h('span', { class: 'ce-mp-opt-price' }, '+' + rupiah(choice.price_delta)) : null);
+      }))),
+    h('div', { class: 'ce-row-between ce-mp-opt-qty' }, h('span', null, 'Jumlah'), h('div', { class: 'ce-qty-stepper' },
       button(icon('minus', { size: 16 }), { size: 'sm', label: 'Kurangi', onClick: () => { if (quantity.value > 1) { quantity.value -= 1; qtyLabel.textContent = String(quantity.value); updateTotal(); } } }),
       qtyLabel,
-      button(icon('plus', { size: 16 }), { size: 'sm', label: 'Tambah', onClick: () => { quantity.value += 1; qtyLabel.textContent = String(quantity.value); updateTotal(); } })),
+      button(icon('plus', { size: 16 }), { size: 'sm', label: 'Tambah', onClick: () => { quantity.value += 1; qtyLabel.textContent = String(quantity.value); updateTotal(); } }))),
     h('div', { class: 'ce-row-between' }, h('span', null, 'Total'), total));
   const addBtn = button('Tambah Ke Keranjang', { variant: 'primary', icon: 'check', full: true });
   addBtn.addEventListener('click', () => {
@@ -1005,6 +1006,7 @@ function drawProfile(body: HTMLElement, me: { display_name: string; whatsapp_num
     profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'),
     card('Data Pelanggan', keyValues([['Nama', me.display_name], ...(me.whatsapp_number ? [['WhatsApp', me.whatsapp_number] as const] : [])])),
     addressCard(),
+    installTile(),
     joinSection(), logoutBtn);
 }
 
@@ -1023,3 +1025,4 @@ async function showProfil(): Promise<void> {
 // ---- Bootstrap -------------------------------------------------------------------------------
 
 void showBeranda();
+if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });

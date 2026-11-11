@@ -23,7 +23,7 @@ const DEFAULT_ICONS = [
 /** `customVersion` is set when that role's Admin-uploaded icon exists; the same image then serves every size and the maskable slot. */
 export function buildManifest(kind: PortalKind, customVersion: number | null): Record<string, unknown> {
   const role = isAppRole(kind) ? kind : null;
-  const names = role ? NAMES[role] : { name: 'Cak Ed Mitra', short: 'Cak Ed', description: 'Portal mitra driver dan admin Cak Ed.' };
+  const names = role ? NAMES[role] : kind === 'app' ? { name: 'Cak Ed', short: 'Cak Ed', description: 'Pesan makanan, belanja, dan kirim barang lewat Cak Ed Delivery.' } : { name: 'Cak Ed Mitra', short: 'Cak Ed', description: 'Portal mitra driver dan admin Cak Ed.' };
   const src = role && customVersion !== null ? '/api/v1/public/app-icon/' + role + '?v=' + customVersion : null;
   return {
     id: '/', name: names.name, short_name: names.short, description: names.description, lang: 'id', start_url: '/', scope: '/', display: 'standalone', orientation: 'portrait',
