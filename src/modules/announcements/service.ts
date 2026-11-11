@@ -1,3 +1,4 @@
+import { pushAnnouncement } from './push.js';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, isNull, lt, or } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -38,6 +39,7 @@ export function createAnnouncementService(db: Database, storage: FileStorage) {
           imageAssetId = asset!.id;
         }
         const [row] = await tx.insert(driverAnnouncements).values({ id, title: input.title, body: input.body, imageAssetId, createdBy: principal.userId! }).returning();
+        await pushAnnouncement(tx, row!.id, input.title, input.body);
         await writeAudit(tx, { correlationId: requestId, actorId: principal.userId, action: 'announcement.created', entityType: 'driver_announcement', entityId: row!.id, after: { title: input.title, has_image: Boolean(imageAssetId) } });
         return { id: row!.id, title: row!.title, body: row!.body, image_file_id: row!.imageAssetId, created_at: row!.createdAt };
       });

@@ -75,6 +75,7 @@ import { registerSupportRoutes } from './modules/support/service.js';
 import { registerChatRoutes } from './modules/chat/routes.js';
 import { registerPushRoutes } from './modules/push/routes.js';
 import { registerRealtimeRoutes } from './modules/realtime/routes.js';
+import { configureCustomerPush } from './modules/notifications/customer-push.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
 import { registerStaffAccountRoutes } from './modules/rbac/staff.js';
 import { registerPersonDataRoutes } from './modules/rbac/person-data.js';
@@ -128,7 +129,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // One page load fetches 100+ script modules, so counting static files in this budget made a plain refresh return
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
   const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/pratinjau/'];
-  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk', '/daftar']);
+  const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk', '/daftar']);
   await app.register(rateLimit, {
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
     allowList: (request) => { if (config.rateLimitAllowIps?.includes(request.ip)) return true; const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
@@ -172,6 +173,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   };
   // Registered before the other routes: its request hooks collect realtime events for every write below.
   registerRealtimeRoutes(app, resources.db, config, authenticate);
+  configureCustomerPush({ tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin });
   const result = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   const allowedRolesFor = (request: FastifyRequest) => signInRoles(config, portalKindOf(config, request.headers.host));
