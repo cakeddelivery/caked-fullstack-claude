@@ -1984,3 +1984,18 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-mp-conf strong { display: -webkit-box; overflow: hidden; font-size: var(--text-small); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .ce-mp-conf small { color: var(--text-secondary); }
 .ce-mp-conf .ce-icon { flex: none; margin-top: 2px; }
+
+/* Marketplace: store/outlet card is square (1:1) with the name and rating under the photo; the photo can never spill over the text. */
+.ce-mp-pcard-media { position: relative; aspect-ratio: 1 / 1; height: auto; overflow: hidden; }
+.ce-mp-pcard-media img { position: absolute; inset: 0; }
+.ce-mp-pcard-meta { gap: 4px; padding: 10px 12px 12px; }
+.ce-mp-pcard-meta strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; white-space: normal; text-overflow: clip; }
+.ce-mp-pcard-meta small { white-space: normal; }
+/* Product option picker (single choice = radio, several = checkbox): one row per option, name left, price right. */
+.ce-mp-opt-group { display: grid; gap: var(--space-2); min-width: 0; }
+.ce-mp-opt-title { font-size: var(--text-small); }
+.ce-mp-opt { display: flex; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); cursor: pointer; }
+.ce-mp-opt input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--mp-deep, var(--brand-primary)); }
+.ce-mp-opt-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ce-mp-opt-price { flex: none; color: var(--text-secondary); font-weight: 600; }
+.ce-mp-opt:has(input:checked) { border-color: var(--mp-deep, var(--brand-primary)); background: var(--surface-page, var(--surface-card)); }
