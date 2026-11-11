@@ -266,7 +266,12 @@ export function createDriverService(db: Database, storage: FileStorage) {
         .orderBy(desc(drivers.joinedAt), desc(drivers.id)).limit(query.limit + 1);
       const filter = and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined);
       const [count] = await db.select({ total: sql<number>`count(*)::int` }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(filter);
-      return withStats(pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id })), { total: count?.total ?? 0 });
+      // Tab counts follow the search but not the selected status, so every tab shows how many drivers it would list.
+      const byStatus = await db.select({ status: drivers.status, total: sql<number>`count(*)::int` }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(isNull(drivers.deletedAt), term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined)).groupBy(drivers.status);
+      const counts: Record<string, number> = { ACTIVE: 0, TRAINING: 0, INACTIVE: 0, SUSPENDED: 0, ALL: 0 };
+      for (const row of byStatus) { counts[row.status] = row.total; counts.ALL = (counts.ALL ?? 0) + row.total; }
+      return withStats(pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id })), { total: count?.total ?? 0, counts });
     },
 
     async getDriver(principal: Principal, driverId: string) {
