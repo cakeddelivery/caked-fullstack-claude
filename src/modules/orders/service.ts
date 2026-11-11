@@ -24,6 +24,7 @@ import { loadPricingContext, loadServiceTiers } from '../pricing/context.js';
 import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
+import { pushOrderProgress } from '../notifications/customer-push.js';
 import { businessName, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
@@ -133,6 +134,7 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
   const now = new Date();
   const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee, ...(places !== null ? { closedShopPlaceCount: places, commissionAmount: closedCommission! } : {}) }).where(eq(orders.id, order.id)).returning();
   emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
+  await pushOrderProgress(tx, order, 'CANCELLED');
   const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
   if (invoice) {
     if (fee > 0) {
@@ -1336,6 +1338,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           await tx.update(payments).set({ status: 'VERIFIED', updatedAt: now }).where(eq(payments.orderId, order.id));
           await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(eq(orders.id, order.id));
         }
+        await pushOrderProgress(tx, order, input.progress_type);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.progressed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: input.progress_type } });
         if (completed) {
           await syncDriverState(tx, driver.id);

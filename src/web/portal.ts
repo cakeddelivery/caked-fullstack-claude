@@ -1,3 +1,4 @@
+import './ui/no-zoom.js';
 import { credentials, get, post, restoreSession, type ApiError, type PageInfo } from './ui/api.js';
 import { badge, button, capitalizeWords, card, confirmDialog, emptyState, errorState, keyValues, openDialog, progressBar, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
@@ -6,7 +7,7 @@ import { openFilePreview } from './ui/files.js';
 import { icon } from './ui/icons.js';
 import { openCustomerLogin } from './ui/customer-login.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
-import { enablePush, pushPermission } from './ui/push.js';
+import { enablePush, pushBlockedReason, pushPermission } from './ui/push.js';
 import { watchOrder, type OrderStream } from './ui/realtime-order.js';
 import { locationRequested } from './views/chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
@@ -266,7 +267,9 @@ function transferCard(view: View): HTMLElement | null {
 function notificationCard(view: View): HTMLElement | null {
   if (TERMINAL.includes(view.status)) return null;
   const permission = pushPermission();
-  if (permission === 'unsupported' || permission === 'granted') return null;
+  if (permission === 'granted') return null;
+  // iPhone in a Safari tab (or an old browser): say why there is no button, instead of showing nothing.
+  if (permission === 'unsupported') { const reason = pushBlockedReason(); return reason ? card('Notifikasi', h('p', { class: 'ce-muted' }, reason), { collapsible: true, open: false }) : null; }
   const status = h('p', { class: 'ce-muted' }, permission === 'denied'
     ? 'Notifikasi Diblokir Di Pengaturan Peramban. Aktifkan Lewat Pengaturan Situs Untuk Menerima Kabar Order Ini.'
     : 'Aktifkan Notifikasi Supaya Kabar Order (Progress, Chat Driver) Langsung Muncul Di HP Anda, Tanpa Harus Membuka Halaman Ini Terus-menerus.');
@@ -551,6 +554,8 @@ async function load(quiet = false): Promise<void> {
   if (!quiet) mount(root!, skeleton(5));
   try {
     const { data } = await get<View>(api(''), { anonymous: true });
+    // A tapped "message from the driver" notification opens this page on #chat: go straight to the conversation.
+    if (!quiet && window.location.hash === '#chat' && !TERMINAL.includes(data.status)) { window.history.replaceState(null, '', window.location.pathname); renderChatPage(data); return; }
     render(data);
     maybePromptNotifications(data);
   }
@@ -562,6 +567,11 @@ async function load(quiet = false): Promise<void> {
 }
 
 installPortalManifest();
+// The page may already be open when the notification is tapped: the service worker only changes the hash then.
+window.addEventListener('hashchange', () => {
+  if (window.location.hash !== '#chat') return;
+  void get<View>(api(''), { anonymous: true }).then(({ data }) => { if (!TERMINAL.includes(data.status)) { window.history.replaceState(null, '', window.location.pathname); renderChatPage(data); } }, () => undefined);
+});
 // Branding and the order view are independent reads; waiting for one before even starting the other (as a
 // chained .then() did) doubled the wait on a page opened straight from a WhatsApp link on mobile data.
 void Promise.all([loadBranding(), load()]);

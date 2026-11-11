@@ -1,3 +1,4 @@
+import './ui/no-zoom.js';
 import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession } from './ui/api.js';
 import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
@@ -10,6 +11,7 @@ import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
 import { installTile } from './ui/install-app.js';
+import { customerPushCard } from './ui/push-card.js';
 import { categoryArt, merchantArt, serviceArt } from './marketplace-art.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
@@ -1006,6 +1008,7 @@ function drawProfile(body: HTMLElement, me: { display_name: string; whatsapp_num
     profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'),
     card('Data Pelanggan', keyValues([['Nama', me.display_name], ...(me.whatsapp_number ? [['WhatsApp', me.whatsapp_number] as const] : [])])),
     addressCard(),
+    customerPushCard(),
     installTile(),
     joinSection(), logoutBtn);
 }

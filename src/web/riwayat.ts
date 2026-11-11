@@ -1,3 +1,4 @@
+import './ui/no-zoom.js';
 import { credentials, get, onSessionExpired, post, restoreSession, type PageInfo } from './ui/api.js';
 import { badge, button, emptyState, errorState, skeleton, toast, withBusy } from './ui/components.js';
 import { h, mount } from './ui/dom.js';

@@ -1,3 +1,4 @@
+import { routeQuery } from '../ui/router.js';
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
@@ -91,6 +92,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const [{ data, fromCache }, form] = await Promise.all([getCached<Detail>('driver/orders/' + orderId), getCached<{ cancel_reasons: Reason[] }>('driver/order-form').catch(() => null)]);
       reasons = form?.data.cancel_reasons ?? [];
       shownFromCache = fromCache;
+      // A tapped "customer message" notification arrives on #/order/<id>?chat=1: go straight to the conversation (once).
+      if (!chatDeepLinkDone && routeQuery('chat') === '1') { chatDeepLinkDone = true; renderChatPage(data); return; }
       draw(data);
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)), button('Kembali', { onClick: () => navigate('/riwayat') })); }
   }
@@ -389,6 +392,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   let stopChatLive: () => void = () => undefined;
+  let chatDeepLinkDone = false;
   /** Full page, not a dialog — reads like a normal messaging app (own back button, ticks for read receipts).
    * Polling, same as everywhere else in this app — there is no websocket/SSE transport anywhere in the codebase. */
   function renderChatPage(order: Detail): void {

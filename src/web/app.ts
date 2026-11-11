@@ -1,3 +1,4 @@
+import './ui/no-zoom.js';
 import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
 import { credentials, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
 import { button, card, openDialog, toast } from './ui/components.js';
@@ -104,6 +105,8 @@ async function enter(remembered?: Identity): Promise<void> {
   teardown = kind === 'driver' ? (await import('./shell/driver.js')).mountDriverShell(root!, app)
     : kind === 'merchant' ? (await import('./shell/merchant.js')).mountMerchantShell(root!, app)
     : (await import('./shell/admin.js')).mountAdminShell(root!, app);
+  // Push notifications for the driver and the staff apps (the merchant portal has none yet); never while the app runs offline.
+  if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/push-setup.js').then((module) => { module.setupPush(); });
 }
 
 onSessionExpired(() => showLogin('Sesi Berakhir. Masuk Kembali Untuk Melanjutkan.'));
@@ -186,6 +189,14 @@ function queueRow(item: QueuedAction, onChange: () => void): HTMLElement {
 
 startAutoFlush();
 
-if ('serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { void navigator.serviceWorker.register('/sw.js').catch(() => undefined); });
+  // A tapped notification the browser could not navigate itself (see push-handlers.js): go to its page from here.
+  navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+    const message = event.data as { type?: string; url?: string } | null;
+    if (message?.type !== 'ce-open' || typeof message.url !== 'string') return;
+    try { const target = new URL(message.url, window.location.origin); if (target.origin === window.location.origin) window.location.href = target.href; } catch { /* ignore a malformed address */ }
+  });
+}
 
 void boot();

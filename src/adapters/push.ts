@@ -1,7 +1,8 @@
 import webpush from 'web-push';
 
 export type PushTarget = { endpoint: string; p256dh: string; auth: string };
-export type PushPayload = { title: string; body: string; url?: string | null };
+/** `tag` groups notifications of one conversation or order: a newer one replaces the older one on the phone but still rings. */
+export type PushPayload = { title: string; body: string; url?: string | null; tag?: string | null };
 
 /** The subscription is gone (404/410) — the caller must revoke the push_subscriptions row, not retry. */
 export class PushGone extends Error {}

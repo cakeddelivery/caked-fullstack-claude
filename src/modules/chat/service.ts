@@ -1,3 +1,5 @@
+import { hasActivePush } from '../push/service.js';
+import { pushDriverChat } from '../notifications/customer-push.js';
 import { emit, keys } from '../realtime/hub.js';
 import { and, asc, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
@@ -40,17 +42,19 @@ export function createChatService(db: Database, config: Config) {
   }
 
   /** Nudges the other side (push first, WhatsApp fallback — see notify()), throttled to once per order per day per direction so a chat burst never spams either channel. */
-  async function notifyOther(order: Order, to: 'DRIVER' | 'CUSTOMER'): Promise<void> {
-    const dedupeKey = 'chat:' + to.toLowerCase() + ':' + order.id + ':' + businessDate();
-    // Owner (22 Okt 2026): the bot no longer messages the customer about chat; they see it in their invoice page.
-    if (to === 'CUSTOMER') return;
+  async function notifyOther(order: Order, to: 'DRIVER' | 'CUSTOMER', messageId: string, text: string): Promise<void> {
+    const dailyKey = 'chat:' + to.toLowerCase() + ':' + order.id + ':' + businessDate();
+    // Owner (22 Okt 2026): the bot no longer messages the customer on WhatsApp about chat. Push only, and only to a customer who allowed it (Owner, 11 Nov 2026).
+    if (to === 'CUSTOMER') { await pushDriverChat(db, order, messageId, text); return; }
     if (!order.assignedDriverId) return;
     const [row] = await db.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
     if (!row) return;
+    // Push: one per message (all of an order share a tag, so the phone keeps one, newest entry). WhatsApp fallback: still at most one a day per order, so a chat burst never spams.
+    const dedupeKey = (await hasActivePush(db, 'USER', row.id)) ? 'chat:driver:' + messageId : dailyKey;
     await notify(db, { type: 'USER', id: row.id, phone: row.phone }, {
       kind: 'CHAT_MESSAGE', dedupeKey,
       whatsappBody: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '. Buka aplikasi Cak Ed untuk membalas.',
-      pushTitle: 'Pesan Baru', pushBody: 'Ada pesan baru dari pelanggan untuk order ' + order.orderCode + '.', pushUrl: (config.driverBaseUrl ?? config.allowedOrigin).replace(/\/+$/, '') + '/#/order/' + order.id,
+      pushTitle: 'Pesan Baru Dari Pelanggan', pushBody: text.length > 90 ? text.slice(0, 87) + '…' : text, pushTag: 'chat:' + order.id, pushUrl: (config.driverBaseUrl ?? config.allowedOrigin).replace(/\/+$/, '') + '/#/order/' + order.id + '?chat=1',
       entityType: 'order', entityId: order.id, ttlHours: 24,
     });
   }
@@ -72,7 +76,7 @@ export function createChatService(db: Database, config: Config) {
       if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'DRIVER', body }).returning();
       emit('chat', [keys.order(order.id)]);
-      await notifyOther(order, 'CUSTOMER');
+      await notifyOther(order, 'CUSTOMER', row!.id, body);
       return shape(row!);
     },
 
@@ -90,7 +94,7 @@ export function createChatService(db: Database, config: Config) {
       if ((recent?.total ?? 0) >= CUSTOMER_MESSAGES_PER_HOUR) throw new AppError(429, 'RATE_LIMITED', 'Terlalu banyak pesan untuk order ini. Coba lagi dalam beberapa menit.');
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'CUSTOMER', body }).returning();
       emit('chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null]);
-      await notifyOther(order, 'DRIVER');
+      await notifyOther(order, 'DRIVER', row!.id, body);
       return shape(row!);
     },
   };
