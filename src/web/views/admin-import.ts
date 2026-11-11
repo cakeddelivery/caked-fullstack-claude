@@ -55,7 +55,8 @@ function openPreview(sheet: Sheet, fileName: string, csv: string, report: Report
   const changes = report.summary.new + report.summary.change;
   const canApply = sheet.supported && sheet.allowed && report.summary.error === 0 && changes > 0;
   const body = h('div', { class: 'ce-stack' },
-    h('p', { class: 'ce-import-summary' }, summaryLine(report.summary)),
+    h('p', { class: 'ce-import-summary' }, report.total_rows + ' Baris Dibaca · ' + (report.total_rows - report.summary.error) + ' Lulus · ' + report.summary.error + ' Gagal'),
+    h('p', { class: 'ce-muted' }, summaryLine(report.summary)),
     report.summary.error > 0 ? h('p', { class: 'ce-inline-notice ce-inline-notice-danger', role: 'alert' }, 'Ada Baris Bermasalah. Perbaiki File Lalu Unggah Lagi; Tidak Ada Data Yang Disimpan Sebelum Semua Baris Benar.') : null,
     !sheet.supported ? h('p', { class: 'ce-inline-notice' }, 'Data Ini Tidak Diimpor: Aplikasi Baru Tidak Punya Tabel Yang Setara.') : null,
     report.summary.error === 0 && sheet.supported && changes === 0 ? h('p', { class: 'ce-inline-notice' }, 'Semua Baris Sudah Sama Dengan Data Di Aplikasi. Tidak Ada Yang Perlu Diterapkan.') : null,
