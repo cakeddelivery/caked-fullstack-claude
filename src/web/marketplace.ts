@@ -9,7 +9,7 @@ import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
 import { companyUrl } from './ui/portal.js';
 import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
-import { categoryArt, serviceArt } from './marketplace-art.js';
+import { categoryArt, merchantArt, serviceArt } from './marketplace-art.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
 type Branch = { id: string; name: string; address: string; opens_at: string | null; closes_at: string | null; is_open_now: boolean };
@@ -84,11 +84,6 @@ function cartBar(onOpen: () => void): HTMLElement | null {
 
 // ---- Beranda: all Cak Ed services, ala Gojek ------------------------------------------------
 
-/** Merchant logo, or the first letters of its name on a tint of the service colour when none is uploaded. */
-function storeLogo(merchant: Merchant, accent: Accent): HTMLElement {
-  return h('div', { class: 'ce-store-logo', 'data-accent': accent }, merchant.logo_url ? h('img', { src: merchant.logo_url, alt: '', class: 'ce-store-logo-img' }) : h('span', { class: 'ce-store-logo-initials' }, merchant.name.split(/\s+/).slice(0, 2).map((word) => word[0]?.toUpperCase() ?? '').join('')));
-}
-
 const STARS = (average: number): string => '★'.repeat(Math.round(average)) + '☆'.repeat(5 - Math.round(average));
 function ratingBadge(summary: Merchant['rating_summary']): HTMLElement | null {
   if (!summary.count) return null;
@@ -135,122 +130,163 @@ function bannerStrip(): HTMLElement {
   return wrap;
 }
 
-const SERVICES = [
-  { code: 'FOOD' as const, label: 'Ed Food' },
+const BIG_SERVICES = [
+  { code: 'FOOD' as const, label: 'Ed Food', note: 'Pesan Makanan' },
+  { code: 'SHOP' as const, label: 'Ed Shop', note: 'Belanja Kebutuhan' },
+];
+const SMALL_SERVICES = [
   { code: 'BIKE' as const, label: 'Ed Bike' },
   { code: 'SEND' as const, label: 'Ed Send' },
-  { code: 'SHOP' as const, label: 'Ed Shop' },
   { code: 'CAR' as const, label: 'Ed Car' },
 ];
 
+/** Food and Shop are the two big centred cards; Bike/Send/Car sit in one row below without a description. */
 function serviceGrid(): HTMLElement {
-  return h('section', { class: 'ce-service-grid', 'aria-label': 'Layanan' }, SERVICES.map((service) => h('button', {
-    type: 'button', class: 'ce-service-tile', onClick: () => {
-      if (service.code === 'FOOD' || service.code === 'SHOP') void showBrowse(service.code);
-      else void showServiceOrder(service.code);
-    },
-  }, h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceArt(service.code, 34)), h('span', null, service.label))));
+  return h('section', { class: 'ce-mp-services', 'aria-label': 'Layanan' },
+    h('div', { class: 'ce-mp-svc-pair' }, BIG_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-mp-svc-big', onClick: () => { void showBrowse(service.code); } },
+      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceArt(service.code, 34)), h('strong', null, service.label), h('small', null, service.note)))),
+    h('div', { class: 'ce-service-grid' }, SMALL_SERVICES.map((service) => h('button', { type: 'button', class: 'ce-service-tile', onClick: () => { void showServiceOrder(service.code); } },
+      h('span', { class: 'ce-service-icon', 'data-service': service.code.toLowerCase() }, serviceArt(service.code, 34)), h('span', null, service.label)))));
 }
 
-function topRatedSection(): HTMLElement {
-  const list = h('div', { class: 'ce-list' }, skeleton(3));
-  void cachedGet<Merchant[]>('marketplace/merchants?sort=rating&limit=5').then(({ data }) => {
-    const rated = data.filter((merchant) => merchant.rating_summary.count > 0);
-    if (!rated.length) { mount(list); return; }
-    mount(list, rated.map((merchant) => h('article', { class: 'ce-store-row ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
-      storeLogo(merchant, merchant.merchant_type === 'SHOP' ? 'shop' : 'food'), h('div', { class: 'ce-store-row-text' }, h('strong', null, merchant.name), ratingBadge(merchant.rating_summary)))));
-  }, () => mount(list));
-  return h('div', { class: 'ce-stack' },
-    h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title' }, 'Resto Top Rating'), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showBrowse('FOOD'); } }, 'Lihat Semua')),
-    list);
+/** A merchant card dominated by a picture: the merchant's front photo, then its logo, then a drawn placeholder
+ * that Admin/Merchant replace by uploading a real photo. (The best-selling product photo comes with sales ranking.) */
+function merchantCard(merchant: Merchant): HTMLElement {
+  const photo = merchant.cover_url || merchant.logo_url;
+  const rated = merchant.rating_summary.count > 0;
+  return h('article', { class: 'ce-mp-pcard ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
+    h('div', { class: 'ce-mp-pcard-media', 'data-accent': accentOf(merchant.merchant_type) }, photo ? h('img', { src: photo, alt: '', loading: 'lazy' }) : merchantArt(merchant.name, merchant.merchant_type, 56)),
+    h('div', { class: 'ce-mp-pcard-meta' }, h('strong', null, merchant.name),
+      rated ? h('span', { class: 'ce-mp-rate' }, icon('star', { size: 13, filled: true }), merchant.rating_summary.average.toFixed(1).replace('.', ',')) : h('small', null, 'Belum Ada Ulasan')));
+}
+
+/** A swipeable row of merchants (sorted by rating — the best-seller ranking needs sales data first). */
+function merchantRail(title: string, type: 'FOOD' | 'SHOP' | null, query: string, onAll: () => void): HTMLElement {
+  const rail = h('div', { class: 'ce-mp-rail' }, skeleton(1));
+  void cachedGet<Merchant[]>('marketplace/merchants?' + (type ? 'merchant_type=' + type + '&' : '') + query + '&limit=8').then(({ data }) => {
+    if (!data.length) { mount(rail, h('p', { class: 'ce-muted' }, type === 'SHOP' ? 'Belum Ada Toko Yang Siap Menerima Order.' : 'Belum Ada Outlet Yang Siap Menerima Order.')); return; }
+    mount(rail, data.map(merchantCard));
+  }, () => mount(rail, h('p', { class: 'ce-muted' }, 'Data Tidak Dapat Dimuat.')));
+  return h('section', { class: 'ce-stack' },
+    h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title' }, title), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); onAll(); } }, 'Lihat Semua')),
+    rail);
 }
 
 async function showBeranda(): Promise<void> {
   resetCart();
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
     hero('Mau Pesan Apa Hari Ini?', { brand: true }),
-    padded(serviceGrid(), bannerStrip(), topRatedSection(), joinSection()),
+    padded(bannerStrip(), serviceGrid(),
+      merchantRail('Outlet Paling Laris', 'FOOD', 'sort=rating', () => { void showBrowse('FOOD'); }),
+      merchantRail('Toko Paling Laris', 'SHOP', 'sort=rating', () => { void showBrowse('SHOP'); }),
+      joinSection()),
     marketplaceBottomNav('beranda')));
-  // Warm the lists the bottom tabs open next, so Kategori and Ed Food/Shop appear without waiting for the network.
+  // Warm the lists the bottom tabs open next.
   prefetch(['public/merchant-categories?merchant_type=FOOD', 'marketplace/merchants?merchant_type=FOOD', 'marketplace/merchants?merchant_type=SHOP']);
 }
 
-/** Where a visitor goes to learn about Cak Ed or to become a partner — a quiet footer, not a second set of
- * shopping CTAs (Owner decision, 4 Okt 2026: soft-outlined pills instead of full-width solid buttons, so it still
- * reads as clickable without competing with "Checkout"/"Buat Pesanan"). Registration is public; the portals
- * themselves live on their own hosts. */
+/** Two photo-style cards that invite visitors to become partners, then a quiet translucent "Tentang Cak Ed" footer. */
 function joinSection(): HTMLElement {
   const company = companyUrl();
-  const pill = (href: string, label: string) => h('a', { class: 'ce-link-pill', href }, label);
-  return h('footer', { class: 'ce-marketplace-footer' },
-    h('p', { class: 'ce-muted' }, 'Punya Kendaraan Atau Usaha?'),
-    h('div', { class: 'ce-link-pill-row' },
-      pill('/daftar/driver', 'Daftar Mitra Driver'), pill('/daftar/merchant', 'Daftar Merchant'), pill('/riwayat', 'Riwayat Pesanan'),
-      company ? pill(company, 'Tentang Cak Ed') : null));
+  const partner = (href: string, art: 'BIKE' | 'SHOP', title: string, note: string) => h('a', { class: 'ce-mp-join-card', href },
+    h('span', { class: 'ce-mp-join-art', 'data-service': art.toLowerCase(), 'aria-hidden': 'true' }, serviceArt(art, 44)),
+    h('strong', null, title), h('small', null, note), h('span', { class: 'ce-mp-join-cta' }, 'Daftar Sekarang'));
+  return h('section', { class: 'ce-stack ce-mp-join' },
+    h('h2', { class: 'ce-section-title' }, 'Gabung Bersama Cak Ed'),
+    h('div', { class: 'ce-mp-join-row' }, partner('/daftar/driver', 'BIKE', 'Mitra Driver', 'Gabung Jadi Driver'), partner('/daftar/merchant', 'SHOP', 'Merchant', 'Jual Lewat Cak Ed')),
+    company ? h('a', { class: 'ce-mp-about', href: company }, 'Tentang Cak Ed') : null);
 }
 
-// ---- Browse: merchant list -----------------------------------------------------------------
+// ---- Outlet (Ed Food) and Toko (Ed Shop): separate lists so the two are never confused --------------------
 
-async function showBrowse(initialType: 'FOOD' | 'SHOP' = 'FOOD', category: { id: string; name: string } | null = null): Promise<void> {
+async function showBrowse(type: 'FOOD' | 'SHOP' = 'FOOD', category: { id: string; name: string } | null = null): Promise<void> {
   resetCart();
-  let type: 'FOOD' | 'SHOP' = initialType;
   let sort: 'rating' | 'newest' | undefined;
   let term = '';
-  const tabs = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Jenis Marketplace' });
+  const noun = type === 'FOOD' ? 'Outlet' : 'Toko';
   const shortcuts = h('div', { class: 'ce-mp-pills', role: 'group', 'aria-label': 'Urutkan' });
-  const searchInput = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari Resto Atau Toko', 'aria-label': 'Cari Resto Atau Toko', autocomplete: 'off' });
+  const searchInput = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari ' + noun, 'aria-label': 'Cari ' + noun, autocomplete: 'off' });
   const search = h('label', { class: 'ce-mp-search' }, icon('search', { size: 18 }), searchInput);
-  const list = h('div', { class: 'ce-list' });
-  const drawTabs = () => {
-    mount(tabs, (['FOOD', 'SHOP'] as const).map((value) => h('button', { type: 'button', class: 'ce-mp-pill', 'aria-pressed': String(type === value), onClick: () => { type = value; drawTabs(); void load(); } }, value === 'FOOD' ? 'Food' : 'Shop')));
-    topBlock.dataset.accent = accentOf(type);
-    topTitle.textContent = category ? category.name : type === 'FOOD' ? 'Ed Food' : 'Ed Shop';
-  };
+  const list = h('div', { class: 'ce-stack' });
   const drawShortcuts = () => mount(shortcuts, ([['rating', 'Rating Tertinggi'], ['newest', 'Baru Buka']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-mp-pill', 'aria-pressed': String(sort === value), onClick: () => { sort = sort === value ? undefined : value; drawShortcuts(); void load(); } }, label)));
   let searchTimer = 0;
   searchInput.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { term = searchInput.value.trim(); void load(); }, 300); });
-  const topBlock = hero('Ed Food', { accent: accentOf(type), extra: search, onBack: () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
+  const topBlock = hero(category ? category.name : noun, { accent: 'brand', intro: type === 'FOOD' ? 'Ed Food' : 'Ed Shop', extra: search, onBack: () => { // Older registration links pointed at the portal app with #/daftar; the forms now live at /daftar/driver and /daftar/merchant.
     if (window.location.hash.startsWith('#/daftar')) window.location.replace(window.location.hash.startsWith('#/daftar-merchant') ? '/daftar/merchant' : '/daftar/driver');
-    else if (category) void showKategori();
-    else void showBeranda(); } });
-  const topTitle = topBlock.querySelector<HTMLElement>('.ce-mp-hero-title')!;
+    else void showJelajah(); } });
 
   async function load(): Promise<void> {
     mount(list, skeleton(3));
     try {
       const query = 'marketplace/merchants?merchant_type=' + type + (sort ? '&sort=' + sort : '') + (term ? '&q=' + encodeURIComponent(term) : '') + (category ? '&category_id=' + category.id : '');
       const { data } = await cachedGet<Merchant[]>(query);
-      mount(list);
-      if (!data.length) list.append(emptyState('package', 'Belum Ada Merchant', type === 'FOOD' ? 'Belum Ada Resto/Warung Yang Siap Menerima Order Di Sini.' : 'Belum Ada Toko Yang Siap Menerima Order Di Sini.'));
-      for (const merchant of data) list.append(h('article', { class: 'ce-store-row ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { void showMerchant(merchant); } },
-        storeLogo(merchant, accentOf(type)), h('div', { class: 'ce-store-row-text' }, h('strong', null, merchant.name), ratingBadge(merchant.rating_summary)), icon('chevron', { size: 18 })));
+      if (!data.length) { mount(list, emptyState('package', 'Belum Ada ' + noun, type === 'FOOD' ? 'Belum Ada Outlet Yang Siap Menerima Order Di Sini.' : 'Belum Ada Toko Yang Siap Menerima Order Di Sini.')); return; }
+      mount(list, h('div', { class: 'ce-mp-grid' }, data.map(merchantCard)));
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, topBlock,
-    padded(h('div', { class: 'ce-mp-filters' }, tabs, h('span', { class: 'ce-mp-filter-sep', 'aria-hidden': 'true' }), shortcuts), list), marketplaceBottomNav('kategori')));
-  drawTabs();
+    padded(h('div', { class: 'ce-mp-filters' }, shortcuts), list), marketplaceBottomNav('jelajah')));
   drawShortcuts();
   void load();
 }
 
-// ---- Kategori: classification of the outlets of a service (Kategori usaha from Master Data) -----------------
-// Only Ed Food for now (Owner, 21 Okt 2026); a tile opens the Ed Food list filtered on that category.
+// ---- Jelajah: find an outlet or a shop (replaces the Food-only Kategori tab) -------------------------------------
 
 type MerchantCategory = { id: string; name: string };
 
-async function showKategori(): Promise<void> {
-  const grid = h('div', { class: 'ce-mp-cat-grid' });
+async function showJelajah(): Promise<void> {
+  const searchInput = h('input', { type: 'search', class: 'ce-mp-search-input', name: 'q', placeholder: 'Cari Outlet Atau Toko', 'aria-label': 'Cari Outlet Atau Toko', autocomplete: 'off' });
+  const search = h('label', { class: 'ce-mp-search' }, icon('search', { size: 18 }), searchInput);
+  const results = h('div', { class: 'ce-stack', hidden: true });
+  const grid = h('div', { class: 'ce-mp-cat-grid' }, skeleton(1));
+  const sections = h('div', { class: 'ce-stack' },
+    h('section', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title ce-mp-title-tag' }, h('span', { class: 'ce-mp-tag' }, 'Ed Food'), 'Kategori Outlet'), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showBrowse('FOOD'); } }, 'Semua Outlet')),
+      grid),
+    h('section', { class: 'ce-stack' },
+      h('div', { class: 'ce-row-between' }, h('h2', { class: 'ce-section-title ce-mp-title-tag' }, h('span', { class: 'ce-mp-tag is-shop' }, 'Ed Shop'), 'Kategori Toko'), h('a', { href: '#', onClick: (event: Event) => { event.preventDefault(); void showBrowse('SHOP'); } }, 'Semua Toko')),
+      h('div', { class: 'ce-mp-soon' }, icon('shop', { size: 20 }), h('span', null, 'Kategori Toko Menyusul. Sementara, Buka Semua Toko Ed Shop.'))),
+    merchantRail('Baru Buka', null, 'sort=newest', () => { void showBrowse('FOOD'); }));
+  let searchTimer = 0;
+  const runSearch = async (term: string): Promise<void> => {
+    sections.hidden = Boolean(term); results.hidden = !term;
+    if (!term) return;
+    mount(results, skeleton(2));
+    try {
+      const find = (type: 'FOOD' | 'SHOP') => get<Merchant[]>('marketplace/merchants?merchant_type=' + type + '&q=' + encodeURIComponent(term) + '&limit=20', { anonymous: true });
+      const [food, shop] = await Promise.all([find('FOOD'), find('SHOP')]);
+      if (searchInput.value.trim() !== term) return; // a newer search replaced this one
+      const block = (title: string, rows: Merchant[]) => rows.length ? h('section', { class: 'ce-stack' }, h('h2', { class: 'ce-section-title' }, title), h('div', { class: 'ce-mp-grid' }, rows.map(merchantCard))) : null;
+      if (!food.data.length && !shop.data.length) { mount(results, emptyState('search', 'Tidak Ditemukan', 'Coba Kata Kunci Lain.')); return; }
+      mount(results, block('Outlet', food.data), block('Toko', shop.data));
+    } catch (error) { mount(results, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void runSearch(term); })); }
+  };
+  searchInput.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { void runSearch(searchInput.value.trim()); }, 300); });
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
-    hero('Kategori', { accent: 'food', intro: 'Pilih Kategori Ed Food.', onBack: () => { void showBeranda(); } }),
-    padded(grid), marketplaceBottomNav('kategori')));
-  mount(grid, skeleton(3));
+    hero('Jelajah', { accent: 'brand', intro: 'Temukan Outlet Dan Toko Di Sekitar Anda.', extra: search }),
+    padded(sections, results), marketplaceBottomNav('jelajah')));
   try {
     const { data } = await cachedGet<MerchantCategory[]>('public/merchant-categories?merchant_type=FOOD');
     const tile = (label: string, index: number, art: SVGElement | null, onOpen: () => void) => h('button', { type: 'button', class: 'ce-mp-cat', 'data-tone': String(index % 5), onClick: onOpen },
       h('span', { class: 'ce-mp-cat-mark', 'aria-hidden': 'true' }, (art ?? label.slice(0, 1).toUpperCase())), h('strong', null, label));
     mount(grid, [tile('Semua', 0, categoryArt(null), () => { void showBrowse('FOOD'); }), ...data.map((category, index) => tile(category.name, index + 1, categoryArt(category.name), () => { void showBrowse('FOOD', category); }))]);
-  } catch (error) { mount(grid, errorState(error instanceof Error ? error.message : 'Kategori Tidak Dapat Dimuat.', () => { void showKategori(); })); }
+  } catch (error) { mount(grid, errorState(error instanceof Error ? error.message : 'Kategori Tidak Dapat Dimuat.', () => { void showJelajah(); })); }
+}
+
+// ---- Promo: the merchant banners Admin approved, as their own tab ------------------------------------------------
+
+async function showPromo(): Promise<void> {
+  const list = h('div', { class: 'ce-stack' }, skeleton(2));
+  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' },
+    hero('Promo', { accent: 'brand', intro: 'Promo Pilihan Dari Merchant Cak Ed.' }), padded(list), marketplaceBottomNav('promo')));
+  try {
+    const { data } = await get<Banner[]>('public/marketplace/banners', { anonymous: true });
+    if (!data.length) { mount(list, emptyState('tag', 'Belum Ada Promo', 'Promo Merchant Akan Muncul Di Sini.')); return; }
+    mount(list, data.map((row) => h('button', { type: 'button', class: 'ce-mp-promo-card', onClick: () => { void showMerchant(row.merchant); } },
+      h('img', { src: row.image_url, alt: row.merchant.name, loading: 'lazy' }),
+      h('span', { class: 'ce-mp-promo-name' }, row.merchant.name))));
+  } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Promo Tidak Dapat Dimuat.', () => { void showPromo(); })); }
 }
 
 // ---- Merchant: branch + products + cart ------------------------------------------------------
@@ -635,7 +671,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const phone = field({ name: 'whatsapp', label: 'Nomor WhatsApp', required: true, type: 'tel', inputmode: 'tel', placeholder: '08xxxxxxxxxx' });
   const pickupAddress = addressSuggestions(field({ name: 'pickup_address', label: kind === 'SEND' ? 'Alamat Pengirim / Jemput Barang' : 'Alamat Jemput', required: true, multiline: true, maxlength: 500, capitalize: true }));
   const destAddress = addressSuggestions(field({ name: 'dest_address', label: kind === 'SEND' ? 'Alamat Penerima' : 'Alamat Tujuan', required: true, multiline: true, maxlength: 500, capitalize: true }));
-  const region = field({ name: 'region', label: 'Wilayah Tujuan', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true, hint: 'Ongkir Dihitung Dari Wilayah Tujuan.' });
+  const region = field({ name: 'region', label: 'Wilayah Tujuan', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
   let regionOptions: RegionOption[] = [];
   attachRegionCombobox(region, () => regionOptions);
   attachRegionSuggestion(destAddress, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
@@ -729,17 +765,19 @@ function showSuccess(order: { order_code: string; total_amount: number; delivery
 
 // ---- Bottom navigation (Owner decision, 4 Okt 2026) --------------------------------------------
 
-type NavTab = 'beranda' | 'kategori' | 'pesanan' | 'profil';
+type NavTab = 'beranda' | 'jelajah' | 'promo' | 'pesanan' | 'profil';
 
 function navTab(active: NavTab, key: NavTab, label: string, iconName: Parameters<typeof icon>[0], onClick: () => void): HTMLElement {
-  return h('button', { type: 'button', class: 'ce-nav-item' + (key === active ? ' is-active' : ''), 'aria-current': key === active ? 'page' : 'false', onClick },
+  return h('button', { type: 'button', class: 'ce-nav-item' + (key === active ? ' is-active' : '') + (key === 'promo' ? ' is-center' : ''), 'aria-current': key === active ? 'page' : 'false', onClick },
     icon(iconName, { size: 20, filled: key === active }), h('span', null, label));
 }
 
+/** Five tabs; Promo sits in the middle as the raised one. */
 function marketplaceBottomNav(active: NavTab): HTMLElement {
-  return h('nav', { class: 'ce-bottom-nav', 'aria-label': 'Navigasi Utama' },
+  return h('nav', { class: 'ce-bottom-nav ce-bottom-nav-mp', 'aria-label': 'Navigasi Utama' },
     navTab(active, 'beranda', 'Beranda', 'home', () => { void showBeranda(); }),
-    navTab(active, 'kategori', 'Kategori', 'grid', () => { void showKategori(); }),
+    navTab(active, 'jelajah', 'Jelajah', 'grid', () => { void showJelajah(); }),
+    navTab(active, 'promo', 'Promo', 'tag', () => { void showPromo(); }),
     navTab(active, 'pesanan', 'Pesanan', 'history', () => { void showPesanan(); }),
     navTab(active, 'profil', 'Profil', 'user', () => { void showProfil(); }));
 }
@@ -785,7 +823,7 @@ function openCancelDialog(order: PesananRow, onDone: () => void): void {
 
 async function showPesanan(): Promise<void> {
   const list = h('div', { class: 'ce-list' }, skeleton(3));
-  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, header('Pesanan Saya', () => { void showBeranda(); }), padded(list), marketplaceBottomNav('pesanan')));
+  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, hero('Pesanan Saya', { accent: 'brand' }), padded(list), marketplaceBottomNav('pesanan')));
   await restoreSession();
   if (!credentials.token) {
     mount(list,
@@ -810,13 +848,6 @@ async function showPesanan(): Promise<void> {
 
 // ---- Profil: WhatsApp sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
 
-/** The same registration and company links as the Beranda footer, as the "Lainnya" card at the bottom of Profil. */
-function moreLinks(): HTMLElement {
-  const company = companyUrl();
-  const row = (href: string, label: string) => h('a', { class: 'ce-mp-more-row', href }, h('span', null, label), icon('chevron', { size: 16 }));
-  return card('Lainnya', h('nav', { class: 'ce-mp-more', 'aria-label': 'Lainnya' }, row('/daftar/driver', 'Daftar Mitra Driver'), row('/daftar/merchant', 'Daftar Merchant'), company ? row(company, 'Tentang Cak Ed') : null));
-}
-
 function profileHead(title: string, note: string, initials = '?'): HTMLElement {
   return h('div', { class: 'ce-mp-profile-head' }, h('span', { class: 'ce-mp-avatar', 'aria-hidden': 'true' }, initials), h('div', null, h('strong', null, title), h('small', null, note)));
 }
@@ -825,10 +856,10 @@ function drawLoggedOut(body: HTMLElement): void {
   mount(body,
     profileHead('Belum Masuk', 'Masuk Untuk Melihat Riwayat Pesanan'),
     card('Masuk Dengan WhatsApp', customerLoginPanel({ intro: 'Kami Kirim Kode 6 Digit Ke WhatsApp Anda.', onSignedIn: () => { void showProfil(); } })),
-    moreLinks());
+    joinSection());
 }
 
-function drawProfile(body: HTMLElement, me: { display_name: string }): void {
+function drawProfile(body: HTMLElement, me: { display_name: string; whatsapp_number?: string }): void {
   const logoutBtn = button('Keluar', { variant: 'ghost', full: true, onClick: () => {
     void withBusy(logoutBtn, async () => {
       try { await post('auth/logout', {}); } catch { /* the session may already be gone; local sign-out still applies */ }
@@ -836,16 +867,19 @@ function drawProfile(body: HTMLElement, me: { display_name: string }): void {
       void showProfil();
     });
   } });
-  mount(body, profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'), moreLinks(), logoutBtn);
+  mount(body,
+    profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'),
+    card('Data Pelanggan', keyValues([['Nama', me.display_name], ...(me.whatsapp_number ? [['WhatsApp', me.whatsapp_number] as const] : [])])),
+    joinSection(), logoutBtn);
 }
 
 async function showProfil(): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
-  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, header('Profil', () => { void showBeranda(); }), padded(body), marketplaceBottomNav('profil')));
+  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, hero('Profil', { accent: 'brand', intro: 'Akun Pelanggan Cak Ed' }), padded(body), marketplaceBottomNav('profil')));
   await restoreSession();
   if (!credentials.token) { drawLoggedOut(body); return; }
   try {
-    const { data } = await get<{ display_name: string; customer_id: string | null; guest: boolean }>('auth/me');
+    const { data } = await get<{ display_name: string; whatsapp_number?: string; customer_id: string | null; guest: boolean }>('auth/me');
     if (data.guest || !data.customer_id) { drawLoggedOut(body); return; }
     drawProfile(body, data);
   } catch { drawLoggedOut(body); }

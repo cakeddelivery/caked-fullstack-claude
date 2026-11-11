@@ -46,3 +46,9 @@ export function categoryArt(name: string | null, size = 48): SVGElement | null {
   const hit = CATEGORY_SHAPES.find((entry) => entry.keywords.some((keyword) => lower.includes(keyword)));
   return hit ? svg(hit.shape, size) : null;
 }
+
+/** Picture for a merchant card when it has no photo yet (Admin and Merchant replace it with a real photo later):
+ * a Food category picture matched on the outlet name, otherwise the plain Ed Food / Ed Shop service picture. */
+export function merchantArt(name: string, type: 'FOOD' | 'SHOP', size = 56): SVGElement {
+  return (type === 'FOOD' ? categoryArt(name, size) : null) ?? serviceArt(type, size);
+}
