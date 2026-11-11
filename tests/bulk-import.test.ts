@@ -442,4 +442,19 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     const existing = toCsv(headers, [[code, 'Andi Resign', 'Aktif', '', '', '', '', '']]);
     expect(summaryOf(await preview('driver', existing))).toMatchObject({ error: 1 });
   });
+
+  it('rejects the same new ID or Nama Stay asked by two rows, including a rename and a resigned driver', async () => {
+    const a = await createDriver(db, areaId); const b = await createDriver(db, areaId);
+    const [rowA] = await db.select().from(drivers).where(eq(drivers.id, a.driverId));
+    const [rowB] = await db.select().from(drivers).where(eq(drivers.id, b.driverId));
+    const headers = ['ID_Driver', 'Nama_Driver', 'Status', 'WhatsApp', 'Area', 'Nama_Stay', 'ID_Driver_Baru', 'Tanggal_Bergabung'];
+    const same = 'DUP-' + tag.toUpperCase();
+    const twoRenames = await preview('driver', toCsv(headers, [[rowA!.driverCode, '', '', '', '', '', same, ''], [rowB!.driverCode, '', '', '', '', '', same, '']]));
+    expect(summaryOf(twoRenames)).toMatchObject({ change: 1, error: 1 });
+    expect(JSON.stringify(twoRenames.json().data.rows)).toContain('sama dengan baris 2');
+    const wa = '08' + ((Date.now() + 11) % 1_000_000_000).toString().padStart(9, '4');
+    const renameVsResign = await preview('driver', toCsv(headers, [[rowA!.driverCode, '', '', '', '', 'Dup' + tag, same, ''], ['RSG2-' + tag.toUpperCase(), 'Lama', 'Resign', wa, areaCode, 'Dup' + tag, '', '']]));
+    expect(summaryOf(renameVsResign)).toMatchObject({ error: 1 });
+    expect(summaryOf(await preview('driver', toCsv(headers, [['RSG3-' + tag.toUpperCase(), 'Lama', 'Resign', wa, areaCode, '', '', ''], [rowA!.driverCode, '', '', '', '', '', 'RSG3-' + tag.toUpperCase(), '']])))).toMatchObject({ error: 1 });
+  });
 });

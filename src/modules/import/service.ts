@@ -141,7 +141,9 @@ export function createImportService(db: Database, storage: FileStorage) {
           try { await group.run(group.items, batchEnv); }
           catch (error) {
             if (error instanceof AppError) throw error;
-            throw new AppError(409, 'IMPORT_CONFLICT', 'Data berubah saat impor berjalan atau ada data ganda. Tidak ada data yang disimpan; coba unggah ulang.');
+            const cause = (error as { cause?: { detail?: string; message?: string }; detail?: string; message?: string }).cause ?? (error as { detail?: string; message?: string });
+            const detail = cause.detail ? ' Rincian: ' + cause.detail : cause.message ? ' Rincian: ' + cause.message.slice(0, 200) : '';
+            throw new AppError(409, 'IMPORT_CONFLICT', 'Data berubah saat impor berjalan atau ada data ganda.' + detail + ' Tidak ada data yang disimpan; periksa file lalu unggah ulang.');
           }
         }
         const result = reportOf(def, planned, ignored, true);
