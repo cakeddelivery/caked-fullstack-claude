@@ -4,15 +4,16 @@ import { and, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { driverChangeRequests, driverDocuments, drivers, driverVehicles, fileAssets, users } from '../../db/schema.js';
+import { driverChangeRequests, driverDocuments, drivers, driverVehicles, fileAssets, roles, userPasswords, userRoles, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
-import { safeHash } from '../../shared/security.js';
+import { hashSecret, safeHash } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
+import { queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 import { requireOwnDriver } from './access.js';
 import { applyBidStatus } from './operations.js';
@@ -229,6 +230,28 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
           patch.username = input.username;
         }
         const [updated] = await tx.update(drivers).set(patch).where(eq(drivers.id, driverId)).returning();
+        // A driver added by the spreadsheet import as Resign has no login (no DRIVER role, no password). Switching such a driver back to
+        // Aktif/Training connects the account: role, default password (must change at first login) and the credentials WhatsApp, like an approval.
+        if ((input.status === 'ACTIVE' || input.status === 'TRAINING') && driver.status !== input.status) {
+          const [hasRole] = await tx.select({ id: userRoles.id }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(eq(userRoles.userId, driver.userId), eq(roles.code, 'DRIVER'), isNull(userRoles.revokedAt))).limit(1);
+          if (!hasRole) {
+            if (!updated!.username) throw new AppError(422, 'USERNAME_REQUIRED', 'Isi Nama Stay dulu (jadi username login) sebelum mengaktifkan driver ini.');
+            const [role] = await tx.select({ id: roles.id }).from(roles).where(and(eq(roles.code, 'DRIVER'), isNull(roles.deletedAt)));
+            if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Peran DRIVER belum tersedia. Jalankan seed RBAC.');
+            const now = new Date();
+            await tx.insert(userRoles).values({ userId: driver.userId, roleId: role.id, scopeType: 'SELF', scopeId: driver.id, assignedBy: actor.user.id, reason: 'Akun driver diaktifkan kembali', effectiveFrom: now });
+            await tx.update(users).set({ status: 'ACTIVE', permissionsVersion: randomUUID(), updatedAt: now }).where(eq(users.id, driver.userId));
+            let passwordText = 'password lama Anda (yang sudah dibuat sebelumnya)';
+            const [hasPassword] = await tx.select({ userId: userPasswords.userId }).from(userPasswords).where(eq(userPasswords.userId, driver.userId));
+            if (!hasPassword) {
+              await tx.insert(userPasswords).values({ userId: driver.userId, passwordHash: await hashSecret('cakeddelivery'), mustChange: true });
+              passwordText = 'cakeddelivery';
+              await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'auth.password.default_set', entityType: 'user', entityId: driver.userId });
+            }
+            await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'role.assigned', entityType: 'user', entityId: driver.userId, after: { role: 'DRIVER', scope: 'SELF', scope_id: driver.id } });
+            await queueDriverNotice(tx, { driverId: driver.id, template: 'DRIVER_APPROVED', dedupeKey: 'driver-reactivated:' + driver.id + ':' + now.getTime(), entityType: 'driver', entityId: driver.id, values: { username: updated!.username, password: passwordText } });
+          }
+        }
         if (input.status && input.status !== 'ACTIVE' && driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driverId, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Akun ' + input.status + ': ' + input.reason });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.managed', entityType: 'driver', entityId: driverId, before: { status: driver.status, bpjstk_active: driver.bpjstkActive, username: driver.username }, after: { status: updated!.status, bpjstk_active: updated!.bpjstkActive, username: updated!.username, reason: input.reason } });
         return { id: updated!.id, status: updated!.status, bpjstk_active: updated!.bpjstkActive, username: updated!.username };

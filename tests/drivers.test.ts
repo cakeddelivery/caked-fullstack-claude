@@ -382,4 +382,27 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(active.json().meta.page.total).toBe(counts.ACTIVE);
     expect(active.json().data.every((row: { status: string }) => row.status === 'ACTIVE')).toBe(true);
   });
+  it('connects a resigned (imported, loginless) driver to an account when reactivated', async () => {
+    const wa = uniquePhone();
+    const [user] = await resources.db.insert(users).values({ userType: 'DRIVER', displayName: 'Driver Resign Uji', whatsappNumber: wa, status: 'INACTIVE' }).returning({ id: users.id });
+    const [made] = await resources.db.insert(drivers).values({ userId: user!.id, driverCode: 'RSG-' + wa.slice(-6), username: null, areaId, status: 'INACTIVE', verificationStatus: 'VERIFIED', bidStatus: 'OFF_BID', balanceAmount: 0 }).returning({ id: drivers.id });
+    const patch = (payload: object) => app.inject({ method: 'PATCH', url: '/api/v1/admin/drivers/' + made!.id, headers: { ...authHeader(ops.token), ...idem() }, payload });
+    const noStay = await patch({ status: 'ACTIVE', reason: 'Kembali bekerja' });
+    expect(noStay.statusCode).toBe(422);
+    expect(noStay.json().error.code).toBe('USERNAME_REQUIRED');
+    const stay = 'resign' + wa.slice(-6);
+    const ok = await patch({ status: 'ACTIVE', username: stay, reason: 'Kembali bekerja' });
+    expect(ok.statusCode).toBe(200);
+    const [pw] = await resources.db.select().from(userPasswords).where(eq(userPasswords.userId, user!.id));
+    expect(pw?.mustChange).toBe(true);
+    expect(await verifySecret('cakeddelivery', pw!.passwordHash)).toBe(true);
+    const roleRows = await resources.db.select().from(userRoles).where(eq(userRoles.userId, user!.id));
+    expect(roleRows).toHaveLength(1);
+    const [row] = await resources.db.select({ status: users.status }).from(users).where(eq(users.id, user!.id));
+    expect(row?.status).toBe('ACTIVE');
+    // a second status change must not duplicate the role
+    await patch({ status: 'INACTIVE', reason: 'Berhenti lagi' });
+    await patch({ status: 'ACTIVE', reason: 'Kembali lagi' });
+    expect(await resources.db.select().from(userRoles).where(eq(userRoles.userId, user!.id))).toHaveLength(1);
+  });
 });
