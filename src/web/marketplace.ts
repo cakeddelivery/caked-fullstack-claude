@@ -1,4 +1,4 @@
-import { cachedGet, credentials, get, post, prefetch, restoreSession } from './ui/api.js';
+import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession } from './ui/api.js';
 import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
 import { icon } from './ui/icons.js';
@@ -517,6 +517,81 @@ function openCustomize(product: Product, onAdded: () => void): void {
   updateTotal();
 }
 
+// ---- Saved addresses: up to three slots per customer (Rumah, Kantor, Sekolah, Lainnya) ----------------------------
+
+type SavedAddress = { slot: number; label: string; address: string; region_name: string };
+const ADDRESS_LABELS = [['RUMAH', 'Rumah'], ['KANTOR', 'Kantor'], ['SEKOLAH', 'Sekolah'], ['LAINNYA', 'Lainnya']] as const;
+const addressLabelText = (value: string): string => ADDRESS_LABELS.find(([code]) => code === value)?.[1] ?? value;
+
+async function loadSavedAddresses(): Promise<SavedAddress[]> {
+  if (!credentials.token) return [];
+  try { return (await get<SavedAddress[]>('customer/addresses')).data; } catch { return []; }
+}
+
+/** One chip per saved address; tapping fills the form. Stays empty for guests and customers with no saved address. */
+function addressChips(onPick: (address: SavedAddress) => void): HTMLElement {
+  const host = h('div', { class: 'ce-mp-pills ce-mp-address-chips', role: 'group', 'aria-label': 'Alamat Tersimpan', hidden: true });
+  void loadSavedAddresses().then((rows) => {
+    if (!rows.length) return;
+    host.hidden = false;
+    mount(host, rows.map((row) => h('button', { type: 'button', class: 'ce-mp-pill', title: row.address, onClick: () => onPick(row) }, addressLabelText(row.label))));
+  });
+  return host;
+}
+
+function openAddressDialog(slot: number, current: SavedAddress | undefined, onDone: () => void): void {
+  const label = field({ name: 'label', label: 'Label Alamat', required: true, buttons: true, options: ADDRESS_LABELS.map(([value, text]) => ({ value, label: text })) });
+  const address = addressSuggestions(field({ name: 'address', label: 'Alamat Lengkap', required: true, multiline: true, maxlength: 500, capitalize: true }));
+  const region = field({ name: 'region', label: 'Wilayah', required: true, maxlength: 120, placeholder: 'Ketik Nama Wilayah…', capitalize: true });
+  let regionOptions: RegionOption[] = [];
+  attachRegionCombobox(region, () => regionOptions);
+  attachRegionSuggestion(address, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
+  void get<RegionOption[]>('marketplace/service-regions?detail=1', { anonymous: true }).then(({ data }) => { regionOptions = data; }, () => { /* the list just stays empty */ });
+  if (current) {
+    label.input.value = current.label; address.input.value = current.address; region.input.value = current.region_name;
+    label.input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const save = button('Simpan Alamat', { variant: 'primary', icon: 'check', full: true });
+  const remove = current ? button('Hapus Alamat', { variant: 'ghost', full: true }) : null;
+  const dialog = openDialog({ title: 'Alamat ' + slot, variant: 'sheet', body: [label.root, address.root, region.root], footer: h('div', { class: 'ce-stack ce-mp-dialog-actions' }, save, remove) });
+  save.addEventListener('click', () => {
+    const parts = [label, address, region];
+    for (const part of parts) part.setError(null);
+    const missing = parts.filter((part) => part.value() === '');
+    if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); missing[0]!.input.focus(); return; }
+    void withBusy(save, async () => {
+      await put('customer/addresses/' + slot, { label: label.value(), address: address.value(), region_name: region.value() });
+      toast('Alamat Disimpan.', 'success');
+      dialog.close();
+      onDone();
+    }, (error) => { toast(error.message, 'error'); });
+  });
+  remove?.addEventListener('click', () => {
+    void withBusy(remove, async () => {
+      await del('customer/addresses/' + slot);
+      toast('Alamat Dihapus.', 'success');
+      dialog.close();
+      onDone();
+    }, (error) => { toast(error.message, 'error'); });
+  });
+}
+
+/** The three slots as a card on Profil: a filled slot shows its label and address, an empty one invites adding. */
+function addressCard(): HTMLElement {
+  const list = h('div', { class: 'ce-mp-slots' }, skeleton(1));
+  const draw = async (): Promise<void> => {
+    const rows = await loadSavedAddresses();
+    mount(list, [1, 2, 3].map((slot) => {
+      const row = rows.find((item) => item.slot === slot);
+      return h('div', { class: 'ce-mp-slot' },
+        h('div', { class: 'ce-mp-slot-text' }, h('strong', null, row ? addressLabelText(row.label) : 'Alamat ' + slot), h('small', null, row ? row.address + ' · ' + row.region_name : 'Belum Diisi')),
+        button(row ? 'Ubah' : 'Isi', { size: 'sm', onClick: () => { openAddressDialog(slot, row, () => { void draw(); }); } }));
+    }));
+  };
+  void draw();
+  return card('Alamat Saya', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Sampai 3 Alamat, Bisa Dipilih Saat Memesan.'), list));
+}
+
 // ---- Checkout --------------------------------------------------------------------------------
 
 /** Signed-in Customer: a read-only card with the name and WhatsApp number the order is placed under, in place of
@@ -621,7 +696,7 @@ async function showCheckout(): Promise<void> {
 
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary,
-    h('section', { class: 'ce-mp-card' }, h('h2', null, 'Alamat Pengantaran'), h('div', { class: 'ce-stack' }, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null, address.root, region.root)),
+    h('section', { class: 'ce-mp-card' }, h('h2', null, 'Alamat Pengantaran'), h('div', { class: 'ce-stack' }, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null, addressChips((row) => { address.input.value = row.address; region.input.value = row.region_name; address.input.dispatchEvent(new Event('input', { bubbles: true })); region.input.dispatchEvent(new Event('change', { bubbles: true })); }), address.root, region.root)),
     h('section', { class: 'ce-mp-card' },
       h('div', { class: 'ce-row-between' }, h('h2', null, merchant.name), h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showMerchant(merchant, branch); } }, 'Tambah Menu')),
       h('small', { class: 'ce-hint' }, branch.name), lines),
@@ -710,7 +785,10 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
 
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary, needsIdentity ? name.root : identityCard(), needsIdentity ? phone.root : null,
-    pickupAddress.root, destAddress.root, region.root,
+    addressChips((row) => { pickupAddress.input.value = row.address; pickupAddress.input.dispatchEvent(new Event('input', { bubbles: true })); }),
+    pickupAddress.root,
+    addressChips((row) => { destAddress.input.value = row.address; region.input.value = row.region_name; destAddress.input.dispatchEvent(new Event('input', { bubbles: true })); region.input.dispatchEvent(new Event('change', { bubbles: true })); }),
+    destAddress.root, region.root,
     ...(kind === 'SEND' ? [recipientName.root, recipientPhone.root, itemDescription.root] : []),
     ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
     notes.root, payment.root, proofField, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
@@ -870,6 +948,7 @@ function drawProfile(body: HTMLElement, me: { display_name: string; whatsapp_num
   mount(body,
     profileHead(me.display_name, 'Pelanggan Cak Ed', me.display_name.trim().slice(0, 1).toUpperCase() || '?'),
     card('Data Pelanggan', keyValues([['Nama', me.display_name], ...(me.whatsapp_number ? [['WhatsApp', me.whatsapp_number] as const] : [])])),
+    addressCard(),
     joinSection(), logoutBtn);
 }
 
