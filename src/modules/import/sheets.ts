@@ -620,6 +620,14 @@ const dateColumn = (row: Row, column: string, required = false): Date | undefine
 
 const STATUS_TEXT: Record<string, string> = { ACTIVE: 'Aktif', TRAINING: 'Pelatihan', INACTIVE: 'Resign', SUSPENDED: 'Ditangguhkan' };
 
+/** Values (ID Driver, Nama Stay, WhatsApp) that rows of one file ask for: two rows may not want the same one, whether they rename a driver or add a resigned one. */
+async function claimValue(env: Env, kind: 'code' | 'stay' | 'whatsapp', value: string, line: number, label: string): Promise<void> {
+  const claims = await env.memo('driver-claims', async () => ({ code: new Map<string, number>(), stay: new Map<string, number>(), whatsapp: new Map<string, number>() }));
+  const first = claims[kind].get(value.toLowerCase());
+  if (first !== undefined) throw new RowError(label + ' "' + value + '" sama dengan baris ' + first + '. Satu nilai hanya boleh dipakai satu driver.');
+  claims[kind].set(value.toLowerCase(), line);
+}
+
 /** A driver that is not in the app yet: only accepted as a resigned driver, so old orders keep a real owner without giving anyone a login. */
 async function planResigned(row: Row, env: Env, map: Map<string, typeof drivers.$inferSelect>, code: string): Promise<Outcome> {
   const status = row.get('Status').trim().toLowerCase();
@@ -634,15 +642,13 @@ async function planResigned(row: Row, env: Env, map: Map<string, typeof drivers.
   if (stay && !/^[A-Za-z0-9_.]{3,30}$/.test(stay)) throw new RowError('Nama_Stay "' + stay + '" tidak valid (3-30 karakter: huruf, angka, titik, atau garis bawah, tanpa spasi)');
   const joined = dateColumn(row, 'Tanggal_Bergabung');
   const area = await areaOf(row, env);
-  const used = await env.memo('new-driver-claims', async () => ({ whatsapp: new Map<string, number>(), stay: new Map<string, number>(), code: new Map<string, number>(),
+  const used = await env.memo('new-driver-whatsapp', async () => ({
     existingWhatsapp: new Set((await env.store.select({ whatsapp: users.whatsappNumber }).from(users).where(isNull(users.deletedAt))).map((item) => item.whatsapp)) }));
   if (used.existingWhatsapp.has(whatsapp)) throw new RowError('WhatsApp ' + whatsapp + ' sudah terdaftar di aplikasi sebagai pengguna lain.');
   if (stay && [...map.values()].some((item) => (item.username ?? '').toLowerCase() === stay.toLowerCase())) throw new RowError('Nama_Stay "' + stay + '" sudah dipakai driver lain.');
-  for (const [claims, value, label] of [[used.whatsapp, whatsapp, 'WhatsApp'], [used.code, code.toLowerCase(), 'ID_Driver'], ...(stay ? [[used.stay, stay.toLowerCase(), 'Nama_Stay'] as const] : [])] as const) {
-    const first = claims.get(value);
-    if (first !== undefined) throw new RowError(label + ' sama dengan baris ' + first + '.');
-    claims.set(value, row.line);
-  }
+  await claimValue(env, 'whatsapp', whatsapp, row.line, 'WhatsApp');
+  await claimValue(env, 'code', code, row.line, 'ID_Driver');
+  if (stay) await claimValue(env, 'stay', stay, row.line, 'Nama_Stay');
   return {
     status: 'NEW', label: code + ' · ' + name, key: 'new:' + code.toLowerCase(),
     changes: created([['Driver baru (Resign, tanpa login)', name], ['WhatsApp', whatsapp], ['Area', area.code], ['Nama Stay', stay], ['Bergabung', joined ? dateText(joined).slice(0, 10) : undefined]]),
@@ -679,19 +685,17 @@ const driverSheet: SheetDef = {
     const codeChanges = !!newCode && newCode !== existing.driverCode;
     if (codeChanges) {
       const clash = map.get(newCode.toLowerCase());
-      if (clash && clash.id !== existing.id) throw new RowError('ID_Driver_Baru "' + newCode + '" sudah dipakai driver lain. Untuk menukar dua ID, ubah salah satunya ke ID sementara dulu.');
+      if (clash && clash.id !== existing.id) throw new RowError('ID_Driver_Baru "' + newCode + '" sudah dipakai driver ' + clash.driverCode + ' yang ada di aplikasi. Untuk menukar dua ID, ubah salah satunya ke ID sementara dulu.');
+      await claimValue(env, 'code', newCode, row.line, 'ID_Driver_Baru');
     }
     const joinedChanges = joined !== undefined && joined.getTime() !== existing.joinedAt.getTime();
     const stay = row.get('Nama_Stay');
     if (stay && !/^[A-Za-z0-9_.]{3,30}$/.test(stay)) throw new RowError('Nama_Stay "' + stay + '" tidak valid (3-30 karakter: huruf, angka, titik, atau garis bawah, tanpa spasi)');
     const stayChanges = !!stay && stay !== (existing.username ?? '');
     if (stayChanges) {
-      const claimed = await env.memo('stay-claims', async () => new Map<string, number>());
       const holder = [...map.values()].find((item) => item.id !== existing.id && (item.username ?? '').toLowerCase() === stay.toLowerCase());
       if (holder) throw new RowError('Nama_Stay "' + stay + '" sudah dipakai driver ' + holder.driverCode + '.');
-      const first = claimed.get(stay.toLowerCase());
-      if (first !== undefined) throw new RowError('Nama_Stay "' + stay + '" sama dengan baris ' + first + '.');
-      claimed.set(stay.toLowerCase(), row.line);
+      await claimValue(env, 'stay', stay, row.line, 'Nama_Stay');
     }
     const label = existing.driverCode + (codeChanges ? ' → ' + newCode : '');
     const key = existing.id;
