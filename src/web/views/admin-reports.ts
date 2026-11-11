@@ -24,8 +24,8 @@ type PerformaDriver = { driver_id: string; driver_code: string; full_name: strin
 type Performa = { days: number; drivers: PerformaDriver[] };
 type LabaRugiComponent = { key: string; label: string; kind: 'income' | 'expense'; amount: number };
 type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date: string; reference: string; party: string; description: string; amount: number }[]; total_rows: number; total_amount: number };
-type LabaRugi = { days: number; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
-type ArusKas = { days: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
+type LabaRugi = { days: number; period?: { from: string; to: string }; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
+type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
   as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
   equity: { paid_in_capital?: number; retained_earnings: number; total: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[]; note: string;
@@ -144,14 +144,42 @@ async function performaTab(host: HTMLElement, days: number): Promise<void> {
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Laporan Performa Tidak Dapat Dimuat.', () => { void performaTab(host, days); })); }
 }
 
+
+/** Periode Laba Rugi dan Arus Kas (Owner, 11 Nov 2026): bulan kalender atau rentang bebas; kosong = pilihan hari terakhir global. */
+let financePeriod: { from: string; to: string } | null = null;
+const periodQuery = (days: number): string => (financePeriod ? 'date_from=' + financePeriod.from + '&date_to=' + financePeriod.to : 'days=' + days);
+const monthBounds = (offset: number): { from: string; to: string } => {
+  const today = new Date(Date.now() + 7 * 3_600_000); // WIB
+  const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + offset, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
+  return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+};
+function periodBar(rerun: () => void, days: number): HTMLElement {
+  const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date', value: financePeriod?.from ?? '' });
+  const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date', value: financePeriod?.to ?? '' });
+  const pick = (range: { from: string; to: string } | null) => { financePeriod = range; rerun(); };
+  return card('Periode', h('div', { class: 'ce-form' },
+    h('div', { class: 'ce-row' },
+      button('Bulan Ini', { variant: 'ghost', onClick: () => pick(monthBounds(0)) }),
+      button('Bulan Lalu', { variant: 'ghost', onClick: () => pick(monthBounds(-1)) }),
+      financePeriod ? button('Kembali Ke ' + days + ' Hari Terakhir', { variant: 'ghost', onClick: () => pick(null) }) : null),
+    h('div', { class: 'ce-two' }, from.root, to.root),
+    button('Terapkan Rentang', { variant: 'primary', icon: 'check', onClick: () => {
+      if (!from.value() || !to.value()) { toast('Isi Tanggal Dari Dan Sampai.', 'error'); return; }
+      if (from.value() > to.value()) { toast('Tanggal Dari Harus Sebelum Atau Sama Dengan Tanggal Sampai.', 'error'); return; }
+      pick({ from: from.value(), to: to.value() });
+    } })));
+}
+const periodLabel = (data: { days: number; period?: { from: string; to: string } }): string => (financePeriod && data.period ? dateOnly(data.period.from) + ' – ' + dateOnly(data.period.to) : data.days + ' Hari Terakhir');
+
 /** Drawer with the individual transactions behind one Laba Rugi line (Owner, 21 Okt 2026: Laba Rugi bisa diklik per komponen). */
 async function openComponentDetail(component: LabaRugiComponent, days: number): Promise<void> {
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
   openDialog({ title: component.label, variant: 'drawer', guard: false, body });
   try {
-    const { data } = await get<LabaRugiDetail>('admin/reports/laba-rugi/detail?component=' + component.key + '&days=' + days);
+    const { data } = await get<LabaRugiDetail>('admin/reports/laba-rugi/detail?component=' + component.key + '&' + periodQuery(days));
     mount(body, h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, data.total_rows + ' Transaksi · Total ' + rupiah(data.total_amount) + ' · ' + days + ' Hari Terakhir'),
+      h('p', { class: 'ce-muted' }, data.total_rows + ' Transaksi · Total ' + rupiah(data.total_amount) + ' · ' + (financePeriod ? dateOnly(financePeriod.from) + ' – ' + dateOnly(financePeriod.to) : days + ' Hari Terakhir')),
       data.rows.length
         ? dataTable([{ label: 'Tanggal', title: true }, { label: 'Referensi' }, { label: 'Pihak' }, { label: 'Keterangan' }, { label: 'Jumlah', num: true }],
           data.rows.map((row) => [dateOnly(row.date), row.reference, row.party, row.description, rupiah(row.amount)]))
@@ -163,11 +191,12 @@ async function openComponentDetail(component: LabaRugiComponent, days: number): 
 async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
   mount(host, skeleton(3));
   try {
-    const { data } = await get<LabaRugi>('admin/reports?type=laba-rugi&days=' + days);
+    const { data } = await get<LabaRugi>('admin/reports?type=laba-rugi&' + periodQuery(days));
     mount(host, h('div', { class: 'ce-stack' },
+      periodBar(() => { void labaRugiTab(host, days); }, days),
       exportBar('laba-rugi', days),
       h('p', { class: 'ce-muted' }, 'Model Akuntansi Sederhana Dari Data Sistem, Bukan Pembukuan Bersertifikat Akuntan.'),
-      card('Laba Rugi · ' + data.days + ' Hari Terakhir', kpiGrid([
+      card('Laba Rugi · ' + periodLabel(data), kpiGrid([
         kpiCard('purple', 'chart', 'Pendapatan Driver', rupiah(data.revenue), 'Komisi + Iuran + Denda'),
         kpiCard('purple', 'shop', 'Pendapatan Marketplace', rupiah(data.merchant_revenue), 'Biaya Admin Merchant'),
         kpiCard('orange', 'wallet', 'Biaya Reward', rupiah(data.reward_expense)),
@@ -187,14 +216,21 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
 async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
   mount(host, skeleton(3));
   try {
-    const { data } = await get<ArusKas>('admin/reports?type=arus-kas&days=' + days);
+    const { data } = await get<ArusKas>('admin/reports?type=arus-kas&' + periodQuery(days));
     mount(host, h('div', { class: 'ce-stack' },
+      periodBar(() => { void arusKasTab(host, days); }, days),
       exportBar('arus-kas', days),
-      card('Arus Kas Operasi · ' + data.days + ' Hari Terakhir', kpiGrid([
+      card('Arus Kas Operasi · ' + periodLabel(data), kpiGrid([
         kpiCard('purple', 'wallet', 'Kas Masuk', rupiah(data.operating.cash_in.driver_topup + (data.operating.cash_in.other_income ?? 0)), (data.operating.cash_in.other_income ?? 0) > 0 ? 'Top-up Driver + Bunga/Pendapatan Lain' : 'Top-up Driver'),
         kpiCard('orange', 'file', 'Kas Keluar', rupiah(data.operating.cash_out.operating_expense), 'Biaya Operasional'),
         ...((data.financing?.capital ?? 0) > 0 ? [kpiCard('skin', 'wallet', 'Modal Masuk', rupiah(data.financing!.capital), 'Pendanaan (Menu Pemasukan)')] : []),
         kpiCard('mint', 'chart', 'Arus Kas Bersih', rupiah(data.net_cash_flow))])),
+      data.opening_cash !== undefined && data.closing_cash !== undefined ? card('Kas Awal Dan Kas Akhir Rekening Saldo', [
+        kpiGrid([
+          kpiCard('purple', 'wallet', 'Kas Awal Periode', rupiah(data.opening_cash)),
+          kpiCard('skin', 'wallet', 'Koreksi Manual Dan Lainnya', rupiah(data.other_movement ?? 0), 'Tidak Termasuk Arus Di Atas'),
+          kpiCard('mint', 'wallet', 'Kas Akhir Periode', rupiah(data.closing_cash))]),
+        h('p', { class: 'ce-muted' }, 'Kas Akhir = Kas Awal + Arus Kas Bersih + Koreksi Manual Dan Lainnya. Cocokkan Dengan Mutasi Bank Pada Tanggal Yang Sama.')]) : null,
       card('Pindah Ke Saldo Driver · Uang Tetap Di Rekening', [
         h('p', { class: 'ce-muted' }, 'Reward Dan Biaya Collector Menambah Saldo Driver. Uangnya Belum Keluar Dari Rekening, Tetapi Sudah Menjadi Hak Driver Dan Berkurang Dari Uang Bebas Perusahaan. Keduanya Sudah Dihitung Sebagai Pengeluaran Di Laba Rugi.'),
         kpiGrid([

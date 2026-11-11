@@ -19,10 +19,18 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const querySchema = z.object({ type: z.enum(['omset', 'setoran', 'topup-klaim', 'performa', 'laba-rugi', 'arus-kas', 'neraca']), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional() }).strict()
   .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] })
   .refine((value) => !value.date_from || !value.date_to || (new Date(value.date_to).getTime() - new Date(value.date_from).getTime()) / (24 * 60 * 60 * 1000) <= 366, { message: 'Rentang tanggal maksimal 366 hari.', path: ['date_to'] });
-const detailQuery = z.object({ component: z.enum(LABA_RUGI_COMPONENTS.map((item) => item.key) as [LabaRugiComponentKey, ...LabaRugiComponentKey[]]), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
+const detailQuery = z.object({ component: z.enum(LABA_RUGI_COMPONENTS.map((item) => item.key) as [LabaRugiComponentKey, ...LabaRugiComponentKey[]]), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional() }).strict()
+  .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
+/** Laba Rugi / Arus Kas: a calendar month or any [date_from, date_to] range (Owner, 11 Nov 2026), else the rolling N days ending today. */
+function periodOf(days: number, range?: { date_from?: string | undefined; date_to?: string | undefined }) {
+  if (range?.date_from && range.date_to) return { sinceDate: range.date_from, today: range.date_to };
+  const { sinceDate, today } = windowOf(days);
+  return { sinceDate, today };
+}
+const daysIn = (from: string, to: string): number => Math.round((new Date(to + 'T00:00:00Z').getTime() - new Date(from + 'T00:00:00Z').getTime()) / 86_400_000) + 1;
 const monthRange = (year: number, month: number) => ({ since: year + '-' + String(month).padStart(2, '0') + '-01', until: new Date(year, month, 0).toISOString().slice(0, 10) });
 const PPH_FINAL_UMKM_RATE = 0.005;
 
@@ -159,32 +167,33 @@ export function createReportService(db: Database) {
       };
     },
 
-    async labaRugi(principal: Principal, days: number) {
+    async labaRugi(principal: Principal, days: number, range?: { date_from?: string | undefined; date_to?: string | undefined }) {
       await requireAccess(principal);
-      const { sinceDate, today } = windowOf(days);
+      const { sinceDate, today } = periodOf(days, range);
       const income = await netIncomeOf(db, sinceDate, today);
       const opex = await operatingExpenseOf(db, sinceDate, today);
       const components = await labaRugiComponentsOf(db, sinceDate, today);
-      return { days, ...income, operating_expense_by_category: opex.by_category, components };
+      return { days: daysIn(sinceDate, today), period: { from: sinceDate, to: today }, ...income, operating_expense_by_category: opex.by_category, components };
     },
 
-    async labaRugiDetail(principal: Principal, component: LabaRugiComponentKey, days: number) {
+    async labaRugiDetail(principal: Principal, component: LabaRugiComponentKey, days: number, range?: { date_from?: string | undefined; date_to?: string | undefined }) {
       await requireAccess(principal);
-      const { sinceDate, today } = windowOf(days);
+      const { sinceDate, today } = periodOf(days, range);
       const meta = LABA_RUGI_COMPONENTS.find((item) => item.key === component)!;
       return { days, component, label: meta.label, kind: meta.kind, ...(await labaRugiDetailOf(db, component, sinceDate, today)) };
     },
 
-    async arusKas(principal: Principal, days: number) {
+    async arusKas(principal: Principal, days: number, range?: { date_from?: string | undefined; date_to?: string | undefined }) {
       await requireAccess(principal);
-      const { sinceDate, today } = windowOf(days);
+      const { sinceDate, today } = periodOf(days, range);
       const flow = await cashFlowOf(db, sinceDate, today);
       const net = flow.cash_in.driver_topup + flow.cash_in.other_income - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
       // Owner, 25 Okt 2026: rewards and collector fees credit a driver's saldo — the money stays in the bank but changes
       // owner from the company to the driver — so they are shown as a reallocation, not as cash leaving the account.
       const [reward, collectorFee] = await Promise.all([sumDriverEntries(db, ['DAILY_REWARD'], sinceDate, today), sumDriverEntries(db, ['COLLECTOR_FEE'], sinceDate, today)]);
       return {
-        days,
+        days: daysIn(sinceDate, today), period: { from: sinceDate, to: today },
+        opening_cash: flow.opening_cash, closing_cash: flow.closing_cash, other_movement: flow.other_movement,
         operating: { cash_in: flow.cash_in, cash_out: flow.cash_out, net },
         reallocation: { reward_to_driver_balance: reward, collector_fee_to_driver_balance: collectorFee },
         investing: { note: 'Tidak ada data aktivitas investasi (pembelian aset, dll.) di sistem ini.' },
@@ -281,8 +290,8 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
       : query.type === 'setoran' ? await service.setoran(principal, query.days)
       : query.type === 'topup-klaim' ? await service.topupKlaim(principal, query.days)
       : query.type === 'performa' ? await service.performa(principal, query.days)
-      : query.type === 'laba-rugi' ? await service.labaRugi(principal, query.days)
-      : query.type === 'arus-kas' ? await service.arusKas(principal, query.days)
+      : query.type === 'laba-rugi' ? await service.labaRugi(principal, query.days, query)
+      : query.type === 'arus-kas' ? await service.arusKas(principal, query.days, query)
       : await service.neraca(principal);
     return { data, meta: { request_id: request.id } };
   });
@@ -290,7 +299,7 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
   app.get('/api/v1/admin/reports/laba-rugi/detail', async (request) => {
     const principal = await authenticate(request);
     const query = detailQuery.parse(request.query);
-    return { data: await service.labaRugiDetail(principal, query.component, query.days), meta: { request_id: request.id } };
+    return { data: await service.labaRugiDetail(principal, query.component, query.days, query), meta: { request_id: request.id } };
   });
 
   // Printable report: the letterhead comes from Branding (the same kop as the invoice); Excel and JPG both read this.
