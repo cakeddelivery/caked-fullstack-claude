@@ -87,4 +87,28 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
     expect(data.by_category).toHaveProperty('marketplace');
     expect(data.by_category.marketplace.omset).toBeGreaterThanOrEqual(0);
   });
+
+  it('Laba Rugi and Arus Kas accept a date range, and Arus Kas ties opening and closing cash to the account ledger (Owner, 11 Nov 2026)', async () => {
+    const accountsRes = await call('GET', '/admin/accounts', finance.token);
+    const saldo = (accountsRes.json().data as { id: string; type: string; balance: number }[]).find((row) => row.type === 'SALDO')!;
+    const today = businessDate();
+    const manual = await call('POST', '/admin/accounts/' + saldo.id + '/manual-entry', finance.token, { direction: 'IN', amount: 7000, reason: 'Uji kas awal dan akhir' });
+    expect(manual.statusCode).toBe(201);
+
+    const flow = await call('GET', '/admin/reports?type=arus-kas&date_from=' + today + '&date_to=' + today, finance.token);
+    expect(flow.statusCode).toBe(200);
+    const data = flow.json().data as { period: { from: string; to: string }; opening_cash: number; closing_cash: number; other_movement: number; net_cash_flow: number };
+    expect(data.period).toEqual({ from: today, to: today });
+    expect(data.closing_cash).toBe(data.opening_cash + data.net_cash_flow + data.other_movement);
+    expect(data.other_movement).toBeGreaterThanOrEqual(7000);
+    const after = await call('GET', '/admin/accounts', finance.token);
+    expect((after.json().data as { type: string; balance: number }[]).find((row) => row.type === 'SALDO')!.balance).toBe(data.closing_cash);
+
+    const pnl = await call('GET', '/admin/reports?type=laba-rugi&date_from=' + today + '&date_to=' + today, finance.token);
+    expect(pnl.statusCode).toBe(200);
+    expect(pnl.json().data.period).toEqual({ from: today, to: today });
+    expect(pnl.json().data.days).toBe(1);
+    const bad = await call('GET', '/admin/reports?type=laba-rugi&date_from=2026-11-10&date_to=2026-11-01', finance.token);
+    expect(bad.statusCode).toBe(400);
+  });
 });

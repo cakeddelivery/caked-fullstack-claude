@@ -133,16 +133,27 @@ export const INCEPTION_DATE = '2020-01-01';
  * The company's real cash lives only in the one SALDO account (driver top-ups in; operating expenses and resigned-driver
  * refunds out) — Klaim TF never touches it, it only passes through separate PASS_THROUGH accounts. See src/modules/finance/accounts.ts.
  */
-export async function cashFlowOf(db: Database, since: string, until: string): Promise<{ cash_in: { driver_topup: number; other_income: number }; financing: { capital: number }; cash_out: { operating_expense: number; driver_refund: number } }> {
+export type CashFlow = { cash_in: { driver_topup: number; other_income: number }; financing: { capital: number }; cash_out: { operating_expense: number; driver_refund: number }; opening_cash: number; closing_cash: number; other_movement: number };
+export async function cashFlowOf(db: Database, since: string, until: string): Promise<CashFlow> {
   const saldo = await findActiveSaldoAccount(db);
-  if (!saldo) return { cash_in: { driver_topup: 0, other_income: 0 }, financing: { capital: 0 }, cash_out: { operating_expense: 0, driver_refund: 0 } };
+  if (!saldo) return { cash_in: { driver_topup: 0, other_income: 0 }, financing: { capital: 0 }, cash_out: { operating_expense: 0, driver_refund: 0 }, opening_cash: 0, closing_cash: 0, other_movement: 0 };
   const rows = await db.select({ direction: accountTransactions.direction, source: accountTransactions.source, total: sql<string>`coalesce(sum(${accountTransactions.amount}), 0)::bigint` })
     .from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)))
     .groupBy(accountTransactions.direction, accountTransactions.source);
   const sum = (direction: 'IN' | 'OUT', source: string) => rows.filter((r) => r.direction === direction && r.source === source).reduce((s, r) => s + Number(r.total), 0);
   // Pemasukan: modal is financing, bunga bank and pendapatan lain are operating cash in. Voids are netted off by the reversal rows; the split by kind comes from the incomes table.
   const other = await otherIncomeOf(db, since, until);
-  return { cash_in: { driver_topup: sum('IN', 'DRIVER_DEPOSIT'), other_income: other.income }, financing: { capital: other.capital }, cash_out: { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL'), driver_refund: sum('OUT', 'DRIVER_REFUND') } };
+  const cashIn = { driver_topup: sum('IN', 'DRIVER_DEPOSIT'), other_income: other.income };
+  const cashOut = { operating_expense: sum('OUT', 'OPERATING_EXPENSE') - sum('IN', 'OPERATING_EXPENSE_REVERSAL'), driver_refund: sum('OUT', 'DRIVER_REFUND') };
+  // Kas awal = saldo awal rekening + semua mutasi sebelum periode; kas akhir = kas awal + mutasi dalam periode. Selisih terhadap arus kas yang dijelaskan
+  // (koreksi manual, pembatalan lintas bulan, dll.) ditampilkan sebagai "other_movement" supaya laporan selalu cocok dengan mutasi rekening.
+  const [before] = await db.select({ movement: movementExpr }).from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), lt(accountTransactions.businessDate, since)));
+  const [account] = await db.select({ opening: companyAccounts.openingBalance }).from(companyAccounts).where(eq(companyAccounts.id, saldo.id));
+  const opening = (account?.opening ?? 0) + Number(before?.movement ?? 0);
+  const [within] = await db.select({ movement: movementExpr }).from(accountTransactions).where(and(eq(accountTransactions.accountId, saldo.id), gte(accountTransactions.businessDate, since), lte(accountTransactions.businessDate, until)));
+  const closing = opening + Number(within?.movement ?? 0);
+  const explained = cashIn.driver_topup + cashIn.other_income + other.capital - cashOut.operating_expense - cashOut.driver_refund;
+  return { cash_in: cashIn, financing: { capital: other.capital }, cash_out: cashOut, opening_cash: opening, closing_cash: closing, other_movement: closing - opening - explained };
 }
 
 const movementExpr = sql<string>`coalesce(sum(case when ${accountTransactions.direction} = 'IN' then ${accountTransactions.amount} else -${accountTransactions.amount} end), 0)::bigint`;
