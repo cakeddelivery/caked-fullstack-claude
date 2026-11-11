@@ -568,6 +568,13 @@
       "when": 1794145048702,
       "tag": "0080_default_password_must_change",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1794376906911,
+      "tag": "0081_customer_addresses",
+      "breakpoints": true
     }
   ]
 }

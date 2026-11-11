@@ -26,6 +26,11 @@ export const customers = pgTable('customers', {
   index('customers_name_trgm_index').using('gin', t.name.op('gin_trgm_ops')),
   index('customers_whatsapp_trgm_index').using('gin', t.whatsappNumber.op('gin_trgm_ops')),
 ]);
+// Up to three saved delivery addresses per customer (Owner, 11 Nov 2026), picked at checkout. One row per slot; the label is a fixed set.
+export const customerAddresses = pgTable('customer_addresses', {
+  id: uuid('id').primaryKey().defaultRandom(), customerId: uuid('customer_id').notNull().references(() => customers.id), slot: integer('slot').notNull(),
+  label: text('label').notNull(), address: text('address').notNull(), regionName: text('region_name').notNull(), ...timestamps(),
+}, (t) => [uniqueIndex('customer_addresses_slot_unique').on(t.customerId, t.slot).where(sql`${t.deletedAt} is null`), check('customer_addresses_slot_range', sql`${t.slot} between 1 and 3`), check('customer_addresses_label', sql`${t.label} in ('RUMAH', 'KANTOR', 'SEKOLAH', 'LAINNYA')`)]);
 export const roles = pgTable('roles', { id: uuid('id').primaryKey().defaultRandom(), code: text('code').notNull().unique(), name: text('name').notNull(), status: text('status').notNull().default('ACTIVE'), ...timestamps() });
 export const permissions = pgTable('permissions', { id: uuid('id').primaryKey().defaultRandom(), code: text('code').notNull().unique(), resource: text('resource').notNull(), action: text('action').notNull(), scope: text('scope').notNull() });
 export const rolePermissions = pgTable('role_permissions', { roleId: uuid('role_id').notNull().references(() => roles.id), permissionId: uuid('permission_id').notNull().references(() => permissions.id) }, (t) => [primaryKey({ columns: [t.roleId, t.permissionId] })]);

@@ -67,6 +67,7 @@ import { registerAttendanceRoutes } from './modules/hr/attendance.js';
 import { registerPayrollRoutes } from './modules/hr/payroll.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
+import { registerCustomerAddressRoutes } from './modules/customer-addresses/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
 import { registerInsightReportRoutes } from './modules/reports/insights.js';
 import { registerDriverRiskRoutes } from './modules/insights/driver-risk.js';
@@ -337,6 +338,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerClaimRoutes(app, resources.db, storage, authenticate);
   registerRefundRoutes(app, resources.db, storage, authenticate);
   registerOrderRoutes(app, resources.db, storage, config, authenticate);
+  registerCustomerAddressRoutes(app, resources.db, authenticate);
   registerPortalRoutes(app, resources.db, config, storage, authenticate);
   registerSupportRoutes(app, resources.db, config, authenticate);
   registerChatRoutes(app, resources.db, config, authenticate);
