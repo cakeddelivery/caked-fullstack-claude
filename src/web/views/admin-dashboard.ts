@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { createLiveMap, type LiveMap } from '../ui/live-map.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { livePins, plot, renderAdminLive, type Live } from './admin-live.js';
@@ -222,10 +223,9 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
           // the server (Owner report, 13 Okt 2026).
           controller?.onTileError((message) => { mapNote.hidden = !message; mapNote.textContent = message ?? ''; });
           paint(live);
-          const timer = window.setInterval(() => {
-            if (!canvas.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; return; }
-            void get<Live>('admin/operations/live').then((result) => { if (canvas.isConnected) paint(result.data); }, () => undefined);
-          }, Math.max(15, live.refresh_seconds) * 1000);
+          // Pins and the numbers refresh at once on a server signal; the timer is the slow fallback. The map is freed once this section leaves the page.
+          liveRefresh(canvas, ['queue', 'orders'], async () => { try { const result = await get<Live>('admin/operations/live'); if (canvas.isConnected) paint(result.data); } catch { /* keep the last picture */ } }, Math.max(15, live.refresh_seconds) * 1000);
+          const cleanup = window.setInterval(() => { if (!canvas.isConnected) { window.clearInterval(cleanup); controller?.destroy(); controller = null; } }, 3_000);
         })();
       }
 
@@ -251,13 +251,20 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
           drawOrders();
           parts.push(card('Order Terbaru', h('div', { class: 'ce-stack' }, tabs, list), { action: button('Semua Order', { variant: 'ghost', onClick: () => navigate('/order') }) }));
         }
-        const queueRows = live ? live.drivers.filter((driver) => driver.operational_state === 'STAY').sort((a, b) => (a.queue_position ?? 999) - (b.queue_position ?? 999)) : [];
-        const blocked = live ? live.drivers.filter((driver) => driver.low_balance && driver.bid_status === 'BREAK') : [];
         if (live) {
-          const rows = [...queueRows.slice(0, 5).map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
-            h('span', { class: 'ce-queue-no' }, String(driver.queue_position ?? '-')), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + (driver.stay_minutes === null ? '-' : minutesText(driver.stay_minutes)))))),
-          ...blocked.slice(0, 3).map((driver) => h('li', { class: 'is-blocked' }, h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu'))))];
-          parts.push(card('Antrean STAY', rows.length ? h('ol', { class: 'ce-queue-list' }, rows) : emptyState('stay', 'Tidak Ada Driver STAY', 'Driver Yang ON BID Dan Menunggu Order Muncul Di Sini.'), { action: button('Detail', { variant: 'ghost', onClick: () => navigate('/live') }) }));
+          // The queue is redrawn from a fresh read whenever the server signals a change (a driver going ON BID, finishing, going BREAK...).
+          const queueBody = h('div');
+          const drawQueue = (state: Live): void => {
+            const queueRows = state.drivers.filter((driver) => driver.operational_state === 'STAY').sort((a, b) => (a.queue_position ?? 999) - (b.queue_position ?? 999));
+            const blocked = state.drivers.filter((driver) => driver.low_balance && driver.bid_status === 'BREAK');
+            const rows = [...queueRows.slice(0, 5).map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
+              h('span', { class: 'ce-queue-no' }, String(driver.queue_position ?? '-')), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + (driver.stay_minutes === null ? '-' : minutesText(driver.stay_minutes)))))),
+            ...blocked.slice(0, 3).map((driver) => h('li', { class: 'is-blocked' }, h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu'))))];
+            mount(queueBody, rows.length ? h('ol', { class: 'ce-queue-list' }, rows) : emptyState('stay', 'Tidak Ada Driver STAY', 'Driver Yang ON BID Dan Menunggu Order Muncul Di Sini.'));
+          };
+          drawQueue(live);
+          parts.push(card('Antrean STAY', queueBody, { action: button('Detail', { variant: 'ghost', onClick: () => navigate('/live') }) }));
+          liveRefresh(queueBody, ['queue'], async () => { try { drawQueue((await get<Live>('admin/operations/live')).data); } catch { /* keep the last queue on a failed read */ } }, 30_000);
         }
         mount(container, parts.length ? h('div', { class: 'ce-dash-two' }, parts) : emptyState('package', 'Belum Ada Data', 'Order Dan Antrean Driver Akan Tampil Di Sini.'));
       }

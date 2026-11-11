@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { get } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, skeleton, stat } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -216,8 +217,7 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
 
   void load();
   // The page refreshes itself, and stops (and frees the map) as soon as the admin leaves it.
-  timer = window.setInterval(() => {
-    if (!root.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; return; }
-    if (document.visibilityState === 'visible') void load();
-  }, 30_000);
+  // Pins, numbers and the Stay queue update at once on a server signal; the 30 s timer is the fallback while the stream is down.
+  liveRefresh(root, ['queue', 'orders'], load, 30_000);
+  timer = window.setInterval(() => { if (!root.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; } }, 3_000);
 }
