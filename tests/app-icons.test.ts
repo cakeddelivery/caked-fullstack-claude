@@ -65,7 +65,9 @@ describe.skipIf(!databaseUrl)('App icons and per-role manifest', () => {
       expect(body.name).toBe(name);
       expect(body.icons[0]!.src).toBe('/icons/icon-192.png');
     }
-    expect((await manifest('localhost:3072')).name).toBe('Cak Ed Mitra');
+    // The customer host (marketplace) installs as plain "Cak Ed"; unknown hosts keep the generic partner name.
+    expect((await manifest('localhost:3072')).name).toBe('Cak Ed');
+    expect((await manifest('unknown.example.org')).name).toBe('Cak Ed Mitra');
     const icon = await app.inject({ url: '/api/v1/public/app-icon/driver' });
     expect(icon.statusCode).toBe(200);
     expect(icon.headers['content-type']).toContain('image/png');
