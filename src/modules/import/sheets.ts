@@ -3,7 +3,8 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { additionalCharges, areas, commissionRules, driverFeeRules, driverRewardLevels, geofenceConfigs, operatingHours, outlets, products, ratingConfigs, rewardRules, serviceTypes, setupCharges } from '../../db/schema.js';
+import { additionalCharges, areas, commissionRules, customers, driverFeeRules, driverRewardLevels, drivers, geofenceConfigs, operatingHours, orderEvents, orders, outlets, products, ratingConfigs, rewardRules, serviceTypes, setupCharges, users } from '../../db/schema.js';
+import { normalizeWhatsapp } from '../../shared/security.js';
 import { writeAuditBatch } from '../../shared/audit.js';
 import { authorize } from '../rbac/policy.js';
 import { normalizeName, outletCreateSchema, productSchema, type createCatalogService } from '../catalog/service.js';
@@ -577,6 +578,244 @@ const rating: SheetDef = {
   },
 };
 
-export const SHEETS: SheetDef[] = [layanan, biaya, rates, chargeRules, systemConfig, outlet, produk, loyalty, driverRewards, finIuran, finDenda, finBpjs, finAbsence, rating, charge].sort((a, b) => a.order - b.order);
+
+// ---- Driver (ID Driver & tanggal bergabung) -> drivers ------------------------------------------
+
+/** "2026-10-05", "05/10/2026" and "5-10-2026 14:30" (day first, the way Indonesian Excel shows it) are read as Asia/Jakarta time. */
+export function parseDateTimeWib(raw: string): Date | null {
+  const text = raw.trim();
+  let year: number; let month: number; let day: number; let rest: string;
+  let match = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T]+(.*))?$/.exec(text);
+  if (match) { year = Number(match[1]); month = Number(match[2]); day = Number(match[3]); rest = match[4] ?? ''; }
+  else {
+    match = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?:[ T]+(.*))?$/.exec(text);
+    if (!match) return null;
+    day = Number(match[1]); month = Number(match[2]); year = Number(match[3]); rest = match[4] ?? '';
+  }
+  let hour = 0; let minute = 0; let second = 0;
+  if (rest) {
+    const time = /^(\d{1,2})[:.](\d{2})(?::(\d{2}))?$/.exec(rest.trim());
+    if (!time) return null;
+    hour = Number(time[1]); minute = Number(time[2]); second = Number(time[3] ?? 0);
+  }
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59 || second > 59) return null;
+  const date = new Date(Date.UTC(year, month - 1, day, hour - 7, minute, second));
+  const check = new Date(date.getTime() + 7 * 3_600_000);
+  if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null;
+  return date;
+}
+const dateText = (value: Date | null): string => {
+  if (!value) return '';
+  const wib = new Date(value.getTime() + 7 * 3_600_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return wib.getUTCFullYear() + '-' + pad(wib.getUTCMonth() + 1) + '-' + pad(wib.getUTCDate()) + ' ' + pad(wib.getUTCHours()) + ':' + pad(wib.getUTCMinutes());
+};
+const dateColumn = (row: Row, column: string, required = false): Date | undefined => {
+  const raw = row.get(column);
+  if (!raw) { if (required) throw new RowError(column + ' wajib diisi'); return undefined; }
+  const value = parseDateTimeWib(raw);
+  if (!value) throw new RowError(column + ' "' + raw + '" bukan tanggal yang valid (contoh 2026-10-05 atau 05/10/2026 14:30)');
+  return value;
+};
+
+const STATUS_TEXT: Record<string, string> = { ACTIVE: 'Aktif', TRAINING: 'Pelatihan', INACTIVE: 'Resign', SUSPENDED: 'Ditangguhkan' };
+
+/** A driver that is not in the app yet: only accepted as a resigned driver, so old orders keep a real owner without giving anyone a login. */
+async function planResigned(row: Row, env: Env, map: Map<string, typeof drivers.$inferSelect>, code: string): Promise<Outcome> {
+  const status = row.get('Status').trim().toLowerCase();
+  if (!['resign', 'nonaktif', 'inactive'].includes(status)) throw new RowError('ID Driver "' + code + '" tidak ditemukan di aplikasi. Untuk menambahkan driver yang sudah resign, isi Status dengan Resign.');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(code)) throw new RowError('ID_Driver "' + code + '" tidak valid (2-32 karakter huruf, angka, titik, minus atau garis bawah, tanpa spasi)');
+  if (row.get('ID_Driver_Baru')) throw new RowError('ID_Driver_Baru dikosongkan untuk driver baru; tulis ID yang diinginkan langsung di ID_Driver.');
+  const name = row.get('Nama_Driver'); if (!name) throw new RowError('Nama_Driver wajib diisi untuk driver baru');
+  const rawWa = row.get('WhatsApp'); if (!rawWa) throw new RowError('WhatsApp wajib diisi untuk driver baru');
+  const whatsapp = normalizeWhatsapp(rawWa);
+  if (!/^\+[1-9]\d{7,14}$/.test(whatsapp)) throw new RowError('WhatsApp "' + rawWa + '" bukan nomor yang valid (contoh 081234567890)');
+  const stay = row.get('Nama_Stay');
+  if (stay && !/^[A-Za-z0-9_.]{3,30}$/.test(stay)) throw new RowError('Nama_Stay "' + stay + '" tidak valid (3-30 karakter: huruf, angka, titik, atau garis bawah, tanpa spasi)');
+  const joined = dateColumn(row, 'Tanggal_Bergabung');
+  const area = await areaOf(row, env);
+  const used = await env.memo('new-driver-claims', async () => ({ whatsapp: new Map<string, number>(), stay: new Map<string, number>(), code: new Map<string, number>(),
+    existingWhatsapp: new Set((await env.store.select({ whatsapp: users.whatsappNumber }).from(users).where(isNull(users.deletedAt))).map((item) => item.whatsapp)) }));
+  if (used.existingWhatsapp.has(whatsapp)) throw new RowError('WhatsApp ' + whatsapp + ' sudah terdaftar di aplikasi sebagai pengguna lain.');
+  if (stay && [...map.values()].some((item) => (item.username ?? '').toLowerCase() === stay.toLowerCase())) throw new RowError('Nama_Stay "' + stay + '" sudah dipakai driver lain.');
+  for (const [claims, value, label] of [[used.whatsapp, whatsapp, 'WhatsApp'], [used.code, code.toLowerCase(), 'ID_Driver'], ...(stay ? [[used.stay, stay.toLowerCase(), 'Nama_Stay'] as const] : [])] as const) {
+    const first = claims.get(value);
+    if (first !== undefined) throw new RowError(label + ' sama dengan baris ' + first + '.');
+    claims.set(value, row.line);
+  }
+  return {
+    status: 'NEW', label: code + ' · ' + name, key: 'new:' + code.toLowerCase(),
+    changes: created([['Driver baru (Resign, tanpa login)', name], ['WhatsApp', whatsapp], ['Area', area.code], ['Nama Stay', stay], ['Bergabung', joined ? dateText(joined).slice(0, 10) : undefined]]),
+    write: async () => {
+      await authorize(env.store, env.principal.userId, env.principal.sessionId, 'owner.users.manage', true);
+      const [user] = await env.store.insert(users).values({ userType: 'DRIVER', displayName: name, whatsappNumber: whatsapp, status: 'INACTIVE' }).returning({ id: users.id });
+      const [made] = await env.store.insert(drivers).values({ userId: user!.id, driverCode: code, username: stay || null, areaId: area.id, status: 'INACTIVE', verificationStatus: 'VERIFIED', bidStatus: 'OFF_BID', balanceAmount: 0, ...(joined ? { joinedAt: joined } : {}) }).returning({ id: drivers.id });
+      await writeAuditBatch(env.store, [{ correlationId: env.requestId, actorId: env.principal.userId ?? null, action: 'driver.import.created_resigned', entityType: 'driver', entityId: made!.id, after: { driver_code: code, name, status: 'INACTIVE' } }]);
+    },
+  };
+}
+
+const driverSheet: SheetDef = {
+  key: 'driver', label: 'Driver (ID Driver & Tanggal Bergabung)', order: 16, permission: 'owner.users.manage', elevated: true,
+  description: 'Hanya Owner. Mengganti ID Driver, Nama Stay, dan tanggal bergabung driver yang sudah ada, serta menambahkan driver yang sudah resign (baris dengan ID_Driver baru dan Status Resign) supaya order lamanya bisa diimpor. Driver resign dibuat Nonaktif tanpa akses login dan saldo 0. Baris dicocokkan lewat ID_Driver saat ini; unduh data saat ini lalu isi kolom ID_Driver_Baru dan/atau Tanggal_Bergabung. Saldo tidak berubah.',
+  columns: [{ name: 'ID_Driver', required: true, note: 'ID Driver yang berlaku sekarang (jangan diubah di kolom ini)' }, { name: 'Nama_Driver', note: 'Hanya pengingat, tidak diimpor' }, { name: 'Status', note: 'Pengingat untuk driver yang sudah ada (tidak diubah lewat impor). Untuk driver BARU isi Resign.' }, { name: 'WhatsApp', note: 'Wajib hanya untuk driver baru (resign)' }, { name: 'Area', note: 'Kode area; hanya untuk driver baru. Kosong bila hanya ada satu area.' }, { name: 'Nama_Stay', note: 'Nama panggilan di peta sekaligus username login (3-30: huruf, angka, titik, garis bawah). Diisi nama saat ini; ubah bila perlu.' }, { name: 'ID_Driver_Baru', note: 'Kosongkan bila ID tidak diganti' }, { name: 'Tanggal_Bergabung', note: 'Contoh 2026-03-15 atau 15/03/2026. Kosongkan bila tidak diubah.' }],
+  ignored: [],
+  example: [['DRV-001', 'Budi Santoso', 'Aktif', '', '', 'Budi', 'DRV-0123', '2025-08-20'], ['LAMA-DRV-09', 'Andi Resign', 'Resign', '081298765432', 'LMG', 'Andi', '', '2025-01-10']],
+  async currentRows(env) {
+    const rows = await env.store.select({ code: drivers.driverCode, name: users.displayName, stay: drivers.username, status: drivers.status, whatsapp: users.whatsappNumber, joinedAt: drivers.joinedAt }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(drivers.driverCode);
+    return rows.map((row) => [row.code, row.name, STATUS_TEXT[row.status] ?? row.status, row.whatsapp, '', row.stay ?? '', '', dateText(row.joinedAt).slice(0, 10)]);
+  },
+  async plan(row, env) {
+    const current = row.get('ID_Driver');
+    if (!current) throw new RowError('ID_Driver wajib diisi');
+    const map = await env.memo('drivers-by-code', async () => new Map((await env.store.select().from(drivers).where(isNull(drivers.deletedAt))).map((item) => [item.driverCode.toLowerCase(), item])));
+    const existing = map.get(current.toLowerCase());
+    if (!existing) return planResigned(row, env, map, current);
+    const statusRaw = row.get('Status');
+    if (statusRaw && statusRaw.trim().toLowerCase() !== (STATUS_TEXT[existing.status] ?? existing.status).toLowerCase() && statusRaw.trim().toLowerCase() !== existing.status.toLowerCase()) throw new RowError('Status driver yang sudah ada (' + (STATUS_TEXT[existing.status] ?? existing.status) + ') tidak diubah lewat impor. Kembalikan nilai Status seperti di template.');
+    const newCode = row.get('ID_Driver_Baru');
+    const joined = dateColumn(row, 'Tanggal_Bergabung');
+    if (newCode && !/^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/.test(newCode)) throw new RowError('ID_Driver_Baru "' + newCode + '" tidak valid (2-32 karakter huruf, angka, titik, minus atau garis bawah, tanpa spasi)');
+    const codeChanges = !!newCode && newCode !== existing.driverCode;
+    if (codeChanges) {
+      const clash = map.get(newCode.toLowerCase());
+      if (clash && clash.id !== existing.id) throw new RowError('ID_Driver_Baru "' + newCode + '" sudah dipakai driver lain. Untuk menukar dua ID, ubah salah satunya ke ID sementara dulu.');
+    }
+    const joinedChanges = joined !== undefined && joined.getTime() !== existing.joinedAt.getTime();
+    const stay = row.get('Nama_Stay');
+    if (stay && !/^[A-Za-z0-9_.]{3,30}$/.test(stay)) throw new RowError('Nama_Stay "' + stay + '" tidak valid (3-30 karakter: huruf, angka, titik, atau garis bawah, tanpa spasi)');
+    const stayChanges = !!stay && stay !== (existing.username ?? '');
+    if (stayChanges) {
+      const claimed = await env.memo('stay-claims', async () => new Map<string, number>());
+      const holder = [...map.values()].find((item) => item.id !== existing.id && (item.username ?? '').toLowerCase() === stay.toLowerCase());
+      if (holder) throw new RowError('Nama_Stay "' + stay + '" sudah dipakai driver ' + holder.driverCode + '.');
+      const first = claimed.get(stay.toLowerCase());
+      if (first !== undefined) throw new RowError('Nama_Stay "' + stay + '" sama dengan baris ' + first + '.');
+      claimed.set(stay.toLowerCase(), row.line);
+    }
+    const label = existing.driverCode + (codeChanges ? ' → ' + newCode : '');
+    const key = existing.id;
+    if (!codeChanges && !joinedChanges && !stayChanges) return { status: 'SAME', label, key };
+    const changes = diff([['ID Driver', existing.driverCode, codeChanges ? newCode : existing.driverCode], ['Nama Stay', existing.username, stayChanges ? stay : existing.username], ['Tanggal bergabung', dateText(existing.joinedAt), joinedChanges ? dateText(joined!) : dateText(existing.joinedAt)]]);
+    return {
+      status: 'CHANGE', label, key, changes,
+      batch: {
+        key: 'drivers-update', item: { id: existing.id, before: { code: existing.driverCode, joined: existing.joinedAt }, code: codeChanges ? newCode : undefined, joined: joinedChanges ? joined : undefined, stay: stayChanges ? stay : undefined, beforeStay: existing.username },
+        run: (items, batchEnv) => updateMany(batchEnv, { permission: 'owner.users.manage', elevated: true }, items as { id: string; before: { code: string; joined: Date }; code?: string; joined?: Date; stay?: string; beforeStay: string | null }[], async (chunk) => {
+          for (const item of chunk) {
+            const set: Partial<typeof drivers.$inferInsert> = { updatedAt: new Date() };
+            if (item.code) set.driverCode = item.code;
+            if (item.joined) set.joinedAt = item.joined;
+            if (item.stay) set.username = item.stay;
+            await batchEnv.store.update(drivers).set(set).where(eq(drivers.id, item.id));
+          }
+        }, { action: 'driver.import.updated', entityType: 'driver', before: (item) => ({ driver_code: item.before.code, joined_at: item.before.joined, username: item.beforeStay }), after: (item) => ({ driver_code: item.code ?? item.before.code, joined_at: item.joined ?? item.before.joined, username: item.stay ?? item.beforeStay }) }),
+      },
+    };
+  },
+};
+
+// ---- Order (arsip historis) -> orders ----------------------------------------------------------
+
+const orderSheet: SheetDef = {
+  key: 'order', label: 'Order Historis (arsip)', order: 17, permission: 'owner.users.manage', elevated: true,
+  description: 'Hanya Owner. Memasukkan order lama sebagai arsip: tampil di daftar order dan laporan (jumlah order, omset, komisi), tetapi TIDAK mengubah saldo driver, buku kas, atau Klaim TF. Order selesai dihitung ke progres Gratis Ongkir pelanggan lewat nomor WhatsApp. Order yang Kode_Order-nya sudah ada dilewati.',
+  columns: [
+    { name: 'Kode_Order', required: true, note: 'Harus unik, mis. kode dari data lama' }, { name: 'Tanggal_Order', required: true, note: 'Contoh 2026-10-05 14:30 atau 05/10/2026 14:30 (WIB)' }, { name: 'Tanggal_Selesai', note: 'Waktu selesai/batal. Kosong = sama dengan Tanggal_Order' },
+    { name: 'Status', required: true, note: 'Selesai / Batal' }, { name: 'ID_Driver', required: true, note: 'ID Driver di aplikasi ini (kosongkan hanya untuk order batal tanpa driver)' }, { name: 'ID_Driver_Boncengan', note: 'Opsional, driver kedua' }, { name: 'Persen_Driver_Utama', note: 'Wajib bila ada boncengan, 1-99 (mis. 60)' },
+    { name: 'Nama_Pelanggan', required: true }, { name: 'WhatsApp', required: true, note: 'Pemilik order pelanggan ditentukan dari nomor ini' }, { name: 'Layanan', required: true, note: 'Kode atau nama layanan yang ada di Master Data' }, { name: 'Area', note: 'Kode area. Boleh kosong bila hanya ada satu area.' },
+    { name: 'Metode_Bayar', note: 'Tunai / Transfer / QRIS. Kosong = Tunai' }, { name: 'Lokasi_Jemput' }, { name: 'Lokasi_Tujuan' }, { name: 'Keterangan', note: 'Barang/pesanan/catatan' },
+    { name: 'Subtotal', note: 'Harga barang. Kosong = 0' }, { name: 'Ongkir', required: true }, { name: 'Biaya_Tambahan', note: 'Kosong = 0' }, { name: 'Diskon', note: 'Kosong = 0' }, { name: 'Total', note: 'Opsional; bila diisi harus = Subtotal + Ongkir + Biaya_Tambahan - Diskon' },
+    { name: 'Persen_Komisi', note: 'Kosong = 0' }, { name: 'Komisi', note: 'Kosong = Ongkir x Persen_Komisi, dibulatkan' },
+  ],
+  ignored: [],
+  example: [['LAMA-0001', '2026-10-05 14:30', '2026-10-05 15:10', 'Selesai', 'DRV-001', '', '', 'Budi Santoso', '081234567890', 'Ed Food', 'LMG', 'Tunai', 'Warung Bu Tini, Jl. Veteran 12', 'Jl. Sunan Giri No. 3', 'Nasi goreng 2', '36000', '8000', '0', '0', '44000', '20', '1600']],
+  async plan(row, env) {
+    const code = row.get('Kode_Order');
+    if (!code) throw new RowError('Kode_Order wajib diisi');
+    if (code.length > 40) throw new RowError('Kode_Order terlalu panjang (maks 40 karakter)');
+    const wanted = row.get('Status').trim().toLowerCase();
+    const orderStatus = ['selesai', 'completed', 'complete'].includes(wanted) ? 'COMPLETED' : ['batal', 'dibatalkan', 'cancelled', 'canceled'].includes(wanted) ? 'CANCELLED' : null;
+    if (!orderStatus) throw new RowError('Status "' + row.get('Status') + '" tidak dikenal (gunakan Selesai atau Batal)');
+    const createdAt = dateColumn(row, 'Tanggal_Order', true)!;
+    const endedAt = dateColumn(row, 'Tanggal_Selesai') ?? createdAt;
+    if (endedAt.getTime() < createdAt.getTime()) throw new RowError('Tanggal_Selesai tidak boleh lebih awal dari Tanggal_Order');
+    if (createdAt.getTime() > Date.now() || endedAt.getTime() > Date.now()) throw new RowError('Tanggal order tidak boleh di masa depan');
+    const name = row.get('Nama_Pelanggan'); if (!name) throw new RowError('Nama_Pelanggan wajib diisi');
+    const rawWa = row.get('WhatsApp'); if (!rawWa) throw new RowError('WhatsApp wajib diisi');
+    const whatsapp = normalizeWhatsapp(rawWa);
+    if (!/^\+[1-9]\d{7,14}$/.test(whatsapp)) throw new RowError('WhatsApp "' + rawWa + '" bukan nomor yang valid (contoh 081234567890)');
+
+    const driverMap = await env.memo('drivers-by-code', async () => new Map((await env.store.select().from(drivers).where(isNull(drivers.deletedAt))).map((item) => [item.driverCode.toLowerCase(), item])));
+    const findDriver = (column: string, raw: string) => { const found = driverMap.get(raw.toLowerCase()); if (!found) throw new RowError(column + ' "' + raw + '" tidak ditemukan. Cocokkan dengan ID Driver di aplikasi (unduh template Driver).'); return found; };
+    const driverRaw = row.get('ID_Driver');
+    if (!driverRaw && orderStatus === 'COMPLETED') throw new RowError('ID_Driver wajib diisi untuk order selesai');
+    const driver = driverRaw ? findDriver('ID_Driver', driverRaw) : undefined;
+    const partnerRaw = row.get('ID_Driver_Boncengan');
+    const partner = partnerRaw ? findDriver('ID_Driver_Boncengan', partnerRaw) : undefined;
+    let mainPercent: number | undefined;
+    if (partner) {
+      if (!driver || partner.id === driver.id) throw new RowError('ID_Driver_Boncengan harus driver lain dari ID_Driver');
+      mainPercent = money(row, 'Persen_Driver_Utama', true)!;
+      if (mainPercent < 1 || mainPercent > 99) throw new RowError('Persen_Driver_Utama harus antara 1 dan 99');
+    }
+
+    const services = await env.memo('services', () => env.store.select().from(serviceTypes));
+    const serviceRaw = row.get('Layanan'); if (!serviceRaw) throw new RowError('Layanan wajib diisi');
+    const service = services.find((item) => item.code.toLowerCase() === serviceRaw.toLowerCase() || normalizeName(item.name) === normalizeName(serviceRaw));
+    if (!service) throw new RowError('Layanan "' + serviceRaw + '" tidak ditemukan. Tersedia: ' + services.map((item) => item.code).join(', '));
+    const area = await areaOf(row, env);
+
+    const methodRaw = row.get('Metode_Bayar').trim().toLowerCase();
+    const paymentMethod = !methodRaw || ['tunai', 'cash', 'cod', 'cash_cod'].includes(methodRaw) ? 'CASH_COD' : ['transfer', 'tf', 'bank_transfer', 'bank transfer'].includes(methodRaw) ? 'BANK_TRANSFER' : methodRaw === 'qris' ? 'QRIS' : null;
+    if (!paymentMethod) throw new RowError('Metode_Bayar "' + row.get('Metode_Bayar') + '" tidak dikenal (Tunai / Transfer / QRIS)');
+
+    const subtotal = money(row, 'Subtotal') ?? 0; const delivery = money(row, 'Ongkir', true)!; const extra = money(row, 'Biaya_Tambahan') ?? 0; const discount = money(row, 'Diskon') ?? 0;
+    if ([subtotal, delivery, extra, discount].some((value) => value < 0)) throw new RowError('Nominal tidak boleh negatif');
+    const total = subtotal + delivery + extra - discount;
+    const givenTotal = money(row, 'Total');
+    if (givenTotal !== undefined && givenTotal !== total) throw new RowError('Total ' + idr(givenTotal) + ' tidak sama dengan Subtotal + Ongkir + Biaya_Tambahan - Diskon = ' + idr(total));
+    if (total < 0) throw new RowError('Diskon lebih besar dari tagihan');
+    const percent = decimal(row, 'Persen_Komisi') ?? 0;
+    if (percent < 0 || percent > 100) throw new RowError('Persen_Komisi harus antara 0 dan 100');
+    const commission = money(row, 'Komisi') ?? Math.round((delivery * percent) / 100);
+    if (commission < 0) throw new RowError('Komisi tidak boleh negatif');
+
+    const existingCodes = await env.memo('order-codes', async () => new Set((await env.store.select({ code: orders.orderCode }).from(orders)).map((item) => item.code.toLowerCase())));
+    const label = code + ' · ' + name;
+    if (existingCodes.has(code.toLowerCase())) return { status: 'SKIP', label, key: code.toLowerCase(), message: 'Kode_Order sudah ada di aplikasi, dilewati.' };
+
+    const customerMap = await env.memo('customers-by-wa', async () => new Map((await env.store.select({ id: customers.id, whatsapp: customers.whatsappNumber }).from(customers).where(isNull(customers.deletedAt))).map((item) => [item.whatsapp, item.id])));
+    const newCustomer = !customerMap.has(whatsapp);
+    const changes = created([['Status', orderStatus === 'COMPLETED' ? 'Selesai' : 'Batal'], ['Driver', driver?.driverCode], ['Boncengan', partner?.driverCode], ['Pelanggan', name + ' (' + whatsapp + ')' + (newCustomer ? ' — pelanggan baru' : '')], ['Layanan', service.code], ['Total', idr(total)], ['Komisi', idr(commission)], ['Tanggal', dateText(createdAt)]]);
+    return {
+      status: 'NEW', label, key: code.toLowerCase(), changes,
+      write: async () => {
+        let customerId = customerMap.get(whatsapp);
+        if (!customerId) {
+          const [made] = await env.store.insert(customers).values({ whatsappNumber: whatsapp, name, guestSince: createdAt }).returning({ id: customers.id });
+          customerId = made!.id; customerMap.set(whatsapp, customerId);
+        }
+        const actor = await authorize(env.store, env.principal.userId, env.principal.sessionId, 'owner.users.manage', true);
+        const text = (column: string) => blankToUndefined(row.get(column));
+        const [order] = await env.store.insert(orders).values({
+          orderCode: code, serviceTypeId: service.id, customerId, areaId: area.id, source: 'ADMIN_INPUT', status: orderStatus, paymentMethod, paymentStatus: orderStatus === 'COMPLETED' ? 'VERIFIED' : 'PENDING',
+          assignedDriverId: driver?.id ?? null, boncenganDriverId: partner?.id ?? null, boncenganMainPercent: mainPercent ?? null,
+          customerNameSnapshot: name, customerWhatsappSnapshot: whatsapp,
+          pickupSnapshot: { service_code: service.code, address: text('Lokasi_Jemput') ?? '' }, destinationSnapshot: { address: text('Lokasi_Tujuan') ?? '' },
+          itemDescription: text('Keterangan') ?? null, notes: 'Diimpor sebagai arsip order historis.',
+          subtotalAmount: subtotal, deliveryFeeAmount: delivery, additionalChargeAmount: extra, promoDiscountAmount: discount, rewardDiscountAmount: 0, totalAmount: total,
+          commissionPercent: String(percent), commissionAmount: commission,
+          pricingSnapshot: { imported: true, service: { code: service.code, name: service.name } },
+          completedAt: orderStatus === 'COMPLETED' ? endedAt : null, cancelledAt: orderStatus === 'CANCELLED' ? endedAt : null, createdAt, updatedAt: endedAt,
+        }).returning({ id: orders.id });
+        await env.store.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.imported', fromStatus: null, toStatus: orderStatus, actorType: 'ADMIN', actorId: actor.user.id, source: 'IMPORT', occurredAt: endedAt, metadata: { order_code: code, archive: true, no_ledger: true } });
+        existingCodes.add(code.toLowerCase());
+      },
+    };
+  },
+};
+
+export const SHEETS: SheetDef[] = [layanan, biaya, rates, chargeRules, systemConfig, outlet, produk, loyalty, driverRewards, finIuran, finDenda, finBpjs, finAbsence, rating, charge, driverSheet, orderSheet].sort((a, b) => a.order - b.order);
 export const sheetByKey = (key: string): SheetDef | undefined => SHEETS.find((item) => item.key === key);
 export { headerKey };
