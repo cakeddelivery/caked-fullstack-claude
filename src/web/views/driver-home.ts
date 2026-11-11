@@ -1,6 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { getCached } from '../ui/offline-cache.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { queuedOrderRows } from './queued-order.js';
 import { badge, button, card, errorState, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -199,15 +200,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
   void load();
   void loadRating();
-  // Balance and status change outside this screen (a top-up verified by Finance, an Admin override). Refresh while the
-  // page is visible, and at once when the driver comes back to it, so the numbers are never stale for long.
-  const refresh = window.setInterval(() => {
-    if (!host.isConnected) { window.clearInterval(refresh); window.clearInterval(ratingRefresh); document.removeEventListener('visibilitychange', onVisible); return; }
-    if (!document.hidden) void load();
-  }, 5_000);
+  // Balance, status and the Stay queue change outside this screen (a top-up verified by Finance, an Admin override, another driver
+  // joining or leaving the queue). The server signals each change, so this reloads at once; the 5 s timer only runs while the stream is down.
+  const stopLive = liveRefresh(host, ['wallet', 'queue', 'orders'], load, 5_000);
   // Same 60s cadence as other slow-changing admin summaries in this app (e.g. the topbar's 20s and Live Tracking's
   // 30s are for genuinely live data; a rating average has no such need).
-  const ratingRefresh = window.setInterval(() => { if (!document.hidden && host.isConnected) void loadRating(); }, 60_000);
-  const onVisible = (): void => { if (!document.hidden && host.isConnected) { void load(); void loadRating(); } };
+  const ratingRefresh = window.setInterval(() => { if (!host.isConnected) { window.clearInterval(ratingRefresh); stopLive(); document.removeEventListener('visibilitychange', onVisible); return; } if (!document.hidden) void loadRating(); }, 60_000);
+  const onVisible = (): void => { if (!document.hidden && host.isConnected) void loadRating(); };
   document.addEventListener('visibilitychange', onVisible);
 }

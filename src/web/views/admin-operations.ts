@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { get } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, pageHead, skeleton, stat } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -85,4 +86,6 @@ export function renderAdminOperations(host: HTMLElement, _app: AppContext, navig
     } catch (error) { mount(root, errorState(error instanceof Error ? error.message : 'Dashboard Operasional Tidak Dapat Dimuat.', () => { mount(root, skeleton(5)); void load(); })); }
   }
   void load();
+  // Driver counts (ON BID, STAY, ON PROGRESS) and order flow update at once on a server signal; no timer existed before, so 60 s is the new safety net.
+  liveRefresh(root, ['queue', 'orders'], load, 60_000);
 }

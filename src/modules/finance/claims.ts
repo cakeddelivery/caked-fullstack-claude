@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -70,6 +71,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
         const number = await nextNumber(tx);
         const [claim] = await tx.insert(transferClaims).values({ claimNumber: number, driverId: driver.id, totalAmount: total, items }).returning();
         await tx.update(payments).set({ claimStatus: 'SUBMITTED', claimId: claim!.id, updatedAt: new Date() }).where(inArray(payments.id, rows.map((row) => row.paymentId)));
+        emit('finance', [keys.staff, keys.driver(driver.id)]);
         await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_CLAIM', pushTitle: 'Klaim TF Menunggu', pushBody: 'Pengajuan klaim TF baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=claims', dedupeKey: 'admin-claim:' + claim!.id, entityType: 'transfer_claim', entityId: claim!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(total) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.claim.submitted', entityType: 'transfer_claim', entityId: claim!.id, after: { claim_number: number, total, orders: items.length } });
         return view(claim!);
@@ -121,6 +123,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
           proofId = asset!.id;
         }
         const [updated] = await tx.update(transferClaims).set({ status: input.decision === 'PAY' ? 'PAID_OUT' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, payProofAssetId: proofId, accountId: input.decision === 'PAY' ? input.account_id : null }).where(eq(transferClaims.id, claim.id)).returning();
+        emit('finance', [keys.staff, keys.driver(updated!.driverId)]);
         if (input.decision === 'PAY' && input.account_id) {
           await postAccountEntry(tx, { accountId: input.account_id, direction: 'IN', amount: claim.totalAmount, source: 'CLAIM_RECEIVED', referenceId: claim.id, businessDate: businessDate(), description: 'Transfer pelanggan untuk klaim ' + claim.claimNumber });
           await postAccountEntry(tx, { accountId: input.account_id, direction: 'OUT', amount: claim.totalAmount, source: 'CLAIM_PAYOUT', referenceId: claim.id, businessDate: businessDate(), description: 'Bayar klaim TF ke driver ' + claim.claimNumber });

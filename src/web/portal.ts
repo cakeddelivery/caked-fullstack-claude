@@ -7,6 +7,7 @@ import { icon } from './ui/icons.js';
 import { openCustomerLogin } from './ui/customer-login.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushPermission } from './ui/push.js';
+import { watchOrder, type OrderStream } from './ui/realtime-order.js';
 import { locationRequested } from './views/chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
 import { extraDestinationRows, itemCheckCards, type ExtraDestination, type ItemCheckView } from './views/order-extras.js';
@@ -33,6 +34,17 @@ if (!root) throw new Error('Portal Container Missing');
 // The link is the only credential. It stays in this page's URL and is never copied into storage.
 const token = window.location.pathname.split('/').filter(Boolean).at(-1) ?? '';
 const api = (path: string) => 'public/orders/' + encodeURIComponent(token) + path;
+
+// Realtime: the server signals a change of this order and the page reloads at once. The old timers stay as the slow fallback
+// (they only fire often while the stream is down), so a blocked or dropped stream changes nothing for the customer.
+let stream: OrderStream | null = null;
+let onOrderChange: (() => void) | null = null;
+function poll(fn: () => void, ms: number): number {
+  stream ??= watchOrder(token, () => onOrderChange?.());
+  let last = Date.now();
+  onOrderChange = () => { last = Date.now(); fn(); };
+  return window.setInterval(() => { if (!stream?.live() || Date.now() - last >= 60_000) { last = Date.now(); fn(); } }, ms);
+}
 const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'];
 
 /**
@@ -336,7 +348,7 @@ function renderChatPage(view: View): void {
     h('div', { class: 'ce-chat-composer' }, input, send)));
   void loadMessages();
   window.clearInterval(chatTimer);
-  if (!TERMINAL.includes(view.status)) chatTimer = window.setInterval(() => { void loadMessages(); }, 6_000);
+  if (!TERMINAL.includes(view.status)) chatTimer = poll(() => { void loadMessages(); }, 6_000);
 }
 
 /** Shares the customer's current position (AGENTS.md §5.4: GPS is operational context, never collected without the
@@ -532,7 +544,7 @@ function render(view: View): void {
     historyCard,
     branding?.footer_note ? h('p', { class: 'ce-muted ce-portal-footer' }, branding.footer_note) : null));
   window.clearInterval(timer);
-  if (!TERMINAL.includes(view.status)) timer = window.setInterval(() => { void load(true); }, 5_000);
+  if (!TERMINAL.includes(view.status)) timer = poll(() => { void load(true); }, 5_000);
 }
 
 async function load(quiet = false): Promise<void> {

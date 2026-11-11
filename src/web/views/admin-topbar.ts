@@ -1,4 +1,5 @@
 import { get, post } from '../ui/api.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
@@ -30,7 +31,6 @@ function timeAgo(value: string): string {
 export function createAdminTools(options: { can: (permission: string) => boolean; navigate: (path: string) => void }): { root: HTMLElement; destroy: () => void } {
   const { can, navigate } = options;
   const root = h('div', { class: 'ce-topbar-tools' });
-  let timer = 0;
   const cleanups: (() => void)[] = [];
 
   // ---- Search ------------------------------------------------------------------------------------------------
@@ -91,7 +91,7 @@ export function createAdminTools(options: { can: (permission: string) => boolean
     if (!feed) return;
     mount(filters, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-pill', 'aria-pressed': String(item.key === filter), onClick: () => { filter = item.key; paint(); } }, item.label)));
     const rows = feed.items.filter((item) => filter === 'ALL' || item.source === filter);
-    live.textContent = 'Diperbarui Otomatis Tiap ' + POLL_MS / 1000 + ' detik';
+    live.textContent = 'Diperbarui Otomatis';
     mount(panelList, rows.length
       ? rows.map((item) => h('button', { type: 'button', class: 'ce-bell-item' + (highlight.has(item.id) || (!open && item.unread) ? ' is-unread' : ''), onClick: () => { setOpen(false); navigate(item.path); } },
         h('span', { class: 'ce-bell-icon ce-bell-' + item.source.toLowerCase() }, icon(SOURCE[item.source].icon, { size: 18 })),
@@ -143,11 +143,8 @@ export function createAdminTools(options: { can: (permission: string) => boolean
   cleanups.push(() => { document.removeEventListener('click', outsideBell); document.removeEventListener('keydown', keydownBell); });
   root.append(wrap);
 
-  const tick = () => { if (!document.hidden) void load(); };
-  timer = window.setInterval(tick, POLL_MS);
-  const onVisible = () => { if (!document.hidden) void load(); };
-  document.addEventListener('visibilitychange', onVisible);
-  cleanups.push(() => { window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); });
+  // New activity (a top-up request, an order, a driver joining the queue) refreshes the bell at once; POLL_MS is the fallback while the stream is down.
+  cleanups.push(liveRefresh(wrap, ['finance', 'orders', 'queue', 'wallet'], load, POLL_MS));
   void load();
 
   return { root, destroy: () => { for (const cleanup of cleanups) cleanup(); } };

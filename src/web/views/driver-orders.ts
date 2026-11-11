@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { get, type PageInfo } from '../ui/api.js';
 import { getCached } from '../ui/offline-cache.js';
 import { subscribe as subscribeQueue } from '../ui/offline-queue.js';
@@ -38,8 +39,8 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
   let counts: Record<string, number> = {};
   const drawTabs = () => mount(tabs, (['active', 'history'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(scope === value), onClick: () => { scope = value; drawTabs(); void load(false); } }, countLabel(value === 'active' ? 'Aktif' : 'Riwayat', tabCount(counts, value)))));
 
-  async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+  async function load(append: boolean, quiet = false): Promise<void> {
+    if (!append && !quiet) mount(list, skeleton(3));
     try {
       const path = 'driver/orders?limit=' + pageSize(15) + '&scope=' + scope + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
       const { data, page, fromCache } = append ? { ...(await get<OrderRow[]>(path)), fromCache: false } : await getCached<OrderRow[]>(path);
@@ -60,6 +61,8 @@ export function renderDriverOrders(host: HTMLElement, _app: AppContext, navigate
   mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Riwayat Order'), tabs, list, more));
   drawTabs();
   void load(false);
+  // A new order assigned by Admin, a status change or a cancellation shows up at once (signal from the server; the 15 s timer is the fallback).
+  liveRefresh(host, ['orders'], () => load(false, true), 15_000);
   // Orders waiting for a signal appear, move or disappear here without leaving the page.
   let sentBefore = queuedOrderRows(navigate).length;
   const unsubscribe = subscribeQueue(() => {

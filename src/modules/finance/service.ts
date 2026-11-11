@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import { and, desc, eq, gte, ilike, isNotNull, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -129,6 +130,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         const [created] = await tx.insert(driverDeposits).values({ depositNumber: number, driverId: driver.id, amount: input.amount, depositDate: businessDate(), note: input.note ?? null }).returning();
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_DEPOSIT', ownerId: created!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
         const [updated] = await tx.update(driverDeposits).set({ proofAssetId: asset!.id }).where(eq(driverDeposits.id, created!.id)).returning();
+        emit('finance', [keys.staff, keys.driver(driver.id)]);
         await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_DEPOSIT', pushTitle: 'Top-up Menunggu', pushBody: 'Pengajuan top-up baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=deposits', dedupeKey: 'admin-deposit:' + created!.id, entityType: 'driver_deposit', entityId: created!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(input.amount) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.deposit.submitted', entityType: 'driver_deposit', entityId: created!.id, after: { deposit_number: number, amount: input.amount } });
         return depositView(updated!);
@@ -173,6 +175,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
           if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: deposit.amount, source: 'DRIVER_DEPOSIT', referenceId: deposit.id, businessDate: businessDate(), description: 'Top-up saldo ' + deposit.depositNumber, createdBy: actor.user.id });
         }
         const [updated] = await tx.update(driverDeposits).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, ledgerEntryId }).where(eq(driverDeposits.id, deposit.id)).returning();
+        emit('finance', [keys.staff, keys.driver(deposit.driverId)]);
         await queueDriverNotice(tx, { driverId: deposit.driverId, template: input.decision === 'APPROVE' ? 'DEPOSIT_APPROVED' : 'DEPOSIT_REJECTED', dedupeKey: 'deposit:' + deposit.id, entityType: 'driver_deposit', entityId: deposit.id,
           values: input.decision === 'APPROVE'
             ? { nomor: deposit.depositNumber, nominal: idr(deposit.amount), saldo: idr((await tx.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, deposit.driverId)))[0]?.balance ?? 0) }

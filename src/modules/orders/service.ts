@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import { listRegionOptions } from '../pricing/regions.js';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
@@ -131,6 +132,7 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
   const closedCommission = places !== null ? Math.round(fee * Number(order.commissionPercent) / 100) : null;
   const now = new Date();
   const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee, ...(places !== null ? { closedShopPlaceCount: places, commissionAmount: closedCommission! } : {}) }).where(eq(orders.id, order.id)).returning();
+  emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
   const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
   if (invoice) {
     if (fee > 0) {
@@ -1318,6 +1320,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Every PICKED_UP counts one outlet as picked up; the next step is the next outlet until all are done (Owner, 6 Okt 2026).
         const pickupNext = input.progress_type === 'PICKED_UP' ? { ...(order.pickupSnapshot as Record<string, unknown>), picked_stops: ((order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0) + 1 } : null;
         const [updated] = await tx.update(orders).set({ status: input.progress_type, stateVersion: order.stateVersion + 1, updatedAt: now, ...(completed ? { completedAt: now } : {}), ...(pickupNext ? { pickupSnapshot: pickupNext } : {}) }).where(eq(orders.id, order.id)).returning();
+        emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
         if (input.latitude !== undefined && input.longitude !== undefined) {
           await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, evidenceAssetId: evidence, recordedAt: now });
@@ -1417,6 +1420,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (driver.balanceAmount < order.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver tidak cukup untuk komisi order ini.', { balance: driver.balanceAmount, required: order.commissionAmount });
         const now = new Date();
         const [updated] = await tx.update(orders).set({ assignedDriverId: driver.id, status: 'ASSIGNED', stateVersion: order.stateVersion + 1, updatedAt: now }).where(eq(orders.id, order.id)).returning();
+        emit('orders', [keys.driver(driver.id), keys.order(order.id), keys.staff]);
         await tx.insert(orderAssignments).values({ orderId: order.id, driverId: driver.id, mode: 'DIRECT_ASSIGN' });
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.assigned', fromStatus: 'WAITING_ADMIN', toStatus: 'ASSIGNED', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { driver_id: driver.id } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.driver_assigned', entityType: 'order', entityId: order.id, before: { assigned_driver_id: null, status: 'WAITING_ADMIN' }, after: { assigned_driver_id: driver.id, status: 'ASSIGNED' } });

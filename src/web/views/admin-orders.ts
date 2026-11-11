@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
 import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
@@ -137,8 +138,8 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
-  async function load(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+  async function load(append: boolean, quiet = false): Promise<void> {
+    if (!append && !quiet) mount(list, skeleton(3));
     try {
       const params = new URLSearchParams({ limit: String(pageSize(20)) });
       if (status) params.set('status', status);
@@ -174,4 +175,6 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   mount(host, h('div', { class: 'ce-stack' }, head, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
   drawTabs();
   void load(false);
+  // Orders created, assigned or progressed by anyone appear without a refresh (the 20 s timer is the fallback while the stream is down).
+  liveRefresh(host, ['orders'], () => load(false, true), 20_000);
 }

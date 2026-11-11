@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
@@ -387,7 +388,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return node;
   }
 
-  let chatPollTimer = 0;
+  let stopChatLive: () => void = () => undefined;
   /** Full page, not a dialog — reads like a normal messaging app (own back button, ticks for read receipts).
    * Polling, same as everywhere else in this app — there is no websocket/SSE transport anywhere in the codebase. */
   function renderChatPage(order: Detail): void {
@@ -419,21 +420,19 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const quickReplies = h('div', { class: 'ce-chat-suggestions ce-quick-replies', role: 'group', 'aria-label': 'Balasan Cepat' },
       DRIVER_QUICK_REPLIES.map((text) => button(text, { variant: 'secondary', size: 'sm', onClick: (_event, target) => { void sendMessage(text, target); } })));
     mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
-      h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: () => { window.clearInterval(chatPollTimer); draw(order); } }),
+      h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: () => { stopChatLive(); draw(order); } }),
         h('div', { class: 'ce-chat-head-info' }, h('strong', null, order.customer_name)),
         h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp Dengan Pelanggan' },
           h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })))),
       list, suggestions,
       h('div', { class: 'ce-sticky-action' }, quickReplies, input, send)));
     void loadMessages();
-    window.clearInterval(chatPollTimer);
     // Unlike the in-page back button, the router (router.ts) mounts every route into a fresh child of the
     // container, so navigating away via bottom-nav while chat is open used to leave this polling forever against
     // a detached page — a 5s network request for the rest of the session (audit finding, 13 Okt 2026).
-    chatPollTimer = window.setInterval(() => {
-      if (!host.isConnected) { window.clearInterval(chatPollTimer); return; }
-      void loadMessages();
-    }, 5_000);
+    // A customer message arrives at once (signal from the server); the 5 s timer only runs while the stream is down.
+    stopChatLive();
+    stopChatLive = liveRefresh(host, ['chat'], loadMessages, 5_000);
   }
 
   async function downloadInvoice(order: Detail): Promise<void> {

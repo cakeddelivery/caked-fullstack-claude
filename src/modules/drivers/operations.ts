@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import { randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -80,6 +81,7 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
       await tx.insert(driverAttendance).values({ driverId, attendanceType: 'CHECK_OUT', businessDate: today, geofenceStatus: 'DISABLED' });
     }
   }
+  emit('queue', [keys.area(updated!.areaId), keys.driver(driverId), keys.staff]);
   await tx.insert(driverStatusEvents).values({ driverId, fromState: from, toState: to, reason: context.reason ?? null, source: context.source, actorId: context.actorId, occurredAt: now });
   await writeAudit(tx, { correlationId: context.requestId, actorId: context.actorId, source: context.source === 'SYSTEM' ? 'system' : 'human', action: 'driver.bid_status_changed', entityType: 'driver', entityId: driverId, before: { bid_status: from }, after: { bid_status: to } });
   return { driver: updated!, changed: true as const };
@@ -89,6 +91,7 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
 export async function syncDriverState(tx: Transaction, driverId: string): Promise<void> {
   const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
   if (!driver) return;
+  emit('orders', [keys.driver(driverId), keys.staff]);
   const [row] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(or(eq(orders.assignedDriverId, driverId), eq(orders.boncenganDriverId, driverId)), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED'])));
   const active = row?.total ?? 0;
   const now = new Date();
@@ -96,6 +99,7 @@ export async function syncDriverState(tx: Transaction, driverId: string): Promis
   if (active === driver.currentActiveOrderCount && state === driver.currentOperationalState) return;
   const staySince = state === 'STAY' ? (driver.currentOperationalState === 'STAY' ? driver.staySince ?? now : now) : null;
   await tx.update(drivers).set({ currentActiveOrderCount: active, currentOperationalState: state, staySince, updatedAt: now }).where(eq(drivers.id, driverId));
+  emit('queue', [keys.area(driver.areaId), keys.driver(driverId), keys.staff]);
 }
 
 export type DriverOperations = ReturnType<typeof createDriverOperations>;
