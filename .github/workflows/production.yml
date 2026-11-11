@@ -94,3 +94,22 @@ jobs:
             sleep 10
           done
           exit 1
+
+      # Runs only after the new version is healthy. Never fails the deploy: if cleanup cannot run, the deploy stays
+      # green and the log says why. Keeps every image used by a container plus the newest KEEP app images
+      # (current + rollback + spare); never uses `docker image prune -a`.
+      - name: Check out cleanup script
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha }}
+          sparse-checkout: deploy/cleanup-docker-images.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Clean up old Docker images on the production host
+        continue-on-error: true
+        env:
+          HOST: ${{ secrets.PRODUCTION_HOST }}
+          USER: ${{ secrets.PRODUCTION_USER }}
+        run: |
+          set -uo pipefail
+          ssh -i "$HOME/.ssh/production_key" "$USER@$HOST" "sudo env KEEP=4 sh -s -- --apply" < deploy/cleanup-docker-images.sh
