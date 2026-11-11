@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
-import { MessageError, type MessageSender } from '../../adapters/messaging.js';
+import { disabledSender, MessageError, type MessageSender } from '../../adapters/messaging.js';
 import { PushGone, type PushPayload, type PushSender } from '../../adapters/push.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { notificationOutbox, pushSubscriptions } from '../../db/schema.js';
@@ -25,8 +25,12 @@ export async function enqueueMessage(store: Store, input: EnqueueInput): Promise
     kind: input.kind, recipient: input.recipient, channel: input.channel ?? 'WHATSAPP', body: input.body, dedupeKey: input.dedupeKey, entityType: input.entityType ?? null, entityId: input.entityId ?? null,
     expiresAt: new Date(Date.now() + (input.ttlHours ?? 48) * 60 * 60 * 1000),
   }).onConflictDoNothing({ target: notificationOutbox.dedupeKey }).returning({ id: notificationOutbox.id });
+  // A push is not paced like WhatsApp, so do not make the phone wait for the next 5 second pass. The short delay lets the caller's transaction commit.
+  if (rows.length > 0 && (input.channel ?? 'WHATSAPP') === 'PUSH') kickPush?.();
   return rows.length > 0;
 }
+
+let kickPush: (() => void) | null = null;
 
 const MAX_ATTEMPTS = 5;
 const BACKOFF_MINUTES = [1, 5, 30, 120];
@@ -58,7 +62,7 @@ async function sendPush(db: Database, pushSender: PushSender, recipient: string,
  * One delivery pass. A message is leased (next attempt pushed out) before it is sent, so two workers never send the same one,
  * and a crash mid-send only delays it. `pace` spaces WhatsApp messages out: gateways ban numbers that burst. Push has no such limit.
  */
-export async function runOutboxOnce(db: Database, sender: MessageSender, pushSender: PushSender, options: { limit?: number; pace?: () => Promise<void>; now?: Date } = {}): Promise<OutboxRun> {
+export async function runOutboxOnce(db: Database, sender: MessageSender, pushSender: PushSender, options: { limit?: number; pace?: () => Promise<void>; now?: Date; only?: 'PUSH' } = {}): Promise<OutboxRun> {
   const now = options.now ?? new Date();
   const result: OutboxRun = { sent: 0, retrying: 0, failed: 0, expired: 0 };
 
@@ -67,7 +71,7 @@ export async function runOutboxOnce(db: Database, sender: MessageSender, pushSen
   await db.update(notificationOutbox).set({ body: '' }).where(and(eq(notificationOutbox.status, 'FAILED'), sql`${notificationOutbox.body} <> ''`, lt(notificationOutbox.createdAt, new Date(now.getTime() - KEEP_FAILED_BODY_MS))));
 
   const channels: ('WHATSAPP' | 'PUSH')[] = [];
-  if (sender.enabled) channels.push('WHATSAPP');
+  if (sender.enabled && options.only !== 'PUSH') channels.push('WHATSAPP');
   if (pushSender.enabled) channels.push('PUSH');
   if (!channels.length) return result;
 
@@ -116,5 +120,20 @@ export function startOutboxWorker(db: Database, source: MessageSender | (() => P
       .catch((error: unknown) => log.error('Outbox pass failed: ' + (error instanceof Error ? error.message : 'unknown'))).finally(() => { busy = false; });
   }, 5000);
   timer.unref();
-  return () => clearInterval(timer);
+  // Push-only pass, started a moment after a push is queued (see enqueueMessage). Leasing (skipLocked) keeps it from clashing with the 5 second pass.
+  let pushBusy = false;
+  let pushScheduled = false;
+  kickPush = () => {
+    if (pushScheduled) return;
+    pushScheduled = true;
+    setTimeout(() => {
+      pushScheduled = false;
+      if (pushBusy) return;
+      pushBusy = true;
+      Promise.resolve(typeof pushSource === 'function' ? pushSource() : pushSource)
+        .then((pushSender) => runOutboxOnce(db, disabledSender, pushSender, { only: 'PUSH' }))
+        .catch((error: unknown) => log.error('Push pass failed: ' + (error instanceof Error ? error.message : 'unknown'))).finally(() => { pushBusy = false; });
+    }, 300).unref();
+  };
+  return () => { clearInterval(timer); kickPush = null; };
 }

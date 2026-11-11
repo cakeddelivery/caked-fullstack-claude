@@ -74,6 +74,7 @@ import { registerDriverRiskRoutes } from './modules/insights/driver-risk.js';
 import { registerSupportRoutes } from './modules/support/service.js';
 import { registerChatRoutes } from './modules/chat/routes.js';
 import { registerPushRoutes } from './modules/push/routes.js';
+import { registerRealtimeRoutes } from './modules/realtime/routes.js';
 import { registerRbacRoutes } from './modules/rbac/routes.js';
 import { registerStaffAccountRoutes } from './modules/rbac/staff.js';
 import { registerPersonDataRoutes } from './modules/rbac/person-data.js';
@@ -169,6 +170,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     if (!match) throw new AppError(401, 'UNAUTHENTICATED', 'Sesi diperlukan.');
     return service.authenticate(match[1]!);
   };
+  // Registered before the other routes: its request hooks collect realtime events for every write below.
+  registerRealtimeRoutes(app, resources.db, config, authenticate);
   const result = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
   const allowedRolesFor = (request: FastifyRequest) => signInRoles(config, portalKindOf(config, request.headers.host));

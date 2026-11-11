@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { invoices, orderEvents, orders, payments } from '../../db/schema.js';
@@ -30,6 +31,7 @@ export async function autoCompleteOpenOrders(db: Database, driverIds: string[], 
       await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
       await tx.update(payments).set({ status: 'VERIFIED', updatedAt: now }).where(eq(payments.orderId, order.id));
       await writeAudit(tx, { correlationId: requestId, actorId: null, source: 'system', action: 'order.auto_completed', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'COMPLETED', payment_status: 'VERIFIED' } });
+      emit('orders', [keys.order(order.id), keys.staff]);
       await syncDriverState(tx, order.assignedDriverId);
       for (const share of commissionShares(order)) {
         await postEntry(tx, { driverId: share.driverId, type: 'ORDER_COMMISSION', amount: -share.amount, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + (share.role === 'BONCENGAN' ? ' (boncengan, selesai otomatis)' : ' (selesai otomatis)'), createdBy: null, metadata: { commission_percent: Number(order.commissionPercent), auto_completed: true, role: share.role } });

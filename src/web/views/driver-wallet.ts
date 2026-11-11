@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
 import { wasOpen } from '../ui/drafts.js';
 import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, withBusy, type Tone } from '../ui/components.js';
@@ -118,8 +119,8 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
   const TAB_LABEL = { ledger: 'Mutasi', deposits: 'Top-up', claims: 'Klaim TF', simulation: 'Simulasi' } as const;
   const drawTabs = () => mount(tabs, (['ledger', 'deposits', 'claims', 'simulation'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; drawTabs(); void loadList(false); } }, TAB_LABEL[value])));
 
-  async function loadList(append: boolean): Promise<void> {
-    if (!append) mount(list, skeleton(3));
+  async function loadList(append: boolean, quiet = false): Promise<void> {
+    if (!append && !quiet) mount(list, skeleton(3));
     try {
       const query = '?limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
       let page: PageInfo | null;
@@ -178,6 +179,8 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
   drawTabs();
   void loadSummary();
   void loadList(false);
+  // Balance, ledger and top-up status change the moment Finance verifies; the 10 s timer is the fallback while the stream is down.
+  liveRefresh(host, ['wallet', 'finance'], () => Promise.all([loadSummary(), loadList(false, true)]), 10_000);
   // A top-up form that was still open when the page was reloaded or killed comes back with its typed values.
   if (wasOpen('driver-topup')) openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); });
 }

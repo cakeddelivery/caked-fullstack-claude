@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -54,6 +55,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         if (existing) throw new AppError(409, 'REFUND_ALREADY_PENDING', 'Anda sudah punya pengajuan refund yang masih menunggu diproses.');
         const number = await nextNumber(tx);
         const [row] = await tx.insert(driverRefundRequests).values({ requestNumber: number, driverId: driver.id, amount: driver.balanceAmount, reason: input.reason ?? null }).returning();
+        emit('finance', [keys.staff, keys.driver(driver.id)]);
         if (driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'DRIVER', actorId: actor.user.id, requestId, reason: 'Mengajukan resign dan refund saldo ' + number });
         await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_REFUND', pushTitle: 'Refund Menunggu', pushBody: 'Pengajuan refund baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=refunds', dedupeKey: 'admin-refund:' + row!.id, entityType: 'driver_refund_request', entityId: row!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(driver.balanceAmount) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.submitted', entityType: 'driver_refund_request', entityId: row!.id, after: { request_number: number, amount: driver.balanceAmount } });
@@ -77,6 +79,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Pengajuan tidak ditemukan.');
         if (row.status !== 'SUBMITTED') throw new AppError(409, 'REFUND_ALREADY_REVIEWED', 'Pengajuan ini sudah diproses.', { status: row.status });
         const [updated] = await tx.update(driverRefundRequests).set({ status: 'CANCELLED', cancelledAt: new Date() }).where(eq(driverRefundRequests.id, row.id)).returning();
+        emit('finance', [keys.staff, keys.driver(row.driverId)]);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.cancelled', entityType: 'driver_refund_request', entityId: row.id, before: { status: 'SUBMITTED' }, after: { status: 'CANCELLED' } });
         return view(updated!);
       });
@@ -111,6 +114,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
 
         if (input.decision === 'REJECT') {
           const [updated] = await tx.update(driverRefundRequests).set({ status: 'REJECTED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null }).where(eq(driverRefundRequests.id, row.id)).returning();
+          emit('finance', [keys.staff, keys.driver(row.driverId)]);
           await queueDriverNotice(tx, { driverId: row.driverId, template: 'REFUND_REJECTED', dedupeKey: 'refund:' + row.id, entityType: 'driver_refund_request', entityId: row.id,
             values: { nomor: row.requestNumber, catatan: input.note ? ' (' + input.note + ')' : '' } });
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.rejected', entityType: 'driver_refund_request', entityId: row.id, before: { status: 'SUBMITTED' }, after: { status: 'REJECTED' } });
@@ -132,6 +136,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         await tx.update(drivers).set({ status: 'INACTIVE', updatedAt: now }).where(eq(drivers.id, driver.id));
         if (driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Resign disetujui: ' + row.requestNumber });
         const [updated] = await tx.update(driverRefundRequests).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null, payProofAssetId: proofId, paidAmount: payout }).where(eq(driverRefundRequests.id, row.id)).returning();
+        emit('finance', [keys.staff, keys.driver(row.driverId)]);
         await queueDriverNotice(tx, { driverId: row.driverId, template: 'REFUND_APPROVED', dedupeKey: 'refund:' + row.id, entityType: 'driver_refund_request', entityId: row.id,
           values: { nomor: row.requestNumber, nominal: idr(payout) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.approved', entityType: 'driver_refund_request', entityId: row.id, before: { status: 'SUBMITTED' }, after: { status: 'APPROVED', paid_amount: payout, driver_status: 'INACTIVE' } });

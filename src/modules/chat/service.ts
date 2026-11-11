@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import { and, asc, count, eq, gt, isNull } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -70,6 +71,7 @@ export function createChatService(db: Database, config: Config) {
       const order = await ownOrder(db, orderId, driver.id);
       if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'DRIVER', body }).returning();
+      emit('chat', [keys.order(order.id)]);
       await notifyOther(order, 'CUSTOMER');
       return shape(row!);
     },
@@ -87,6 +89,7 @@ export function createChatService(db: Database, config: Config) {
       const [recent] = await db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), gt(orderMessages.createdAt, new Date(Date.now() - 60 * 60_000))));
       if ((recent?.total ?? 0) >= CUSTOMER_MESSAGES_PER_HOUR) throw new AppError(429, 'RATE_LIMITED', 'Terlalu banyak pesan untuk order ini. Coba lagi dalam beberapa menit.');
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'CUSTOMER', body }).returning();
+      emit('chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null]);
       await notifyOther(order, 'DRIVER');
       return shape(row!);
     },

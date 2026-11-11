@@ -1,4 +1,5 @@
 import type { AppContext } from '../session.js';
+import { liveRefresh } from '../ui/realtime.js';
 import { get, post, put, type ApiError, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
@@ -113,8 +114,8 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
   let counts: Record<string, number> = {};
   const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs, counts));
 
-  async function load(append: boolean): Promise<void> {
-    if (!append) { rows = []; mount(list, skeleton(3)); }
+  async function load(append: boolean, quiet = false): Promise<void> {
+    if (!append && !quiet) { rows = []; mount(list, skeleton(3)); }
     try {
       const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
@@ -136,6 +137,8 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
   mount(host, pageHead('Top-up Saldo', 'Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
   drawTabs();
   void load(false);
+  // A driver's top-up request shows here the moment it is sent; the 20 s timer only matters while the stream is down.
+  liveRefresh(host, ['finance'], () => load(false, true), 20_000);
 }
 
 // ---- Transfer claims (Klaim TF) -------------------------------------------------------------

@@ -1,3 +1,4 @@
+import { emit, keys } from '../realtime/hub.js';
 import { and, eq, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { driverBalanceEntries, drivers, orders } from '../../db/schema.js';
@@ -48,6 +49,7 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
     createdAt: sql`clock_timestamp()` as unknown as Date,
   }).returning();
   await tx.update(drivers).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(drivers.id, post.driverId));
+  emit('wallet', [keys.driver(post.driverId), keys.staff]);
   // A posting that drops the balance to the block threshold takes an ON BID driver off the road immediately.
   if (post.amount < 0 && balanceAfter < await minOnBidBalance(tx)) {
     const [current] = await tx.select({ bid: drivers.bidStatus }).from(drivers).where(eq(drivers.id, post.driverId));
