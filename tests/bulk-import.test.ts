@@ -378,19 +378,21 @@ describe.skipIf(!databaseUrl)('Bulk import: preview, apply, permissions', () => 
     const other = await createDriver(db, areaId);
     const [before] = await db.select().from(drivers).where(eq(drivers.id, target.driverId));
     const [otherRow] = await db.select().from(drivers).where(eq(drivers.id, other.driverId));
-    const headers = ['ID_Driver', 'Nama_Driver', 'ID_Driver_Baru', 'Tanggal_Bergabung'];
+    const headers = ['ID_Driver', 'Nama_Driver', 'Nama_Stay', 'ID_Driver_Baru', 'Tanggal_Bergabung'];
     const newCode = 'IMP-' + tag.toUpperCase();
-    const csv = toCsv(headers, [[before!.driverCode, '', newCode, '15/03/2025']]);
+    const csv = toCsv(headers, [[before!.driverCode, '', 'Stay' + tag, newCode, '15/03/2025']]);
     expect((await preview('driver', csv, ops.token)).statusCode).toBe(403);
-    const clash = await preview('driver', toCsv(headers, [[before!.driverCode, '', otherRow!.driverCode, '']]));
+    const clash = await preview('driver', toCsv(headers, [[before!.driverCode, '', '', otherRow!.driverCode, '']]));
     expect(summaryOf(clash)).toMatchObject({ error: 1 });
-    expect(summaryOf(await preview('driver', toCsv(headers, [['TIDAK-ADA', '', 'X-1', '']])))).toMatchObject({ error: 1 });
+    expect(summaryOf(await preview('driver', toCsv(headers, [['TIDAK-ADA', '', '', 'X-1', '']])))).toMatchObject({ error: 1 });
     expect((await apply('driver', csv)).statusCode).toBe(200);
     const [after] = await db.select().from(drivers).where(eq(drivers.id, target.driverId));
     expect(after!.driverCode).toBe(newCode);
     expect(after!.joinedAt.toISOString()).toBe('2025-03-14T17:00:00.000Z');
+    expect(after!.username).toBe('Stay' + tag);
+    expect(summaryOf(await preview('driver', toCsv(headers, [[otherRow!.driverCode, '', 'stay' + tag, '', '']])))).toMatchObject({ error: 1 });
     expect(after!.balanceAmount).toBe(before!.balanceAmount);
-    expect(summaryOf(await preview('driver', toCsv(headers, [[newCode, '', '', '2025-03-15']])))).toMatchObject({ same: 1 });
+    expect(summaryOf(await preview('driver', toCsv(headers, [[newCode, '', 'Stay' + tag, '', '2025-03-15']])))).toMatchObject({ same: 1 });
   });
 
   it('imports historical orders as an archive: reports see them, balances and ledger do not change, rerun skips', async () => {

@@ -620,13 +620,13 @@ const dateColumn = (row: Row, column: string, required = false): Date | undefine
 
 const driverSheet: SheetDef = {
   key: 'driver', label: 'Driver (ID Driver & Tanggal Bergabung)', order: 16, permission: 'owner.users.manage', elevated: true,
-  description: 'Hanya Owner. Mengganti ID Driver dan tanggal bergabung driver yang sudah ada. Baris dicocokkan lewat ID_Driver saat ini; unduh data saat ini lalu isi kolom ID_Driver_Baru dan/atau Tanggal_Bergabung. Saldo tidak berubah.',
-  columns: [{ name: 'ID_Driver', required: true, note: 'ID Driver yang berlaku sekarang (jangan diubah di kolom ini)' }, { name: 'Nama_Driver', note: 'Hanya pengingat, tidak diimpor' }, { name: 'ID_Driver_Baru', note: 'Kosongkan bila ID tidak diganti' }, { name: 'Tanggal_Bergabung', note: 'Contoh 2026-03-15 atau 15/03/2026. Kosongkan bila tidak diubah.' }],
+  description: 'Hanya Owner. Mengganti ID Driver, Nama Stay, dan tanggal bergabung driver yang sudah ada. Baris dicocokkan lewat ID_Driver saat ini; unduh data saat ini lalu isi kolom ID_Driver_Baru dan/atau Tanggal_Bergabung. Saldo tidak berubah.',
+  columns: [{ name: 'ID_Driver', required: true, note: 'ID Driver yang berlaku sekarang (jangan diubah di kolom ini)' }, { name: 'Nama_Driver', note: 'Hanya pengingat, tidak diimpor' }, { name: 'Nama_Stay', note: 'Nama panggilan di peta sekaligus username login (3-30: huruf, angka, titik, garis bawah). Diisi nama saat ini; ubah bila perlu.' }, { name: 'ID_Driver_Baru', note: 'Kosongkan bila ID tidak diganti' }, { name: 'Tanggal_Bergabung', note: 'Contoh 2026-03-15 atau 15/03/2026. Kosongkan bila tidak diubah.' }],
   ignored: [],
-  example: [['DRV-001', 'Budi Santoso', 'DRV-0123', '2025-08-20']],
+  example: [['DRV-001', 'Budi Santoso', 'Budi', 'DRV-0123', '2025-08-20']],
   async currentRows(env) {
-    const rows = await env.store.select({ code: drivers.driverCode, name: users.displayName, joinedAt: drivers.joinedAt }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(drivers.driverCode);
-    return rows.map((row) => [row.code, row.name, '', dateText(row.joinedAt).slice(0, 10)]);
+    const rows = await env.store.select({ code: drivers.driverCode, name: users.displayName, stay: drivers.username, joinedAt: drivers.joinedAt }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(drivers.driverCode);
+    return rows.map((row) => [row.code, row.name, row.stay ?? '', '', dateText(row.joinedAt).slice(0, 10)]);
   },
   async plan(row, env) {
     const current = row.get('ID_Driver');
@@ -643,22 +643,34 @@ const driverSheet: SheetDef = {
       if (clash && clash.id !== existing.id) throw new RowError('ID_Driver_Baru "' + newCode + '" sudah dipakai driver lain. Untuk menukar dua ID, ubah salah satunya ke ID sementara dulu.');
     }
     const joinedChanges = joined !== undefined && joined.getTime() !== existing.joinedAt.getTime();
+    const stay = row.get('Nama_Stay');
+    if (stay && !/^[A-Za-z0-9_.]{3,30}$/.test(stay)) throw new RowError('Nama_Stay "' + stay + '" tidak valid (3-30 karakter: huruf, angka, titik, atau garis bawah, tanpa spasi)');
+    const stayChanges = !!stay && stay !== (existing.username ?? '');
+    if (stayChanges) {
+      const claimed = await env.memo('stay-claims', async () => new Map<string, number>());
+      const holder = [...map.values()].find((item) => item.id !== existing.id && (item.username ?? '').toLowerCase() === stay.toLowerCase());
+      if (holder) throw new RowError('Nama_Stay "' + stay + '" sudah dipakai driver ' + holder.driverCode + '.');
+      const first = claimed.get(stay.toLowerCase());
+      if (first !== undefined) throw new RowError('Nama_Stay "' + stay + '" sama dengan baris ' + first + '.');
+      claimed.set(stay.toLowerCase(), row.line);
+    }
     const label = existing.driverCode + (codeChanges ? ' → ' + newCode : '');
     const key = existing.id;
-    if (!codeChanges && !joinedChanges) return { status: 'SAME', label, key };
-    const changes = diff([['ID Driver', existing.driverCode, codeChanges ? newCode : existing.driverCode], ['Tanggal bergabung', dateText(existing.joinedAt), joinedChanges ? dateText(joined!) : dateText(existing.joinedAt)]]);
+    if (!codeChanges && !joinedChanges && !stayChanges) return { status: 'SAME', label, key };
+    const changes = diff([['ID Driver', existing.driverCode, codeChanges ? newCode : existing.driverCode], ['Nama Stay', existing.username, stayChanges ? stay : existing.username], ['Tanggal bergabung', dateText(existing.joinedAt), joinedChanges ? dateText(joined!) : dateText(existing.joinedAt)]]);
     return {
       status: 'CHANGE', label, key, changes,
       batch: {
-        key: 'drivers-update', item: { id: existing.id, before: { code: existing.driverCode, joined: existing.joinedAt }, code: codeChanges ? newCode : undefined, joined: joinedChanges ? joined : undefined },
-        run: (items, batchEnv) => updateMany(batchEnv, { permission: 'owner.users.manage', elevated: true }, items as { id: string; before: { code: string; joined: Date }; code?: string; joined?: Date }[], async (chunk) => {
+        key: 'drivers-update', item: { id: existing.id, before: { code: existing.driverCode, joined: existing.joinedAt }, code: codeChanges ? newCode : undefined, joined: joinedChanges ? joined : undefined, stay: stayChanges ? stay : undefined, beforeStay: existing.username },
+        run: (items, batchEnv) => updateMany(batchEnv, { permission: 'owner.users.manage', elevated: true }, items as { id: string; before: { code: string; joined: Date }; code?: string; joined?: Date; stay?: string; beforeStay: string | null }[], async (chunk) => {
           for (const item of chunk) {
             const set: Partial<typeof drivers.$inferInsert> = { updatedAt: new Date() };
             if (item.code) set.driverCode = item.code;
             if (item.joined) set.joinedAt = item.joined;
+            if (item.stay) set.username = item.stay;
             await batchEnv.store.update(drivers).set(set).where(eq(drivers.id, item.id));
           }
-        }, { action: 'driver.import.updated', entityType: 'driver', before: (item) => ({ driver_code: item.before.code, joined_at: item.before.joined }), after: (item) => ({ driver_code: item.code ?? item.before.code, joined_at: item.joined ?? item.before.joined }) }),
+        }, { action: 'driver.import.updated', entityType: 'driver', before: (item) => ({ driver_code: item.before.code, joined_at: item.before.joined, username: item.beforeStay }), after: (item) => ({ driver_code: item.code ?? item.before.code, joined_at: item.joined ?? item.before.joined, username: item.stay ?? item.beforeStay }) }),
       },
     };
   },
