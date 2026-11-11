@@ -1,3 +1,4 @@
+import './ui/no-zoom.js';
 import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
 import { credentials, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
 import { button, card, openDialog, toast } from './ui/components.js';

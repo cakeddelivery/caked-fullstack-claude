@@ -1,3 +1,4 @@
+import './ui/no-zoom.js';
 import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession } from './ui/api.js';
 import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
