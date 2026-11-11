@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, listTotal, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, listTotal, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
@@ -262,6 +262,13 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   more.hidden = true;
   let rows: DriverRow[] = [];
   const total = listTotal('Driver');
+  // Filter by account status, "Aktif" first so resigned and suspended drivers stay out of the daily list (Owner, 11 Nov 2026).
+  let status = 'ACTIVE';
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Akun' });
+  const options = [['ACTIVE', 'Aktif'], ['TRAINING', 'Training'], ['INACTIVE', 'Nonaktif'], ['SUSPENDED', 'Ditangguhkan'], ['', 'Semua']] as const;
+  let counts: Record<string, number> = {};
+  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(label, tabCount(counts, value || 'ALL')))));
+  drawTabs();
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
@@ -269,11 +276,12 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const q = search.value();
-      const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (status ? '&status=' + status : '') + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
       rows = append ? rows.concat(data) : data;
       total.set(page?.total);
+      if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
-        mount(list, emptyState('users', 'Driver Tidak Ditemukan', q ? 'Coba Kata Kunci Lain.' : 'Belum Ada Driver Terdaftar. Setujui Pendaftaran Untuk Menambahkan Driver.'));
+        mount(list, emptyState('users', 'Driver Tidak Ditemukan', q || status ? 'Coba Kata Kunci Atau Filter Lain.' : 'Belum Ada Driver Terdaftar. Setujui Pendaftaran Untuk Menambahkan Driver.'));
       } else {
         mount(list, dataTable(
           [{ label: 'Nama', title: true }, { label: 'Nama Stay' }, { label: 'Kode' }, { label: 'WhatsApp' }, { label: 'Area' }, { label: 'Akun' }, { label: 'Status BID' }, { label: 'Aksi', action: true }],
@@ -298,6 +306,6 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), total.root, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), tabs, total.root, list, more));
   void load(false);
 }
