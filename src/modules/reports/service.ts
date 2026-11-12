@@ -9,6 +9,7 @@ import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
 import { mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
+import { unpaidSalaryOf } from './salary-accrual.js';
 import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
 import { loadBranding } from '../settings/service.js';
@@ -214,20 +215,21 @@ export function createReportService(db: Database) {
       const [receivable] = await db.select({ total: sql<string>`coalesce(sum(-${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
       const [payableDriver] = await db.select({ total: sql<string>`coalesce(sum(${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} > 0`));
       const [payableClaim] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::bigint` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
+      const payableSalaryTotal = (await unpaidSalaryOf(db, today)).reduce((sum, item) => sum + item.amount, 0);
       const receivableTotal = Number(receivable?.total ?? 0);
       const payableDriverTotal = Number(payableDriver?.total ?? 0);
       const payableClaimTotal = Number(payableClaim?.total ?? 0);
 
       const income = await netIncomeOf(db, INCEPTION_DATE, today);
       const assets = cash + receivableTotal;
-      const liabilities = payableDriverTotal + payableClaimTotal;
+      const liabilities = payableDriverTotal + payableClaimTotal + payableSalaryTotal;
       // Modal is equity (not income): it enters Neraca as paid-in capital and, through cash, balances the assets.
       const capital = (await otherIncomeOf(db, INCEPTION_DATE, today)).capital;
       const equity = income.net + capital;
       return {
         as_of: today,
         assets: { cash, receivable_from_drivers: receivableTotal, total: assets },
-        liabilities: { payable_to_drivers: payableDriverTotal, payable_transfer_claims: payableClaimTotal, total: liabilities },
+        liabilities: { payable_to_drivers: payableDriverTotal, payable_transfer_claims: payableClaimTotal, payable_salary: payableSalaryTotal, total: liabilities },
         equity: { paid_in_capital: capital, retained_earnings: income.net, total: equity },
         unreconciled_difference: assets - (liabilities + equity),
         pass_through_accounts: passThrough,
