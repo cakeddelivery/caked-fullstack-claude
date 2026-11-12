@@ -212,7 +212,8 @@ Ini murni kanal **notifikasi** (invoice pelanggan, hasil top-up, klaim TF, perub
 2. Salin **DSN** dari **Settings → Client Keys (DSN)** project itu.
 3. Isi `SENTRY_DSN=...` di `.env.production` (lewat SSH/Termius seperti kredensial lain, bukan lewat chat), lalu `docker compose -f docker-compose.prod.yml --env-file .env.production up -d`.
 4. Tanpa `SENTRY_DSN`, aplikasi berjalan identik — hanya tanpa laporan otomatis ke Sentry.
-5. Atur **Alert Rules** di Sentry (mis. email/Slack setiap issue baru) sesuai preferensi Anda — ini diatur di sisi Sentry, bukan di kode.
+5. **Penelusuran performa:** 5% permintaan dicatat sebagai transaksi per rute (mis. `GET /api/v1/orders/:id`) supaya endpoint lambat terlihat di Sentry → Performance. Ubah dengan `SENTRY_TRACES_SAMPLE_RATE` (0 sampai 1, `0` mematikan). Pemeriksaan `/health` tidak dicatat.
+6. Atur **Alert Rules** di Sentry (mis. email/Slack setiap issue baru) sesuai preferensi Anda — ini diatur di sisi Sentry, bukan di kode.
 
 ## 6. Backup (otomatis) dan uji restore
 
