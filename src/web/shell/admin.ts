@@ -29,6 +29,7 @@ import { renderAdminMonitoring } from '../views/admin-monitoring.js';
 import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports, reportSectionLinks } from '../views/admin-reports.js';
 import { renderAdminDriverRisk } from '../views/admin-driver-risk.js';
+import { renderAdminAnomalies } from '../views/admin-anomalies.js';
 import { renderAdminSupport } from '../views/admin-support.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
@@ -60,6 +61,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran Driver Baru', icon: 'shield', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan Ubah Data Driver', icon: 'file', permission: 'drivers.changes.review' },
       { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver Yang Perlu Perhatian', icon: 'alert', permission: 'drivers.read.all' },
+      { path: '/driver/anomali', label: 'Peringatan Anomali', hint: 'Bukti TF Dobel Dan Pola Janggal', icon: 'alert', permission: 'drivers.read.all' },
       { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian Driver Dari Pelanggan', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen Dan Jaket Driver', icon: 'history', permission: 'drivers.attendance.read.all' },
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector Dan Outlet', icon: 'pin', permission: 'catalog.manage' },
@@ -324,6 +326,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
+      '/driver/anomali': guarded('/driver/anomali', 'drivers.read.all', (host) => renderAdminAnomalies(host, app, (path) => router.navigate(path))),
       '/driver/risiko': guarded('/driver/risiko', 'drivers.read.all', (host) => renderAdminDriverRisk(host, app, (path) => router.navigate(path))),
       '/bantuan': guarded('/bantuan', 'orders.read.all', (host) => renderAdminSupport(host, app, (path) => router.navigate(path))),
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
