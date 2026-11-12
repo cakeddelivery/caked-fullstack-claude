@@ -22,7 +22,7 @@ type OrderRow = typeof orders.$inferSelect;
 
 export const DISPATCH_SETTINGS_KEY = 'order_dispatch';
 export type DispatchSettings = { enabled: boolean; offer_seconds: number; max_drivers: number };
-export const DEFAULT_DISPATCH_SETTINGS: DispatchSettings = { enabled: false, offer_seconds: 60, max_drivers: 3 };
+export const DEFAULT_DISPATCH_SETTINGS: DispatchSettings = { enabled: false, offer_seconds: 30, max_drivers: 3 };
 /** Declining or ignoring this many offers in a row (same day) sends the driver to the end of the STAY queue. */
 export const OFFER_MISS_LIMIT = 2;
 /** A driver is reachable when push is active on a device, or the app reported a position this recently (it is open). */

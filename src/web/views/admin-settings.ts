@@ -75,7 +75,7 @@ type DispatchConfig = { enabled: boolean; offer_seconds: number; max_drivers: nu
 async function dispatchTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<DispatchConfig>('admin/settings/order-dispatch');
   let enabled = data.enabled;
-  const seconds = numberField('offer_seconds', 'Waktu Tawar Per Driver (Detik)', data.offer_seconds, { min: 15, max: 120, hint: 'Bawaan 60 Detik.' });
+  const seconds = numberField('offer_seconds', 'Waktu Tawar Per Driver (Detik)', data.offer_seconds, { min: 15, max: 120, hint: 'Bawaan 30 Detik.' });
   const drivers = numberField('max_drivers', 'Jumlah Driver Sebelum Diserahkan Ke Ops Admin', data.max_drivers, { min: 1, max: 10, hint: 'Bawaan 3 Driver.' });
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const status = h('span', null);

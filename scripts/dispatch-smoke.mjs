@@ -57,7 +57,7 @@ const open = async (viewport, token) => {
 const shot = async (page, name) => { if (shots) { await page.waitForTimeout(350); await page.screenshot({ path: join(shots, name + '.png') }); } };
 
 try {
-  await setting({ enabled: true, offer_seconds: 60, max_drivers: 1 });
+  await setting({ enabled: true, offer_seconds: 30, max_drivers: 1 });
   const created = await app.inject({ method: 'POST', url: '/api/v1/driver/orders', headers: { ...authHeader(maker.token), 'content-type': 'application/json', ...idem() }, payload: JSON.stringify(withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12', outlet_name: 'Toko Berkah' },
     destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
@@ -106,7 +106,7 @@ try {
   where = 'pelanggan-sesudah';
   await customer.waitForSelector('.ce-searching', { state: 'detached', timeout: 40_000 }).catch(() => fail('animasi tidak hilang setelah ada driver'));
 } finally {
-  await setting({ enabled: false, offer_seconds: 60, max_drivers: 3 });
+  await setting({ enabled: false, offer_seconds: 30, max_drivers: 3 });
   await browser.close();
   await app.close();
   await resources.client.end();
