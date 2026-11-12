@@ -157,10 +157,31 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(data.operating_expense_by_category.some((row: { category: string }) => row.category === 'Listrik & Air')).toBe(true);
   });
 
+  it('takes refunded fees off revenue and shows a written-off driver saldo as an operating expense (Owner, 12 Nov 2026)', async () => {
+    const day = businessDate();
+    const before = (await report('laba-rugi', owner.token)).json().data;
+    const mine = await createDriver(db, areaId, { balanceAmount: 0 });
+    await db.transaction(async (tx) => {
+      await postEntry(tx, { driverId: mine.driverId, type: 'DAILY_DUES', amount: -4000, businessDate: day, description: 'Iuran uji koreksi' });
+      await postEntry(tx, { driverId: mine.driverId, type: 'ADJUSTMENT', amount: 4000, businessDate: day, description: 'Koreksi uji', metadata: { correction: 'uji-koreksi' } });
+      await postEntry(tx, { driverId: mine.driverId, type: 'ADJUSTMENT', amount: 9000, businessDate: day, description: 'Tunggakan dihapus uji', metadata: { writeoff: true } });
+    });
+    const after = (await report('laba-rugi', owner.token)).json().data;
+    expect(after.revenue).toBe(before.revenue);
+    expect(after.components.find((row: { key: string }) => row.key === 'KOREKSI_POTONGAN').amount).toBe(before.components.find((row: { key: string }) => row.key === 'KOREKSI_POTONGAN').amount - 4000);
+    expect(after.operating_expense).toBe(before.operating_expense + 9000);
+    expect(after.operating_expense_by_category).toContainEqual({ category: 'Kerugian Driver Tidak Ada Kabar', amount: expect.any(Number) });
+    expect(after.net).toBe(after.revenue + after.merchant_revenue - after.reward_expense - after.operating_expense);
+    const correction = (await call('GET', '/admin/reports/laba-rugi/detail?component=KOREKSI_POTONGAN&days=7', owner.token)).json().data;
+    expect(correction.rows.some((row: { amount: number; description: string }) => row.amount === -4000 && row.description === 'Koreksi uji')).toBe(true);
+    const expenses = (await call('GET', '/admin/reports/laba-rugi/detail?component=BIAYA_OPERASIONAL&days=7', owner.token)).json().data;
+    expect(expenses.rows.some((row: { party: string; amount: number }) => row.party.startsWith('Kerugian Driver Tidak Ada Kabar') && row.amount === 9000)).toBe(true);
+  });
+
   it('breaks laba rugi into components that add up to the totals, and lists the transactions behind each one', async () => {
     const data = (await report('laba-rugi', owner.token)).json().data;
     const amountOf = (key: string) => data.components.find((row: { key: string }) => row.key === key).amount;
-    expect(amountOf('KOMISI') + amountOf('IURAN') + amountOf('DENDA') + amountOf('DENDA_BOLOS')).toBe(data.revenue);
+    expect(amountOf('KOMISI') + amountOf('IURAN') + amountOf('DENDA') + amountOf('DENDA_BOLOS') + amountOf('KOREKSI_POTONGAN')).toBe(data.revenue);
     expect(amountOf('BIAYA_ADMIN_MERCHANT')).toBe(data.merchant_revenue);
     expect(amountOf('REWARD') + amountOf('BIAYA_COLLECTOR')).toBe(data.reward_expense);
     expect(amountOf('BIAYA_OPERASIONAL')).toBe(data.operating_expense);
