@@ -24,6 +24,7 @@ import { renderStaffAttendance } from '../views/staff-attendance.js';
 import { renderAdminMessages } from '../views/admin-messages.js';
 import { renderAdminOrders } from '../views/admin-orders.js';
 import { renderLoyaltyPage } from '../views/admin-settings.js';
+import { renderAdminAudit } from '../views/admin-audit.js';
 import { renderAdminMonitoring } from '../views/admin-monitoring.js';
 import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports, reportSectionLinks } from '../views/admin-reports.js';
@@ -88,6 +89,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Pengaturan', items: [
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage' },
       { path: '/monitoring', label: 'Monitoring Sistem', hint: 'Server, Cadangan, Cloudflare, Dan Langganan', icon: 'gauge', permission: 'owner.users.manage' },
+      { path: '/log-audit', label: 'Log Audit', hint: 'Siapa Mengubah Apa Dan Kapan', icon: 'history', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci Akses API', icon: 'key', permission: 'owner.users.manage' },
       { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan Aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
       { path: '/profil', label: 'Profil Saya', hint: 'Akun Dan Verifikasi Tambahan', icon: 'user' },
@@ -363,6 +365,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
         });
       }),
       '/monitoring': guarded('/monitoring', 'owner.users.manage', (host) => renderAdminMonitoring(host, app)),
+      '/log-audit': guarded('/log-audit', 'owner.users.manage', (host) => renderAdminAudit(host, app)),
       '/akses-api': guarded('/akses-api', 'owner.users.manage', (host) => renderOwnerApiKeys(host, app)),
       '/aksi-ai': guarded('/aksi-ai', 'owner.ai_actions.approve', (host) => renderOwnerAiActions(host, app)),
     },

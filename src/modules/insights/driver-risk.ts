@@ -5,6 +5,7 @@ import type { Database } from '../../db/client.js';
 import { driverAttendance, driverBalanceEntries, drivers, driverStatusEvents, orders, ratings, supportRequests, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
+import { DOCUMENT_URGENT_DAYS, findExpiringDocuments } from '../drivers/document-expiry.js';
 import { DEFAULT_MIN_ON_BID_BALANCE, LOW_BALANCE_WARNING } from '../finance/ledger.js';
 import { minOnBidBalance } from '../finance/min-balance.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
@@ -33,6 +34,7 @@ const querySchema = z.object({ level: z.enum(['HIGH', 'MEDIUM', 'LOW']).optional
 /** Pure scoring step, kept apart from the queries so the rules read in one place and can be tested without a database. */
 export function assessDriver(input: {
   balance: number; minBalance?: number; training: boolean; cancelled: number; ratingCount: number; ratingAverage: number; lowScores: number; penalties: number;
+  documents?: { type: string; daysLeft: number }[];
   onBidDays: number; checkInDays: number; daysSinceOnline: number | null; daysSinceJoined: number; offBid: boolean; complaints: number;
 }): { level: RiskLevel; score: number; flags: RiskFlag[] } {
   const flags: RiskFlag[] = [];
@@ -51,6 +53,11 @@ export function assessDriver(input: {
   if (input.offBid && (input.daysSinceOnline ?? input.daysSinceJoined) >= RISK.idleDays) flags.push({ code: 'IDLE', label: input.daysSinceOnline === null ? 'Belum pernah ON BID' : 'Tidak ON BID ' + input.daysSinceOnline + ' hari', points: 1 });
   if (input.complaints >= RISK.complaintHigh) flags.push({ code: 'COMPLAINTS', label: input.complaints + ' keluhan pelanggan', points: 2 });
   else if (input.complaints >= RISK.complaintWarn) flags.push({ code: 'COMPLAINTS', label: input.complaints + ' keluhan pelanggan', points: 1 });
+  for (const document of input.documents ?? []) {
+    if (document.daysLeft < 0) flags.push({ code: 'DOC_EXPIRED', label: document.type + ' sudah kedaluwarsa', points: 3 });
+    else if (document.daysLeft <= DOCUMENT_URGENT_DAYS) flags.push({ code: 'DOC_EXPIRING', label: document.type + ' berakhir ' + document.daysLeft + ' hari lagi', points: 2 });
+    else flags.push({ code: 'DOC_EXPIRING', label: document.type + ' berakhir ' + document.daysLeft + ' hari lagi', points: 1 });
+  }
   const score = flags.reduce((total, flag) => total + flag.points, 0);
   return { level: score >= RISK.highAt ? 'HIGH' : score >= RISK.mediumAt ? 'MEDIUM' : 'LOW', score, flags };
 }
@@ -83,6 +90,9 @@ export function createDriverRiskService(db: Database) {
       const complaints = await db.select({ driverId: supportRequests.driverId, total: sql<number>`count(*)::int`, open: sql<number>`count(*) filter (where ${supportRequests.status} <> 'RESOLVED')::int` }).from(supportRequests)
         .where(and(isNull(supportRequests.deletedAt), gte(supportRequests.createdAt, since))).groupBy(supportRequests.driverId);
 
+      const docsBy = new Map<string, { type: string; daysLeft: number }[]>();
+      for (const doc of await findExpiringDocuments(db, now)) docsBy.set(doc.driverId, [...(docsBy.get(doc.driverId) ?? []), { type: doc.docType, daysLeft: doc.daysLeft }]);
+
       const byDriver = <T extends { driverId: string | null }>(rows: T[]) => new Map(rows.filter((row) => row.driverId).map((row) => [row.driverId as string, row]));
       const completedBy = byDriver(completed); const cancelledBy = byDriver(cancelled); const ratedBy = byDriver(rated); const penaltyBy = byDriver(penalties); const checkInBy = byDriver(checkIns); const complaintBy = byDriver(complaints);
       const onBidDaysBy = new Map<string, Set<string>>();
@@ -93,7 +103,7 @@ export function createDriverRiskService(db: Database) {
         const rating = ratedBy.get(person.id);
         const daysSinceOnline = person.lastOnlineAt ? Math.floor((now.getTime() - person.lastOnlineAt.getTime()) / 86_400_000) : null;
         const result = assessDriver({
-          balance: person.balance, minBalance, training: person.status === 'TRAINING', cancelled: cancelledBy.get(person.id)?.total ?? 0, ratingCount: rating?.total ?? 0, ratingAverage: rating?.average ?? 0, lowScores: rating?.low ?? 0,
+          balance: person.balance, minBalance, documents: docsBy.get(person.id) ?? [], training: person.status === 'TRAINING', cancelled: cancelledBy.get(person.id)?.total ?? 0, ratingCount: rating?.total ?? 0, ratingAverage: rating?.average ?? 0, lowScores: rating?.low ?? 0,
           penalties: penaltyBy.get(person.id)?.total ?? 0, onBidDays, checkInDays: checkInBy.get(person.id)?.total ?? 0, daysSinceOnline, daysSinceJoined: Math.floor((now.getTime() - person.joinedAt.getTime()) / 86_400_000), offBid: person.bid === 'OFF_BID', complaints: complaintBy.get(person.id)?.total ?? 0,
         });
         return {
