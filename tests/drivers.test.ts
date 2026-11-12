@@ -135,6 +135,20 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(samePhone.json().error.message).toBe(sameNik.json().error.message);
   });
 
+  it('refuses a blacklisted driver who registers again, by NIK or WhatsApp, with a clear message', async () => {
+    const old = application();
+    const [user] = await resources.db.insert(users).values({ userType: 'DRIVER', displayName: 'Driver Kabur Uji', whatsappNumber: old.whatsapp_number, status: 'ACTIVE' }).returning({ id: users.id });
+    await resources.db.insert(drivers).values({ userId: user!.id, driverCode: 'BLK-' + old.nik.slice(-6), areaId, status: 'BLACKLISTED', verificationStatus: 'VERIFIED', bidStatus: 'OFF_BID', nik: old.nik });
+    const before = (await resources.db.select().from(fileAssets)).length;
+    for (const payload of [application({ nik: old.nik }), application({ whatsapp_number: old.whatsapp_number })]) {
+      const response = await submit(payload);
+      expect(response.statusCode).toBe(403);
+      expect(response.json().error.code).toBe('DRIVER_BLACKLISTED');
+      expect(response.json().error.message).toBe('Mohon maaf, Anda tidak bisa mendaftar sebagai driver Cak Ed Delivery.');
+    }
+    expect((await resources.db.select().from(fileAssets)).length).toBe(before);
+  });
+
   it('limits application review to roles that hold the permission', async () => {
     expect((await app.inject('/api/v1/admin/driver-applications')).statusCode).toBe(401);
     expect((await app.inject({ url: '/api/v1/admin/driver-applications', headers: authHeader(finance.token) })).statusCode).toBe(403);
