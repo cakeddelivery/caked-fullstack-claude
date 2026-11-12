@@ -7,7 +7,7 @@
  *
  * Flows: 1 driver creates an order (as the form does) and sees it in Riwayat; 2 the customer opens the invoice link and sees it;
  * 3 the driver finishes it step by step and the detail shows Selesai; 4 Admin finds it in Order dan Invoice; 5 the driver asks for a
- * top-up and Admin Keuangan lists it; 6 the Owner reads it back in Log Audit (secrets masked). SMOKE_SCREENSHOTS=<dir> saves pictures.
+ * top-up and Admin Keuangan lists it; 6 the Owner reads it back in Log Audit (secrets masked); 7 the Owner sees the order in Kepadatan Order. SMOKE_SCREENSHOTS=<dir> saves pictures.
  */
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -134,6 +134,21 @@ try {
   const dialogText = (await adminUi.page.locator('dialog[open]').first().textContent().catch(() => '')) ?? '';
   if (dialogText.includes('rahasia-e2e')) fail(where + ': nilai rahasia tampil tanpa samar');
   await shot(adminUi.page, 'alur6-log-audit');
+
+  // 7. Owner reads order density: the order from flow 1 shows in the region × hour grid, and the page fits a phone without sideways scroll.
+  where = 'Alur 7 kepadatan order';
+  await adminUi.page.keyboard.press('Escape');
+  await adminUi.page.goto(base + '/#/laporan');
+  await settle(adminUi.page);
+  await adminUi.page.locator('.ce-sidebar-item', { hasText: 'Kepadatan Order' }).first().click();
+  await settle(adminUi.page);
+  await adminUi.page.locator('.ce-heat-name', { hasText: 'Lamongan Kota' }).first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => fail(where + ': wilayah tidak tampil di kisi'));
+  await shot(adminUi.page, 'alur7-kepadatan');
+  await adminUi.page.setViewportSize({ width: 390, height: 844 });
+  await settle(adminUi.page);
+  const overflow = await adminUi.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (overflow > 2) fail(where + ': halaman menggeser ke samping ' + overflow + ' px di HP');
+  await shot(adminUi.page, 'alur7-kepadatan-hp');
 } catch (error) {
   fail('terhenti: ' + (error instanceof Error ? error.message : String(error)));
 } finally {
