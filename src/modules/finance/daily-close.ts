@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
+import { dailyCloseRuns, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';

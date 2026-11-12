@@ -1,6 +1,6 @@
-import { and, eq, gte, lt, or, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, or } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, orders } from '../../db/schema.js';
+import { driverFeeRules, driverStatusEvents, drivers, orders } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import { postEntry } from './ledger.js';
 import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
