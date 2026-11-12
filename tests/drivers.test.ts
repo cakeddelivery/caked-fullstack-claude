@@ -377,7 +377,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect((await app.inject({ url: '/api/v1/admin/drivers?q=Budi', headers: authHeader(ops.token) })).json().data.length).toBeGreaterThan(0);
     expect((await app.inject({ url: '/api/v1/admin/drivers?cursor=garbage', headers: authHeader(ops.token) })).statusCode).toBe(400);
     const counts = list.json().meta.page.counts as Record<string, number>;
-    expect(counts.ALL).toBe(counts.ACTIVE! + counts.TRAINING! + counts.INACTIVE! + counts.SUSPENDED!);
+    expect(counts.ALL).toBe(counts.ACTIVE! + counts.TRAINING! + counts.INACTIVE! + counts.SUSPENDED! + counts.BLACKLISTED!);
     const active = await app.inject({ url: '/api/v1/admin/drivers?limit=100&status=ACTIVE', headers: authHeader(ops.token) });
     expect(active.json().meta.page.total).toBe(counts.ACTIVE);
     expect(active.json().data.every((row: { status: string }) => row.status === 'ACTIVE')).toBe(true);
