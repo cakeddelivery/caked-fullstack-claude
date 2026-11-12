@@ -1,7 +1,7 @@
 import { emit, keys } from '../realtime/hub.js';
 import { listRegionOptions } from '../pricing/regions.js';
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -27,6 +27,9 @@ import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.j
 import { pushOrderProgress } from '../notifications/customer-push.js';
 import { businessName, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
+import { distanceMeters } from '../../shared/geo.js';
+import { isSelfOrder } from '../rewards/service.js';
+import { flagReusedPhoto, raiseFraudFlag, REPEATED_CANCEL_THRESHOLD, FAR_FROM_CUSTOMER_METERS } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
@@ -120,6 +123,16 @@ export function closedShopFee(places: number): number {
   return 7000 + (places - 3) * 2000;
 }
 
+/** Completion signals: the driver ordering for their own number, and a completion far from where the customer shared their position. Recorded, never blocked. */
+async function flagCompletion(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, actorId: string, input: { latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined }, requestId: string): Promise<void> {
+  if (await isSelfOrder(tx, order.id)) await raiseFraudFlag(tx, { kind: 'SELF_ORDER', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { order_code: order.orderCode } });
+  if (input.accuracy_m !== undefined && input.accuracy_m === 0) await raiseFraudFlag(tx, { kind: 'GPS_ACCURACY_ZERO', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { context: 'order-completed', accuracy_m: 0 } });
+  if (input.latitude !== undefined && input.longitude !== undefined && order.customerSharedLat !== null && order.customerSharedLng !== null) {
+    const distance = distanceMeters({ lat: input.latitude, lng: input.longitude }, { lat: Number(order.customerSharedLat), lng: Number(order.customerSharedLng) });
+    if (distance > FAR_FROM_CUSTOMER_METERS) await raiseFraudFlag(tx, { kind: 'COMPLETED_FAR_FROM_CUSTOMER', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { order_code: order.orderCode, distance_m: distance, accuracy_m: input.accuracy_m ?? null } });
+  }
+}
+
 export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined; place_count?: number | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
   if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
   const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
@@ -147,6 +160,11 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
   await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee, ...(places !== null ? { place_count: places } : {}) } });
   await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
   await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
+  if (by.type === 'DRIVER' && order.assignedDriverId) {
+    const [recent] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, order.assignedDriverId), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, new Date(now.getTime() - 7 * 86_400_000))));
+    // Flagged at every 5th cancellation in 7 days, so a driver who keeps cancelling is noted again instead of once.
+    if ((recent?.total ?? 0) >= REPEATED_CANCEL_THRESHOLD && (recent?.total ?? 0) % REPEATED_CANCEL_THRESHOLD === 0) await raiseFraudFlag(tx, { kind: 'REPEATED_CANCELLATIONS', requestId, actorId: by.actorId, entityType: 'driver', entityId: order.assignedDriverId, driverId: order.assignedDriverId, details: { cancelled_by_driver_7_days: recent!.total, last_order_id: order.id } });
+  }
   if (places !== null) {
     // The ongkir is billed to the customer, the commission is taken from the driver now, and the trip counts toward reward/denda.
     await tx.update(payments).set({ amount: fee, ...(order.paymentMethod === 'CASH_COD' ? { status: 'VERIFIED' } : {}), updatedAt: now }).where(eq(payments.orderId, order.id));
@@ -202,8 +220,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const stored = await storage.put(decoded.bytes, decoded.extension, 'orders');
     return { objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum };
   }
-  async function insertOrderImage(tx: Transaction, uploaded: Awaited<ReturnType<typeof uploadOrderImage>>, orderId: string, uploadedBy: string | null): Promise<string> {
+  async function insertOrderImage(tx: Transaction, uploaded: Awaited<ReturnType<typeof uploadOrderImage>>, orderId: string, uploadedBy: string | null, requestId?: string): Promise<string> {
     const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType: 'ORDER', ownerId: orderId, uploadedBy }).returning({ id: fileAssets.id });
+    // The same picture already used on another order is a classic fake proof; recorded in Log Audit, never blocked.
+    if (requestId) await flagReusedPhoto(tx, { checksum: uploaded.checksum, ownerTypes: ['ORDER'], exceptOwnerId: orderId, requestId, actorId: uploadedBy, entityType: 'order', entityId: orderId, driverId: null, context: 'order-photo' });
     return asset!.id;
   }
 
@@ -799,7 +819,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           pricingSnapshot: { ...quote.snapshot, order_unit: input.order_unit, extra_places: totalExtraStops, ...(size ? { item_size: size } : {}) },
         }).returning();
 
-        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id, requestId) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         // Two or more NO LAMKOT regions on the route: Ops Admin checks the driver's Rute (Owner, 2 Nov 2026).
         if ((input.extra_pickups.length || input.extra_destinations.length)) await queueRouteCheck(tx, order!, (await routePlanOf(tx, order!)).view, actor.user.displayName, 'route-check:' + order!.id);
@@ -887,7 +907,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         // A Guest checkout session has no userId (only customerId) — uploadedBy is nullable on file_assets for
         // exactly this case, same as the anonymous audit actor below.
-        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, principal.userId) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, principal.userId, requestId) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
@@ -949,7 +969,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           pricingSnapshot: quote.snapshot,
         }).returning();
 
-        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, principal.userId) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, principal.userId, requestId) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
@@ -1027,7 +1047,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot,
         }).returning();
 
-        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id) : null;
+        const proof = uploadedProof ? await insertOrderImage(tx, uploadedProof, order!.id, actor.user.id, requestId) : null;
         await tx.insert(payments).values({ orderId: order!.id, method: input.payment_method, status: proof ? 'SUBMITTED' : 'PENDING', amount: totalAmount, proofAssetId: proof, claimStatus: input.payment_method === 'BANK_TRANSFER' ? 'NOT_CLAIMED' : 'NOT_APPLICABLE' });
         const invoiceNumber = await nextCode(tx, 'INV');
         const [invoice] = await tx.insert(invoices).values({ orderId: order!.id, invoiceNumber, totalAmount }).returning();
@@ -1142,7 +1162,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const now = new Date();
         const isTransfer = input.payment_method === 'BANK_TRANSFER';
         const [existing] = await tx.select({ id: payments.id, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id));
-        const proof = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id) : null;
+        const proof = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId) : null;
         const paymentStatus = isTransfer ? 'SUBMITTED' : 'PENDING';
         const values = { method: input.payment_method, status: paymentStatus, proofAssetId: proof ?? existing?.proofAssetId ?? null, claimStatus: isTransfer ? 'NOT_CLAIMED' : 'NOT_APPLICABLE', updatedAt: now };
         if (existing) await tx.update(payments).set(values).where(eq(payments.id, existing.id));
@@ -1314,7 +1334,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           throw new AppError(422, 'ORDER_INVALID_STATE', expected ? 'Tahap berikutnya harus ' + expected + '.' : 'Order sudah berada pada status akhir.', { current_status: order.status, allowed_actions: expected ? [expected] : [] });
         }
         const now = new Date();
-        const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id) : null;
+        const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId) : null;
         const completed = input.progress_type === 'COMPLETED';
         // Several outlets: the step names the outlet it is for; `doneBeforeStop` counts the outlets picked up before this step.
         const doneBeforeStop = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
@@ -1354,6 +1374,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
             if (partner && partner.balance < 0) await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.boncengan_balance_negative', entityType: 'order', entityId: order.id, after: { boncengan_driver_id: order.boncenganDriverId, balance: partner.balance } });
           }
           await evaluateAfterCompletion(tx, { id: order.id, customerId: order.customerId }, requestId);
+          await flagCompletion(tx, order, driver.id, actor.user.id, input, requestId);
         }
         return summary(updated!, null);
       });

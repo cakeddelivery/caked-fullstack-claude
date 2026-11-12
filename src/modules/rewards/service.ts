@@ -8,6 +8,17 @@ type Store = Database | Transaction;
 export const LOYALTY_CODE = 'FREE_SHIPPING_LOYALTY';
 const roundUp = (value: number, unit: number): number => (value > 0 ? Math.ceil(value / unit) * unit : 0);
 
+/**
+ * Loyalty is for real customers: an order whose customer number is the WhatsApp number of the driver who ran it (or of the boncengan partner) is the driver
+ * ordering for themselves, so it never counts toward a free-shipping reward (Cak Ed, 12 Nov 2026). The reward amount follows the same orders.
+ */
+const notSelfOrder = sql`not exists (select 1 from drivers d inner join users u on u.id = d.user_id where d.id in (${orders.assignedDriverId}, ${orders.boncenganDriverId}) and u.whatsapp_number = ${orders.customerWhatsappSnapshot})`;
+
+export async function isSelfOrder(store: Store, orderId: string): Promise<boolean> {
+  const [row] = await store.select({ id: orders.id }).from(orders).where(and(eq(orders.id, orderId), sql`not (${notSelfOrder})`));
+  return Boolean(row);
+}
+
 /** Overdue rewards are closed lazily, so a stale balance can never be applied or claimed. */
 export async function expireDue(tx: Transaction, customerId: string): Promise<void> {
   await tx.update(rewards).set({ status: 'EXPIRED' }).where(and(eq(rewards.customerId, customerId), inArray(rewards.status, ['AVAILABLE', 'CLAIMED']), isNotNull(rewards.expiresAt), lte(rewards.expiresAt, new Date())));
@@ -26,7 +37,7 @@ async function cycleOrders(store: Store, customerId: string, windowDays: number)
   const [last] = await store.select({ earnedAt: rewards.earnedAt }).from(rewards).where(eq(rewards.customerId, customerId)).orderBy(desc(rewards.earnedAt)).limit(1);
   const windowStart = new Date(Date.now() - windowDays * 86_400_000);
   return store.select({ id: orders.id, deliveryFee: orders.deliveryFeeAmount }).from(orders).where(and(
-    eq(orders.customerId, customerId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, windowStart), last ? gt(orders.completedAt, last.earnedAt) : undefined,
+    eq(orders.customerId, customerId), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, windowStart), notSelfOrder, last ? gt(orders.completedAt, last.earnedAt) : undefined,
   ));
 }
 
@@ -89,7 +100,7 @@ export async function customerRewardSummaries(store: Store, customerIds: string[
       .where(inArray(rewards.customerId, customerIds)).groupBy(rewards.customerId);
     const lastByCustomer = new Map(lastRows.map((row) => [row.customerId, row.lastEarnedAt]));
     const completedRows = await store.select({ customerId: orders.customerId, completedAt: orders.completedAt }).from(orders)
-      .where(and(inArray(orders.customerId, customerIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, windowStart)));
+      .where(and(inArray(orders.customerId, customerIds), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, windowStart), notSelfOrder));
     for (const row of completedRows) {
       const last = lastByCustomer.get(row.customerId);
       if (last && row.completedAt && row.completedAt <= last) continue;

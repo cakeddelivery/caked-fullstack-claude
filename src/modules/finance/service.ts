@@ -5,6 +5,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { companyAccounts, dailyCloseRuns, driverBalanceEntries, driverDeposits, driverFeeRules, driverRewardLevels, driverWeeklyCloseRuns, drivers, fileAssets, merchants, merchantSettlements, orders, users } from '../../db/schema.js';
 import { findActiveSaldoAccount, postAccountEntry } from './accounts.js';
 import { writeAudit } from '../../shared/audit.js';
+import { assertDepositProofIsNew } from '../fraud/service.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
@@ -130,6 +131,8 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.submit.own');
       const image = decodeImageDataUrl(input.proof, 'proof');
       const stored = await storage.put(image.bytes, image.extension, 'deposits'); // uploaded before the transaction opens (perf audit, 13 Okt 2026)
+      // The exact same proof image already used for another top-up is refused (checked outside the transaction so the Log Audit note survives the refusal).
+      await assertDepositProofIsNew(db, stored.checksum, driver.id, requestId, actor.user.id);
       return db.transaction(async (tx) => {
         const [pending] = await tx.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW')));
         if ((pending?.total ?? 0) >= 3) throw new AppError(422, 'DEPOSIT_TOO_MANY_PENDING', 'Masih ada 3 top-up yang menunggu verifikasi. Tunggu Admin Keuangan memprosesnya.');

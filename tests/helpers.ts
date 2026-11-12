@@ -90,7 +90,7 @@ export async function createActor(db: Database, roleCode: string, label: string,
 }
 
 /** Smallest payload that passes the JPEG magic-byte check. */
-export const tinyJpeg = (seed = 0): string => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(120, seed)]).toString('base64');
+export const tinyJpeg = (seed = 0): string => 'data:image/jpeg;base64,' + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(120, seed), randomBytes(6)]).toString('base64');
 export const tinyPng = (): string => 'data:image/png;base64,' + Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(120, 1)]).toString('base64');
 export const authHeader = (token: string) => ({ authorization: 'Bearer ' + token });
 export const idem = () => ({ 'idempotency-key': 'test-' + randomUUID() });

@@ -141,7 +141,7 @@ export const fileAssets = pgTable('file_assets', {
   uploadedBy: uuid('uploaded_by').references(() => users.id),
   createdAt: time('created_at').notNull().defaultNow(),
   deletedAt: time('deleted_at'),
-}, (t) => [index('file_assets_owner_index').on(t.ownerType, t.ownerId), check('file_assets_visibility_valid', sql`${t.visibility} in ('PRIVATE', 'PUBLIC')`)]);
+}, (t) => [index('file_assets_owner_index').on(t.ownerType, t.ownerId), index('file_assets_checksum_index').on(t.checksum), check('file_assets_visibility_valid', sql`${t.visibility} in ('PRIVATE', 'PUBLIC')`)]);
 
 export const idempotencyRecords = pgTable('idempotency_records', {
   id: uuid('id').primaryKey().defaultRandom(),
