@@ -2036,3 +2036,41 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
   .ce-step::after, .ce-phase::after, .ce-step-dot svg, .ce-phase-dot { animation: none !important; }
   .ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { animation: none; opacity: 0; }
 }
+
+/* Owner, 12 Nov 2026: animasi tambahan (tombol, angka, kartu baru, toast, popup, skeleton, badge, marketplace, selebrasi).
+   Semua hanya transform/opacity dan mati oleh prefers-reduced-motion. */
+.ce-btn:active:not(:disabled) { transform: scale(.97); }
+.ce-btn.is-done { animation: ce-btn-done 600ms ease-out; }
+@keyframes ce-btn-done { 0% { transform: scale(1); } 30% { transform: scale(1.04); } 100% { transform: scale(1); } }
+.ce-flash { border-radius: 8px; animation: ce-flash 900ms ease-out; }
+@keyframes ce-flash { 0% { background-color: var(--brand-accent-soft); box-shadow: 0 0 0 6px var(--brand-accent-soft); } 100% { background-color: transparent; box-shadow: 0 0 0 6px transparent; } }
+.ce-order-card.is-new { animation: ce-item-in 420ms cubic-bezier(.2, .8, .2, 1) both, ce-new-hl 1.8s ease-out; }
+@keyframes ce-item-in { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+@keyframes ce-new-hl { 0%, 30% { background-color: var(--brand-accent-soft); } 100% { background-color: var(--surface-card); } }
+.ce-toast { animation: ce-toast-in 260ms cubic-bezier(.2, .8, .2, 1); transition: opacity 200ms, transform 200ms; }
+.ce-toast.is-leaving { opacity: 0; transform: translateY(8px); }
+@keyframes ce-toast-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.ce-dialog[open] { animation: ce-dialog-in 240ms cubic-bezier(.2, .8, .2, 1); }
+.ce-dialog-sheet[open] { animation-name: ce-sheet-in; }
+.ce-dialog-drawer[open] { animation-name: ce-drawer-in; }
+.ce-dialog[open]::backdrop { animation: ce-route-fade-in 200ms ease-out; }
+@keyframes ce-dialog-in { from { opacity: 0; transform: translateY(20px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes ce-sheet-in { from { opacity: .6; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+@keyframes ce-drawer-in { from { opacity: .6; transform: translateX(36px); } to { opacity: 1; transform: none; } }
+.ce-skeleton-line { position: relative; overflow: hidden; background: var(--surface-section); animation: none; }
+.ce-skeleton-line::after { position: absolute; inset: 0; content: ''; background: linear-gradient(90deg, transparent, var(--surface-card), transparent); opacity: .7; transform: translateX(-100%); animation: ce-skeleton-sweep 1.2s ease-in-out infinite; }
+@keyframes ce-skeleton-sweep { to { transform: translateX(100%); } }
+.ce-badge { animation: ce-badge-in 200ms ease-out; }
+@keyframes ce-badge-in { from { opacity: 0; transform: scale(.88); } to { opacity: 1; transform: none; } }
+.ce-mp-pcard { transition: transform 200ms ease, box-shadow 200ms ease; }
+@media (hover: hover) { .ce-mp-pcard:hover { transform: translateY(-4px); box-shadow: 0 8px 18px rgba(81, 21, 155, .2); } }
+.ce-mp-pcard:active { transform: scale(.98); }
+.ce-mp .ce-nav-item .ce-icon, .ce-bottom-nav-merchant .ce-nav-item svg, .ce-bottom-nav-driver .ce-nav-item svg { transition: transform 260ms cubic-bezier(.2, 1.4, .4, 1), background-color 120ms ease; }
+.ce-mp .ce-nav-item.is-active .ce-icon, .ce-bottom-nav-merchant .ce-nav-item.is-active svg, .ce-bottom-nav-driver .ce-nav-item.is-active svg { transform: scale(1.18) translateY(-1px); }
+.ce-confetti { position: fixed; z-index: 70; inset: 0; overflow: hidden; pointer-events: none; }
+.ce-confetti i { position: absolute; top: 40%; left: 50%; width: 8px; height: 12px; border-radius: 2px; opacity: 0; animation: ce-confetti 1100ms ease-out forwards; }
+@keyframes ce-confetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)); } }
+@media (prefers-reduced-motion: reduce) {
+  .ce-skeleton-line::after, .ce-confetti i { animation: none !important; }
+  .ce-confetti { display: none; }
+}
