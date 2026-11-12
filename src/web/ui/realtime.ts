@@ -6,7 +6,7 @@ import { credentials, refreshSession } from './api.js';
  * shortcut: every screen keeps a slow timer, so a dropped connection, a sleeping phone or an offline stretch (the driver's
  * offline mode) only means the old, slower refresh until the stream is back.
  */
-export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance';
+export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | 'location';
 
 type Listener = { topics: ReadonlySet<RealtimeTopic>; fn: () => void; timer: number };
 

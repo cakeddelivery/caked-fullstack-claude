@@ -224,7 +224,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
           controller?.onTileError((message) => { mapNote.hidden = !message; mapNote.textContent = message ?? ''; });
           paint(live);
           // Pins and the numbers refresh at once on a server signal; the timer is the slow fallback. The map is freed once this section leaves the page.
-          liveRefresh(canvas, ['queue', 'orders'], async () => { try { const result = await get<Live>('admin/operations/live'); if (canvas.isConnected) paint(result.data); } catch { /* keep the last picture */ } }, Math.max(15, live.refresh_seconds) * 1000);
+          liveRefresh(canvas, ['queue', 'orders', 'location'], async () => { try { const result = await get<Live>('admin/operations/live'); if (canvas.isConnected) paint(result.data); } catch { /* keep the last picture */ } }, Math.max(15, live.refresh_seconds) * 1000);
           const cleanup = window.setInterval(() => { if (!canvas.isConnected) { window.clearInterval(cleanup); controller?.destroy(); controller = null; } }, 3_000);
         })();
       }
