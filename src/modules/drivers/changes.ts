@@ -218,6 +218,10 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
         const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
         if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
         if (input.status && input.status !== 'ACTIVE' && driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan atau batalkan order aktif driver sebelum menonaktifkan akun.', { active_orders: driver.currentActiveOrderCount });
+        // Owner, 12 Nov 2026: a minus saldo is an arrears that must be paid (top-up) before the driver resigns or becomes active again.
+        const leaving = input.status === 'INACTIVE';
+        const returning = (input.status === 'ACTIVE' || input.status === 'TRAINING') && (driver.status === 'INACTIVE' || driver.status === 'SUSPENDED');
+        if ((leaving || returning) && driver.balanceAmount < 0) throw new AppError(422, 'DRIVER_HAS_ARREARS', 'Saldo driver minus Rp' + Math.abs(driver.balanceAmount).toLocaleString('id-ID') + '. Tunggakan wajib dilunasi (top-up terverifikasi) sebelum driver ' + (leaving ? 'di-resign atau dinonaktifkan.' : 'diaktifkan kembali.'), { balance: driver.balanceAmount });
         const patch: Partial<typeof drivers.$inferInsert> = { updatedAt: new Date() };
         if (input.status) patch.status = input.status;
         if (input.bpjstk_active !== undefined) patch.bpjstkActive = input.bpjstk_active;

@@ -405,4 +405,15 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     await patch({ status: 'ACTIVE', reason: 'Kembali lagi' });
     expect(await resources.db.select().from(userRoles).where(eq(userRoles.userId, user!.id))).toHaveLength(1);
   });
+  it('does not reactivate a driver whose saldo is still minus (arrears must be paid first)', async () => {
+    const wa = uniquePhone();
+    const [user] = await resources.db.insert(users).values({ userType: 'DRIVER', displayName: 'Driver Tunggakan Uji', whatsappNumber: wa, status: 'INACTIVE' }).returning({ id: users.id });
+    const [made] = await resources.db.insert(drivers).values({ userId: user!.id, driverCode: 'TGK-' + wa.slice(-6), username: 'tunggakan' + wa.slice(-6), areaId, status: 'INACTIVE', verificationStatus: 'VERIFIED', bidStatus: 'OFF_BID', balanceAmount: -5000 }).returning({ id: drivers.id });
+    const patch = (payload: object) => app.inject({ method: 'PATCH', url: '/api/v1/admin/drivers/' + made!.id, headers: { ...authHeader(ops.token), ...idem() }, payload });
+    const blocked = await patch({ status: 'ACTIVE', reason: 'Kembali bekerja' });
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().error.code).toBe('DRIVER_HAS_ARREARS');
+    await resources.db.update(drivers).set({ balanceAmount: 0 }).where(eq(drivers.id, made!.id));
+    expect((await patch({ status: 'ACTIVE', reason: 'Kembali bekerja' })).statusCode).toBe(200);
+  });
 });

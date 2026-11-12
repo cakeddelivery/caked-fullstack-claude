@@ -6,6 +6,7 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaDayOfWeek, jakartaHourMinute } from '../../shared/time.js';
 
 import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
+import { MAX_OFF_FEE_DAYS, offStreakBefore, workedDays } from './off-streak.js';
 import { attendanceAddDays as addDays, attendanceWeekStart as weekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
 
 export type WeeklyAttendanceSummary = { week_start: string; drivers_processed: number; drivers_fined: number; penalty_total: number };
@@ -38,6 +39,7 @@ export async function runWeeklyAttendanceClose(db: Database, input: { weekStartD
       const summary: WeeklyAttendanceSummary = { week_start: start, drivers_processed: 0, drivers_fined: 0, penalty_total: 0 };
       const feesFrom = await feesStartDate(tx);
       const topUps = await firstTopUpDates(tx);
+      const lookback = await workedDays(tx, addDays(start, -MAX_OFF_FEE_DAYS), sunday);
       const attendance = await attendanceForWeek(tx, start);
       const candidates = await tx.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, rangeStart)));
       for (const driver of candidates) {
@@ -47,6 +49,7 @@ export async function runWeeklyAttendanceClose(db: Database, input: { weekStartD
         const charges = offChargeDays(driver.id, start, attendance, sunday, driverFrom);
         let fined = false;
         for (const date of charges.soleSundayFine ? [sunday] : charges.additional) {
+          if (offStreakBefore(lookback, driver.id, date, driverFrom) >= MAX_OFF_FEE_DAYS) continue; // fees stopped after 7 OFF days in a row
           const totals = await postOffFees(tx, driver, date, start, input.runBy, !charges.soleSundayFine);
           if (totals.absence) { fined = true; summary.penalty_total += totals.absence; }
         }

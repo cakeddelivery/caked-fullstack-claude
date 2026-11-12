@@ -121,6 +121,7 @@ function rulesCard(data: Wallet): HTMLElement {
       h('li', null, h('strong', null, 'Hari ON BID: '), 'Iuran Operasional' + (rules.bpjstk > 0 ? ', BPJS' : '') + ' Dan Denda Target (Hanya Jika Target Order Dan Omset Sama-sama Tidak Tercapai Sampai 23:59).'),
       h('li', null, h('strong', null, 'Hari OFF Penuh (Tidak ON BID Seharian): '), 'OFF Pertama Tiap Minggu (Senin-Minggu) Gratis. OFF Kedua Dan Seterusnya Per Hari: ' + (offFees || 'Tidak Ada Potongan') + '. Tanpa Denda Target.'),
       h('li', null, h('strong', null, 'Minggu Saja OFF: '), 'Bebas Jika Senin-Sabtu Anda ON BID Dan Ada Order Selesai; Jika Tidak, Hanya Denda Bolos.'),
+      h('li', null, h('strong', null, 'OFF 7 Hari Berturut-turut: '), 'Setelah Hari Ke-7 Tidak Ada Potongan Lagi Sampai Ada Kepastian Resign Atau Aktif Kembali. Saldo Minus Menjadi Tunggakan Yang Wajib Dilunasi (Top-up) Sebelum Resign Atau Aktif Kembali.'),
       h('li', null, h('strong', null, 'Driver Baru: '), 'Potongan Hari OFF Tidak Berlaku Sebelum Top-up Saldo Pertama Terverifikasi.'),
       h('li', null, h('strong', null, 'Saldo Minimal ON BID: '), rupiah(data.min_on_bid_balance) + '. Di Bawah Itu Anda Tidak Bisa ON BID, Jadi Jaga Saldo Agar Tidak Terkena Potongan OFF.')),
   ], { collapsible: true, open: false });
