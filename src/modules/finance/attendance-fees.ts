@@ -3,6 +3,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, orders } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import { postEntry } from './ledger.js';
+import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
 
 export function attendanceWeekStart(date: string): string {
   // Use the calendar date at UTC noon, not midnight Jakarta (which is the preceding UTC day).
@@ -54,10 +55,8 @@ export async function postOffFees(tx: Transaction, driver: typeof drivers.$infer
   // Denda Target only applies to a day the driver was ON BID (Owner, 12 Nov 2026); a whole-day OFF gets Denda Bolos, iuran and BPJSTK.
   const bpjs = rule('BPJSTK_DAILY');
   if (driver.bpjstkActive && bpjs?.amount) {
-    const month = date.slice(0, 7) + '-01';
-    const next = new Date(month + 'T12:00:00Z'); next.setUTCMonth(next.getUTCMonth() + 1);
-    const [used] = await tx.select({ amount: sql<number>`coalesce(sum(-${driverBalanceEntries.amount}), 0)::int` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'), gte(driverBalanceEntries.businessDate, month), lt(driverBalanceEntries.businessDate, next.toISOString().slice(0, 10))));
-    const amount = Math.min(bpjs.amount, Math.max(0, (bpjs.monthlyCap ?? bpjs.amount * 30) - Number(used?.amount ?? 0)));
+    const paid = (await bpjstkPaidThisMonth(tx, [driver.id], date)).get(driver.id) ?? 0;
+    const amount = bpjstkChargeFor(bpjs, paid);
     if (amount && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -amount, description: 'BPJSTK harian ' + date })) totals.bpjstk = amount;
   }
   return totals;

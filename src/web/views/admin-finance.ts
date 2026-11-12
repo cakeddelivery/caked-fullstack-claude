@@ -564,7 +564,7 @@ function openFee(code: FeeCode, fees: Fee[], onSaved: () => void): void {
     fields = [amount, status, orders, total]; apply = (body) => { body.DAILY_PENALTY = { amount: asNumber(amount), status: status.value(), min_orders: asNumber(orders), min_delivery_total: asNumber(total) }; };
   } else if (code === 'BPJSTK_DAILY') {
     const amount = numberField('amount', 'Iuran BPJS Ketenagakerjaan Per Hari (Rp)', current.amount, 'Hanya Untuk Driver Yang Terdaftar BPJSTK.');
-    const cap = numberField('monthly_cap', 'Target BPJSTK Per Bulan (Rp)', current.monthly_cap ?? 28400, 'Setelah Total Potongan Bulan Ini Mencapai Target, Potongan Harian Berhenti Otomatis Sampai Bulan Berikutnya.');
+    const cap = numberField('monthly_cap', 'Target BPJSTK Per Bulan (Rp)', current.monthly_cap ?? 28400, 'Setelah Total Potongan Bulan Ini Mencapai Target, Potongan Berhenti Mulai Hari Berikutnya Sampai Bulan Depan. Potongan Terakhir Hanya Sebesar Sisa Tagihan, Jadi Tidak Ada Kelebihan.');
     fields = [amount, cap, status]; apply = (body) => { body.BPJSTK_DAILY = { amount: asNumber(amount), status: status.value(), monthly_cap: asNumber(cap) }; };
   } else {
     const amount = numberField('amount', 'Nominal Denda Bolos (Rp)', current.amount, 'Driver Dapat 1x OFF BID Gratis Per Minggu (Senin-Sabtu Bebas Syarat; Minggu Boleh Asal Senin-Sabtu Lain ON BID + Minimal 1 Order Selesai). OFF BID Lebih Dari 1x Dalam Seminggu Kena Denda Ini, Flat Per Minggu. Dipotong Otomatis Minggu 23:59 WIB.');
