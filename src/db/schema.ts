@@ -853,6 +853,8 @@ export const operatingExpenses = pgTable('operating_expenses', {
   category: text('category').notNull(),
   amount: integer('amount').notNull(),
   expenseDate: text('expense_date').notNull(),
+  /** Tanggal Laba Rugi bila beda dari tanggal bayar (gaji dicatat di bulan kerja, bukan bulan dibayar; Owner 11 Nov 2026). Kosong = sama dengan expense_date. Arus Kas tetap memakai tanggal bayar. */
+  accrualDate: text('accrual_date'),
   description: text('description'),
   createdBy: uuid('created_by').references(() => users.id),
   // VOID (AGENTS.md §8.2): a wrong entry is cancelled with a reason and kept on record; it never counts in reports.

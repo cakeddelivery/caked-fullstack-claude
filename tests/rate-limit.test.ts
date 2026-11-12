@@ -73,3 +73,42 @@ describe.skipIf(!databaseUrl)('TRUST_PROXY=uniquelocal only trusts the private-n
     expect(limited).toBeGreaterThan(0);
   });
 });
+
+// Drivers/staff who share one office or carrier address must not share one 100/min bucket: signed-in requests are counted
+// per session. Made-up tokens could open endless buckets, so each address also has a hard ceiling across all its tokens.
+describe.skipIf(!databaseUrl)('Rate limit counts signed-in requests per session, with a per-address ceiling', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-rate-limit-session-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  const token = (letter: string) => letter.repeat(43);
+  const call = (bearer: string | null, remoteAddress: string) => app.inject({ url: '/api/v1/auth/me', remoteAddress, headers: bearer ? { authorization: 'Bearer ' + bearer } : {} });
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    app = await buildApp({ ...testConfig(databaseUrl!, storageDir, 3095), nodeEnv: 'development' });
+  });
+  afterAll(async () => { await app.close(); await resources.client.end(); rmSync(storageDir, { recursive: true, force: true }); });
+
+  it('gives each session its own 100/min budget even when they share one address', async () => {
+    let limitedA = 0;
+    for (let index = 0; index < 110; index += 1) if ((await call(token('A'), '10.8.8.1')).statusCode === 429) limitedA += 1;
+    expect(limitedA).toBeGreaterThan(0);
+    expect((await call(token('B'), '10.8.8.1')).statusCode).not.toBe(429);
+    expect((await call(null, '10.8.8.1')).statusCode).not.toBe(429);
+  });
+
+  it('still limits anonymous requests per address', async () => {
+    let limited = 0;
+    for (let index = 0; index < 110; index += 1) if ((await call(null, '10.8.8.2')).statusCode === 429) limited += 1;
+    expect(limited).toBeGreaterThan(0);
+  });
+
+  it('caps one address at 1500/min across made-up tokens', async () => {
+    let limited = 0;
+    for (let index = 0; index < 1600; index += 1) {
+      const bearer = String(index).padStart(43, 'x');
+      if ((await call(bearer, '10.8.8.3')).statusCode === 429) limited += 1;
+    }
+    expect(limited).toBeGreaterThanOrEqual(90);
+    expect((await call(token('C'), '10.8.8.4')).statusCode).not.toBe(429);
+  });
+});

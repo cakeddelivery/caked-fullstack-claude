@@ -1,6 +1,7 @@
 import type { Database } from '../../db/client.js';
 import { writeAudit } from '../../shared/audit.js';
 import { businessDate, jakartaHourMinute } from '../../shared/time.js';
+import { sendDocumentExpiryReminders } from '../drivers/document-expiry.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { balanceAuditMessage, findBalanceMismatches } from './balance-audit.js';
 import { purgeOldData } from './retention.js';
@@ -28,6 +29,7 @@ export function startMaintenanceScheduler(db: Database, alertPhones: string[], l
         await writeAudit(db, { correlationId: 'balance-audit-' + date, actorId: null, action: 'maintenance.balance_mismatch', entityType: 'system', entityId: null, after: { count: mismatches.length, items: mismatches.slice(0, 50) } });
         for (const phone of alertPhones) await enqueueMessage(db, { kind: 'BALANCE_AUDIT', recipient: phone, body: balanceAuditMessage(mismatches), dedupeKey: 'balance-audit:' + date + ':' + phone, entityType: 'system', ttlHours: 12 });
       } else log.info('Balance audit clean.');
+      try { log.info('Driver document reminders: ' + JSON.stringify(await sendDocumentExpiryReminders(db, now))); } catch (error) { log.error('Driver document reminders failed: ' + (error instanceof Error ? error.message : 'unknown')); }
       log.info('Retention purge: ' + JSON.stringify(await purgeOldData(db, now)));
     } catch (error) {
       log.error('Nightly maintenance failed: ' + (error instanceof Error ? error.message : 'unknown'));

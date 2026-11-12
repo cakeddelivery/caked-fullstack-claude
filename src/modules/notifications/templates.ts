@@ -77,6 +77,16 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'nomor', 'catatan', 'link', 'usaha'] as const,
     body: 'Halo {nama}, pengajuan resign dan refund saldo {nomor} ditolak{catatan}. Akun Anda tetap aktif.\nLihat detail: {link}\n— {usaha}',
   },
+  DRIVER_DOCUMENT_EXPIRING: {
+    label: 'SIM atau STNK hampir atau sudah kedaluwarsa (ke driver)',
+    placeholders: ['nama', 'dokumen', 'tanggal', 'sisa', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, {dokumen} Anda {sisa} (masa berlaku sampai {tanggal}). Mohon segera perbarui: buka Profil lalu ajukan perubahan data dan unggah foto serta masa berlaku yang baru.\nBuka: {link}\n— {usaha}',
+  },
+  ADMIN_DRIVER_DOCUMENTS_EXPIRING: {
+    label: 'Ringkasan SIM/STNK driver yang segera atau sudah kedaluwarsa (ke admin)',
+    placeholders: ['jumlah', 'daftar', 'link', 'usaha'] as const,
+    body: '{jumlah} dokumen driver perlu diperbarui:\n{daftar}\nLihat Papan Risiko: {link}\n— {usaha}',
+  },
   ADMIN_NEW_DRIVER_APPLICATION: {
     label: 'Pendaftaran driver baru (ke admin, berisi link pengajuan)',
     placeholders: ['nama', 'wilayah', 'link', 'usaha'] as const,

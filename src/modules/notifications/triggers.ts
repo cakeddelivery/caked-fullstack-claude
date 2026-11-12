@@ -127,8 +127,9 @@ export async function queueAdminNotice(store: Store, input: { permission: string
 }
 
 /** The push title and a short, fixed push body for each driver-notice template; the WhatsApp text is the editable template itself. */
-const DRIVER_NOTICE_TITLE: Record<string, string> = { DRIVER_APPROVED: 'Pendaftaran Disetujui', DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', REFUND_APPROVED: 'Refund Saldo', REFUND_REJECTED: 'Refund Saldo' };
+const DRIVER_NOTICE_TITLE: Record<string, string> = { DRIVER_DOCUMENT_EXPIRING: 'SIM/STNK Perlu Diperbarui', DRIVER_APPROVED: 'Pendaftaran Disetujui', DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', REFUND_APPROVED: 'Refund Saldo', REFUND_REJECTED: 'Refund Saldo' };
 const DRIVER_NOTICE_PUSH_BODY: Record<string, string> = {
+  DRIVER_DOCUMENT_EXPIRING: 'SIM atau STNK Anda hampir atau sudah kedaluwarsa. Mohon segera diperbarui.',
   DRIVER_APPROVED: 'Pendaftaran Anda disetujui. Login lalu segera ganti password.',
   DEPOSIT_APPROVED: 'Top-up Anda sudah diverifikasi.', DEPOSIT_REJECTED: 'Top-up Anda ditolak admin.',
   CLAIM_PAID: 'Klaim transfer Anda sudah dibayarkan.', CLAIM_REJECTED: 'Klaim transfer Anda ditolak admin.',
@@ -142,7 +143,7 @@ export async function queueDriverNotice(store: Store, input: { driverId: string;
   const [row] = await store.select({ id: users.id, phone: users.whatsappNumber, name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, input.driverId));
   if (!row) return;
   const name = await businessName(store);
-  const link = input.template === 'DRIVER_APPROVED' ? driverBase() : driverBase() + '/#/saldo';
+  const link = input.values?.link ?? (input.template === 'DRIVER_APPROVED' ? driverBase() : driverBase() + '/#/saldo');
   const body = await renderMessage(store, input.template, { nama: row.name, usaha: name, link, ...input.values });
   await notify(store, { type: 'USER', id: row.id, phone: row.phone }, {
     kind: input.template, dedupeKey: input.dedupeKey, whatsappBody: body,
