@@ -220,7 +220,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const slug = (label: string): string => label.toLowerCase().replace(/\s+/g, '-');
   const markMenuActive = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
-    menuNode?.classList.add('is-active');
+    menuNode?.classList.add('is-active'); menuNode?.setAttribute('aria-current', 'page');
     crumb.replaceChildren();
   };
   const menuRow = (iconName: IconName, title: string, hint: string | undefined, onClick: () => void): HTMLElement =>
@@ -267,7 +267,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   function setActive(path: string): void {
-    menuNode?.classList.remove('is-active');
+    menuNode?.classList.remove('is-active'); menuNode?.setAttribute('aria-current', 'false');
     // A hub page (Laporan, Master Data) is shown by its group's submenus: the one named by ?tab= (else the first) is current.
     const hubGroup = groups.find((entry) => entry.items.some((item) => item.path.startsWith(path + '?tab=')));
     const tab = hubGroup ? routeQuery('tab') : null;
