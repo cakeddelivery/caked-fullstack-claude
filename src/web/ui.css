@@ -2013,3 +2013,26 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 @media (pointer: coarse) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea, .ce-search-input { font-size: 16px !important; }
 }
+
+/* Owner, 12 Nov 2026: animasi progress order (driver dan invoice pelanggan). Ringan untuk HP RAM 2 GB: hanya transform dan opacity,
+   satu animasi berulang saja (denyut di langkah aktif), selebihnya sekali jalan. prefers-reduced-motion mematikan semuanya. */
+.ce-step.is-done::before { background: var(--border-default); }
+.ce-step.is-done::after { position: absolute; top: 20px; bottom: 0; left: 9px; width: 2px; content: ''; background: var(--status-success); transform-origin: top; animation: ce-line-grow 420ms ease-out both; }
+.ce-step:last-child::after { display: none; }
+.ce-step.is-done .ce-step-dot svg { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
+.ce-step.is-current .ce-step-dot, .ce-phase.is-current .ce-phase-dot { position: relative; }
+.ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { position: absolute; inset: -3px; content: ''; border-radius: 50%; background: var(--brand-primary); opacity: 0; pointer-events: none; animation: ce-pulse 1.8s ease-out infinite; }
+.ce-step.is-current .ce-step-dot { box-shadow: none; border-color: var(--brand-primary); }
+.ce-phase.is-done::before { background: var(--border-default); }
+.ce-phase.is-done::after, .ce-phase.is-current::after { position: absolute; top: 6px; right: 50%; width: 100%; height: 3px; content: ''; background: var(--brand-primary); transform-origin: left; animation: ce-line-grow-x 420ms ease-out both; }
+.ce-phase:first-child::after { display: none; }
+.ce-phase.is-current::before { background: var(--border-default); }
+.ce-phase.is-done .ce-phase-dot { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
+@keyframes ce-line-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes ce-line-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes ce-pop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes ce-pulse { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(2.1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ce-step::after, .ce-phase::after, .ce-step-dot svg, .ce-phase-dot { animation: none !important; }
+  .ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { animation: none; opacity: 0; }
+}
