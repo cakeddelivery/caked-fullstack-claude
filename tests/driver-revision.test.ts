@@ -139,7 +139,10 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
     const live = (await call('GET', '/admin/operations/live?q=' + (await resources.db.select().from(drivers).where(eq(drivers.id, blocked.driverId)))[0]!.driverCode, ops.token)).json().data;
     expect(live.drivers.find((row: { id: string }) => row.id === blocked.driverId)).toMatchObject({ bid_status: 'BREAK', low_balance: true });
     // The wallet no longer calls this a "minus" balance, it is simply blocked.
-    expect((await call('GET', '/driver/wallet', blocked.token)).json().data.blocked).toBe(true);
+    const wallet = (await call('GET', '/driver/wallet', blocked.token)).json().data;
+    expect(wallet.blocked).toBe(true);
+    // No top-up yet: whole-day OFF fees do not apply to this driver, and the wallet says so.
+    expect(wallet.off_rules).toMatchObject({ charging_from: null });
   });
 
   it('stores the purple share of a check-in photo with the attendance record', async () => {

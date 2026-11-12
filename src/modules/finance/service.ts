@@ -15,6 +15,8 @@ import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
 import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { minOnBidBalance } from './min-balance.js';
+import { driverFeesFrom, feesStartDate } from './fee-start.js';
+import { attendanceAddDays } from './attendance-fees.js';
 import { boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
@@ -93,6 +95,9 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const penalty = rule('DAILY_PENALTY');
       const dues = rule('DAILY_DUES')?.amount ?? 0;
       const bpjs = driver.bpjstkActive ? (rule('BPJSTK_DAILY')?.amount ?? 0) : 0;
+      // Whole-day OFF fees start the day after the driver's first approved top-up (Owner, 12 Nov 2026).
+      const [firstTopUp] = await db.select({ date: sql<string | null>`min(${driverBalanceEntries.businessDate})` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), eq(driverBalanceEntries.entryType, 'DEPOSIT')));
+      const offFrom = driverFeesFrom(await feesStartDate(db), firstTopUp?.date ?? undefined, (day) => attendanceAddDays(day, 1));
       const willBePenalised = Boolean(penalty && penalty.amount > 0 && today.orders < (penalty.minOrders ?? 0) && today.omset < (penalty.minDeliveryTotal ?? 0));
       let bestReward = 0;
       for (const level of levels) {
@@ -104,6 +109,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         today: { completed_orders: today.orders, omset: today.omset, commission: today.commission },
         // Estimate of what 23:59 will post if the driver stays ON today.
         close_preview: { dues, bpjstk: bpjs, penalty: willBePenalised ? penalty!.amount : 0, reward: bestReward, net: bestReward - dues - bpjs - (willBePenalised ? penalty!.amount : 0) },
+        off_rules: { absence: rule('WEEKLY_ABSENCE_PENALTY')?.amount ?? 0, dues, bpjstk: bpjs, charging_from: offFrom },
         targets: penalty && penalty.amount > 0 ? { min_orders: penalty.minOrders, min_delivery_total: penalty.minDeliveryTotal, amount: penalty.amount } : null,
         reward_levels: levels.map(levelView), pending_deposits: { count: pending?.total ?? 0, amount: pending?.amount ?? 0 },
       };

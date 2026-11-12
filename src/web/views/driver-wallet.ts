@@ -17,6 +17,7 @@ export type Wallet = {
   targets: { min_orders: number | null; min_delivery_total: number | null; amount: number } | null;
   reward_levels: { id: string; name: string; min_orders: number; min_delivery_total: number; reward_percent: number }[];
   pending_deposits: { count: number; amount: number };
+  off_rules: { absence: number; dues: number; bpjstk: number; charging_from: string | null };
 };
 type Entry = { id: string; type: string; amount: number; balance_after: number; business_date: string; description: string; created_at: string };
 type Deposit = { id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; submitted_at: string; reviewed_at: string | null };
@@ -107,6 +108,24 @@ function closeSection(data: Wallet): HTMLElement {
     data.reward_levels.length ? h('small', { class: 'ce-hint' }, 'Reward: ' + data.reward_levels.map((level) => level.name + ' ' + [level.min_orders ? level.min_orders + ' order' : '', level.min_delivery_total ? rupiah(level.min_delivery_total) : ''].filter(Boolean).join(' atau ') + ' → ' + level.reward_percent + '%').join(' · ')) : null);
 }
 
+/** Always-available explanation of the deductions (Owner, 12 Nov 2026), so every driver can check the rules and when OFF days start to count. */
+function rulesCard(data: Wallet): HTMLElement {
+  const rules = data.off_rules;
+  const offFees = [rules.absence > 0 ? 'Denda Bolos ' + rupiah(rules.absence) : null, rules.dues > 0 ? 'Iuran Operasional ' + rupiah(rules.dues) : null, rules.bpjstk > 0 ? 'BPJS Ketenagakerjaan ' + rupiah(rules.bpjstk) : null].filter(Boolean).join(' + ');
+  const status = rules.charging_from
+    ? 'Potongan Hari OFF Penuh Berlaku Untuk Anda Mulai ' + dateOnly(rules.charging_from + 'T00:00:00+07:00') + '.'
+    : 'Potongan Hari OFF Penuh Belum Berlaku Untuk Anda. Setelah Top-up Pertama Terverifikasi, Mulai Hari Berikutnya Anda Wajib ON BID.';
+  return card('Aturan Potongan Saldo', [
+    h('p', { class: 'ce-hint' }, status),
+    h('ul', { class: 'ce-list' },
+      h('li', null, h('strong', null, 'Hari ON BID: '), 'Iuran Operasional' + (rules.bpjstk > 0 ? ', BPJS' : '') + ' Dan Denda Target (Hanya Jika Target Order Dan Omset Sama-sama Tidak Tercapai Sampai 23:59).'),
+      h('li', null, h('strong', null, 'Hari OFF Penuh (Tidak ON BID Seharian): '), 'OFF Pertama Tiap Minggu (Senin-Minggu) Gratis. OFF Kedua Dan Seterusnya Per Hari: ' + (offFees || 'Tidak Ada Potongan') + '. Tanpa Denda Target.'),
+      h('li', null, h('strong', null, 'Minggu Saja OFF: '), 'Bebas Jika Senin-Sabtu Anda ON BID Dan Ada Order Selesai; Jika Tidak, Hanya Denda Bolos.'),
+      h('li', null, h('strong', null, 'Driver Baru: '), 'Potongan Hari OFF Tidak Berlaku Sebelum Top-up Saldo Pertama Terverifikasi.'),
+      h('li', null, h('strong', null, 'Saldo Minimal ON BID: '), rupiah(data.min_on_bid_balance) + '. Di Bawah Itu Anda Tidak Bisa ON BID, Jadi Jaga Saldo Agar Tidak Terkena Potongan OFF.')),
+  ], { collapsible: true, open: false });
+}
+
 export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
   let tab: 'ledger' | 'deposits' | 'claims' | 'simulation' = 'ledger';
   let cursor: string | null = null;
@@ -167,6 +186,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
           button('Top Up', { icon: 'upload', onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
         data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' Top-up (' + rupiah(data.pending_deposits.amount) + ') Menunggu Verifikasi Admin Keuangan.')) : null,
         claimsSection(() => { if (tab === 'claims') void loadList(false); }),
+        rulesCard(data),
         data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Di Bawah ' + rupiah(data.min_on_bid_balance) + '. Anda Tidak Dapat ON BID Sampai Top-up Terverifikasi.')) : null,
         card('Hari Ini', [
           h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order Selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (Ongkir + Charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
