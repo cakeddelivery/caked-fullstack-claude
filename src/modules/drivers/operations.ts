@@ -1,11 +1,12 @@
 import { emit, keys } from '../realtime/hub.js';
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { areas, driverAttendance, driverDocuments, driverLocations, drivers, driverStatusEvents, driverVehicles, fileAssets, geofenceConfigs, orders, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
+import { flagReusedPhoto, gpsSignals, raiseFraudFlag } from '../fraud/service.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { decodeCursor, pageOf } from '../../shared/pagination.js';
@@ -209,6 +210,11 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
           accuracyM: input.accuracy_m ?? null, locationNote: input.location_note ?? null, geofenceStatus: geo.status, distanceM: geo.distance,
           ...(input.type === 'CHECK_IN' && input.dresscode_purple_percent !== undefined ? { dresscodePurplePercent: input.dresscode_purple_percent, dresscodeStatus: 'MEASURED' } : {}),
         }).returning();
+        // GPS and photo cannot be proven genuine from a browser; what looks faked is recorded in Log Audit as fraud.* (never blocked).
+        const [lastPing] = await tx.select({ latitude: driverLocations.latitude, longitude: driverLocations.longitude, recordedAt: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
+        const earlier = await tx.select({ latitude: driverAttendance.latitude, longitude: driverAttendance.longitude }).from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), ne(driverAttendance.id, attendanceId), isNotNull(driverAttendance.latitude))).orderBy(desc(driverAttendance.occurredAt)).limit(60);
+        for (const signal of gpsSignals(input, earlier, lastPing ?? null)) await raiseFraudFlag(tx, { kind: signal.kind, requestId, actorId: actor.user.id, entityType: 'driver_attendance', entityId: attendanceId, driverId: driver.id, details: { type: input.type, ...signal.details } });
+        await flagReusedPhoto(tx, { checksum: stored.checksum, ownerTypes: ['DRIVER_ATTENDANCE'], exceptOwnerId: attendanceId, requestId, actorId: actor.user.id, entityType: 'driver_attendance', entityId: attendanceId, driverId: driver.id, context: 'attendance' });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: input.type === 'CHECK_IN' ? 'driver.checked_in' : 'driver.checked_out', entityType: 'driver_attendance', entityId: attendanceId, after: { geofence_status: geo.status, distance_m: geo.distance } });
         // Going home ends the shift; the status writer records the event.
         if (input.type === 'CHECK_OUT') await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'DRIVER', actorId: actor.user.id, requestId, reason: 'Absen pulang' });

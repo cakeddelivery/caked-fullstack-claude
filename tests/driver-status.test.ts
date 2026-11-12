@@ -167,8 +167,9 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
   it('replays an attendance retry with the same idempotency key instead of failing', async () => {
     const driver = await createDriver(resources.db, openArea);
     const headers = idem();
-    const first = await attend(driver.token, { type: 'CHECK_IN' }, headers);
-    const second = await attend(driver.token, { type: 'CHECK_IN' }, headers);
+    const photo = tinyJpeg(4);
+    const first = await attend(driver.token, { type: 'CHECK_IN', photo }, headers);
+    const second = await attend(driver.token, { type: 'CHECK_IN', photo }, headers);
     expect(second.statusCode).toBe(201);
     expect(second.json().data.id).toBe(first.json().data.id);
     expect((await attend(driver.token, { type: 'CHECK_OUT' }, {})).json().error.code).toBe('IDEMPOTENCY_KEY_REQUIRED');
