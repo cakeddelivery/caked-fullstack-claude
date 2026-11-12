@@ -20,6 +20,7 @@ const listQuery = pageQuery.extend({
   action: z.string().trim().max(80).optional(), entity_type: z.string().trim().max(60).optional(), actor: z.string().trim().max(80).optional(),
   q: z.string().trim().max(80).optional(), from: isoDate.optional(), to: isoDate.optional(), source: z.enum(['human', 'system', 'ai']).optional(),
 }).strict();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idParams = z.object({ id: z.string().uuid() }).strict();
 
 const SECRET_KEY = /pass(word)?|secret|token|hash|salt|credential|authorization|api[_-]?key|private[_-]?key|(^|[_-])(pin|otp)($|[_-])|(otp|verification|auth)[_-]?code/i;
@@ -52,7 +53,7 @@ export function createAuditLogService(db: Database) {
         query.entity_type ? eq(auditLogs.entityType, query.entity_type) : undefined,
         query.source ? eq(auditLogs.source, query.source) : undefined,
         query.actor ? ilike(users.displayName, like(query.actor)) : undefined,
-        query.q ? or(ilike(auditLogs.action, like(query.q)), ilike(auditLogs.correlationId, like(query.q)), sql`${auditLogs.entityId}::text = ${query.q}`) : undefined,
+        query.q ? or(ilike(auditLogs.action, like(query.q)), ilike(auditLogs.correlationId, like(query.q)), UUID.test(query.q) ? eq(auditLogs.entityId, query.q) : undefined) : undefined,
         query.from ? gte(auditLogs.occurredAt, dayStart(query.from)) : undefined,
         query.to ? lt(auditLogs.occurredAt, nextDay(query.to)) : undefined,
         cursor ? or(sql`${ms} < ${cursor.t}::timestamptz`, and(sql`${ms} = ${cursor.t}::timestamptz`, lt(auditLogs.id, cursor.id))) : undefined,

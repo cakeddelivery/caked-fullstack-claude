@@ -589,6 +589,13 @@
       "when": 1794463306911,
       "tag": "0083_driver_blacklist",
       "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1794550000000,
+      "tag": "0084_audit_log_indexes",
+      "breakpoints": true
     }
   ]
 }
