@@ -3,6 +3,7 @@ import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { and, eq, gte, inArray } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
@@ -130,8 +131,36 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   // RATE_LIMITED. Only real requests (API, invoice pages) are counted.
   const STATIC_PREFIXES = ['/assets/', '/icons/', '/fonts/', '/brand/', '/vendor/', '/daftar/', '/pratinjau/'];
   const STATIC_FILES = new Set(['/', '/index.html', '/manifest.webmanifest', '/sw.js', '/portal-sw.js', '/push-handlers.js', '/boot-guard.js', '/favicon.ico', '/marketplace', '/riwayat', '/masuk', '/daftar']);
+  // Signed-in requests are counted per session (a hash of the bearer token), not per address: drivers and staff who share one
+  // office/base network or one mobile-carrier address (CGNAT) used to share a single 100/min bucket. The token is only an
+  // opaque value checked against the database later, so anyone can send made-up tokens to open new buckets; that is why every
+  // address also has a hard ceiling (IP_CEILING_PER_MINUTE) across all its tokens.
+  const IP_CEILING_PER_MINUTE = config.nodeEnv === 'test' ? 20_000 : 1500;
+  const ipWindows = new Map<string, { count: number; resetAt: number }>();
+  const sessionBucket = (request: FastifyRequest): string | null => {
+    const match = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? '');
+    return match ? 'session:' + createHash('sha256').update(match[1]!).digest('hex').slice(0, 24) : null;
+  };
+  const isCounted = (request: FastifyRequest): boolean => {
+    if (config.rateLimitAllowIps?.includes(request.ip)) return false;
+    const path = request.url.split('?')[0] ?? '';
+    return !(STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)));
+  };
+  app.addHook('onRequest', async (request, reply) => {
+    if (!sessionBucket(request) || !isCounted(request)) return;
+    const now = Date.now();
+    if (ipWindows.size > 5000) for (const [key, window] of ipWindows) if (window.resetAt <= now) ipWindows.delete(key);
+    let window = ipWindows.get(request.ip);
+    if (!window || window.resetAt <= now) { window = { count: 0, resetAt: now + 60_000 }; ipWindows.set(request.ip, window); }
+    window.count += 1;
+    if (window.count > IP_CEILING_PER_MINUTE) {
+      reply.header('retry-after', Math.ceil((window.resetAt - now) / 1000));
+      throw new AppError(429, 'RATE_LIMITED', 'Terlalu banyak permintaan. Coba lagi sebentar.');
+    }
+  });
   await app.register(rateLimit, {
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
+    keyGenerator: (request) => sessionBucket(request) ?? request.ip,
     allowList: (request) => { if (config.rateLimitAllowIps?.includes(request.ip)) return true; const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
   });
   // `/` is routed by host below (marketplace on the customer host, the portal app on the portal hosts), so the static plugin must not claim it.
