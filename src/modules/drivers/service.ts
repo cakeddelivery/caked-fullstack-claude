@@ -60,6 +60,10 @@ export function createDriverService(db: Database, storage: FileStorage) {
       // applicant caps how much photo storage an abuser can fill, checked before any upload is stored.
       const [recent] = await db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(gte(driverApplications.submittedAt, new Date(Date.now() - 24 * 3_600_000)));
       if ((recent?.total ?? 0) >= MAX_APPLICATIONS_PER_DAY) throw new AppError(429, 'RATE_LIMITED', 'Pendaftaran sedang ramai. Silakan coba lagi besok atau hubungi admin.');
+      // Owner, 12 Nov 2026: a blacklisted driver (kabur / tidak ada kabar) may never register again; refused before anything is uploaded.
+      const [blacklisted] = await db.select({ id: drivers.id }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(eq(drivers.status, 'BLACKLISTED'), isNull(drivers.deletedAt), or(eq(drivers.nik, input.nik), eq(users.whatsappNumber, input.whatsapp_number))));
+      if (blacklisted) throw new AppError(403, 'DRIVER_BLACKLISTED', 'Mohon maaf, Anda tidak bisa mendaftar sebagai driver Cak Ed Delivery.');
       // Decoded and uploaded together, concurrently, before anything is written or any lock taken.
       const [uploadedSelfie, uploadedSim, uploadedStnk, uploadedVehicle, uploadedKtp] = await Promise.all([
         uploadImage(input.selfie_photo, 'selfie_photo'), uploadImage(input.sim_photo, 'sim_photo'), uploadImage(input.stnk_photo, 'stnk_photo'), uploadImage(input.vehicle_photo, 'vehicle_photo'),
