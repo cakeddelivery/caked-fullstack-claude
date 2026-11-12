@@ -45,6 +45,8 @@ export function createAuditLogService(db: Database) {
     async list(principal: Principal, query: z.infer<typeof listQuery>) {
       await authorize(db, principal.userId, principal.sessionId, 'owner.users.manage');
       const cursor = decodeCursor(query.cursor);
+      // Stored with microseconds but the cursor carries milliseconds: compare and sort on the millisecond value so rows inside one millisecond are never skipped.
+      const ms = sql`date_trunc('milliseconds', ${auditLogs.occurredAt})`;
       const filters: (SQL | undefined)[] = [
         query.action ? ilike(auditLogs.action, like(query.action)) : undefined,
         query.entity_type ? eq(auditLogs.entityType, query.entity_type) : undefined,
@@ -53,10 +55,10 @@ export function createAuditLogService(db: Database) {
         query.q ? or(ilike(auditLogs.action, like(query.q)), ilike(auditLogs.correlationId, like(query.q)), sql`${auditLogs.entityId}::text = ${query.q}`) : undefined,
         query.from ? gte(auditLogs.occurredAt, dayStart(query.from)) : undefined,
         query.to ? lt(auditLogs.occurredAt, nextDay(query.to)) : undefined,
-        cursor ? or(lt(auditLogs.occurredAt, new Date(cursor.t)), and(eq(auditLogs.occurredAt, new Date(cursor.t)), lt(auditLogs.id, cursor.id))) : undefined,
+        cursor ? or(sql`${ms} < ${cursor.t}::timestamptz`, and(sql`${ms} = ${cursor.t}::timestamptz`, lt(auditLogs.id, cursor.id))) : undefined,
       ];
       const rows = await db.select(row).from(auditLogs).leftJoin(users, eq(users.id, auditLogs.actorId))
-        .where(and(...filters)).orderBy(desc(auditLogs.occurredAt), desc(auditLogs.id)).limit(query.limit + 1);
+        .where(and(...filters)).orderBy(desc(ms), desc(auditLogs.id)).limit(query.limit + 1);
       return pageOf(rows, query.limit, (item) => ({ t: item.occurred_at.toISOString(), id: item.id }));
     },
     async detail(principal: Principal, id: string) {
