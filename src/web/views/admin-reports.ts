@@ -374,7 +374,7 @@ async function pajakTab(host: HTMLElement, month: number, year: number): Promise
       card('Peringatan', h('p', null, badge('Estimasi, Bukan Nasihat Pajak Resmi', 'danger'), h('br'), 'Dihitung Berdasarkan Struktur Umum SPT Masa PPh Final PP 23/2018 (Tarif 0,5% Dari Peredaran Bruto). WAJIB Diverifikasi Konsultan Pajak Atau Aplikasi Coretax Resmi Sebelum Diunggah/Dibayarkan.')),
       card('Profil Wajib Pajak', h('div', { class: 'ce-stack' }, nameInput, npwpInput, h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', onClick: () => { void saveProfile(); } }, 'Simpan Profil'))),
       card('Pajak PPh Final UMKM', h('div', { class: 'ce-stack' },
-        kpiGrid([kpiCard('purple', 'chart', 'Peredaran Bruto', rupiah(data.gross_turnover), 'Komisi + Iuran + Denda'), kpiCard('mint', 'key', 'Tarif', (data.rate * 100).toFixed(2) + '%'), kpiCard('orange', 'wallet', 'PPh Terutang', rupiah(data.tax_due))]),
+        kpiGrid([kpiCard('purple', 'chart', 'Peredaran Bruto', rupiah(data.gross_turnover), 'Komisi, Iuran, Denda, Biaya Admin Merchant, Iklan, Pendapatan Lain'), kpiCard('mint', 'key', 'Tarif', (data.rate * 100).toFixed(2) + '%'), kpiCard('orange', 'wallet', 'PPh Terutang', rupiah(data.tax_due))]),
         button('Unduh CSV Untuk Coretax', { variant: 'secondary', icon: 'download', onClick: (_event, target) => {
           void withBusy(target, () => downloadFile('admin/reports/pajak/export?month=' + month + '&year=' + year, 'pajak-pph-final-' + year + '-' + String(month).padStart(2, '0') + '.csv'), (error) => toast(error.message, 'error'));
         } })))));

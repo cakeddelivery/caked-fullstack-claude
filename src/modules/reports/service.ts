@@ -10,7 +10,7 @@ import { dayRange } from '../finance/daily-close.js';
 import { mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { unpaidSalaryOf } from './salary-accrual.js';
-import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
+import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, merchantRevenueOf, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
@@ -242,10 +242,12 @@ export function createReportService(db: Database) {
     async pajak(principal: Principal, month: number, year: number) {
       await requireAccess(principal);
       const { since, until } = monthRange(year, month);
-      const grossTurnover = await revenueOf(db, since, until);
+      // Peredaran bruto = all company income, not just Driver-side fees (audit C3): Marketplace admin fee, iklan banner and other income too. Modal is equity, never turnover.
+      const [driverRevenue, merchantRevenue, other] = await Promise.all([revenueOf(db, since, until), merchantRevenueOf(db, since, until), otherIncomeOf(db, since, until)]);
+      const grossTurnover = driverRevenue + merchantRevenue + other.income;
       const profile = await loadCompanyProfile(db);
       const taxDue = Math.round(grossTurnover * PPH_FINAL_UMKM_RATE);
-      return { month, year, company: profile, gross_turnover: grossTurnover, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue };
+      return { month, year, company: profile, gross_turnover: grossTurnover, turnover_breakdown: { driver: driverRevenue, merchant: merchantRevenue, other: other.income }, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue };
     },
 
     async pajakCsv(principal: Principal, month: number, year: number) {

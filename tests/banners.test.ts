@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { eq } from 'drizzle-orm';
-import { otherIncomes } from '../src/db/schema.js';
+import { accountTransactions, otherIncomes } from '../src/db/schema.js';
 import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -33,6 +33,12 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
     await call('POST', '/merchant/profile', merchant.token, { name: 'Toko Banner ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Banner No. 1' });
   });
   afterAll(async () => {
+    // Banner income lands on today's Laba Rugi and Arus Kas; remove it so report tests sharing this database see only their own figures.
+    const booked = await resources.db.select({ id: otherIncomes.id }).from(otherIncomes).where(eq(otherIncomes.kind, 'IKLAN_BANNER'));
+    for (const row of booked) {
+      await resources.db.delete(accountTransactions).where(eq(accountTransactions.referenceId, row.id));
+      await resources.db.delete(otherIncomes).where(eq(otherIncomes.id, row.id));
+    }
     await app?.close();
     await resources.client.end();
     rmSync(storageDir, { recursive: true, force: true });

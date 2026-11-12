@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { ApiError, get, post } from '../ui/api.js';
+import { ApiError, get, post, put } from '../ui/api.js';
 import { badge, button, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
@@ -16,6 +16,24 @@ const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').t
  */
 export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedded = false): void {
   const list = h('div', { class: 'ce-stack' });
+  const lockLine = h('div', { class: 'ce-inline-notice' });
+
+  /** Tutup Buku (audit B7): Owner closes every day up to a date; Pengeluaran/Pemasukan in that period can no longer be added or voided. */
+  async function loadLock(): Promise<void> {
+    try {
+      const { data } = await get<{ locked_through: string | null }>('admin/period-lock');
+      mount(lockLine, h('span', null, data.locked_through ? 'Buku Ditutup Sampai ' + shortDate(data.locked_through) + '. Pengeluaran Dan Pemasukan Bertanggal Sampai Hari Itu Tidak Bisa Ditambah Atau Dibatalkan.' : 'Tutup Buku Belum Diatur. Pengeluaran Dan Pemasukan Bulan Lalu Masih Bisa Diubah.'),
+        ' ', button('Atur Tutup Buku', { size: 'sm', onClick: () => setLock(data.locked_through) }));
+    } catch { lockLine.hidden = true; }
+  }
+
+  function setLock(current: string | null): void {
+    const now = new Date();
+    const lastMonthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10);
+    const date = field({ name: 'locked_through', label: 'Tutup Buku Sampai Tanggal', type: 'date', value: current ?? lastMonthEnd, hint: 'Biasanya Akhir Bulan Lalu, Setelah Laporan Bulan Itu Dicek. Kosongkan Untuk Membuka Kembali. Hanya Owner.' });
+    formDialog({ title: 'Tutup Buku', fields: [date], submitLabel: 'Simpan', successMessage: 'Tutup Buku Tersimpan.', variant: 'drawer',
+      onSubmit: async () => { await put('admin/period-lock', { locked_through: date.value() || null }); await loadLock(); } });
+  }
 
   function addExpense(): void {
     const category = field({ name: 'category', label: 'Kategori', required: true, placeholder: 'Pilih Atau Ketik Kategori', capitalize: true });
@@ -65,6 +83,8 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
   mount(host, h('div', { class: 'ce-stack' },
     embedded ? null : h('h1', { class: 'ce-page-title' }, 'Pengeluaran'),
     pageHead('Pengeluaran', 'Catat Manual Pengeluaran Perusahaan (Gaji, Sewa, Listrik, Dll.), Dipakai Untuk Laporan Laba Rugi, Arus Kas, Dan Neraca.', button('Catat Pengeluaran', { variant: 'primary', icon: 'plus', onClick: addExpense })),
+    lockLine,
     list));
+  void loadLock();
   void load();
 }

@@ -9,6 +9,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { authorize } from '../rbac/policy.js';
+import { assertPeriodOpen } from './period-lock.js';
 
 const createSchema = z.object({
   category: z.string().trim().min(2).max(60),
@@ -44,6 +45,7 @@ export function createExpenseService(db: Database) {
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        await assertPeriodOpen(tx, input.expense_date);
         const [created] = await tx.insert(operatingExpenses).values({ category: input.category, amount: input.amount, expenseDate: input.expense_date, description: input.description ?? null, createdBy: actor.user.id }).returning();
         const saldoAccount = await findActiveSaldoAccount(tx);
         if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: created!.id, businessDate: input.expense_date, description: input.category });
@@ -58,6 +60,7 @@ export function createExpenseService(db: Database) {
         const [row] = await tx.select().from(operatingExpenses).where(and(eq(operatingExpenses.id, id), isNull(operatingExpenses.deletedAt)));
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Biaya tidak ditemukan.');
         if (row.voidedAt) throw new AppError(409, 'ALREADY_VOID', 'Biaya ini sudah dibatalkan.');
+        await assertPeriodOpen(tx, row.expenseDate);
         await tx.update(operatingExpenses).set({ voidedAt: new Date(), voidedBy: actor.user.id, voidReason: input.reason, updatedAt: new Date() }).where(eq(operatingExpenses.id, id));
         const saldoAccount = await findActiveSaldoAccount(tx);
         if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: row.amount, source: 'OPERATING_EXPENSE_REVERSAL', referenceId: id, businessDate: businessDate(), description: 'Pembatalan biaya: ' + row.category });

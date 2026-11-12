@@ -41,13 +41,15 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
     const saldo = (accountsRes.json().data as { id: string; type: string; balance: number }[]).find((row) => row.type === 'SALDO');
     expect(saldo).toBeTruthy();
     const ledgerBefore = saldo!.balance;
+    // Other test files share this database and can leave the Saldo ledger negative; a bank balance is never negative.
+    const actual = Math.max(0, ledgerBefore) + 15000;
 
-    const forbidden = await call('POST', '/admin/accounts/' + saldo!.id + '/reconciliations', ops.token, { actual_balance: ledgerBefore });
+    const forbidden = await call('POST', '/admin/accounts/' + saldo!.id + '/reconciliations', ops.token, { actual_balance: actual });
     expect(forbidden.statusCode).toBe(403);
 
-    const res = await call('POST', '/admin/accounts/' + saldo!.id + '/reconciliations', finance.token, { actual_balance: ledgerBefore + 15000, note: 'Dicek langsung di m-banking' });
+    const res = await call('POST', '/admin/accounts/' + saldo!.id + '/reconciliations', finance.token, { actual_balance: actual, note: 'Dicek langsung di m-banking' });
     expect(res.statusCode).toBe(201);
-    expect(res.json().data).toMatchObject({ ledger_balance: ledgerBefore, actual_balance: ledgerBefore + 15000, difference: 15000, note: 'Dicek langsung di m-banking' });
+    expect(res.json().data).toMatchObject({ ledger_balance: ledgerBefore, actual_balance: actual, difference: actual - ledgerBefore, note: 'Dicek langsung di m-banking' });
 
     const after = await call('GET', '/admin/accounts', finance.token);
     const saldoAfter = (after.json().data as { id: string; type: string; balance: number }[]).find((row) => row.type === 'SALDO');
@@ -55,7 +57,7 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
 
     const history = await call('GET', '/admin/accounts/' + saldo!.id + '/reconciliations', finance.token);
     expect(history.json().data.length).toBeGreaterThanOrEqual(1);
-    expect(history.json().data[0]).toMatchObject({ actual_balance: ledgerBefore + 15000 });
+    expect(history.json().data[0]).toMatchObject({ actual_balance: actual });
   });
 
   it('includes a completed Marketplace order\'s merchant fee as company revenue, separate from Driver revenue', async () => {
@@ -76,7 +78,7 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
     expect(merchantRevenue).toBeGreaterThanOrEqual(2500);
     const income = await netIncomeOf(db, since, since);
     expect(income.merchant_revenue).toBeGreaterThanOrEqual(2500);
-    expect(income.net).toBe(income.revenue + income.merchant_revenue - income.reward_expense - income.operating_expense);
+    expect(income.net).toBe(income.revenue + income.merchant_revenue + income.other_revenue - income.reward_expense - income.operating_expense);
   });
 
   it('exposes Omset split by category (Driver vs Marketplace) from the report endpoint', async () => {
@@ -92,6 +94,7 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
     const accountsRes = await call('GET', '/admin/accounts', finance.token);
     const saldo = (accountsRes.json().data as { id: string; type: string; balance: number }[]).find((row) => row.type === 'SALDO')!;
     const today = businessDate();
+    const before = (await call('GET', '/admin/reports?type=arus-kas&date_from=' + today + '&date_to=' + today, finance.token)).json().data as { closing_cash: number; other_movement: number };
     const manual = await call('POST', '/admin/accounts/' + saldo.id + '/manual-entry', finance.token, { direction: 'IN', amount: 7000, reason: 'Uji kas awal dan akhir' });
     expect(manual.statusCode).toBe(201);
 
@@ -100,7 +103,9 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
     const data = flow.json().data as { period: { from: string; to: string }; opening_cash: number; closing_cash: number; other_movement: number; net_cash_flow: number };
     expect(data.period).toEqual({ from: today, to: today });
     expect(data.closing_cash).toBe(data.opening_cash + data.net_cash_flow + data.other_movement);
-    expect(data.other_movement).toBeGreaterThanOrEqual(7000);
+    // Other test files post to the same ledger today, so compare against the figures taken just before the entry.
+    expect(data.other_movement - before.other_movement).toBe(7000);
+    expect(data.closing_cash - before.closing_cash).toBe(7000);
     const after = await call('GET', '/admin/accounts', finance.token);
     expect((after.json().data as { type: string; balance: number }[]).find((row) => row.type === 'SALDO')!.balance).toBe(data.closing_cash);
 

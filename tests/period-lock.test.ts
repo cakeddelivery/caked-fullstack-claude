@@ -1,0 +1,58 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { appSettings } from '../src/db/schema.js';
+import { BOOKS_LOCK_KEY } from '../src/modules/reports/period-lock.js';
+import { businessDate } from '../src/shared/time.js';
+import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+
+describe.skipIf(!databaseUrl)('Tutup Buku: closed periods cannot change (audit B7, Owner 12 Nov 2026)', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-storage-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let owner: { token: string };
+  let finance: { token: string };
+
+  const call = (method: 'GET' | 'POST' | 'PUT', url: string, token: string, payload?: unknown) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3047));
+    owner = await createActor(resources.db, 'OWNER', 'Owner Tutup Buku', { type: 'GLOBAL' }, { elevated: true });
+    finance = await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Tutup Buku', { type: 'GLOBAL' }, { elevated: true });
+  });
+  afterAll(async () => {
+    await resources.db.delete(appSettings).where(eq(appSettings.key, BOOKS_LOCK_KEY));
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('only the Owner closes the books, never for today, and closed dates refuse new or voided Pengeluaran and Pemasukan', async () => {
+    const today = businessDate();
+    const old = '2026-01-15';
+    const expense = await call('POST', '/admin/expenses', finance.token, { category: 'Sewa', amount: 5000, expense_date: old });
+    expect(expense.statusCode).toBe(201);
+
+    expect((await call('PUT', '/admin/period-lock', finance.token, { locked_through: '2026-01-31' })).statusCode).toBe(403);
+    expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: today })).json().error.code).toBe('PERIOD_NOT_ENDED');
+    const set = await call('PUT', '/admin/period-lock', owner.token, { locked_through: '2026-01-31' });
+    expect(set.statusCode).toBe(200);
+    expect((await call('GET', '/admin/period-lock', finance.token)).json().data.locked_through).toBe('2026-01-31');
+
+    expect((await call('POST', '/admin/expenses', finance.token, { category: 'Sewa', amount: 5000, expense_date: '2026-01-31' })).json().error.code).toBe('PERIOD_LOCKED');
+    expect((await call('POST', '/admin/incomes', finance.token, { kind: 'LAIN', amount: 5000, income_date: '2026-01-10' })).json().error.code).toBe('PERIOD_LOCKED');
+    expect((await call('POST', '/admin/expenses/' + expense.json().data.id + '/void', finance.token, { reason: 'Salah catat' })).json().error.code).toBe('PERIOD_LOCKED');
+    expect((await call('POST', '/admin/expenses', finance.token, { category: 'Sewa', amount: 5000, expense_date: today })).statusCode).toBe(201);
+
+    expect((await call('PUT', '/admin/period-lock', owner.token, { locked_through: null })).statusCode).toBe(200);
+    expect((await call('POST', '/admin/expenses/' + expense.json().data.id + '/void', finance.token, { reason: 'Salah catat' })).statusCode).toBe(200);
+  });
+});

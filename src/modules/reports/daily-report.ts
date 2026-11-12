@@ -38,7 +38,7 @@ export async function buildDailyReport(db: Database, date: string): Promise<Dail
   const [created] = await db.select({ total: count() }).from(orders).where(and(gte(orders.createdAt, start), lt(orders.createdAt, end)));
   const [cancelled] = await db.select({ total: count() }).from(orders).where(and(eq(orders.status, 'CANCELLED'), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end)));
   const completedWhere = and(eq(orders.status, 'COMPLETED'), isNotNull(orders.completedAt), gte(orders.completedAt, start), lt(orders.completedAt, end));
-  const [completed] = await db.select({ total: count(), omset: sum(orders.totalAmount), commission: sum(orders.commissionAmount) }).from(orders).where(completedWhere);
+  const [completed] = await db.select({ total: count(), omset: sql<string>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::bigint`, commission: sum(orders.commissionAmount) }).from(orders).where(completedWhere);
   const serviceRows = await db.select({ code: sql<string>`${orders.pricingSnapshot}->'service'->>'code'`, total: count() }).from(orders).where(completedWhere)
     .groupBy(sql`${orders.pricingSnapshot}->'service'->>'code'`).orderBy(desc(count())).limit(3);
   const driverRows = await db.select({ driver_code: drivers.driverCode, total: count() }).from(orders)
@@ -76,7 +76,7 @@ export function formatDailyReport(report: DailyReport, scope: DailyScope, busine
     report.top_drivers.length ? 'Driver paling aktif: ' + report.top_drivers.map((item) => item.driver_code + ' (' + item.orders + ')').join(', ') : 'Driver paling aktif: —',
   ];
   if (scope === 'FULL') {
-    lines.push('', 'Omset: ' + rupiah(report.omset ?? 0), 'Komisi: ' + rupiah(report.commission ?? 0), 'Pembayaran menunggu verifikasi: ' + (report.payments_waiting_verification ?? 0));
+    lines.push('', 'Omset (ongkir + charge): ' + rupiah(report.omset ?? 0), 'Komisi: ' + rupiah(report.commission ?? 0), 'Pembayaran menunggu verifikasi: ' + (report.payments_waiting_verification ?? 0));
   }
   return lines.join('\n');
 }

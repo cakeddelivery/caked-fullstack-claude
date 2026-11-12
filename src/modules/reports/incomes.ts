@@ -9,6 +9,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { authorize } from '../rbac/policy.js';
+import { assertPeriodOpen } from './period-lock.js';
 
 export const INCOME_KINDS = ['MODAL', 'BUNGA_BANK', 'LAIN'] as const;
 
@@ -45,6 +46,7 @@ export function createIncomeService(db: Database) {
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        await assertPeriodOpen(tx, input.income_date);
         const [created] = await tx.insert(otherIncomes).values({ kind: input.kind, amount: input.amount, incomeDate: input.income_date, description: input.description ?? null, createdBy: actor.user.id }).returning();
         const saldoAccount = await findActiveSaldoAccount(tx);
         if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: input.amount, source: 'OTHER_INCOME', referenceId: created!.id, businessDate: input.income_date, description: input.kind });
@@ -59,6 +61,7 @@ export function createIncomeService(db: Database) {
         const [row] = await tx.select().from(otherIncomes).where(and(eq(otherIncomes.id, id), isNull(otherIncomes.deletedAt)));
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Pemasukan tidak ditemukan.');
         if (row.voidedAt) throw new AppError(409, 'ALREADY_VOID', 'Pemasukan ini sudah dibatalkan.');
+        await assertPeriodOpen(tx, row.incomeDate);
         await tx.update(otherIncomes).set({ voidedAt: new Date(), voidedBy: actor.user.id, voidReason: input.reason, updatedAt: new Date() }).where(eq(otherIncomes.id, id));
         const saldoAccount = await findActiveSaldoAccount(tx);
         if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'OUT', amount: row.amount, source: 'OTHER_INCOME_REVERSAL', referenceId: id, businessDate: businessDate(), description: 'Pembatalan pemasukan: ' + row.kind });

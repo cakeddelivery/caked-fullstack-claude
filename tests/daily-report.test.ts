@@ -15,7 +15,7 @@ describe('Daily report text (Owner, 6 Okt 2026)', () => {
     expect(text).toContain('Laporan harian Cak Ed — 2026-10-05');
     expect(text).toContain('Total order: 12');
     expect(text).toContain('Layanan terlaris: Ed Food (6), Ed Send (3)');
-    expect(text).toContain('Omset: Rp450.000');
+    expect(text).toContain('Omset (ongkir + charge): Rp450.000');
     expect(text).toContain('Komisi: Rp67.500');
     expect(text).toContain('Pembayaran menunggu verifikasi: 2');
   });
