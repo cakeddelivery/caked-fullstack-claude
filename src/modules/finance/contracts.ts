@@ -15,6 +15,8 @@ export const allEntriesQuery = pageQuery.extend({ date_from: isoDate.optional(),
 export const depositReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional() }).strict().refine((value) => value.decision === 'APPROVE' || Boolean(value.note), { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
 export const adjustmentSchema = z.object({ amount: z.number().int().refine((value) => value !== 0 && Math.abs(value) <= 50_000_000), reason: z.string().trim().min(5).max(300) }).strict();
 
+export const closeOutSchema = z.object({ outcome: z.enum(['RESIGN', 'ABSENT']), note: z.string().trim().min(5).max(300) }).strict();
+
 const feeBase = { amount: z.number().int().min(0).max(10_000_000), status: z.enum(['ACTIVE', 'INACTIVE']) };
 export const feeRuleSchema = z.object({
   DAILY_DUES: z.object({ ...feeBase }).strict(),

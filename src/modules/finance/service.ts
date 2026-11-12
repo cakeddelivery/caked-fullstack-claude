@@ -17,6 +17,7 @@ import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/trigg
 import { minOnBidBalance } from './min-balance.js';
 import { driverFeesFrom, feesStartDate } from './fee-start.js';
 import { attendanceAddDays } from './attendance-fees.js';
+import { applyBidStatus } from '../drivers/operations.js';
 import { boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
 
 type Store = Database | Transaction;
@@ -239,6 +240,29 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         const entry = await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: input.amount, businessDate: businessDate(), description: 'Penyesuaian: ' + input.reason, createdBy: actor.user.id, metadata: { reason: input.reason } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.balance.adjusted', entityType: 'driver', entityId: driverId, after: { amount: input.amount, reason: input.reason } });
         return entryView(entry!);
+      });
+    },
+
+    /** Admin Keuangan closes out a driver who resigns or disappears (Owner, 12 Nov 2026): one action ends the open questions about status and saldo.
+     * RESIGN needs saldo >= 0 (arrears must be paid first). ABSENT (tidak ada kabar / kabur) writes off a minus saldo with an ADJUSTMENT credit
+     * flagged `writeoff`, then deactivates the account. Both force OFF BID; a positive saldo stays for the normal refund. */
+    async closeOut(principal: Principal, driverId: string, input: { outcome: 'RESIGN' | 'ABSENT'; note: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
+        const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
+        if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+        if (driver.status === 'INACTIVE') throw new AppError(409, 'DRIVER_ALREADY_CLOSED', 'Driver ini sudah Nonaktif/Resign.');
+        if (driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan atau batalkan order aktif driver dulu.', { active_orders: driver.currentActiveOrderCount });
+        let writtenOff = 0;
+        if (driver.balanceAmount < 0) {
+          if (input.outcome === 'RESIGN') throw new AppError(422, 'DRIVER_HAS_ARREARS', 'Saldo driver minus Rp' + Math.abs(driver.balanceAmount).toLocaleString('id-ID') + '. Lunasi lewat top-up terverifikasi dulu, atau pilih "Tidak Ada Kabar / Kabur" untuk menghapus tunggakan.', { balance: driver.balanceAmount });
+          writtenOff = Math.abs(driver.balanceAmount);
+          await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: writtenOff, businessDate: businessDate(), description: 'Tunggakan dihapus (tidak ada kabar / kabur): ' + input.note, createdBy: actor.user.id, metadata: { reason: input.note, writeoff: true, outcome: input.outcome } });
+        }
+        await tx.update(drivers).set({ status: 'INACTIVE', updatedAt: new Date() }).where(eq(drivers.id, driverId));
+        if (driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driverId, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Driver ' + (input.outcome === 'RESIGN' ? 'resign' : 'tidak ada kabar') + ': ' + input.note });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.driver.closed_out', entityType: 'driver', entityId: driverId, before: { status: driver.status, balance: driver.balanceAmount }, after: { status: 'INACTIVE', outcome: input.outcome, written_off: writtenOff, remaining_balance: driver.balanceAmount + writtenOff, note: input.note } });
+        return { id: driverId, status: 'INACTIVE' as const, outcome: input.outcome, written_off: writtenOff, balance: driver.balanceAmount + writtenOff };
       });
     },
 

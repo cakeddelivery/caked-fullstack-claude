@@ -318,6 +318,7 @@ function openLedger(row: BalanceRow, canAdjust: boolean, onChanged: () => void):
       const { data } = await get<LedgerPage>('admin/finance/drivers/' + row.id + '/ledger?limit=50');
       mount(body,
         card('Saldo Saat Ini', [h('strong', { class: 'ce-balance-value ce-balance-plain' }, rupiah(data.driver.balance)), canAdjust ? button('Penyesuaian Saldo', { icon: 'sliders', onClick: () => openAdjustment(row, () => { void load(); onChanged(); }) }) : null]),
+        canAdjust ? card('Status Driver', [h('p', { class: 'ce-muted' }, 'Driver Berhenti Atau Tidak Ada Kabar? Selesaikan Di Sini: Akun Dinonaktifkan, OFF BID, Potongan Berhenti.'), h('div', { class: 'ce-actions' }, button('Resign', { variant: 'secondary', icon: 'user', onClick: () => openCloseOut(row, 'RESIGN', () => { void load(); onChanged(); }) }), button('Tidak Ada Kabar / Kabur', { variant: 'danger', icon: 'alert', onClick: () => openCloseOut(row, 'ABSENT', () => { void load(); onChanged(); }) }))]) : null,
         h('div', { class: 'ce-list' }, data.entries.length ? data.entries.map((entry) => entryRow(entry)) : emptyState('wallet', 'Belum Ada Mutasi', 'Belum Ada Transaksi Saldo.')));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   };
@@ -332,6 +333,18 @@ function openAdjustment(row: BalanceRow, onDone: () => void): void {
     title: 'Penyesuaian Saldo · ' + row.driver_code, fields: [amount, reason], submitLabel: 'Simpan Penyesuaian', successMessage: 'Penyesuaian Saldo Tercatat.',
     intro: 'Koreksi Dicatat Sebagai Mutasi Baru Dan Tidak Dapat Dihapus. Membutuhkan Verifikasi Tambahan.',
     onSubmit: async () => { await post('admin/finance/drivers/' + row.id + '/adjustments', { amount: Number(amount.value()), reason: reason.value() }, { idempotencyKey: key }); onDone(); },
+  });
+}
+
+function openCloseOut(row: BalanceRow, outcome: 'RESIGN' | 'ABSENT', onDone: () => void): void {
+  const note = field({ name: 'note', label: outcome === 'RESIGN' ? 'Catatan Resign' : 'Catatan (Terakhir Dihubungi, Upaya Penagihan)', required: true, multiline: true, maxlength: 300, minlength: 5, capitalize: true });
+  const key = crypto.randomUUID();
+  drawerForm({
+    title: (outcome === 'RESIGN' ? 'Resign · ' : 'Tidak Ada Kabar / Kabur · ') + row.driver_code, fields: [note], submitLabel: outcome === 'RESIGN' ? 'Resign Driver' : 'Hapus Tunggakan Dan Nonaktifkan', successMessage: 'Status Driver Diperbarui.',
+    intro: outcome === 'RESIGN'
+      ? 'Driver Dinonaktifkan Dan OFF BID. Saldo Harus Tidak Minus (Lunasi Lewat Top-up Dulu); Saldo Positif Tetap Untuk Refund. Membutuhkan Verifikasi Tambahan.'
+      : 'Tunggakan (Saldo Minus) Dihapus Lewat Penyesuaian Bertanda Hapus, Driver Dinonaktifkan Dan OFF BID, Potongan Berhenti. Tidak Dapat Dibatalkan. Membutuhkan Verifikasi Tambahan.',
+    onSubmit: async () => { await post('admin/finance/drivers/' + row.id + '/close-out', { outcome, note: note.value() }, { idempotencyKey: key }); onDone(); },
   });
 }
 

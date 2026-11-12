@@ -253,6 +253,29 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(balances.every((row: { balance: number }) => row.balance < 0)).toBe(true);
   });
 
+  it('closes out a resigned or absconded driver in one action (arrears must be paid for resign, written off for absent)', async () => {
+    const url = (id: string) => '/admin/finance/drivers/' + id + '/close-out';
+    const owing = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', balanceAmount: -61810 });
+    expect((await call('POST', url(owing.driverId), finance.token, { outcome: 'ABSENT', note: 'Tidak bisa dihubungi' }, idem())).statusCode).toBe(403);
+    const refused = await call('POST', url(owing.driverId), financeElevated.token, { outcome: 'RESIGN', note: 'Ingin berhenti' }, idem());
+    expect(refused.statusCode).toBe(422);
+    expect(refused.json().error.code).toBe('DRIVER_HAS_ARREARS');
+    expect(await balanceOf(owing.driverId)).toBe(-61810);
+    const done = await call('POST', url(owing.driverId), financeElevated.token, { outcome: 'ABSENT', note: 'Tidak bisa dihubungi 7 hari' }, idem());
+    expect(done.statusCode).toBe(200);
+    expect(done.json().data).toMatchObject({ status: 'INACTIVE', outcome: 'ABSENT', written_off: 61810, balance: 0 });
+    const [row] = await resources.db.select().from(drivers).where(eq(drivers.id, owing.driverId));
+    expect(row).toMatchObject({ status: 'INACTIVE', bidStatus: 'OFF_BID', balanceAmount: 0 });
+    const entries = await entriesOf(owing.driverId);
+    expect(entries.filter((entry) => entry.entryType === 'ADJUSTMENT' && entry.amount === 61810)).toHaveLength(1);
+    expect((await call('POST', url(owing.driverId), financeElevated.token, { outcome: 'ABSENT', note: 'Ulangi lagi' }, idem())).statusCode).toBe(409);
+
+    const resigning = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', balanceAmount: 15000 });
+    const resigned = await call('POST', url(resigning.driverId), financeElevated.token, { outcome: 'RESIGN', note: 'Pindah kota' }, idem());
+    expect(resigned.json().data).toMatchObject({ status: 'INACTIVE', written_off: 0, balance: 15000 });
+    expect(await balanceOf(resigning.driverId)).toBe(15000);
+  });
+
   // Item 4 (11 Okt 2026): before this, a transaction could only be seen by opening one driver's own ledger — no
   // combined view across every driver, and no way to filter by date.
   it('shows every driver balance mutation in one feed, with driver identity and a date filter', async () => {
