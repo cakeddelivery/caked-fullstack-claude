@@ -114,6 +114,9 @@ jobs:
       - name: Driver smoke
         run: node --import tsx scripts/driver-smoke.mjs
 
+      - name: Dispatch flow (customer, driver, Ops Admin)
+        run: node --import tsx scripts/dispatch-smoke.mjs
+
       - name: Main flows across roles
         env:
           SMOKE_SCREENSHOTS: /home/runner/screens

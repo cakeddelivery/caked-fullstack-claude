@@ -1,3 +1,4 @@
+import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
 import { credentials } from '../ui/api.js';
@@ -384,5 +385,6 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   const onElevation = (): void => { openStepUpPopup(app); };
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
+  if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
   return () => { window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { del, get, post, put } from '../ui/api.js';
-import { button, card, confirmDialog, errorState, field, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
+import { badge, button, card, confirmDialog, errorState, field, friendlyError, keyValues, openDialog, pageHead, skeleton, toast, withBusy, type Field } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
@@ -66,6 +66,36 @@ async function minBalanceTab(host: HTMLElement, canWrite: boolean): Promise<void
       await put('admin/settings/min-on-bid-balance', { amount: num(amount) });
       toast('Saldo Minimal ON BID Disimpan.', 'success');
     }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
+}
+
+// ---- Dispatch order ke driver ---------------------------------------------------------------------
+
+type DispatchConfig = { enabled: boolean; offer_seconds: number; max_drivers: number; miss_limit: number };
+
+async function dispatchTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<DispatchConfig>('admin/settings/order-dispatch');
+  let enabled = data.enabled;
+  const seconds = numberField('offer_seconds', 'Waktu Tawar Per Driver (Detik)', data.offer_seconds, { min: 15, max: 120, hint: 'Bawaan 60 Detik.' });
+  const drivers = numberField('max_drivers', 'Jumlah Driver Sebelum Diserahkan Ke Ops Admin', data.max_drivers, { min: 1, max: 10, hint: 'Bawaan 3 Driver.' });
+  const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  const status = h('span', null);
+  const toggle = h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', disabled: !canWrite });
+  const paint = (): void => { mount(status, enabled ? badge('Aktif', 'success') : badge('Tidak Aktif', 'warning')); mount(toggle, enabled ? 'Matikan Dispatch' : 'Aktifkan Dispatch'); };
+  const save = async (): Promise<void> => { await put('admin/settings/order-dispatch', { enabled, offer_seconds: num(seconds), max_drivers: num(drivers) }); };
+  toggle.addEventListener('click', () => {
+    enabled = !enabled;
+    toggle.disabled = true;
+    save().then(() => { paint(); toast(enabled ? 'Dispatch Order Diaktifkan.' : 'Dispatch Order Dimatikan.', 'success'); }, (error: unknown) => { enabled = !enabled; toast(error instanceof Error ? error.message : 'Pengaturan Gagal Disimpan.', 'error'); }).finally(() => { toggle.disabled = false; });
+  });
+  if (!canWrite) { seconds.input.setAttribute('disabled', ''); drivers.input.setAttribute('disabled', ''); }
+  paint();
+  mount(host, card('Dispatch Order Ke Driver', h('div', { class: 'ce-form' },
+    keyValues([['Status', status]]),
+    h('p', { class: 'ce-muted' }, 'Saat Aktif, Order Dari Pelanggan Dan Order Manual Admin Ditawarkan Otomatis Ke Driver Antrean Stay Satu Per Satu, Mulai Dari Yang Paling Lama Menunggu. Bila Tidak Ada Yang Mengambil, Ops Admin Mendapat Popup Untuk Menugaskan. Saat Tidak Aktif, Order Menunggu Ditugaskan Admin Seperti Biasa. Order Yang Dibuat Driver Sendiri Tidak Terpengaruh.'),
+    h('p', { class: 'ce-muted' }, 'Driver Yang Menolak Atau Mengabaikan ' + data.miss_limit + ' Kali Dalam Sehari Turun Ke Urutan Paling Bawah Antrean Stay.'),
+    h('div', { class: 'ce-import-actions' }, toggle),
+    seconds.root, drivers.root, notice,
+    canWrite ? saveButton('Simpan Waktu Dan Jumlah Driver', async () => { await save(); toast('Pengaturan Dispatch Disimpan.', 'success'); }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
 }
 
 // ---- Rating -------------------------------------------------------------------------------------
@@ -303,6 +333,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
     { id: 'rating', label: 'Rating Driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
+    { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
     { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
     { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
     { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },

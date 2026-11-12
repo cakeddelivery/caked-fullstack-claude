@@ -14,6 +14,8 @@ self.addEventListener('push', (event) => {
   };
   // Same tag = one notification per conversation or order: a new message replaces the old one and still makes the phone ring.
   if (data.tag) { options.tag = data.tag; options.renotify = true; }
+  // An order offer must not slip by: it stays on screen until tapped and vibrates longer (where the phone allows it).
+  if (data.urgent) { options.requireInteraction = true; options.vibrate = [400, 150, 400, 150, 600]; }
   event.waitUntil(self.registration.showNotification(data.title || 'Cak Ed', options));
 });
 

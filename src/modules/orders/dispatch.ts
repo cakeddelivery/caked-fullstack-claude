@@ -22,7 +22,7 @@ type OrderRow = typeof orders.$inferSelect;
 
 export const DISPATCH_SETTINGS_KEY = 'order_dispatch';
 export type DispatchSettings = { enabled: boolean; offer_seconds: number; max_drivers: number };
-export const DEFAULT_DISPATCH_SETTINGS: DispatchSettings = { enabled: false, offer_seconds: 30, max_drivers: 3 };
+export const DEFAULT_DISPATCH_SETTINGS: DispatchSettings = { enabled: false, offer_seconds: 60, max_drivers: 3 };
 /** Declining or ignoring this many offers in a row (same day) sends the driver to the end of the STAY queue. */
 export const OFFER_MISS_LIMIT = 2;
 /** A driver is reachable when push is active on a device, or the app reported a position this recently (it is open). */
@@ -152,7 +152,8 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       delivery_fee: order.deliveryFeeAmount, commission_amount: order.commissionAmount, net_income: order.deliveryFeeAmount - order.commissionAmount,
       payment_method: order.paymentMethod, purchase_amount: order.subtotalAmount || pickup.purchase_amount || 0, total_amount: order.totalAmount,
       item_description: order.itemDescription, notes: order.notes, scheduled_pickup_at: order.scheduledPickupAt?.toISOString() ?? null, distance_to_pickup_m: distance,
-      expires_at: offer.expiresAt.toISOString(), seconds_left: Math.max(0, Math.round((offer.expiresAt.getTime() - now.getTime()) / 1000)),
+      // The screen counts down to the promised time; the few seconds of delivery grace stay on the server side.
+      expires_at: new Date(offer.expiresAt.getTime() - DELIVERY_GRACE_MS).toISOString(), seconds_left: Math.max(0, Math.round((offer.expiresAt.getTime() - DELIVERY_GRACE_MS - now.getTime()) / 1000)),
       miss_count: driver.offerMissDate === today ? driver.offerMissCount : 0, miss_limit: OFFER_MISS_LIMIT,
     };
   }
