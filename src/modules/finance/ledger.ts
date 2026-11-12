@@ -50,6 +50,7 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
   }).returning();
   await tx.update(drivers).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(drivers.id, post.driverId));
   emit('wallet', [keys.driver(post.driverId), keys.staff]);
+  if (post.type === 'DAILY_REWARD' && post.amount > 0) emit('cue_driver_reward', [keys.driver(post.driverId)]);
   // A posting that drops the balance to the block threshold takes an ON BID driver off the road immediately.
   if (post.amount < 0 && balanceAfter < await minOnBidBalance(tx)) {
     const [current] = await tx.select({ bid: drivers.bidStatus }).from(drivers).where(eq(drivers.id, post.driverId));

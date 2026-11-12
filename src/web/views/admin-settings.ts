@@ -6,6 +6,8 @@ import { rupiah } from '../ui/format.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
 import { orderParserTab } from './admin-order-parser-settings.js';
 import { photoField } from './register.js';
+import { SOUND_IDS, type SoundSettings } from '../../shared/sound-catalog.js';
+import { SOUND_LABELS, playSound } from '../ui/sounds.js';
 import type { HubSection } from './admin-hub.js';
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
@@ -286,6 +288,32 @@ async function companySiteTab(host: HTMLElement, canWrite: boolean): Promise<voi
 }
 
 /** Loyalty as its own page under the Pelanggan menu (Owner, 25 Okt 2026); the same program is also reachable from Master Data. */
+// ---- Sound notifikasi -------------------------------------------------------------------------------
+
+async function soundsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<SoundSettings>('settings/sounds');
+  const options = SOUND_IDS.map((id) => ({ value: id, label: SOUND_LABELS[id] }));
+  const toggleOptions = [{ value: 'on', label: 'Menyala' }, { value: 'off', label: 'Mati' }];
+  const row = (cue: keyof SoundSettings, title: string, hint: string) => {
+    const state = withValue(field({ name: cue + '_on', label: 'Status', options: toggleOptions }), data[cue].enabled ? 'on' : 'off');
+    const sound = withValue(field({ name: cue + '_sound', label: 'Sound Effect', options }), data[cue].sound);
+    if (!canWrite) { state.input.setAttribute('disabled', ''); sound.input.setAttribute('disabled', ''); }
+    const preview = button('Coba Suara', { icon: 'bell', onClick: () => { playSound(sound.value() as (typeof SOUND_IDS)[number]); } });
+    return { state, sound, node: h('div', { class: 'ce-stack' }, h('h3', null, title), h('p', { class: 'ce-muted' }, hint), h('div', { class: 'ce-form-row' }, state.root, sound.root), preview) };
+  };
+  const done = row('order_completed', 'Order Diselesaikan Driver', 'Berbunyi Di Portal Admin Dan Di HP Driver Saat Driver Menyelesaikan Sebuah Order.');
+  const reward = row('driver_reward', 'Reward Driver Diterima', 'Berbunyi Di HP Driver Saat Reward Harian Masuk Ke Saldonya (Saat Penutupan Harian) Dan Aplikasinya Sedang Terbuka.');
+  const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  mount(host, card('Sound Notifikasi', h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted' }, 'Pilih Suara Untuk Kejadian Penting. Suara Hanya Berbunyi Saat Aplikasi Terbuka Dan Setelah Layar Pernah Disentuh (Aturan Peramban); Volume Mengikuti Volume Media HP.'),
+    done.node, reward.node, notice,
+    canWrite ? saveButton('Simpan Sound', async () => {
+      const pick = (item: ReturnType<typeof row>) => ({ enabled: item.state.value() === 'on', sound: item.sound.value() as (typeof SOUND_IDS)[number] });
+      await put('admin/settings/sounds', { order_completed: pick(done), driver_reward: pick(reward) });
+      toast('Sound Notifikasi Disimpan. Perangkat Memakai Pilihan Baru Saat Tersambung Ulang.', 'success');
+    }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Sound Hanya Oleh Owner.')), { className: 'ce-settings' }));
+}
+
 export function renderLoyaltyPage(host: HTMLElement, app: AppContext): void {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
@@ -303,6 +331,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     { id: 'loyalty', label: 'Loyalty Pelanggan', group: 'Program', icon: 'star', render: run(loyaltyTab) },
     { id: 'rating', label: 'Rating Driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
+    { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
     { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
     { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
     { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },

@@ -18,7 +18,11 @@ if (!root) throw new Error('App Container Missing');
 
 let teardown: (() => void) | null = null;
 
+let stopSounds: (() => void) | null = null;
+
 function reset(): void {
+  stopSounds?.();
+  stopSounds = null;
   teardown?.();
   teardown = null;
 }
@@ -108,6 +112,7 @@ async function enter(remembered?: Identity): Promise<void> {
     : (await import('./shell/admin.js')).mountAdminShell(root!, app);
   // Push notifications for the driver and the staff apps (the merchant portal has none yet); never while the app runs offline.
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/push-setup.js').then((module) => { module.setupPush(); });
+  if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(); });
 }
 
 onSessionExpired(() => showLogin('Sesi Berakhir. Masuk Kembali Untuk Melanjutkan.'));

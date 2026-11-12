@@ -7,7 +7,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * Recipient keys: `driver:<id>`, `area:<id>` (every driver of an area), `staff` (every signed-in admin/staff account),
  * `user:<id>`, `order:<id>` (the customer's invoice page of that order).
  */
-export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance';
+export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | 'cue_order_completed' | 'cue_driver_reward';
+// `cue_*` topics refresh no screen: they ask the device to play the sound the Owner chose in Pengaturan.
 export type RealtimeEvent = { topic: RealtimeTopic; to: string[] };
 
 export type RealtimeClient = { keys: ReadonlySet<string>; send: (topic: RealtimeTopic) => void; close: () => void };
