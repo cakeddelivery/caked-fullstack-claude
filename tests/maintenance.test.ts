@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { createDatabase } from '../src/db/client.js';
-import { driverBalanceEntries, drivers, idempotencyRecords, notificationOutbox, otpChallenges } from '../src/db/schema.js';
+import { auditLogs, driverBalanceEntries, drivers, idempotencyRecords, notificationOutbox, otpChallenges } from '../src/db/schema.js';
 import { balanceAuditMessage, findBalanceMismatches } from '../src/modules/maintenance/balance-audit.js';
 import { purgeOldData } from '../src/modules/maintenance/retention.js';
 import { postEntry } from '../src/modules/finance/ledger.js';
@@ -70,7 +70,15 @@ describe.skipIf(!databaseUrl)('nightly maintenance', () => {
       { kind: 'T', recipient: '+62800000003', body: '', dedupeKey: 'purge-sent-' + randomUUID(), status: 'SENT', expiresAt: old, createdAt: old },
       { kind: 'T', recipient: '+62800000004', body: 'x', dedupeKey: pendingOld, status: 'PENDING', expiresAt: new Date(fresh.getTime() + 60_000), createdAt: old },
     ]);
+    const ancient = new Date(Date.now() - 400 * 24 * 60 * 60_000);
+    const recent = new Date(Date.now() - 300 * 24 * 60 * 60_000);
+    const auditBase = { actorType: 'SYSTEM', source: 'system', action: 'test.retention', entityType: 'test', correlationId: 'retention' };
+    const [ancientAudit] = await db.insert(auditLogs).values({ ...auditBase, occurredAt: ancient }).returning({ id: auditLogs.id });
+    const [recentAudit] = await db.insert(auditLogs).values({ ...auditBase, occurredAt: recent }).returning({ id: auditLogs.id });
     const result = await purgeOldData(db);
+    expect(result.audit_logs).toBeGreaterThanOrEqual(1);
+    expect(await db.select().from(auditLogs).where(eq(auditLogs.id, ancientAudit!.id))).toHaveLength(0);
+    expect(await db.select().from(auditLogs).where(eq(auditLogs.id, recentAudit!.id))).toHaveLength(1);
     expect(result.otp_challenges).toBeGreaterThanOrEqual(1);
     expect(result.idempotency_records).toBeGreaterThanOrEqual(1);
     expect(result.notification_outbox_sent).toBeGreaterThanOrEqual(1);
