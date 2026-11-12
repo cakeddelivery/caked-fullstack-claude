@@ -170,6 +170,9 @@ export const drivers = pgTable('drivers', {
   currentActiveOrderCount: integer('current_active_order_count').notNull().default(0),
   /** When the driver last became STAY (waiting for work). Oldest first is the FIFO queue admins see. Null unless STAY. */
   staySince: time('stay_since'),
+  /** Offers declined or ignored in a row on `offerMissDate`; at 2 the driver goes to the end of the STAY queue and this returns to 0. */
+  offerMissCount: integer('offer_miss_count').notNull().default(0),
+  offerMissDate: text('offer_miss_date'),
   ratingSummary: jsonb('rating_summary'),
   balanceAmount: integer('balance_amount').notNull().default(0),
   lastOnlineAt: time('last_online_at'),
@@ -281,6 +284,22 @@ export const driverApplications = pgTable('driver_applications', {
 // ---- Module M2: driver status, attendance and geofence (DATABASE.md §9.3, §6.4) ----------------
 
 /** Latest known position of a driver who is ON BID or on BREAK. One row per driver, overwritten on every report and deleted at OFF BID: no location history is kept. */
+/** One row per driver an order was offered to. At most one PENDING offer per order and per driver. */
+export const orderOffers = pgTable('order_offers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => orders.id),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  status: text('status').notNull().default('PENDING'),
+  offeredAt: time('offered_at').notNull().defaultNow(),
+  expiresAt: time('expires_at').notNull(),
+  respondedAt: time('responded_at'),
+}, (t) => [
+  uniqueIndex('order_offers_one_pending_per_order').on(t.orderId).where(sql`${t.status} = 'PENDING'`),
+  uniqueIndex('order_offers_one_pending_per_driver').on(t.driverId).where(sql`${t.status} = 'PENDING'`),
+  index('order_offers_order_index').on(t.orderId, t.offeredAt),
+  check('order_offers_status_valid', sql`${t.status} in ('PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'CANCELLED')`),
+]);
+
 export const driverLocations = pgTable('driver_locations', {
   driverId: uuid('driver_id').primaryKey().references(() => drivers.id),
   latitude: numeric('latitude', { precision: 9, scale: 6 }).notNull(),
@@ -596,6 +615,10 @@ export const orders = pgTable('orders', {
   /** Optional requested pickup time (Ed Car booking, Owner decision 28 Sep 2026): informational only — the order still
    * starts at WAITING_ADMIN and flows through the normal lifecycle, Admin times the driver assignment by hand. */
   scheduledPickupAt: time('scheduled_pickup_at'),
+  /** Automatic offer to STAY drivers (Cak Ed, 12 Nov 2026). Null = not dispatched (the switch is off, or a driver-made order);
+   * SCHEDULED = waits for its jadwal jemput; SEARCHING = being offered driver by driver; NEEDS_ADMIN = nobody took it, Ops Admin assigns. */
+  dispatchState: text('dispatch_state'),
+  dispatchStartedAt: time('dispatch_started_at'),
   ...timestamps(),
 }, (t) => [
   index('orders_status_created_index').on(t.status, t.createdAt),

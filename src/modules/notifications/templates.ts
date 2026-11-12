@@ -87,6 +87,16 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'jam', 'alamat', 'link', 'usaha'] as const,
     body: 'Halo {nama}, order {kode_order} dijadwalkan dijemput jam {jam} WIB di {alamat}. Siap-siap berangkat.\nBuka: {link}\n— {usaha}',
   },
+  DRIVER_ORDER_OFFER: {
+    label: 'Penawaran order dari dispatch (ke driver tanpa notifikasi aplikasi)',
+    placeholders: ['nama', 'kode_order', 'rute', 'ongkir', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, ada order masuk {kode_order}: {rute}. Ongkir {ongkir}. Segera buka aplikasi untuk menerima sebelum waktunya habis.\nBuka: {link}\n— {usaha}',
+  },
+  ADMIN_ORDER_NEEDS_DRIVER: {
+    label: 'Order belum diambil driver setelah ditawarkan (ke admin)',
+    placeholders: ['kode_order', 'alamat', 'jumlah', 'link', 'usaha'] as const,
+    body: 'Order {kode_order} (jemput: {alamat}) belum diambil driver setelah ditawarkan ke {jumlah} driver. Mohon tugaskan driver.\nBuka: {link}\n— {usaha}',
+  },
   ADMIN_SCHEDULED_ORDER_UNASSIGNED: {
     label: 'Order terjadwal sebentar lagi tetapi belum ada driver (ke admin)',
     placeholders: ['kode_order', 'jam', 'alamat', 'link', 'usaha'] as const,

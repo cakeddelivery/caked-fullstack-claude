@@ -47,6 +47,7 @@ export * from './pickup-progress.js';
 export * from './cancel.js';
 import { TERMINAL, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
 import { cancelInTx } from './cancel.js';
+import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
 
 const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' | 'destination_quantity'>, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -513,6 +514,25 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return principal.customerId;
   }
 
+  /** Gives a waiting order to a driver: by Ops Admin (Tugaskan Driver) or by the driver accepting a dispatch offer. */
+  async function assignInTx(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, by: { type: 'ADMIN' | 'DRIVER'; userId: string }, requestId: string) {
+    const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
+    if (!driver || !isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Driver harus aktif dan terverifikasi untuk ditugaskan.');
+    if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Driver harus berstatus ON BID untuk ditugaskan order.', { bid_status: driver.bidStatus });
+    if (driver.balanceAmount < order.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver tidak cukup untuk komisi order ini.', { balance: driver.balanceAmount, required: order.commissionAmount });
+    const now = new Date();
+    const [updated] = await tx.update(orders).set({ assignedDriverId: driver.id, status: 'ASSIGNED', stateVersion: order.stateVersion + 1, updatedAt: now }).where(eq(orders.id, order.id)).returning();
+    emit('orders', [keys.driver(driver.id), keys.order(order.id), keys.staff]);
+    await tx.insert(orderAssignments).values({ orderId: order.id, driverId: driver.id, mode: by.type === 'ADMIN' ? 'DIRECT_ASSIGN' : 'OFFER_ACCEPTED' });
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.assigned', fromStatus: 'WAITING_ADMIN', toStatus: 'ASSIGNED', actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { driver_id: driver.id, ...(by.type === 'DRIVER' ? { via: 'dispatch_offer' } : {}) } });
+    await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: 'order.driver_assigned', entityType: 'order', entityId: order.id, before: { assigned_driver_id: null, status: 'WAITING_ADMIN' }, after: { assigned_driver_id: driver.id, status: 'ASSIGNED', ...(by.type === 'DRIVER' ? { via: 'dispatch_offer' } : {}) } });
+    await syncDriverState(tx, driver.id);
+    const [existingLink] = await tx.select({ id: orderPortalLinks.id }).from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
+    if (!existingLink) await issuePortalLink(tx, order.id);
+    await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot, driverId: driver.id });
+    return updated!;
+  }
+
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
     id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: nextProgressFor(row) ?? null,
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
@@ -811,6 +831,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: branch.id } });
         const link = await issuePortalLink(tx, order!.id);
+        await startDispatch(tx, order!);
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL' } });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
       });
@@ -872,6 +893,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, service_code: input.service_code } });
         const link = await issuePortalLink(tx, order!.id);
+        await startDispatch(tx, order!);
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL', service_code: input.service_code } });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
       });
@@ -950,6 +972,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', metadata: { order_code: orderCode, service_code: input.service_code } });
         const link = await issuePortalLink(tx, order!.id);
+        await startDispatch(tx, order!);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'ADMIN_INPUT', service_code: input.service_code } });
         return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
@@ -1331,22 +1354,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
         if (order.status !== 'WAITING_ADMIN' || order.assignedDriverId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order ini sudah punya driver atau bukan status menunggu admin.', { current_status: order.status });
-        const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
-        if (!driver || !isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Driver harus aktif dan terverifikasi untuk ditugaskan.');
-        if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Driver harus berstatus ON BID untuk ditugaskan order.', { bid_status: driver.bidStatus });
-        if (driver.balanceAmount < order.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver tidak cukup untuk komisi order ini.', { balance: driver.balanceAmount, required: order.commissionAmount });
-        const now = new Date();
-        const [updated] = await tx.update(orders).set({ assignedDriverId: driver.id, status: 'ASSIGNED', stateVersion: order.stateVersion + 1, updatedAt: now }).where(eq(orders.id, order.id)).returning();
-        emit('orders', [keys.driver(driver.id), keys.order(order.id), keys.staff]);
-        await tx.insert(orderAssignments).values({ orderId: order.id, driverId: driver.id, mode: 'DIRECT_ASSIGN' });
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.assigned', fromStatus: 'WAITING_ADMIN', toStatus: 'ASSIGNED', actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { driver_id: driver.id } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.driver_assigned', entityType: 'order', entityId: order.id, before: { assigned_driver_id: null, status: 'WAITING_ADMIN' }, after: { assigned_driver_id: driver.id, status: 'ASSIGNED' } });
-        await syncDriverState(tx, driver.id);
-        const [existingLink] = await tx.select({ id: orderPortalLinks.id }).from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
-        if (!existingLink) await issuePortalLink(tx, order.id);
-        await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot, driverId: driver.id });
-        return summary(updated!, null);
+        if (await hasLiveOffer(tx, order.id)) throw new AppError(422, 'ORDER_BEING_OFFERED', 'Order ini sedang ditawarkan ke driver. Tunggu jawabannya beberapa detik lagi.');
+        await closeDispatch(tx, order.id);
+        return summary(await assignInTx(tx, order, driverId, { type: 'ADMIN', userId: actor.user.id }, requestId), null);
       });
+    },
+    /** Dispatch: the driver accepted the offer. Same checks and side effects as Tugaskan Driver, so the STAY queue stays in sync. */
+    async assignFromOffer(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, actorUserId: string, requestId: string): Promise<void> {
+      await assignInTx(tx, order, driverId, { type: 'DRIVER', userId: actorUserId }, requestId);
     },
 
     // ---- Admin reads --------------------------------------------------------------------------------

@@ -14,6 +14,7 @@ import { createMonitoring } from './modules/monitoring/service.js';
 import { startInterviewReminderScheduler } from './modules/drivers/interview.js';
 import { startMaintenanceScheduler } from './modules/maintenance/scheduler.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
+import { startDispatchWorker } from './modules/orders/dispatch.js';
 import { captureError, initSentry } from './shared/sentry.js';
 
 async function main() {
@@ -42,7 +43,8 @@ async function main() {
   const stopInterviewReminders = startInterviewReminderScheduler(database.db, app.log);
   const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
   const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
-  app.addHook('onClose', async () => { stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopOutbox(); await database.client.end({ timeout: 5 }); });
+  const stopDispatch = startDispatchWorker(database.db, app.log);
+  app.addHook('onClose', async () => { stopDispatch(); stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {
     if (closing) return;
