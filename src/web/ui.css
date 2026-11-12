@@ -940,7 +940,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
 .ce-toolbar-search { flex: 1 1 240px; max-width: 360px; min-width: 0; }
 .ce-toolbar-search .ce-field { gap: 0; }
-.ce-tabs.ce-seg { display: inline-flex; flex-wrap: wrap; width: max-content; max-width: 100%; }
+.ce-tabs.ce-seg { display: inline-flex; flex-wrap: wrap; width: fit-content; max-width: 100%; }
 .ce-tabs.ce-seg .ce-tab { flex: 0 0 auto; }
 .ce-btn-text-danger { border-color: transparent; background: transparent; color: var(--status-danger); }
 .ce-btn-text-danger:hover { background: var(--status-danger-soft); border-color: transparent; }

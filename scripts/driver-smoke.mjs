@@ -46,7 +46,7 @@ try {
     where = path;
     await page.goto(base + '/#' + path);
     await page.waitForSelector('.ce-driver-content', { timeout: 15_000 }).catch(() => fail('shell driver tidak muncul'));
-    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+    await page.waitForTimeout(150);
     await page.waitForFunction(() => !document.querySelector('.ce-skeleton'), undefined, { timeout: 10_000 }).catch(() => undefined);
     const state = await page.evaluate(() => ({ error: Array.from(document.querySelectorAll('.ce-empty-error')).map((node) => node.textContent?.trim().slice(0, 100)), overflow: document.documentElement.scrollWidth - window.innerWidth, navItems: document.querySelector('.ce-bottom-nav-driver')?.hidden ? 4 : document.querySelectorAll('.ce-bottom-nav-driver .ce-nav-item').length }));
     if (state.error.length) fail('error state: ' + state.error.join(' | '));
