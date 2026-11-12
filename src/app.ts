@@ -72,6 +72,7 @@ import { registerCustomerAddressRoutes } from './modules/customer-addresses/rout
 import { registerPortalRoutes } from './modules/portal/routes.js';
 import { registerInsightReportRoutes } from './modules/reports/insights.js';
 import { registerDriverRiskRoutes } from './modules/insights/driver-risk.js';
+import { registerAuditLogRoutes } from './modules/audit/service.js';
 import { registerSupportRoutes } from './modules/support/service.js';
 import { registerChatRoutes } from './modules/chat/routes.js';
 import { registerPushRoutes } from './modules/push/routes.js';
@@ -375,6 +376,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerCustomerAddressRoutes(app, resources.db, authenticate);
   registerPortalRoutes(app, resources.db, config, storage, authenticate);
   registerSupportRoutes(app, resources.db, config, authenticate);
+  registerAuditLogRoutes(app, resources.db, authenticate);
   registerChatRoutes(app, resources.db, config, authenticate);
   registerPushRoutes(app, resources.db, config, authenticate);
   // Each host shows only its own face: the customer host (app.) has the marketplace and the registration forms, every
