@@ -68,9 +68,21 @@ async function checkPage(page, name, mobile) {
     errorState: Array.from(document.querySelectorAll('.ce-empty-error')).map((node) => node.textContent?.trim().slice(0, 120) ?? ''),
     overflow: document.documentElement.scrollWidth - window.innerWidth,
     blank: (document.querySelector('#app')?.textContent ?? '').trim().length < 20,
+    // Tombol, tautan, dan isian yang terlihat tetapi tanpa nama untuk pembaca layar (teks, aria-label, title, label, atau placeholder).
+    unnamed: Array.from(document.querySelectorAll('button, a[href], [role="button"], input:not([type="hidden"]), select, textarea')).filter((node) => {
+      const box = node.getBoundingClientRect();
+      if (!box.width || !box.height || getComputedStyle(node).visibility === 'hidden') return false;
+      const labelled = node.getAttribute('aria-label') || node.getAttribute('aria-labelledby') || node.getAttribute('title');
+      const text = (node.textContent ?? '').trim();
+      const imgAlt = node.querySelector('img[alt]:not([alt=""])') || node.querySelector('svg[aria-label]');
+      const label = node.labels && node.labels.length ? Array.from(node.labels).map((item) => item.textContent).join('').trim() : '';
+      const placeholder = node.getAttribute('placeholder');
+      return !(labelled || text || imgAlt || label || placeholder);
+    }).slice(0, 5).map((node) => node.outerHTML.replace(/\s+/g, ' ').slice(0, 140)),
   }));
   if (state.errorState.length) fail(name, 'halaman menampilkan error: ' + state.errorState.join(' | '));
   if (state.blank) fail(name, 'halaman kosong');
+  if (state.unnamed.length) fail(name, 'kontrol tanpa nama untuk pembaca layar: ' + state.unnamed.join(' | '));
   if (mobile && state.overflow > 1) fail(name, 'layar HP bergeser ke samping (' + state.overflow + 'px)');
   if (shots) await page.waitForTimeout(450);
   if (shots) await page.screenshot({ path: join(shots, (mobile ? 'hp-' : 'desktop-') + name.replace(/\W+/g, '_') + '.png'), fullPage: true });

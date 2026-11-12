@@ -7,7 +7,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * Recipient keys: `driver:<id>`, `area:<id>` (every driver of an area), `staff` (every signed-in admin/staff account),
  * `user:<id>`, `order:<id>` (the customer's invoice page of that order).
  */
-export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance';
+export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | 'location';
 export type RealtimeEvent = { topic: RealtimeTopic; to: string[] };
 
 export type RealtimeClient = { keys: ReadonlySet<string>; send: (topic: RealtimeTopic) => void; close: () => void };

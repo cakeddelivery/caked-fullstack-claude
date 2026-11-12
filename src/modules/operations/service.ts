@@ -5,6 +5,7 @@ import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
 import { areas, driverDocuments, driverLocations, drivers, driverStatusEvents, geofenceConfigs, orders, outlets, products, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
+import { emit, keys } from '../realtime/hub.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { syncDriverState } from '../drivers/operations.js';
@@ -17,6 +18,9 @@ const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
 /** A position older than this is shown as "belum diperbarui": the phone lost signal, the app was closed, or the driver went out of range. */
 export const STALE_AFTER_SECONDS = 180;
 const MIN_REPORT_GAP_MS = 8_000;
+/** Staff screens showing the map are told a position changed at most this often, however many drivers report (300 drivers would otherwise flood every admin). */
+const LOCATION_SIGNAL_GAP_MS = 4_000;
+let lastLocationSignal = 0;
 const MAX_ACCURACY_M = 1_500;
 /** Active orders with no progress for this long are surfaced to the operations admin. */
 export const SLOW_ORDER_MINUTES = 30;
@@ -64,6 +68,7 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
         // Leaving or re-entering the area geofence flips an idle ON BID driver between ON PROGRESS and STAY (the queue).
         if (driver.bidStatus === 'ON_BID') await syncDriverState(tx, driver.id);
       });
+      if (now.getTime() - lastLocationSignal >= LOCATION_SIGNAL_GAP_MS) { lastLocationSignal = now.getTime(); emit('location', [keys.staff]); }
       return { accepted: true as const, recorded_at: now };
     },
 

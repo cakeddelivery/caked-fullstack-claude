@@ -82,6 +82,16 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'dokumen', 'tanggal', 'sisa', 'link', 'usaha'] as const,
     body: 'Halo {nama}, {dokumen} Anda {sisa} (masa berlaku sampai {tanggal}). Mohon segera perbarui: buka Profil lalu ajukan perubahan data dan unggah foto serta masa berlaku yang baru.\nBuka: {link}\n— {usaha}',
   },
+  DRIVER_SCHEDULED_PICKUP: {
+    label: 'Pengingat jadwal jemput order terjadwal (ke driver)',
+    placeholders: ['nama', 'kode_order', 'jam', 'alamat', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, order {kode_order} dijadwalkan dijemput jam {jam} WIB di {alamat}. Siap-siap berangkat.\nBuka: {link}\n— {usaha}',
+  },
+  ADMIN_SCHEDULED_ORDER_UNASSIGNED: {
+    label: 'Order terjadwal sebentar lagi tetapi belum ada driver (ke admin)',
+    placeholders: ['kode_order', 'jam', 'alamat', 'link', 'usaha'] as const,
+    body: 'Order terjadwal {kode_order} dijemput jam {jam} WIB di {alamat} tetapi belum ada driver. Mohon tunjuk driver.\nBuka: {link}\n— {usaha}',
+  },
   ADMIN_DRIVER_DOCUMENTS_EXPIRING: {
     label: 'Ringkasan SIM/STNK driver yang segera atau sudah kedaluwarsa (ke admin)',
     placeholders: ['jumlah', 'daftar', 'link', 'usaha'] as const,

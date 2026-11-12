@@ -218,6 +218,6 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
   void load();
   // The page refreshes itself, and stops (and frees the map) as soon as the admin leaves it.
   // Pins, numbers and the Stay queue update at once on a server signal; the 30 s timer is the fallback while the stream is down.
-  liveRefresh(root, ['queue', 'orders'], load, 30_000);
+  liveRefresh(root, ['queue', 'orders', 'location'], load, 30_000);
   timer = window.setInterval(() => { if (!root.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; } }, 3_000);
 }
