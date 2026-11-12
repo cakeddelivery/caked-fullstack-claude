@@ -181,8 +181,9 @@ async function openComponentDetail(component: LabaRugiComponent, days: number): 
     mount(body, h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, data.total_rows + ' Transaksi · Total ' + rupiah(data.total_amount) + ' · ' + (financePeriod ? dateOnly(financePeriod.from) + ' – ' + dateOnly(financePeriod.to) : days + ' Hari Terakhir')),
       data.rows.length
-        ? dataTable([{ label: 'Tanggal', title: true }, { label: 'Referensi' }, { label: 'Pihak' }, { label: 'Keterangan' }, { label: 'Jumlah', num: true }],
-          data.rows.map((row) => [dateOnly(row.date), row.reference, row.party, row.description, rupiah(row.amount)]))
+        ? h('div', { class: 'ce-list' }, data.rows.map((row) => h('div', { class: 'ce-list-item' },
+          h('div', null, h('strong', null, row.party), h('small', { class: 'ce-muted' }, dateOnly(row.date) + (row.reference && row.reference !== '-' ? ' · ' + row.reference : '')), h('small', null, row.description)),
+          h('strong', null, rupiah(row.amount)))))
         : h('p', { class: 'ce-muted' }, 'Belum Ada Transaksi Pada Periode Ini.'),
       data.total_rows > data.rows.length ? h('p', { class: 'ce-muted' }, 'Menampilkan ' + data.rows.length + ' Transaksi Terbaru Dari ' + data.total_rows + '.') : null));
   } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Rincian Tidak Dapat Dimuat.')); }
