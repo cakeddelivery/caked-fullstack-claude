@@ -6,10 +6,10 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
-import { attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
+import { attendanceAddDays, attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
 import { isOperationalDriver } from '../drivers/status.js';
 import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
-import { feesStartDate } from './fee-start.js';
+import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -68,12 +68,15 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
 
     const week = attendanceWeekStart(date);
     const attendance = await attendanceForWeek(db, week);
+    const topUps = await firstTopUpDates(db);
     const offCandidates = await db.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, new Date(week + 'T00:00:00+07:00'))));
     // An early manual close must not declare the remaining hours a whole-day absence.
     const [closeHour, closeMinute] = jakartaHourMinute();
     for (const driver of !isToday || closeHour * 60 + closeMinute >= 1439 ? offCandidates : []) {
       if (driverIds.includes(driver.id)) continue;
-      const charges = offChargeDays(driver.id, week, attendance, date, feesFrom);
+      const driverFrom = driverFeesFrom(feesFrom, topUps.get(driver.id), (day) => attendanceAddDays(day, 1));
+      if (!driverFrom) continue; // never topped up: no whole-day OFF fees yet
+      const charges = offChargeDays(driver.id, week, attendance, date, driverFrom);
       if (!charges.additional.includes(date) && !charges.soleSundayFine) continue;
       const totals = await db.transaction((tx) => postOffFees(tx, driver, date, week, input.runBy, !charges.soleSundayFine));
       summary.drivers_processed += 1;

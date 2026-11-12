@@ -5,7 +5,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaDayOfWeek, jakartaHourMinute } from '../../shared/time.js';
 
-import { feesStartDate } from './fee-start.js';
+import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
 import { attendanceAddDays as addDays, attendanceWeekStart as weekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
 
 export type WeeklyAttendanceSummary = { week_start: string; drivers_processed: number; drivers_fined: number; penalty_total: number };
@@ -37,11 +37,14 @@ export async function runWeeklyAttendanceClose(db: Database, input: { weekStartD
     const summary = await db.transaction(async (tx) => {
       const summary: WeeklyAttendanceSummary = { week_start: start, drivers_processed: 0, drivers_fined: 0, penalty_total: 0 };
       const feesFrom = await feesStartDate(tx);
+      const topUps = await firstTopUpDates(tx);
       const attendance = await attendanceForWeek(tx, start);
       const candidates = await tx.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, rangeStart)));
       for (const driver of candidates) {
         summary.drivers_processed += 1;
-        const charges = offChargeDays(driver.id, start, attendance, sunday, feesFrom);
+        const driverFrom = driverFeesFrom(feesFrom, topUps.get(driver.id), (day) => addDays(day, 1));
+        if (!driverFrom) continue; // never topped up: no whole-day OFF fees yet
+        const charges = offChargeDays(driver.id, start, attendance, sunday, driverFrom);
         let fined = false;
         for (const date of charges.soleSundayFine ? [sunday] : charges.additional) {
           const totals = await postOffFees(tx, driver, date, start, input.runBy, !charges.soleSundayFine);

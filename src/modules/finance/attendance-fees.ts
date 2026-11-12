@@ -24,14 +24,17 @@ export async function attendanceForWeek(db: Database | Transaction, start: strin
   return { worked, on, deliveries };
 }
 
-/** `feesFrom`: a week that began before the fee start date is only partly inside the trial, so it gets no absence fees (same as a midweek joiner). */
+/**
+ * `feesFrom`: the first day this driver can be charged (the fee start date, or the day after their first approved top-up, whichever is later).
+ * Days before it are not counted at all, so the first whole-day OFF AFTER it is the free one. The Sunday-only shortfall fine needs the whole week.
+ */
 export function offChargeDays(driverId: string, start: string, attendance: Awaited<ReturnType<typeof attendanceForWeek>>, through: string, feesFrom: string | null = null) {
-  if (feesFrom && feesFrom > start) return { additional: [] as string[], soleSundayFine: false };
   const days = Array.from({ length: 7 }, (_, i) => attendanceAddDays(start, i)).filter((d) => d <= through);
-  const off = days.filter((d) => !attendance.worked.has(driverId + ':' + d));
+  const off = days.filter((d) => (!feesFrom || d >= feesFrom) && !attendance.worked.has(driverId + ':' + d));
   const additional = off.slice(1);
   const sunday = attendanceAddDays(start, 6);
-  const soleSundayFine = off.length === 1 && off[0] === sunday && !days.slice(0, 6).every((d) => attendance.on.has(driverId + ':' + d) && attendance.deliveries.has(driverId + ':' + d));
+  const wholeWeek = !feesFrom || feesFrom <= start;
+  const soleSundayFine = wholeWeek && off.length === 1 && off[0] === sunday && !days.slice(0, 6).every((d) => attendance.on.has(driverId + ':' + d) && attendance.deliveries.has(driverId + ':' + d));
   return { additional, soleSundayFine };
 }
 
@@ -48,8 +51,7 @@ export async function postOffFees(tx: Transaction, driver: typeof drivers.$infer
   if (!additional) return totals; // Sole Sunday shortfall retains only the existing absence fine.
   const dues = rule('DAILY_DUES');
   if (dues?.amount && await postEntry(tx, { ...common, type: 'DAILY_DUES', amount: -dues.amount, description: 'Iuran operasional ' + date })) totals.dues = dues.amount;
-  const penalty = rule('DAILY_PENALTY');
-  if (penalty?.amount && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -penalty.amount, description: 'Denda target OFF BID ' + date })) totals.penalties = penalty.amount;
+  // Denda Target only applies to a day the driver was ON BID (Owner, 12 Nov 2026); a whole-day OFF gets Denda Bolos, iuran and BPJSTK.
   const bpjs = rule('BPJSTK_DAILY');
   if (driver.bpjstkActive && bpjs?.amount) {
     const month = date.slice(0, 7) + '-01';
