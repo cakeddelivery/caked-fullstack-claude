@@ -47,15 +47,21 @@ export function toast(message: string, kind: 'success' | 'error' | 'info' = 'inf
   const tone: Tone = kind === 'success' ? 'success' : kind === 'error' ? 'danger' : 'info';
   const node = h('div', { class: 'ce-toast ce-tone-' + tone, role: kind === 'error' ? 'alert' : 'status' }, icon(TONE_ICON[tone], { size: 18 }), h('span', null, message));
   toastHost.appendChild(node);
-  window.setTimeout(() => node.remove(), kind === 'error' ? 8000 : 4500);
+  const lifetime = kind === 'error' ? 8000 : 4500;
+  window.setTimeout(() => node.classList.add('is-leaving'), lifetime - 220);
+  window.setTimeout(() => node.remove(), lifetime);
 }
 
 /** Runs an async action with a busy button and turns failures into a contextual toast. */
 export async function withBusy<T>(target: HTMLButtonElement | null, work: () => Promise<T>, onError?: (error: ApiError) => void): Promise<T | undefined> {
   if (target?.disabled) return undefined;
   if (target) { target.disabled = true; target.setAttribute('aria-busy', 'true'); target.classList.add('is-busy'); }
-  try { return await work(); }
-  catch (error) {
+  try {
+    const result = await work();
+    // A short success cue on the button (green ring and a small pop) when the button is still on screen.
+    if (target?.isConnected) { target.classList.remove('is-done'); void target.offsetWidth; target.classList.add('is-done'); window.setTimeout(() => target.classList.remove('is-done'), 700); }
+    return result;
+  } catch (error) {
     const failure = error instanceof ApiError ? error : new ApiError('Terjadi Kesalahan Tak Terduga.', 0, 'UNEXPECTED');
     if (onError) onError(failure); else toast(failure.message, 'error');
     return undefined;

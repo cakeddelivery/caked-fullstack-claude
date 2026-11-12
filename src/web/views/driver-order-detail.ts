@@ -7,6 +7,7 @@ import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
 import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
+import { celebrate } from '../ui/motion.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
@@ -154,6 +155,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const result = await sendOrKeep(order, 'driver-progress', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code), { refreshVersion: waitingProgress(order).length > 0 });
     if (result !== 'sent') return;
     toast(next === 'COMPLETED' ? 'Pesanan Selesai. Invoice Difinalisasi.' : 'Progress Diperbarui.', 'success');
+    if (next === 'COMPLETED') celebrate();
     await load();
   }
 

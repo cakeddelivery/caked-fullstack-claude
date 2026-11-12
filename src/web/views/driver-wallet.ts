@@ -2,8 +2,9 @@ import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
 import { wasOpen } from '../ui/drafts.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
+import { celebrateNewReward, countUp } from '../ui/motion.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
@@ -149,6 +150,9 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         if (!append) mount(list);
         if (!result.data.length && !append) list.append(emptyState('wallet', 'Belum Ada Mutasi', 'Komisi Order, Potongan Harian, Dan Top-up Muncul Di Sini.'));
         for (const entry of result.data) list.append(entryRow(entry));
+        // Newest reward entry not seen on this device yet: a small celebration (Owner, 12 Nov 2026).
+        const newestReward = !append ? result.data.find((entry) => entry.type === 'DAILY_REWARD') : undefined;
+        if (newestReward && celebrateNewReward(newestReward.id)) toast('Reward Diterima: ' + rupiah(newestReward.amount), 'success');
         page = result.page;
       } else if (tab === 'claims') {
         const result = await get<Claim[]>('driver/claims' + query);
@@ -182,7 +186,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
       const { data } = await get<Wallet>('driver/wallet');
       mount(summary,
         h('section', { class: 'ce-hero ce-balance ce-dw-hero' },
-          h('div', null, h('small', null, 'Saldo Aktif'), h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)),
+          h('div', null, h('small', null, 'Saldo Aktif'), (() => { const value = h('strong', { class: 'ce-balance-value' }, rupiah(data.balance)); countUp(value, 'driver-balance', data.balance, rupiah); return value; })(),
             data.blocked ? badge('Saldo Minim — Top-up Diperlukan', 'danger', 'alert') : data.balance <= Math.max(10_000, data.min_on_bid_balance) ? badge('Saldo Hampir Habis — Segera Top-up', 'warning', 'alert') : null),
           button('Top Up', { icon: 'upload', onClick: () => openTopUp(() => { void loadSummary(); if (tab === 'deposits') void loadList(false); }) })),
         data.pending_deposits.count > 0 ? h('div', { class: 'ce-inline-notice', role: 'status' }, icon('bell', { size: 18 }), h('span', null, data.pending_deposits.count + ' Top-up (' + rupiah(data.pending_deposits.amount) + ') Menunggu Verifikasi Admin Keuangan.')) : null,

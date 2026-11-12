@@ -15,8 +15,21 @@ export type OrderRow = {
   payment_method: string; payment_status: string; created_at: string; auto_completed?: boolean; my_role?: 'MAIN' | 'BONCENGAN'; invoice: { number: string; status: string } | null;
 };
 
+// An order card that was not on screen in an earlier render of this session slides in and is highlighted for a moment
+// (Owner, 12 Nov 2026). The first render of the session only records ids, so nothing flashes when the list first opens.
+const seenOrderIds = new Set<string>();
+let listPrimed = false;
+let primeScheduled = false;
+let primedAtStart = false;
+function isNewOrder(id: string): boolean {
+  if (!primeScheduled) { primeScheduled = true; primedAtStart = listPrimed; queueMicrotask(() => { listPrimed = true; primeScheduled = false; }); }
+  const fresh = primedAtStart && !seenOrderIds.has(id);
+  seenOrderIds.add(id);
+  return fresh;
+}
+
 export function orderCard(row: OrderRow, open: (id: string) => void): HTMLElement {
-  return h('article', { class: 'ce-list-item ce-order-card ce-tappable-row', role: 'button', tabindex: '0', onClick: () => open(row.id),
+  return h('article', { class: 'ce-list-item ce-order-card ce-tappable-row' + (isNewOrder(row.id) ? ' is-new' : ''), role: 'button', tabindex: '0', onClick: () => open(row.id),
       onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(row.id); } } },
     h('div', { class: 'ce-oc-main' },
       h('strong', null, row.customer_name),

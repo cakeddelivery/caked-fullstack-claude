@@ -2014,6 +2014,67 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
   input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea, .ce-search-input { font-size: 16px !important; }
 }
 
+/* Owner, 12 Nov 2026: animasi progress order (driver dan invoice pelanggan). Ringan untuk HP RAM 2 GB: hanya transform dan opacity,
+   satu animasi berulang saja (denyut di langkah aktif), selebihnya sekali jalan. prefers-reduced-motion mematikan semuanya. */
+.ce-step.is-done::before { background: var(--border-default); }
+.ce-step.is-done::after { position: absolute; top: 20px; bottom: 0; left: 9px; width: 2px; content: ''; background: var(--status-success); transform-origin: top; animation: ce-line-grow 420ms ease-out both; }
+.ce-step:last-child::after { display: none; }
+.ce-step.is-done .ce-step-dot svg { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
+.ce-step.is-current .ce-step-dot, .ce-phase.is-current .ce-phase-dot { position: relative; }
+.ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { position: absolute; inset: -3px; content: ''; border-radius: 50%; background: var(--brand-primary); opacity: 0; pointer-events: none; animation: ce-pulse 1.8s ease-out infinite; }
+.ce-step.is-current .ce-step-dot { box-shadow: none; border-color: var(--brand-primary); }
+.ce-phase.is-done::before { background: var(--border-default); }
+.ce-phase.is-done::after, .ce-phase.is-current::after { position: absolute; top: 6px; right: 50%; width: 100%; height: 3px; content: ''; background: var(--brand-primary); transform-origin: left; animation: ce-line-grow-x 420ms ease-out both; }
+.ce-phase:first-child::after { display: none; }
+.ce-phase.is-current::before { background: var(--border-default); }
+.ce-phase.is-done .ce-phase-dot { animation: ce-pop 360ms cubic-bezier(.2, 1.4, .4, 1) both; }
+@keyframes ce-line-grow { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes ce-line-grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes ce-pop { from { transform: scale(.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes ce-pulse { 0% { transform: scale(1); opacity: .45; } 100% { transform: scale(2.1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ce-step::after, .ce-phase::after, .ce-step-dot svg, .ce-phase-dot { animation: none !important; }
+  .ce-step.is-current .ce-step-dot::after, .ce-phase.is-current .ce-phase-dot::after { animation: none; opacity: 0; }
+}
+
+/* Owner, 12 Nov 2026: animasi tambahan (tombol, angka, kartu baru, toast, popup, skeleton, badge, marketplace, selebrasi).
+   Semua hanya transform/opacity dan mati oleh prefers-reduced-motion. */
+.ce-btn:active:not(:disabled) { transform: scale(.97); }
+.ce-btn.is-done { animation: ce-btn-done 600ms ease-out; }
+@keyframes ce-btn-done { 0% { transform: scale(1); } 30% { transform: scale(1.04); } 100% { transform: scale(1); } }
+.ce-flash { border-radius: 8px; animation: ce-flash 900ms ease-out; }
+@keyframes ce-flash { 0% { background-color: var(--brand-accent-soft); box-shadow: 0 0 0 6px var(--brand-accent-soft); } 100% { background-color: transparent; box-shadow: 0 0 0 6px transparent; } }
+.ce-order-card.is-new { animation: ce-item-in 420ms cubic-bezier(.2, .8, .2, 1) both, ce-new-hl 1.8s ease-out; }
+@keyframes ce-item-in { from { opacity: 0; transform: translateY(-14px); } to { opacity: 1; transform: none; } }
+@keyframes ce-new-hl { 0%, 30% { background-color: var(--brand-accent-soft); } 100% { background-color: var(--surface-card); } }
+.ce-toast { animation: ce-toast-in 260ms cubic-bezier(.2, .8, .2, 1); transition: opacity 200ms, transform 200ms; }
+.ce-toast.is-leaving { opacity: 0; transform: translateY(8px); }
+@keyframes ce-toast-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.ce-dialog[open] { animation: ce-dialog-in 240ms cubic-bezier(.2, .8, .2, 1); }
+.ce-dialog-sheet[open] { animation-name: ce-sheet-in; }
+.ce-dialog-drawer[open] { animation-name: ce-drawer-in; }
+.ce-dialog[open]::backdrop { animation: ce-route-fade-in 200ms ease-out; }
+@keyframes ce-dialog-in { from { opacity: 0; transform: translateY(20px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes ce-sheet-in { from { opacity: .6; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+@keyframes ce-drawer-in { from { opacity: .6; transform: translateX(36px); } to { opacity: 1; transform: none; } }
+.ce-skeleton-line { position: relative; overflow: hidden; background: var(--surface-section); animation: none; }
+.ce-skeleton-line::after { position: absolute; inset: 0; content: ''; background: linear-gradient(90deg, transparent, var(--surface-card), transparent); opacity: .7; transform: translateX(-100%); animation: ce-skeleton-sweep 1.2s ease-in-out infinite; }
+@keyframes ce-skeleton-sweep { to { transform: translateX(100%); } }
+.ce-badge { animation: ce-badge-in 200ms ease-out; }
+@keyframes ce-badge-in { from { opacity: 0; transform: scale(.88); } to { opacity: 1; transform: none; } }
+.ce-mp-pcard { transition: transform 200ms ease, box-shadow 200ms ease; }
+@media (hover: hover) { .ce-mp-pcard:hover { transform: translateY(-4px); box-shadow: 0 8px 18px rgba(81, 21, 155, .2); } }
+.ce-mp-pcard:active { transform: scale(.98); }
+.ce-mp .ce-nav-item .ce-icon, .ce-bottom-nav-merchant .ce-nav-item svg, .ce-bottom-nav-driver .ce-nav-item svg { transition: transform 260ms cubic-bezier(.2, 1.4, .4, 1), background-color 120ms ease; }
+.ce-mp .ce-nav-item.is-active .ce-icon, .ce-bottom-nav-merchant .ce-nav-item.is-active svg, .ce-bottom-nav-driver .ce-nav-item.is-active svg { transform: scale(1.18) translateY(-1px); }
+.ce-confetti { position: fixed; z-index: 70; inset: 0; overflow: hidden; pointer-events: none; }
+.ce-confetti i { position: absolute; top: 40%; left: 50%; width: 8px; height: 12px; border-radius: 2px; opacity: 0; animation: ce-confetti 1100ms ease-out forwards; }
+@keyframes ce-confetti { 0% { opacity: 1; transform: translate(0, 0) rotate(0); } 100% { opacity: 0; transform: translate(var(--x), var(--y)) rotate(var(--r)); } }
+@media (prefers-reduced-motion: reduce) {
+  .ce-skeleton-line::after, .ce-confetti i { animation: none !important; }
+  .ce-confetti { display: none; }
+}
+
 /* Kepadatan order: kisi wilayah × jam; kolom jam tetap 8 supaya muat di HP tanpa geser samping. */
 .ce-heat { display: grid; gap: 2px; font-size: 0.78rem; }
 .ce-heat-row { display: grid; grid-template-columns: minmax(84px, 1.6fr) repeat(8, minmax(0, 1fr)); gap: 2px; align-items: stretch; }
