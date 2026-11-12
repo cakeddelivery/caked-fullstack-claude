@@ -245,13 +245,13 @@ export function createFinanceService(db: Database, storage: FileStorage) {
 
     /** Admin Keuangan closes out a driver who resigns or disappears (Owner, 12 Nov 2026): one action ends the open questions about status and saldo.
      * RESIGN needs saldo >= 0 (arrears must be paid first). ABSENT (tidak ada kabar / kabur) writes off a minus saldo with an ADJUSTMENT credit
-     * flagged `writeoff`, then deactivates the account. Both force OFF BID; a positive saldo stays for the normal refund. */
+     * flagged `writeoff`, then blacklists the account (Owner, 12 Nov 2026). Both force OFF BID; a positive saldo stays for the normal refund. */
     async closeOut(principal: Principal, driverId: string, input: { outcome: 'RESIGN' | 'ABSENT'; note: string }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
         const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
         if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
-        if (driver.status === 'INACTIVE') throw new AppError(409, 'DRIVER_ALREADY_CLOSED', 'Driver ini sudah Nonaktif/Resign.');
+        if (driver.status === 'INACTIVE' || driver.status === 'BLACKLISTED') throw new AppError(409, 'DRIVER_ALREADY_CLOSED', 'Driver ini sudah Nonaktif/Resign.');
         if (driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan atau batalkan order aktif driver dulu.', { active_orders: driver.currentActiveOrderCount });
         let writtenOff = 0;
         if (driver.balanceAmount < 0) {
@@ -259,10 +259,11 @@ export function createFinanceService(db: Database, storage: FileStorage) {
           writtenOff = Math.abs(driver.balanceAmount);
           await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: writtenOff, businessDate: businessDate(), description: 'Tunggakan dihapus (tidak ada kabar / kabur): ' + input.note, createdBy: actor.user.id, metadata: { reason: input.note, writeoff: true, outcome: input.outcome } });
         }
-        await tx.update(drivers).set({ status: 'INACTIVE', updatedAt: new Date() }).where(eq(drivers.id, driverId));
+        const finalStatus = input.outcome === 'ABSENT' ? 'BLACKLISTED' as const : 'INACTIVE' as const;
+        await tx.update(drivers).set({ status: finalStatus, updatedAt: new Date() }).where(eq(drivers.id, driverId));
         if (driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driverId, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Driver ' + (input.outcome === 'RESIGN' ? 'resign' : 'tidak ada kabar') + ': ' + input.note });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.driver.closed_out', entityType: 'driver', entityId: driverId, before: { status: driver.status, balance: driver.balanceAmount }, after: { status: 'INACTIVE', outcome: input.outcome, written_off: writtenOff, remaining_balance: driver.balanceAmount + writtenOff, note: input.note } });
-        return { id: driverId, status: 'INACTIVE' as const, outcome: input.outcome, written_off: writtenOff, balance: driver.balanceAmount + writtenOff };
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.driver.closed_out', entityType: 'driver', entityId: driverId, before: { status: driver.status, balance: driver.balanceAmount }, after: { status: finalStatus, outcome: input.outcome, written_off: writtenOff, remaining_balance: driver.balanceAmount + writtenOff, note: input.note } });
+        return { id: driverId, status: finalStatus, outcome: input.outcome, written_off: writtenOff, balance: driver.balanceAmount + writtenOff };
       });
     },
 

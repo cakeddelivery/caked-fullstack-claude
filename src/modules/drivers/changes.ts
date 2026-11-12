@@ -55,7 +55,7 @@ export type ChangeRequestInput = z.infer<typeof changeRequestSchema>;
 
 const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') });
 const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(500).optional() }).strict().refine((value) => value.decision === 'APPROVE' || (value.note?.length ?? 0) >= 3, { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
-const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED']).optional(), bpjstk_active: z.boolean().optional(), username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nama Stay 3-30 karakter: huruf, angka, titik, atau garis bawah.').nullable().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined || value.username !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
+const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), bpjstk_active: z.boolean().optional(), username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nama Stay 3-30 karakter: huruf, angka, titik, atau garis bawah.').nullable().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined || value.username !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
 
 type DocType = 'SELFIE' | 'SIM' | 'STNK' | 'VEHICLE_PHOTO';
 type StoredChanges = {
@@ -206,19 +206,20 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     },
 
     /** Account status and BPJSTK enrolment. Suspending also ends the shift so a blocked driver cannot stay ON BID. */
-    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | undefined; bpjstk_active?: boolean | undefined; username?: string | null | undefined; reason: string }, requestId: string) {
+    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | 'BLACKLISTED' | undefined; bpjstk_active?: boolean | undefined; username?: string | null | undefined; reason: string }, requestId: string) {
       // Elevated (fresh Google re-login) when actually suspending/deactivating — cuts the driver's income and
       // force-ends their shift, comparable impact to the money-moving actions that already require it
       // (settlements.adjust, reviewDeposit, claims.review, refunds.review). Reactivating (status: ACTIVE) and a
       // bare BPJSTK toggle stay non-elevated — AGENTS.md §7.4 lists this as something AI must never do
       // unilaterally; a human Ops Admin previously had no equivalent gate at all (security audit, 13 Okt 2026).
-      const elevated = input.status === 'SUSPENDED' || input.status === 'INACTIVE';
+      const elevated = input.status === 'SUSPENDED' || input.status === 'INACTIVE' || input.status === 'BLACKLISTED';
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.manage', elevated);
         const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
         if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
         if (input.status && input.status !== 'ACTIVE' && driver.currentActiveOrderCount > 0) throw new AppError(422, 'DRIVER_HAS_ACTIVE_ORDERS', 'Selesaikan atau batalkan order aktif driver sebelum menonaktifkan akun.', { active_orders: driver.currentActiveOrderCount });
         // Owner, 12 Nov 2026: a minus saldo is an arrears that must be paid (top-up) before the driver resigns or becomes active again.
+        if (driver.status === 'BLACKLISTED' && input.status && input.status !== 'BLACKLISTED') throw new AppError(422, 'DRIVER_BLACKLISTED', 'Driver ini di-blacklist dan tidak dapat diaktifkan kembali lewat menu ini.');
         const leaving = input.status === 'INACTIVE';
         const returning = (input.status === 'ACTIVE' || input.status === 'TRAINING') && (driver.status === 'INACTIVE' || driver.status === 'SUSPENDED');
         if ((leaving || returning) && driver.balanceAmount < 0) throw new AppError(422, 'DRIVER_HAS_ARREARS', 'Saldo driver minus Rp' + Math.abs(driver.balanceAmount).toLocaleString('id-ID') + '. Tunggakan wajib dilunasi (top-up terverifikasi) sebelum driver ' + (leaving ? 'di-resign atau dinonaktifkan.' : 'diaktifkan kembali.'), { balance: driver.balanceAmount });

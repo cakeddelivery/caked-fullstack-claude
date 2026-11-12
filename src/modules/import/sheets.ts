@@ -618,7 +618,7 @@ const dateColumn = (row: Row, column: string, required = false): Date | undefine
   return value;
 };
 
-const STATUS_TEXT: Record<string, string> = { ACTIVE: 'Aktif', TRAINING: 'Pelatihan', INACTIVE: 'Resign', SUSPENDED: 'Ditangguhkan' };
+const STATUS_TEXT: Record<string, string> = { ACTIVE: 'Aktif', TRAINING: 'Pelatihan', INACTIVE: 'Resign', SUSPENDED: 'Ditangguhkan', BLACKLISTED: 'Blacklist' };
 
 /** Values (ID Driver, Nama Stay, WhatsApp) that rows of one file ask for: two rows may not want the same one, whether they rename a driver or add a resigned one. */
 async function claimValue(env: Env, kind: 'code' | 'stay' | 'whatsapp', value: string, line: number, label: string): Promise<void> {

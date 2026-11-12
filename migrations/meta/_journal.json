@@ -575,6 +575,13 @@
       "when": 1794376906911,
       "tag": "0081_customer_addresses",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1794463306911,
+      "tag": "0082_driver_blacklist",
+      "breakpoints": true
     }
   ]
 }

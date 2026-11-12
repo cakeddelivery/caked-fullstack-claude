@@ -24,7 +24,7 @@ type DriverDetail = DriverRow & {
 
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto Selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto Motor', KTP: 'Foto KTP' };
 const APP_STATUS: Record<string, { label: string; tone: Tone }> = { PENDING: { label: 'Perlu Diverifikasi', tone: 'warning' }, INTERVIEW: { label: 'Interview', tone: 'info' }, APPROVED: { label: 'Disetujui', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' } };
-const DRIVER_STATUS: Record<string, { label: string; tone: Tone }> = { ACTIVE: { label: 'Akun Aktif', tone: 'success' }, TRAINING: { label: 'Training', tone: 'info' }, INACTIVE: { label: 'Nonaktif', tone: 'warning' }, SUSPENDED: { label: 'Ditangguhkan', tone: 'danger' } };
+const DRIVER_STATUS: Record<string, { label: string; tone: Tone }> = { ACTIVE: { label: 'Akun Aktif', tone: 'success' }, TRAINING: { label: 'Training', tone: 'info' }, INACTIVE: { label: 'Nonaktif', tone: 'warning' }, SUSPENDED: { label: 'Ditangguhkan', tone: 'danger' }, BLACKLISTED: { label: 'Blacklist', tone: 'danger' } };
 const RESPONSE_BADGE: Record<string, { label: string; tone: Tone }> = { ATTENDING: { label: 'Hadir', tone: 'success' }, DECLINED: { label: 'Tidak Bisa Hadir', tone: 'danger' }, RESCHEDULE: { label: 'Minta Jadwal Lain', tone: 'warning' } };
 const ATTENDANCE_BADGE: Record<string, { label: string; tone: Tone }> = { ARRIVED: { label: 'Datang', tone: 'success' }, NO_SHOW: { label: 'Tidak Datang', tone: 'danger' } };
 /** What the applicant answered (or the real attendance, once HRD marked it) as one status badge for the Interview tab. */
@@ -204,7 +204,7 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext): v
 /** Account status and BPJSTK enrolment. Suspending ends the driver's shift, so a reason is always recorded. */
 function openManage(row: DriverDetail, onDone: () => void): void {
   const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, hint: 'Tercatat Di Audit Log.', capitalize: true });
-  const status = field({ name: 'status', label: 'Status Akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'TRAINING', label: 'Training (Tahap Awal, Tetap Bisa Bekerja)' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (Suspend)' }] });
+  const status = field({ name: 'status', label: 'Status Akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'TRAINING', label: 'Training (Tahap Awal, Tetap Bisa Bekerja)' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (Suspend)' }, { value: 'BLACKLISTED', label: 'Blacklist (Kabur, Tidak Bisa Diaktifkan Lagi)' }] });
   status.input.value = row.status;
   const bpjs = field({ name: 'bpjstk_active', label: 'BPJS Ketenagakerjaan', required: true, options: [{ value: 'true', label: 'Terdaftar (Iuran Harian Dipotong)' }, { value: 'false', label: 'Tidak Terdaftar' }] });
   bpjs.input.value = String(Boolean(row.bpjstk_active));
@@ -265,7 +265,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   // Filter by account status, "Aktif" first so resigned and suspended drivers stay out of the daily list (Owner, 11 Nov 2026).
   let status = 'ACTIVE';
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Akun' });
-  const options = [['ACTIVE', 'Aktif'], ['TRAINING', 'Training'], ['INACTIVE', 'Nonaktif'], ['SUSPENDED', 'Ditangguhkan'], ['', 'Semua']] as const;
+  const options = [['ACTIVE', 'Aktif'], ['TRAINING', 'Training'], ['INACTIVE', 'Nonaktif'], ['SUSPENDED', 'Ditangguhkan'], ['BLACKLISTED', 'Blacklist'], ['', 'Semua']] as const;
   let counts: Record<string, number> = {};
   const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(label, tabCount(counts, value || 'ALL')))));
   drawTabs();

@@ -340,10 +340,10 @@ function openCloseOut(row: BalanceRow, outcome: 'RESIGN' | 'ABSENT', onDone: () 
   const note = field({ name: 'note', label: outcome === 'RESIGN' ? 'Catatan Resign' : 'Catatan (Terakhir Dihubungi, Upaya Penagihan)', required: true, multiline: true, maxlength: 300, minlength: 5, capitalize: true });
   const key = crypto.randomUUID();
   drawerForm({
-    title: (outcome === 'RESIGN' ? 'Resign · ' : 'Tidak Ada Kabar / Kabur · ') + row.driver_code, fields: [note], submitLabel: outcome === 'RESIGN' ? 'Resign Driver' : 'Hapus Tunggakan Dan Nonaktifkan', successMessage: 'Status Driver Diperbarui.',
+    title: (outcome === 'RESIGN' ? 'Resign · ' : 'Tidak Ada Kabar / Kabur · ') + row.driver_code, fields: [note], submitLabel: outcome === 'RESIGN' ? 'Resign Driver' : 'Hapus Tunggakan Dan Blacklist', successMessage: 'Status Driver Diperbarui.',
     intro: outcome === 'RESIGN'
       ? 'Driver Dinonaktifkan Dan OFF BID. Saldo Harus Tidak Minus (Lunasi Lewat Top-up Dulu); Saldo Positif Tetap Untuk Refund. Membutuhkan Verifikasi Tambahan.'
-      : 'Tunggakan (Saldo Minus) Dihapus Lewat Penyesuaian Bertanda Hapus, Driver Dinonaktifkan Dan OFF BID, Potongan Berhenti. Tidak Dapat Dibatalkan. Membutuhkan Verifikasi Tambahan.',
+      : 'Tunggakan (Saldo Minus) Dihapus Lewat Penyesuaian Bertanda Hapus, Driver Berstatus Blacklist Dan OFF BID, Potongan Berhenti. Tidak Dapat Dibatalkan. Membutuhkan Verifikasi Tambahan.',
     onSubmit: async () => { await post('admin/finance/drivers/' + row.id + '/close-out', { outcome, note: note.value() }, { idempotencyKey: key }); onDone(); },
   });
 }

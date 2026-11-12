@@ -415,5 +415,9 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(blocked.json().error.code).toBe('DRIVER_HAS_ARREARS');
     await resources.db.update(drivers).set({ balanceAmount: 0 }).where(eq(drivers.id, made!.id));
     expect((await patch({ status: 'ACTIVE', reason: 'Kembali bekerja' })).statusCode).toBe(200);
+    await resources.db.update(drivers).set({ status: 'BLACKLISTED' }).where(eq(drivers.id, made!.id));
+    const black = await patch({ status: 'ACTIVE', reason: 'Coba aktifkan blacklist' });
+    expect(black.statusCode).toBe(422);
+    expect(black.json().error.code).toBe('DRIVER_BLACKLISTED');
   });
 });

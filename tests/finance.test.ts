@@ -263,9 +263,9 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(await balanceOf(owing.driverId)).toBe(-61810);
     const done = await call('POST', url(owing.driverId), financeElevated.token, { outcome: 'ABSENT', note: 'Tidak bisa dihubungi 7 hari' }, idem());
     expect(done.statusCode).toBe(200);
-    expect(done.json().data).toMatchObject({ status: 'INACTIVE', outcome: 'ABSENT', written_off: 61810, balance: 0 });
+    expect(done.json().data).toMatchObject({ status: 'BLACKLISTED', outcome: 'ABSENT', written_off: 61810, balance: 0 });
     const [row] = await resources.db.select().from(drivers).where(eq(drivers.id, owing.driverId));
-    expect(row).toMatchObject({ status: 'INACTIVE', bidStatus: 'OFF_BID', balanceAmount: 0 });
+    expect(row).toMatchObject({ status: 'BLACKLISTED', bidStatus: 'OFF_BID', balanceAmount: 0 });
     const entries = await entriesOf(owing.driverId);
     expect(entries.filter((entry) => entry.entryType === 'ADJUSTMENT' && entry.amount === 61810)).toHaveLength(1);
     expect((await call('POST', url(owing.driverId), financeElevated.token, { outcome: 'ABSENT', note: 'Ulangi lagi' }, idem())).statusCode).toBe(409);
