@@ -24,6 +24,7 @@ const detailQuery = z.object({ component: z.enum(LABA_RUGI_COMPONENTS.map((item)
   .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
+const tahunanQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100).optional() }).strict();
 const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
 /** Laba Rugi / Arus Kas: a calendar month or any [date_from, date_to] range (Owner, 11 Nov 2026), else the rolling N days ending today. */
 function periodOf(days: number, range?: { date_from?: string | undefined; date_to?: string | undefined }) {
@@ -272,6 +273,35 @@ export function createReportService(db: Database) {
       return { current, previous, delta, delta_percent: deltaPercent, status, series };
     },
 
+    /** Ringkasan Tahunan (Owner, 12 Nov 2026): laba bersih tiap bulan Januari–Desember dalam satu tahun, total tahun itu, dan bandingannya dengan tahun sebelumnya. */
+    async ringkasanTahunan(principal: Principal, requestedYear?: number) {
+      await requireAccess(principal);
+      const today = businessDate();
+      const thisYear = Number(today.slice(0, 4));
+      const thisMonth = Number(today.slice(5, 7));
+      const year = requestedYear ?? thisYear;
+      const pad = (month: number) => String(month).padStart(2, '0');
+      const lastDay = (y: number, month: number) => new Date(Date.UTC(y, month, 0)).toISOString().slice(0, 10);
+      // Months still ahead have nothing booked yet, so they are not queried.
+      const reached = (month: number) => year < thisYear || (year === thisYear && month <= thisMonth);
+      const [months, total, previousTotal] = await Promise.all([
+        Promise.all(Array.from({ length: 12 }, async (_, index) => {
+          const month = index + 1;
+          const figures = reached(month) ? await netIncomeOf(db, year + '-' + pad(month) + '-01', lastDay(year, month)) : null;
+          return { year, month, reached: figures !== null, ...(figures ?? { revenue: 0, merchant_revenue: 0, other_revenue: 0, reward_expense: 0, operating_expense: 0, net: 0 }) };
+        })),
+        year <= thisYear ? netIncomeOf(db, year + '-01-01', year + '-12-31') : Promise.resolve(null),
+        year - 1 >= Number(INCEPTION_DATE.slice(0, 4)) ? netIncomeOf(db, (year - 1) + '-01-01', (year - 1) + '-12-31') : Promise.resolve(null),
+      ]);
+      const empty = { revenue: 0, merchant_revenue: 0, other_revenue: 0, reward_expense: 0, operating_expense: 0, net: 0 };
+      const totals = total ?? empty;
+      const hasPrevious = previousTotal !== null && (previousTotal.revenue !== 0 || previousTotal.net !== 0 || previousTotal.operating_expense !== 0);
+      const delta = hasPrevious ? totals.net - previousTotal.net : null;
+      const deltaPercent = hasPrevious && previousTotal.net !== 0 ? Math.round((delta! / Math.abs(previousTotal.net)) * 1000) / 10 : null;
+      const status = totals.net > 0 ? 'LABA' : totals.net < 0 ? 'RUGI' : 'IMPAS';
+      return { year, months, total: totals, previous: hasPrevious ? { year: year - 1, ...previousTotal } : null, delta, delta_percent: deltaPercent, status };
+    },
+
     async companyProfile(principal: Principal) { await requireAccess(principal); return loadCompanyProfile(db); },
     async setCompanyProfile(principal: Principal, input: z.infer<typeof profileSchema>) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
@@ -346,6 +376,11 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
     const principal = await authenticate(request);
     const query = bulananQuery.parse(request.query);
     return { data: await service.ringkasanBulanan(principal, query.months), meta: { request_id: request.id } };
+  });
+  app.get('/api/v1/admin/reports/tahunan', async (request) => {
+    const principal = await authenticate(request);
+    const query = tahunanQuery.parse(request.query);
+    return { data: await service.ringkasanTahunan(principal, query.year), meta: { request_id: request.id } };
   });
   app.get('/api/v1/admin/reports/company-profile', async (request) => {
     const principal = await authenticate(request);

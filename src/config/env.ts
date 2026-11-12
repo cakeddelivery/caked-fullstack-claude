@@ -67,6 +67,8 @@ const envSchema = z.object({
   RESEND_API_KEY: z.string().min(8).optional(),
   EMAIL_FROM: z.string().min(3).optional(),
   SENTRY_DSN: z.string().url().optional(),
+  /** Share of requests Sentry records for performance tracing (0 to 1). Default 0.05 = 5%; 0 switches tracing off. */
+  SENTRY_TRACES_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.05),
   VAPID_PUBLIC_KEY: z.string().min(20).optional(),
   VAPID_PRIVATE_KEY: z.string().min(20).optional(),
   VAPID_SUBJECT: z.string().min(5).optional(),
@@ -136,7 +138,7 @@ export interface Config {
   /** Set all three to enable Email OTP login (mandatory path for Admin/Driver) and to send step-up codes by email instead of WhatsApp. */
   email?: { provider: 'resend'; resendApiKey: string; from: string };
   /** Set to report 5xx errors and uncaught exceptions to Sentry. Absent in development/test — the app runs identically without it. */
-  sentry?: { dsn: string };
+  sentry?: { dsn: string; tracesSampleRate?: number };
   /** Set all three to enable Web Push (a `mailto:` or `https://` VAPID subject). Without it, notifications stay WhatsApp-only — the app runs identically. */
   push?: { publicKey: string; privateKey: string; subject: string };
 }
@@ -201,7 +203,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     whatsappOtpEnabled: value.WHATSAPP_OTP_ENABLED === 'true',
     ...(value.GOOGLE_CLIENT_ID && value.GOOGLE_CLIENT_SECRET && value.GOOGLE_REDIRECT_URI ? { google: { clientId: value.GOOGLE_CLIENT_ID, clientSecret: value.GOOGLE_CLIENT_SECRET, redirectUri: value.GOOGLE_REDIRECT_URI } } : {}),
     ...(value.EMAIL_PROVIDER && value.RESEND_API_KEY && value.EMAIL_FROM ? { email: { provider: value.EMAIL_PROVIDER, resendApiKey: value.RESEND_API_KEY, from: value.EMAIL_FROM } } : {}),
-    ...(value.SENTRY_DSN ? { sentry: { dsn: value.SENTRY_DSN } } : {}),
+    ...(value.SENTRY_DSN ? { sentry: { dsn: value.SENTRY_DSN, tracesSampleRate: value.SENTRY_TRACES_SAMPLE_RATE } } : {}),
     ...(value.VAPID_PUBLIC_KEY && value.VAPID_PRIVATE_KEY && value.VAPID_SUBJECT ? { push: { publicKey: value.VAPID_PUBLIC_KEY, privateKey: value.VAPID_PRIVATE_KEY, subject: value.VAPID_SUBJECT } } : {}),
   };
 }

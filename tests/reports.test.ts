@@ -282,6 +282,26 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(data.status).toBe(data.current.net > 0 ? 'LABA' : data.current.net < 0 ? 'RUGI' : 'IMPAS');
   });
 
+  it('summarizes a whole year month by month against the year before', async () => {
+    expect((await call('GET', '/admin/reports/tahunan', ops.token)).statusCode).toBe(403);
+    expect((await call('GET', '/admin/reports/tahunan?year=1999', owner.token)).statusCode).toBe(400);
+    const response = await call('GET', '/admin/reports/tahunan', owner.token);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    const thisYear = Number(new Date().toISOString().slice(0, 4));
+    expect(data.year).toBe(thisYear);
+    expect(data.months).toHaveLength(12);
+    expect(data.months.map((row: { month: number }) => row.month)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(['LABA', 'RUGI', 'IMPAS']).toContain(data.status);
+    // The twelve months add up to the year, the same figure the Laba Rugi tab shows for 1 Jan – 31 Dec.
+    expect(data.months.reduce((sum: number, row: { net: number }) => sum + row.net, 0)).toBe(data.total.net);
+    const labaRugi = await call('GET', '/admin/reports?type=laba-rugi&date_from=' + thisYear + '-01-01&date_to=' + thisYear + '-12-31', owner.token);
+    expect(labaRugi.json().data.net).toBe(data.total.net);
+    const future = (await call('GET', '/admin/reports/tahunan?year=' + (thisYear + 1), owner.token)).json().data;
+    expect(future.months.every((row: { reached: boolean; net: number }) => !row.reached && row.net === 0)).toBe(true);
+    expect(future.total.net).toBe(0);
+  });
+
   it('saves and returns company profile for the tax report', async () => {
     expect((await call('PUT', '/admin/reports/company-profile', ops.token, { name: 'Cak Ed', npwp: null })).statusCode).toBe(403);
     const saved = await call('PUT', '/admin/reports/company-profile', finance.token, { name: 'Cak Ed Indonesia', npwp: '01.234.567.8-901.000' });

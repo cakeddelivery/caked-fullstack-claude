@@ -145,12 +145,16 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
     async home(principal: Principal) {
       const { driver } = await requireOwn(principal, 'drivers.profile.read.own');
       const today = businessDate();
-      const [identity] = await db.select({ full_name: users.displayName, area_name: areas.name }).from(users).innerJoin(areas, eq(areas.id, driver.areaId)).where(eq(users.id, driver.userId));
-      const [vehicle] = await db.select({ brand_model: driverVehicles.brandModel, plate_number: driverVehicles.plateNumber, manufacture_year: driverVehicles.manufactureYear }).from(driverVehicles).where(eq(driverVehicles.driverId, driver.id)).limit(1);
-      const [selfie] = await db.select({ file_id: driverDocuments.fileAssetId }).from(driverDocuments).where(and(eq(driverDocuments.driverId, driver.id), eq(driverDocuments.docType, 'SELFIE'))).limit(1);
-      const todays = await db.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today)));
-      const config = await geofenceFor(db, driver.areaId);
-      const [done] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driver.id), eq(orders.status, 'COMPLETED')));
+      // Seven independent reads, issued together (perf, 12 Nov 2026) instead of one after another.
+      const [[identity], [vehicle], [selfie], todays, config, [done], minimum] = await Promise.all([
+        db.select({ full_name: users.displayName, area_name: areas.name }).from(users).innerJoin(areas, eq(areas.id, driver.areaId)).where(eq(users.id, driver.userId)),
+        db.select({ brand_model: driverVehicles.brandModel, plate_number: driverVehicles.plateNumber, manufacture_year: driverVehicles.manufactureYear }).from(driverVehicles).where(eq(driverVehicles.driverId, driver.id)).limit(1),
+        db.select({ file_id: driverDocuments.fileAssetId }).from(driverDocuments).where(and(eq(driverDocuments.driverId, driver.id), eq(driverDocuments.docType, 'SELFIE'))).limit(1),
+        db.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today))),
+        geofenceFor(db, driver.areaId),
+        db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driver.id), eq(orders.status, 'COMPLETED'))),
+        minOnBidBalance(db),
+      ]);
       const summary = driver.ratingSummary as { average: number; count: number } | null;
       const checkIn = todays.find((row) => row.attendanceType === 'CHECK_IN');
       const checkOut = todays.find((row) => row.attendanceType === 'CHECK_OUT');
@@ -161,7 +165,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
           balance: driver.balanceAmount, data_collector: driver.dataCollector, completed_order_count: done?.total ?? 0, rating: summary && summary.count > 0 ? summary.average : null, rating_count: summary?.count ?? 0,
         },
         business_date: today,
-        min_on_bid_balance: await minOnBidBalance(db),
+        min_on_bid_balance: minimum,
         attendance: { checked_in: Boolean(checkIn), checked_out: Boolean(checkOut), check_in_at: checkIn?.occurredAt ?? null, check_out_at: checkOut?.occurredAt ?? null },
         geofence: config ? { name: config.name, latitude: config.latitude, longitude: config.longitude, radius_m: config.radiusM, enforced: config.enforced } : null,
       };

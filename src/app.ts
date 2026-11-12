@@ -84,7 +84,7 @@ import { registerPersonDataRoutes } from './modules/rbac/person-data.js';
 import { AppError } from './shared/errors.js';
 import { ProviderError } from './adapters/otp-provider.js';
 import { normalizeWhatsapp, requestId } from './shared/security.js';
-import { captureError } from './shared/sentry.js';
+import { captureError, startRequestTrace, type RequestTrace } from './shared/sentry.js';
 import { isHealthy, runHealthChecks } from './modules/health/checks.js';
 
 const phone = z.string().min(8).max(30).transform(normalizeWhatsapp).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/));
@@ -174,6 +174,9 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     return reply.sendFile('assets/' + rest, version === assetVersion() ? { maxAge: 31_536_000_000, immutable: true } : { maxAge: 0 });
   });
   // Request counters for the Owner's Monitoring page (health probes and the page's own polling are not traffic worth counting).
+  const traces = new WeakMap<object, RequestTrace>();
+  app.addHook('onRequest', async (request) => { traces.set(request, startRequestTrace(request.method, request.url)); });
+  app.addHook('onResponse', async (request, reply) => { traces.get(request)?.finish(reply.statusCode, request.routeOptions.url); });
   app.addHook('onResponse', async (request, reply) => { if (!request.url.startsWith('/health') && !request.url.startsWith('/api/v1/health') && !request.url.startsWith('/api/v1/admin/monitoring')) monitoring.metrics.record(reply.statusCode, reply.elapsedTime); });
   app.addHook('onRequest', async (request, reply) => { reply.header('x-request-id', request.id); if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store'); });
   app.setErrorHandler((error, request, reply) => {
