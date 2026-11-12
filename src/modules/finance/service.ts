@@ -65,16 +65,19 @@ export function createFinanceService(db: Database, storage: FileStorage) {
   async function todayFigures(store: Store, driverId: string, date: string) {
     const { start, end } = dayRange(date);
     const range = [eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end)] as const;
-    const [row] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` })
-      .from(orders).where(and(eq(orders.assignedDriverId, driverId), ...range));
-    // Orders done as a Boncengan and the commission of each driver's own share (Owner, 1 Nov 2026).
-    const involved = await store.select().from(orders).where(and(or(eq(orders.assignedDriverId, driverId), eq(orders.boncenganDriverId, driverId)), ...range));
-    const commission = involved.reduce((sum, order) => sum + (order.boncenganDriverId ? (order.boncenganDriverId === driverId ? boncenganSplit(order).partner.commission : boncenganSplit(order).main.commission) : order.commissionAmount), 0);
-    const [partner] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders).where(and(eq(orders.boncenganDriverId, driverId), ...range));
-    // A cancelled order with a paid ongkir (shop found closed) counts as the driver's order and its commission is already taken.
+    // The four reads do not depend on each other, so they run together (perf, 12 Nov 2026): one wait instead of four.
     const closedRange = [eq(orders.status, 'CANCELLED'), isNotNull(orders.closedShopPlaceCount), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end)] as const;
-    const [closed] = await store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.cancellationFeeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
-      .from(orders).where(and(eq(orders.assignedDriverId, driverId), ...closedRange));
+    const [[row], involved, [partner], [closed]] = await Promise.all([
+      store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::int` })
+        .from(orders).where(and(eq(orders.assignedDriverId, driverId), ...range)),
+      // Orders done as a Boncengan and the commission of each driver's own share (Owner, 1 Nov 2026).
+      store.select().from(orders).where(and(or(eq(orders.assignedDriverId, driverId), eq(orders.boncenganDriverId, driverId)), ...range)),
+      store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::int` }).from(orders).where(and(eq(orders.boncenganDriverId, driverId), ...range)),
+      // A cancelled order with a paid ongkir (shop found closed) counts as the driver's order and its commission is already taken.
+      store.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.cancellationFeeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
+        .from(orders).where(and(eq(orders.assignedDriverId, driverId), ...closedRange)),
+    ]);
+    const commission = involved.reduce((sum, order) => sum + (order.boncenganDriverId ? (order.boncenganDriverId === driverId ? boncenganSplit(order).partner.commission : boncenganSplit(order).main.commission) : order.commissionAmount), 0);
     // A Boncengan order counts in full for both drivers (Owner, 1 Nov 2026).
     return { orders: (row?.total ?? 0) + (partner?.total ?? 0) + (closed?.total ?? 0), omset: (row?.omset ?? 0) + (partner?.omset ?? 0) + (closed?.omset ?? 0), commission: commission + (closed?.commission ?? 0) };
   }
@@ -86,19 +89,23 @@ export function createFinanceService(db: Database, storage: FileStorage) {
     async wallet(principal: Principal) {
       const { driver } = await requireOwnDriver(db, principal, 'settlements.read.own');
       const date = businessDate();
-      const today = await todayFigures(db, driver.id, date);
-      const rules = await db.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE'));
-      const levels = await db.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE')).orderBy(driverRewardLevels.minOrders);
-      const [pending] = await db.select({ total: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW')));
-      const [fresh] = await db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driver.id));
-      const minimum = await minOnBidBalance(db);
+      // Independent reads, issued together (perf, 12 Nov 2026: Dompet was among the slowest endpoints in the load test).
+      const [today, rules, levels, [pending], [fresh], minimum, [firstTopUp], feesStart] = await Promise.all([
+        todayFigures(db, driver.id, date),
+        db.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE')),
+        db.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE')).orderBy(driverRewardLevels.minOrders),
+        db.select({ total: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW'))),
+        db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driver.id)),
+        minOnBidBalance(db),
+        // Whole-day OFF fees start the day after the driver's first approved top-up (Owner, 12 Nov 2026).
+        db.select({ date: sql<string | null>`min(${driverBalanceEntries.businessDate})` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), eq(driverBalanceEntries.entryType, 'DEPOSIT'))),
+        feesStartDate(db),
+      ]);
       const rule = (code: string) => rules.find((row) => row.code === code);
       const penalty = rule('DAILY_PENALTY');
       const dues = rule('DAILY_DUES')?.amount ?? 0;
       const bpjs = driver.bpjstkActive ? (rule('BPJSTK_DAILY')?.amount ?? 0) : 0;
-      // Whole-day OFF fees start the day after the driver's first approved top-up (Owner, 12 Nov 2026).
-      const [firstTopUp] = await db.select({ date: sql<string | null>`min(${driverBalanceEntries.businessDate})` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), eq(driverBalanceEntries.entryType, 'DEPOSIT')));
-      const offFrom = driverFeesFrom(await feesStartDate(db), firstTopUp?.date ?? undefined, (day) => attendanceAddDays(day, 1));
+      const offFrom = driverFeesFrom(feesStart, firstTopUp?.date ?? undefined, (day) => attendanceAddDays(day, 1));
       const willBePenalised = Boolean(penalty && penalty.amount > 0 && today.orders < (penalty.minOrders ?? 0) && today.omset < (penalty.minDeliveryTotal ?? 0));
       let bestReward = 0;
       for (const level of levels) {
