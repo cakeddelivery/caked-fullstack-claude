@@ -4,25 +4,26 @@ import { z } from 'zod';
 import type { Database } from '../../db/client.js';
 import { appSettings } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
-import { DEFAULT_SOUND_SETTINGS, SOUND_CUES, SOUND_IDS, type SoundSettings } from '../../shared/sound-catalog.js';
+import { DEFAULT_SOUND_SETTINGS, PROGRESS_STEPS, SOUND_CUES, SOUND_IDS, SOUND_ROLES, type SoundSettings } from '../../shared/sound-catalog.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 
 export const SOUND_SETTINGS_KEY = 'notification_sounds';
 
-const cueSchema = z.object({ enabled: z.boolean(), sound: z.enum(SOUND_IDS) }).strict();
-const schema = z.object({ order_completed: cueSchema, driver_reward: cueSchema }).strict();
+const cueSchema = z.object({ enabled: z.boolean(), sound: z.enum(SOUND_IDS), voice: z.boolean(), roles: z.array(z.enum(SOUND_ROLES)).max(SOUND_ROLES.length) }).strict();
+const schema = z.object({ cues: z.object(Object.fromEntries(SOUND_CUES.map((cue) => [cue, cueSchema])) as Record<(typeof SOUND_CUES)[number], typeof cueSchema>).strict(), progress_steps: z.array(z.enum(PROGRESS_STEPS as [string, ...string[]])).max(PROGRESS_STEPS.length) }).strict();
 
 /** Cak Ed, 12 Nov 2026: sound cues (order completed, driver reward) with a sound chosen by the admin. Unknown or missing values fall back to the defaults. */
 export async function loadSoundSettings(db: Database): Promise<SoundSettings> {
   const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, SOUND_SETTINGS_KEY));
-  const stored = (row?.value ?? {}) as Partial<Record<string, unknown>>;
-  const result = { ...DEFAULT_SOUND_SETTINGS };
+  const stored = (row?.value ?? {}) as { cues?: Record<string, unknown>; progress_steps?: unknown };
+  const cues = { ...DEFAULT_SOUND_SETTINGS.cues };
   for (const cue of SOUND_CUES) {
-    const parsed = cueSchema.safeParse(stored[cue]);
-    result[cue] = parsed.success ? parsed.data : DEFAULT_SOUND_SETTINGS[cue];
+    const parsed = cueSchema.safeParse(stored.cues?.[cue]);
+    if (parsed.success) cues[cue] = parsed.data;
   }
-  return result;
+  const steps = z.array(z.enum(PROGRESS_STEPS as [string, ...string[]])).safeParse(stored.progress_steps);
+  return { cues, progress_steps: (steps.success ? steps.data : DEFAULT_SOUND_SETTINGS.progress_steps) as SoundSettings['progress_steps'] };
 }
 
 export function registerSoundSettings(app: FastifyInstance, db: Database, authenticate: (request: FastifyRequest) => Promise<Principal>) {

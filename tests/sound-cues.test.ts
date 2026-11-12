@@ -8,7 +8,7 @@ import { setupCharges } from '../src/db/schema.js';
 import { postEntry } from '../src/modules/finance/ledger.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { collectEvents } from '../src/modules/realtime/hub.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const PORT = 3072;
@@ -70,12 +70,16 @@ describe.skipIf(!databaseUrl)('Sound cues', () => {
 
   it('serves defaults to any signed-in device and lets only the Owner change the sounds', async () => {
     expect((await call('GET', '/settings/sounds', null)).statusCode).toBe(401);
-    const initial = await call('GET', '/settings/sounds', driver.token);
-    expect(initial.json().data).toEqual({ order_completed: { enabled: true, sound: 'lonceng' }, driver_reward: { enabled: true, sound: 'koin' } });
+    const initial = (await call('GET', '/settings/sounds', driver.token)).json().data;
+    expect(initial.cues.order_completed).toEqual({ enabled: true, sound: 'lonceng', voice: false, roles: ['OPS_ADMIN', 'DRIVER'] });
+    expect(initial.cues.customer_chat).toMatchObject({ voice: true, roles: ['DRIVER'] });
+    expect(initial.cues.finance_topup.roles).toEqual(['FINANCE_ADMIN']);
+    expect(initial.progress_steps).toContain('GOING_TO_CUSTOMER');
 
-    const body = { order_completed: { enabled: true, sound: 'fanfare' }, driver_reward: { enabled: false, sound: 'kristal' } };
+    const body = { cues: { ...initial.cues, driver_reward: { enabled: false, sound: 'kristal', voice: false, roles: ['DRIVER', 'OWNER'] } }, progress_steps: ['COMPLETED'] };
     expect((await call('PUT', '/admin/settings/sounds', driver.token, body)).statusCode).toBe(403);
-    expect((await call('PUT', '/admin/settings/sounds', owner.token, { ...body, driver_reward: { enabled: true, sound: 'sirine' } })).statusCode).toBe(400);
+    expect((await call('PUT', '/admin/settings/sounds', owner.token, { ...body, cues: { ...body.cues, driver_reward: { enabled: true, sound: 'sirine', voice: false, roles: [] } } })).statusCode).toBe(400);
+    expect((await call('PUT', '/admin/settings/sounds', owner.token, { ...body, cues: { ...body.cues, driver_reward: { enabled: true, sound: 'koin', voice: false, roles: ['SATPAM'] } } })).statusCode).toBe(400);
     expect((await call('PUT', '/admin/settings/sounds', owner.token, body)).statusCode).toBe(200);
     expect((await call('GET', '/settings/sounds', driver.token)).json().data).toEqual(body);
   });
@@ -101,6 +105,11 @@ describe.skipIf(!databaseUrl)('Sound cues', () => {
     expect((await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'COMPLETED' })).statusCode).toBe(200);
     await mine.waitFor((event) => event.includes('"topic":"cue_order_completed"'));
     await staff.waitFor((event) => event.includes('"topic":"cue_order_completed"'));
+    // Admin Ops hears each step as a spoken line with the driver's name; the driver's neighbour hears nothing.
+    const spoken = await staff.waitFor((event) => event.includes('"topic":"cue_driver_progress"') && event.includes('COMPLETED'));
+    expect(JSON.parse(spoken.split('data: ')[1]!)).toMatchObject({ key: 'COMPLETED', text: expect.stringMatching(/^Driver .+ telah menyelesaikan order$/) });
+    expect(staff.events.some((event) => event.includes('menuju alamat tujuan'))).toBe(true);
+    expect(other.events.some((event) => event.includes('cue_driver_progress'))).toBe(false);
     expect(other.events.some((event) => event.includes('cue_order_completed'))).toBe(false);
     mine.close(); other.close(); staff.close();
   });
@@ -116,5 +125,27 @@ describe.skipIf(!databaseUrl)('Sound cues', () => {
     expect(reward.events.find((event) => event.topic === 'cue_driver_reward')?.to).toEqual(['driver:' + driver.driverId]);
     const fee = await post({ type: 'DAILY_DUES', amount: -1000, description: 'Iuran' });
     expect(fee.events.some((event) => event.topic === 'cue_driver_reward')).toBe(false);
+  });
+
+  it('says so to staff when a driver tops up, and tells the driver when the customer writes', async () => {
+    const staff = await openStream('/api/v1/realtime/stream', authHeader(owner.token));
+    const mine = await openStream('/api/v1/realtime/stream', authHeader(driver.token));
+    await staff.waitFor((event) => event.includes('event: ready'));
+    await mine.waitFor((event) => event.includes('event: ready'));
+    const submitted = await call('POST', '/driver/deposits', driver.token, { amount: 50000, proof: tinyJpeg(3), note: 'TF BCA' }, idem());
+    expect(submitted.statusCode).toBe(201);
+    const line = await staff.waitFor((event) => event.includes('"topic":"cue_finance_topup"'));
+    expect(JSON.parse(line.split('data: ')[1]!).text).toMatch(/^Ada pengajuan top up baru dari Driver /);
+    expect(mine.events.some((event) => event.includes('cue_finance_topup'))).toBe(false);
+
+    const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
+      service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+      destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
+    }), idem());
+    const token = (created.json().data.portal_url as string).replace('/portal/', '');
+    expect((await call('POST', '/public/orders/' + token + '/messages', null, { body: 'Sudah sampai mana, Kak?' })).statusCode).toBe(200);
+    const chat = await mine.waitFor((event) => event.includes('"topic":"cue_customer_chat"'));
+    expect(JSON.parse(chat.split('data: ')[1]!).text).toBe('Kak Bu Sari mengirimkan pesan, segera balas ya');
+    staff.close(); mine.close();
   });
 });

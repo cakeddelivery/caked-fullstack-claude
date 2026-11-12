@@ -112,7 +112,7 @@ async function enter(remembered?: Identity): Promise<void> {
     : (await import('./shell/admin.js')).mountAdminShell(root!, app);
   // Push notifications for the driver and the staff apps (the merchant portal has none yet); never while the app runs offline.
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/push-setup.js').then((module) => { module.setupPush(); });
-  if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(); });
+  if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(identity.roles.map((grant) => grant.role)); });
 }
 
 onSessionExpired(() => showLogin('Sesi Berakhir. Masuk Kembali Untuk Melanjutkan.'));

@@ -94,6 +94,7 @@ export function createChatService(db: Database, config: Config) {
       if ((recent?.total ?? 0) >= CUSTOMER_MESSAGES_PER_HOUR) throw new AppError(429, 'RATE_LIMITED', 'Terlalu banyak pesan untuk order ini. Coba lagi dalam beberapa menit.');
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'CUSTOMER', body }).returning();
       emit('chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null]);
+      emit('cue_customer_chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null], { text: 'Kak ' + order.customerNameSnapshot + ' mengirimkan pesan, segera balas ya' });
       await notifyOther(order, 'DRIVER', row!.id, body);
       return shape(row!);
     },

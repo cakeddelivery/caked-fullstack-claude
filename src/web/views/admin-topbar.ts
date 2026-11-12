@@ -1,5 +1,6 @@
 import { get, post } from '../ui/api.js';
 import { liveRefresh } from '../ui/realtime.js';
+import { setSoundsMuted, soundsMuted } from '../ui/sounds.js';
 import { toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
@@ -141,7 +142,11 @@ export function createAdminTools(options: { can: (permission: string) => boolean
   document.addEventListener('click', outsideBell);
   document.addEventListener('keydown', keydownBell);
   cleanups.push(() => { document.removeEventListener('click', outsideBell); document.removeEventListener('keydown', keydownBell); });
-  root.append(wrap);
+  const muteButton = h('button', { type: 'button', class: 'ce-btn ce-btn-ghost ce-btn-sm', title: 'Suara Notifikasi Di Perangkat Ini' }) as HTMLButtonElement;
+  const paintMute = (): void => { muteButton.textContent = soundsMuted() ? 'Suara: Senyap' : 'Suara: Nyala'; };
+  paintMute();
+  muteButton.addEventListener('click', () => { setSoundsMuted(!soundsMuted()); paintMute(); });
+  root.append(muteButton, wrap);
 
   // New activity (a top-up request, an order, a driver joining the queue) refreshes the bell at once; POLL_MS is the fallback while the stream is down.
   cleanups.push(liveRefresh(wrap, ['finance', 'orders', 'queue', 'wallet'], load, POLL_MS));

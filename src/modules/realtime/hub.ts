@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { SoundCue } from '../../shared/sound-catalog.js';
 
 /**
  * Realtime hub: the server tells connected screens "something changed", and each screen then re-reads the data through the
@@ -7,11 +8,14 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * Recipient keys: `driver:<id>`, `area:<id>` (every driver of an area), `staff` (every signed-in admin/staff account),
  * `user:<id>`, `order:<id>` (the customer's invoice page of that order).
  */
-export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | 'cue_order_completed' | 'cue_driver_reward';
-// `cue_*` topics refresh no screen: they ask the device to play the sound the Owner chose in Pengaturan.
-export type RealtimeEvent = { topic: RealtimeTopic; to: string[] };
+export type CueTopic = `cue_${SoundCue}`;
+// `cue_*` topics refresh no screen: they ask the device to play the sound (and read the line) the Owner set up in Pengaturan.
+export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | CueTopic;
+/** Cues may carry the line to speak and a key the device can filter on (the driver progress step). */
+export type CueExtra = { text?: string; key?: string };
+export type RealtimeEvent = { topic: RealtimeTopic; to: string[]; extra?: CueExtra };
 
-export type RealtimeClient = { keys: ReadonlySet<string>; send: (topic: RealtimeTopic) => void; close: () => void };
+export type RealtimeClient = { keys: ReadonlySet<string>; send: (topic: RealtimeTopic, extra?: CueExtra) => void; close: () => void };
 
 /** Events raised while a request is being handled wait here and are sent only once the response succeeded, i.e. after the database commit. */
 const pending = new AsyncLocalStorage<RealtimeEvent[]>();
@@ -37,14 +41,14 @@ export function dispatch(event: RealtimeEvent): void {
   if (!event.to.length) return;
   for (const client of clients) {
     if (event.to.some((key) => client.keys.has(key))) {
-      try { client.send(event.topic); } catch { clients.delete(client); }
+      try { client.send(event.topic, event.extra); } catch { clients.delete(client); }
     }
   }
 }
 
 /** Raise an event from anywhere in a service. Never throws, never blocks the caller. */
-export function emit(topic: RealtimeTopic, to: Array<string | null | undefined>): void {
-  const event: RealtimeEvent = { topic, to: to.filter((key): key is string => Boolean(key)) };
+export function emit(topic: RealtimeTopic, to: Array<string | null | undefined>, extra?: CueExtra): void {
+  const event: RealtimeEvent = { topic, to: to.filter((key): key is string => Boolean(key)), ...(extra ? { extra } : {}) };
   if (!event.to.length) return;
   const queue = pending.getStore();
   if (queue) queue.push(event);
@@ -64,7 +68,7 @@ export function flushEvents(events: RealtimeEvent[]): void {
   // Several writes to one screen in a single request become one signal per topic and recipient set.
   const seen = new Set<string>();
   for (const event of events) {
-    const id = event.topic + '|' + [...event.to].sort().join(',');
+    const id = event.topic + '|' + [...event.to].sort().join(',') + '|' + (event.extra?.key ?? '') + '|' + (event.extra?.text ?? '');
     if (seen.has(id)) continue;
     seen.add(id);
     dispatch(event);

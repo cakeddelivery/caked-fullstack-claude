@@ -148,6 +148,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         const [asset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'DRIVER_DEPOSIT', ownerId: created!.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
         const [updated] = await tx.update(driverDeposits).set({ proofAssetId: asset!.id }).where(eq(driverDeposits.id, created!.id)).returning();
         emit('finance', [keys.staff, keys.driver(driver.id)]);
+        emit('cue_finance_topup', [keys.staff], { text: 'Ada pengajuan top up baru dari Driver ' + actor.user.displayName });
         await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_DEPOSIT', pushTitle: 'Top-up Menunggu', pushBody: 'Pengajuan top-up baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=deposits', dedupeKey: 'admin-deposit:' + created!.id, entityType: 'driver_deposit', entityId: created!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(input.amount) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.deposit.submitted', entityType: 'driver_deposit', entityId: created!.id, after: { deposit_number: number, amount: input.amount } });
         return depositView(updated!);
