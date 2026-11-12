@@ -182,6 +182,44 @@ async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_
   } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Ringkasan Tahunan Tidak Dapat Dimuat.', () => { void tahunanTab(host, year); })); }
 }
 
+type Kepadatan = { generated_at: string; days: number; total: number; peak_hour: number | null; peak_weekday: number | null; peak_cell: number; by_hour: number[]; by_weekday: number[]; regions: { region: string; total: number; cancelled: number; hours: number[] }[] };
+const HOUR_BANDS: { label: string; from: number; to: number }[] = [
+  { label: '00-02', from: 0, to: 2 }, { label: '03-05', from: 3, to: 5 }, { label: '06-08', from: 6, to: 8 }, { label: '09-11', from: 9, to: 11 },
+  { label: '12-14', from: 12, to: 14 }, { label: '15-17', from: 15, to: 17 }, { label: '18-20', from: 18, to: 20 }, { label: '21-23', from: 21, to: 23 },
+];
+const WEEKDAYS = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+
+/** Kepadatan order (Cak Ed, 12 Nov 2026): wilayah tujuan × jam (WIB). Koordinat order tidak disimpan, jadi berupa kisi berwarna, bukan titik di peta. */
+async function kepadatanTab(host: HTMLElement, days: number): Promise<void> {
+  mount(host, skeleton(3));
+  try {
+    const { data } = await get<Kepadatan>('admin/reports/kepadatan?days=' + days);
+    if (!data.total) { mount(host, card('Kepadatan Order', h('p', { class: 'ce-muted' }, 'Belum Ada Order Pada ' + days + ' Hari Terakhir.'))); return; }
+    const band = (hours: number[], range: { from: number; to: number }) => hours.slice(range.from, range.to + 1).reduce((sum, value) => sum + value, 0);
+    const bandMax = Math.max(1, ...data.regions.flatMap((row) => HOUR_BANDS.map((range) => band(row.hours, range))));
+    const busiestRegion = data.regions[0]!;
+    const peakBand = HOUR_BANDS.reduce((best, range) => (band(data.by_hour, range) > band(data.by_hour, best) ? range : best), HOUR_BANDS[0]!);
+    mount(host, h('div', { class: 'ce-stack' },
+      kpiGrid([
+        kpiCard('purple', 'package', 'Total Order Masuk', String(data.total), days + ' Hari Terakhir'),
+        kpiCard('mint', 'history', 'Jam Tersibuk', String(data.peak_hour).padStart(2, '0') + ':00', 'Jam ' + peakBand.label + ' Paling Padat'),
+        kpiCard('orange', 'chart', 'Hari Tersibuk', WEEKDAYS[(data.peak_weekday ?? 1) - 1]!, String(data.by_weekday[(data.peak_weekday ?? 1) - 1]) + ' Order'),
+        kpiCard('skin', 'pin', 'Wilayah Tersibuk', busiestRegion.region, busiestRegion.total + ' Order')]),
+      card('Order Per Jam (WIB)', barChart(data.by_hour.map((value, hour) => ({ label: String(hour).padStart(2, '0'), value })))),
+      card('Kepadatan Per Wilayah Dan Jam', h('div', { class: 'ce-stack' },
+        h('div', { class: 'ce-heat', role: 'table', 'aria-label': 'Kepadatan Order Per Wilayah Dan Jam' },
+          h('div', { class: 'ce-heat-row ce-heat-head', role: 'row' }, h('span', { role: 'columnheader' }, 'Wilayah'), ...HOUR_BANDS.map((range) => h('span', { role: 'columnheader' }, range.label))),
+          ...data.regions.map((row) => h('div', { class: 'ce-heat-row', role: 'row' },
+            h('span', { class: 'ce-heat-name', role: 'rowheader', title: row.region }, row.region + ' (' + row.total + ')'),
+            ...HOUR_BANDS.map((range) => {
+              const value = band(row.hours, range);
+              return h('span', { class: 'ce-heat-cell ce-heat-l' + (value ? Math.max(1, Math.ceil((value / bandMax) * 5)) : 0), role: 'cell', title: row.region + ' · ' + range.label + ': ' + value + ' order' }, value ? String(value) : '');
+            })))),
+        h('p', { class: 'ce-muted' }, 'Jam Dikelompokkan Per 3 Jam (WIB), Dihitung Dari Waktu Order Dibuat. Makin Pekat Warnanya, Makin Banyak Order. Menampilkan ' + data.regions.length + ' Wilayah Teratas.'))),
+      card('Order Per Hari', barChart(data.by_weekday.map((value, index) => ({ label: WEEKDAYS[index]!.slice(0, 3), value }))))));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Kepadatan Order Tidak Dapat Dimuat.', () => { void kepadatanTab(host, days); })); }
+}
+
 const periodQuery = (days: number): string => (financePeriod ? 'date_from=' + financePeriod.from + '&date_to=' + financePeriod.to : 'days=' + days);
 const monthBounds = (offset: number): { from: string; to: string } => {
   const today = new Date(Date.now() + 7 * 3_600_000); // WIB
@@ -480,7 +518,7 @@ export function reportSectionLinks(app: AppContext): { id: string; label: string
   return [
     { id: 'omset', label: 'Omset Dan Pendapatan', icon: 'chart' }, { id: 'performa', label: 'Performa Driver', icon: 'star' },
     { id: 'ringkasan', label: 'Ringkasan Harian Dan Mingguan', icon: 'gauge' }, { id: 'reward', label: 'Statistik Reward Gratis Ongkir', icon: 'star' },
-    { id: 'bulanan', label: 'Ringkasan Bulanan', icon: 'gauge' }, { id: 'tahunan', label: 'Ringkasan Tahunan', icon: 'gauge' }, { id: 'setoran', label: 'Setoran Dan Saldo Driver', icon: 'bike' },
+    { id: 'bulanan', label: 'Ringkasan Bulanan', icon: 'gauge' }, { id: 'tahunan', label: 'Ringkasan Tahunan', icon: 'gauge' }, { id: 'kepadatan', label: 'Kepadatan Order', icon: 'pin' }, { id: 'setoran', label: 'Setoran Dan Saldo Driver', icon: 'bike' },
     { id: 'topup-klaim', label: 'Top-up Dan Klaim Transfer', icon: 'upload' }, { id: 'laba-rugi', label: 'Laba Rugi', icon: 'file' },
     { id: 'arus-kas', label: 'Arus Kas', icon: 'wallet' }, { id: 'neraca', label: 'Neraca', icon: 'shield' }, { id: 'pajak', label: 'Pajak', icon: 'key' },
     ...(canAdvise ? [{ id: 'advisor', label: 'Advisor AI', icon: 'star' as IconName }] : []),
@@ -506,6 +544,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     { id: 'reward', label: 'Statistik Reward Gratis Ongkir', group: 'Bisnis', icon: 'star', render: period(rewardTab) },
     { id: 'bulanan', label: 'Ringkasan Bulanan', group: 'Bisnis', icon: 'gauge', render: (panel) => bulananTab(panel) },
     { id: 'tahunan', label: 'Ringkasan Tahunan', group: 'Bisnis', icon: 'gauge', render: (panel) => tahunanTab(panel) },
+    { id: 'kepadatan', label: 'Kepadatan Order', group: 'Bisnis', icon: 'pin', render: period(kepadatanTab) },
     { id: 'setoran', label: 'Setoran Dan Saldo Driver', group: 'Bisnis', icon: 'bike', render: period(setoranTab) },
     { id: 'topup-klaim', label: 'Top-up Dan Klaim Transfer', group: 'Bisnis', icon: 'upload', render: period(topupKlaimTab) },
     { id: 'laba-rugi', label: 'Laba Rugi', group: 'Pembukuan', icon: 'file', render: period(labaRugiTab) },

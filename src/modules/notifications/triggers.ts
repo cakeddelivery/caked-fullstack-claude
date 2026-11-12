@@ -127,8 +127,9 @@ export async function queueAdminNotice(store: Store, input: { permission: string
 }
 
 /** The push title and a short, fixed push body for each driver-notice template; the WhatsApp text is the editable template itself. */
-const DRIVER_NOTICE_TITLE: Record<string, string> = { DRIVER_DOCUMENT_EXPIRING: 'SIM/STNK Perlu Diperbarui', DRIVER_APPROVED: 'Pendaftaran Disetujui', DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', REFUND_APPROVED: 'Refund Saldo', REFUND_REJECTED: 'Refund Saldo' };
+const DRIVER_NOTICE_TITLE: Record<string, string> = { DRIVER_SCHEDULED_PICKUP: 'Order Terjadwal', DRIVER_DOCUMENT_EXPIRING: 'SIM/STNK Perlu Diperbarui', DRIVER_APPROVED: 'Pendaftaran Disetujui', DEPOSIT_APPROVED: 'Top-up', DEPOSIT_REJECTED: 'Top-up', CLAIM_PAID: 'Klaim Transfer', CLAIM_REJECTED: 'Klaim Transfer', REFUND_APPROVED: 'Refund Saldo', REFUND_REJECTED: 'Refund Saldo' };
 const DRIVER_NOTICE_PUSH_BODY: Record<string, string> = {
+  DRIVER_SCHEDULED_PICKUP: 'Ada order terjadwal yang sebentar lagi harus dijemput.',
   DRIVER_DOCUMENT_EXPIRING: 'SIM atau STNK Anda hampir atau sudah kedaluwarsa. Mohon segera diperbarui.',
   DRIVER_APPROVED: 'Pendaftaran Anda disetujui. Login lalu segera ganti password.',
   DEPOSIT_APPROVED: 'Top-up Anda sudah diverifikasi.', DEPOSIT_REJECTED: 'Top-up Anda ditolak admin.',

@@ -2,7 +2,7 @@ import { and, asc, eq, gt, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
 import { disabledSender, MessageError, type MessageSender } from '../../adapters/messaging.js';
 import { PushGone, type PushPayload, type PushSender } from '../../adapters/push.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { notificationOutbox, pushSubscriptions } from '../../db/schema.js';
+import { notificationOutbox, pushSubscriptions, users } from '../../db/schema.js';
 
 type Store = Database | Transaction;
 
@@ -31,6 +31,25 @@ export async function enqueueMessage(store: Store, input: EnqueueInput): Promise
 }
 
 let kickPush: (() => void) | null = null;
+
+/**
+ * Jalur cadangan WhatsApp (Cak Ed, 12 Nov 2026): when a WhatsApp message to a staff or driver account fails for good (Fonnte disconnected, number not on WhatsApp),
+ * the same news goes out as a push to that account, so an urgent notice is not lost silently. Nothing happens for a customer number or an account without push,
+ * and codes or security notices (OTP, step-up) are never copied to another channel.
+ */
+async function fallbackToPush(db: Database, message: { id: string; kind: string; recipient: string; body: string; entityType: string | null; entityId: string | null }): Promise<boolean> {
+  if (/OTP|STEP_UP|PIN/.test(message.kind) || !message.body) return false;
+  const [user] = await db.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, message.recipient), isNull(users.deletedAt))).limit(1);
+  if (!user) return false;
+  const [sub] = await db.select({ id: pushSubscriptions.id }).from(pushSubscriptions).where(and(eq(pushSubscriptions.ownerType, 'USER'), eq(pushSubscriptions.ownerId, user.id), isNull(pushSubscriptions.revokedAt))).limit(1);
+  if (!sub) return false;
+  const text = message.body.replace(/\s+/g, ' ').trim();
+  return enqueueMessage(db, {
+    kind: message.kind, recipient: 'user:' + user.id, channel: 'PUSH', dedupeKey: 'wa-fallback:' + message.id, ttlHours: 24,
+    ...(message.entityType ? { entityType: message.entityType } : {}), ...(message.entityId ? { entityId: message.entityId } : {}),
+    body: JSON.stringify({ title: 'Pesan WhatsApp Tidak Terkirim', body: text.length > 160 ? text.slice(0, 157) + '...' : text, url: '/' }),
+  });
+}
 
 const MAX_ATTEMPTS = 5;
 const BACKOFF_MINUTES = [1, 5, 30, 120];
@@ -96,6 +115,7 @@ export async function runOutboxOnce(db: Database, sender: MessageSender, pushSen
       if (permanent) {
         await db.update(notificationOutbox).set({ status: 'FAILED', lastError: code + ': ' + reason }).where(eq(notificationOutbox.id, message.id));
         result.failed += 1;
+        if (message.channel === 'WHATSAPP') await fallbackToPush(db, message).catch(() => false);
       } else {
         const wait = BACKOFF_MINUTES[Math.min(message.attempts - 1, BACKOFF_MINUTES.length - 1)]!;
         await db.update(notificationOutbox).set({ lastError: code + ': ' + reason, nextAttemptAt: new Date(now.getTime() + wait * 60 * 1000) }).where(eq(notificationOutbox.id, message.id));

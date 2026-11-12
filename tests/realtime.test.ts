@@ -129,6 +129,21 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
     mine.close(); neighbour.close(); staff.close();
   });
 
+  it('tells staff a driver position changed, for the live map, without telling other drivers', async () => {
+    const neighbour = await openStream('/api/v1/realtime/stream', authHeader(otherDriver.token));
+    const staff = await openStream('/api/v1/realtime/stream', authHeader(admin.token));
+    await neighbour.waitFor((event) => event.includes('event: ready'));
+    await staff.waitFor((event) => event.includes('event: ready'));
+    await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' });
+    const reported = await call('POST', '/driver/location', driver.token, { latitude: -7.1167, longitude: 112.4167, accuracy_m: 15 });
+    expect(reported.statusCode).toBe(200);
+    expect(reported.json().data.accepted).toBe(true);
+    await staff.waitFor((event) => event.includes('"topic":"location"'));
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(neighbour.events.some((event) => event.includes('"topic":"location"'))).toBe(false);
+    neighbour.close(); staff.close();
+  });
+
   it('shows a top-up request to Finance at once, and the verified balance to the driver at once', async () => {
     const staff = await openStream('/api/v1/realtime/stream', authHeader(finance.token));
     const mine = await openStream('/api/v1/realtime/stream', authHeader(driver.token));

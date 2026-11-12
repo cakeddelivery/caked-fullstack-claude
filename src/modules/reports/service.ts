@@ -25,6 +25,7 @@ const detailQuery = z.object({ component: z.enum(LABA_RUGI_COMPONENTS.map((item)
 const pajakQuery = z.object({ month: z.coerce.number().int().min(1).max(12), year: z.coerce.number().int().min(2020).max(2100) }).strict();
 const bulananQuery = z.object({ months: z.coerce.number().int().min(2).max(36).default(12) }).strict();
 const tahunanQuery = z.object({ year: z.coerce.number().int().min(2020).max(2100).optional() }).strict();
+const kepadatanQuery = z.object({ days: z.coerce.number().int().min(7).max(90).default(30), service: z.string().trim().max(20).optional() }).strict();
 const profileSchema = z.object({ name: z.string().trim().min(2).max(120), npwp: z.string().trim().regex(/^[\d.\-]{10,25}$/).nullable() }).strict();
 /** Laba Rugi / Arus Kas: a calendar month or any [date_from, date_to] range (Owner, 11 Nov 2026), else the rolling N days ending today. */
 function periodOf(days: number, range?: { date_from?: string | undefined; date_to?: string | undefined }) {
@@ -302,6 +303,37 @@ export function createReportService(db: Database) {
       return { year, months, total: totals, previous: hasPrevious ? { year: year - 1, ...previousTotal } : null, delta, delta_percent: deltaPercent, status };
     },
 
+    /**
+     * Kepadatan order (Cak Ed, 12 Nov 2026): berapa order masuk per wilayah tujuan dan per jam (WIB), supaya jelas kapan dan di mana driver paling dibutuhkan.
+     * Koordinat order tidak disimpan, jadi "peta"-nya berupa kisi wilayah × jam, bukan titik di peta.
+     */
+    async kepadatan(principal: Principal, query: { days: number; service?: string | undefined }) {
+      await requireAccess(principal);
+      const now = new Date();
+      const since = new Date(now.getTime() - query.days * 86_400_000);
+      const region = sql<string>`coalesce(nullif(${orders.pricingSnapshot}->'rates'->'destination'->>'region', ''), nullif(${orders.destinationSnapshot}->>'region_name', ''), 'Tanpa Wilayah')`;
+      const hour = sql<number>`extract(hour from ${orders.createdAt} at time zone 'Asia/Jakarta')::int`;
+      const weekday = sql<number>`extract(isodow from ${orders.createdAt} at time zone 'Asia/Jakarta')::int`;
+      const rows = await db.select({ region, hour, weekday, total: sql<number>`count(*)::int`, cancelled: sql<number>`count(*) filter (where ${orders.status} = 'CANCELLED')::int` })
+        .from(orders).where(and(gte(orders.createdAt, since), query.service ? sql`${orders.pricingSnapshot}->'service'->>'code' = ${query.service}` : undefined)).groupBy(region, hour, weekday);
+      const byHour = new Array<number>(24).fill(0);
+      const byWeekday = new Array<number>(7).fill(0);
+      const regions = new Map<string, { region: string; total: number; cancelled: number; hours: number[] }>();
+      for (const row of rows) {
+        byHour[row.hour]! += row.total;
+        byWeekday[row.weekday - 1]! += row.total;
+        const entry = regions.get(row.region) ?? { region: row.region, total: 0, cancelled: 0, hours: new Array<number>(24).fill(0) };
+        entry.total += row.total; entry.cancelled += row.cancelled; entry.hours[row.hour]! += row.total;
+        regions.set(row.region, entry);
+      }
+      const list = [...regions.values()].sort((a, b) => b.total - a.total || a.region.localeCompare(b.region));
+      const total = byHour.reduce((sum, value) => sum + value, 0);
+      const peakHour = total ? byHour.indexOf(Math.max(...byHour)) : null;
+      const peakWeekday = total ? byWeekday.indexOf(Math.max(...byWeekday)) + 1 : null;
+      const peakCell = list.reduce((best, entry) => Math.max(best, ...entry.hours), 0);
+      return { generated_at: now, days: query.days, total, peak_hour: peakHour, peak_weekday: peakWeekday, peak_cell: peakCell, by_hour: byHour, by_weekday: byWeekday, regions: list.slice(0, 30) };
+    },
+
     async companyProfile(principal: Principal) { await requireAccess(principal); return loadCompanyProfile(db); },
     async setCompanyProfile(principal: Principal, input: z.infer<typeof profileSchema>) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'settlements.adjust', true);
@@ -381,6 +413,10 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
     const principal = await authenticate(request);
     const query = tahunanQuery.parse(request.query);
     return { data: await service.ringkasanTahunan(principal, query.year), meta: { request_id: request.id } };
+  });
+  app.get('/api/v1/admin/reports/kepadatan', async (request) => {
+    const principal = await authenticate(request);
+    return { data: await service.kepadatan(principal, kepadatanQuery.parse(request.query)), meta: { request_id: request.id } };
   });
   app.get('/api/v1/admin/reports/company-profile', async (request) => {
     const principal = await authenticate(request);

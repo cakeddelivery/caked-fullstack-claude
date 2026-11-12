@@ -2013,3 +2013,18 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 @media (pointer: coarse) {
   input:not([type='checkbox']):not([type='radio']):not([type='range']), select, textarea, .ce-search-input { font-size: 16px !important; }
 }
+
+/* Kepadatan order: kisi wilayah × jam; kolom jam tetap 8 supaya muat di HP tanpa geser samping. */
+.ce-heat { display: grid; gap: 2px; font-size: 0.78rem; }
+.ce-heat-row { display: grid; grid-template-columns: minmax(84px, 1.6fr) repeat(8, minmax(0, 1fr)); gap: 2px; align-items: stretch; }
+.ce-heat-head { color: var(--text-secondary); font-weight: 600; text-align: center; }
+.ce-heat-head span:first-child, .ce-heat-name { text-align: left; }
+.ce-heat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; }
+.ce-heat-cell { display: flex; align-items: center; justify-content: center; min-height: 28px; border-radius: 4px; background: rgba(124, 58, 237, 0); font-variant-numeric: tabular-nums; }
+/* Pekat warna kisi dalam 5 tingkat (CSP melarang gaya inline). */
+.ce-heat-l1 { background: rgba(124, 58, 237, 0.14); }
+.ce-heat-l2 { background: rgba(124, 58, 237, 0.30); }
+.ce-heat-l3 { background: rgba(124, 58, 237, 0.48); }
+.ce-heat-l4 { background: rgba(124, 58, 237, 0.68); color: #fff; }
+.ce-heat-l5 { background: rgba(124, 58, 237, 0.88); color: #fff; }
+.ce-heat-head span { font-size: 0.66rem; white-space: nowrap; overflow: hidden; }
