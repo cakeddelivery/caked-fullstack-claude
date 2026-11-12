@@ -7,7 +7,7 @@ import { safeHash } from '../../shared/security.js';
 import { pageQuery } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { adjustmentSchema, allEntriesQuery, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema, weeklyCloseSchema } from './contracts.js';
+import { adjustmentSchema, closeOutSchema, allEntriesQuery, balanceListQuery, dailyCloseSchema, depositListQuery, depositReviewSchema, depositSchema, feeRuleSchema, ledgerQuery, merchantAdjustmentSchema, merchantBalanceListQuery, merchantSettlementRunSchema, rewardLevelSchema, weeklyCloseSchema } from './contracts.js';
 import { runDailyClose } from './daily-close.js';
 import { runWeeklyMerchantSettlement } from './merchant-settlement.js';
 import { runWeeklyAttendanceClose } from './weekly-attendance.js';
@@ -52,6 +52,17 @@ export function registerFinanceRoutes(app: FastifyInstance, db: Database, storag
     const driverId = id(request.params, 'driver_id');
     const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/finance/drivers/' + driverId + '/adjustments', key: key(request), payload: input }, async () => ({
       status: 201, body: envelope(request, await service.adjust(principal, driverId, input, request.id)),
+    }));
+    if (result.replayed) reply.header('idempotent-replayed', 'true');
+    return reply.code(result.status).send(result.body);
+  });
+
+  app.post('/api/v1/admin/finance/drivers/:driver_id/close-out', async (request, reply) => {
+    const principal = await authenticate(request);
+    const input = closeOutSchema.parse(request.body);
+    const driverId = id(request.params, 'driver_id');
+    const result = await withIdempotency(db, { actorKey: principal.userId ?? principal.sessionId, path: '/admin/finance/drivers/' + driverId + '/close-out', key: key(request), payload: input }, async () => ({
+      status: 200, body: envelope(request, await service.closeOut(principal, driverId, input, request.id)),
     }));
     if (result.replayed) reply.header('idempotent-replayed', 'true');
     return reply.code(result.status).send(result.body);

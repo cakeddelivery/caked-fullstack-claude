@@ -253,7 +253,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
     },
 
     // ---- Driver directory --------------------------------------------------------------------
-    async listDrivers(principal: Principal, query: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
+    async listDrivers(principal: Principal, query: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | 'BLACKLISTED' | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
@@ -269,7 +269,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
       // Tab counts follow the search but not the selected status, so every tab shows how many drivers it would list.
       const byStatus = await db.select({ status: drivers.status, total: sql<number>`count(*)::int` }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(isNull(drivers.deletedAt), term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined)).groupBy(drivers.status);
-      const counts: Record<string, number> = { ACTIVE: 0, TRAINING: 0, INACTIVE: 0, SUSPENDED: 0, ALL: 0 };
+      const counts: Record<string, number> = { ACTIVE: 0, TRAINING: 0, INACTIVE: 0, SUSPENDED: 0, BLACKLISTED: 0, ALL: 0 };
       for (const row of byStatus) { counts[row.status] = row.total; counts.ALL = (counts.ALL ?? 0) + row.total; }
       return withStats(pageOf(rows, query.limit, (row) => ({ t: row.joined_at.toISOString(), id: row.id })), { total: count?.total ?? 0, counts });
     },

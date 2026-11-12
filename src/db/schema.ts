@@ -192,7 +192,7 @@ export const drivers = pgTable('drivers', {
   index('drivers_area_state_index').on(t.areaId, t.currentOperationalState, t.verificationStatus),
   uniqueIndex('drivers_nik_active_unique').on(t.nik).where(sql`${t.deletedAt} is null and ${t.nik} is not null`),
   index('drivers_driver_code_trgm_index').using('gin', t.driverCode.op('gin_trgm_ops')),
-  check('drivers_status_valid', sql`${t.status} in ('ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED')`),
+  check('drivers_status_valid', sql`${t.status} in ('ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED')`),
   check('drivers_verification_valid', sql`${t.verificationStatus} in ('PENDING', 'VERIFIED', 'REJECTED')`),
   check('drivers_bid_valid', sql`${t.bidStatus} in ('OFF_BID', 'ON_BID', 'BREAK')`),
   check('drivers_state_valid', sql`${t.currentOperationalState} is null or ${t.currentOperationalState} in ('STAY', 'ON_PROGRESS', 'BREAK')`),

@@ -107,6 +107,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,
     body: 'Pengajuan resign dan refund saldo {nomor} dari {nama} sebesar {nominal} menunggu verifikasi.\nBuka pengajuan: {link}\n— {usaha}',
   },
+  ADMIN_DRIVER_OFF_7: {
+    label: 'Driver 7 hari OFF BID berturut-turut, potongan dihentikan (ke admin)',
+    placeholders: ['nama', 'nominal', 'link', 'usaha'] as const,
+    body: 'Driver {nama} sudah 7 hari OFF BID berturut-turut. Potongan harian dihentikan; saldo saat ini {nominal}. Saldo minus wajib dilunasi sebelum driver Resign atau Aktif kembali. Mohon tindak lanjuti.\nBuka data driver: {link}\n— {usaha}',
+  },
   ADMIN_NEW_SUPPORT: {
     label: 'Keluhan pelanggan baru dari invoice (ke admin, berisi link bantuan)',
     placeholders: ['nama', 'nomor', 'kode_order', 'kategori', 'link', 'usaha'] as const,

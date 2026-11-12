@@ -377,7 +377,7 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect((await app.inject({ url: '/api/v1/admin/drivers?q=Budi', headers: authHeader(ops.token) })).json().data.length).toBeGreaterThan(0);
     expect((await app.inject({ url: '/api/v1/admin/drivers?cursor=garbage', headers: authHeader(ops.token) })).statusCode).toBe(400);
     const counts = list.json().meta.page.counts as Record<string, number>;
-    expect(counts.ALL).toBe(counts.ACTIVE! + counts.TRAINING! + counts.INACTIVE! + counts.SUSPENDED!);
+    expect(counts.ALL).toBe(counts.ACTIVE! + counts.TRAINING! + counts.INACTIVE! + counts.SUSPENDED! + counts.BLACKLISTED!);
     const active = await app.inject({ url: '/api/v1/admin/drivers?limit=100&status=ACTIVE', headers: authHeader(ops.token) });
     expect(active.json().meta.page.total).toBe(counts.ACTIVE);
     expect(active.json().data.every((row: { status: string }) => row.status === 'ACTIVE')).toBe(true);
@@ -404,5 +404,20 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     await patch({ status: 'INACTIVE', reason: 'Berhenti lagi' });
     await patch({ status: 'ACTIVE', reason: 'Kembali lagi' });
     expect(await resources.db.select().from(userRoles).where(eq(userRoles.userId, user!.id))).toHaveLength(1);
+  });
+  it('does not reactivate a driver whose saldo is still minus (arrears must be paid first)', async () => {
+    const wa = uniquePhone();
+    const [user] = await resources.db.insert(users).values({ userType: 'DRIVER', displayName: 'Driver Tunggakan Uji', whatsappNumber: wa, status: 'INACTIVE' }).returning({ id: users.id });
+    const [made] = await resources.db.insert(drivers).values({ userId: user!.id, driverCode: 'TGK-' + wa.slice(-6), username: 'tunggakan' + wa.slice(-6), areaId, status: 'INACTIVE', verificationStatus: 'VERIFIED', bidStatus: 'OFF_BID', balanceAmount: -5000 }).returning({ id: drivers.id });
+    const patch = (payload: object) => app.inject({ method: 'PATCH', url: '/api/v1/admin/drivers/' + made!.id, headers: { ...authHeader(ops.token), ...idem() }, payload });
+    const blocked = await patch({ status: 'ACTIVE', reason: 'Kembali bekerja' });
+    expect(blocked.statusCode).toBe(422);
+    expect(blocked.json().error.code).toBe('DRIVER_HAS_ARREARS');
+    await resources.db.update(drivers).set({ balanceAmount: 0 }).where(eq(drivers.id, made!.id));
+    expect((await patch({ status: 'ACTIVE', reason: 'Kembali bekerja' })).statusCode).toBe(200);
+    await resources.db.update(drivers).set({ status: 'BLACKLISTED' }).where(eq(drivers.id, made!.id));
+    const black = await patch({ status: 'ACTIVE', reason: 'Coba aktifkan blacklist' });
+    expect(black.statusCode).toBe(422);
+    expect(black.json().error.code).toBe('DRIVER_BLACKLISTED');
   });
 });

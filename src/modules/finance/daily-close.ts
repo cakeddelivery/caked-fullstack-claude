@@ -10,6 +10,8 @@ import { attendanceAddDays, attendanceWeekStart, attendanceForWeek, offChargeDay
 import { isOperationalDriver } from '../drivers/status.js';
 import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
 import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
+import { MAX_OFF_FEE_DAYS, offStreakBefore, workedDays } from './off-streak.js';
+import { queueAdminNotice } from '../notifications/triggers.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -69,6 +71,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     const week = attendanceWeekStart(date);
     const attendance = await attendanceForWeek(db, week);
     const topUps = await firstTopUpDates(db);
+    const lookback = await workedDays(db, attendanceAddDays(date, -MAX_OFF_FEE_DAYS), date);
     const offCandidates = await db.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, new Date(week + 'T00:00:00+07:00'))));
     // An early manual close must not declare the remaining hours a whole-day absence.
     const [closeHour, closeMinute] = jakartaHourMinute();
@@ -76,7 +79,13 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       if (driverIds.includes(driver.id)) continue;
       const driverFrom = driverFeesFrom(feesFrom, topUps.get(driver.id), (day) => attendanceAddDays(day, 1));
       if (!driverFrom) continue; // never topped up: no whole-day OFF fees yet
+      const streak = offStreakBefore(lookback, driver.id, date, driverFrom);
+      if (streak >= MAX_OFF_FEE_DAYS) continue; // 8th OFF day in a row or later: fees stopped until resign or reactivation
       const charges = offChargeDays(driver.id, week, attendance, date, driverFrom);
+      if (streak === MAX_OFF_FEE_DAYS - 1 && date >= driverFrom) {
+        // Day 7 of an unbroken OFF stretch: tell the admins once; the arrears must be settled before resign or reactivation.
+        await db.transaction((tx) => queueAdminNotice(tx, { permission: 'drivers.manage', template: 'ADMIN_DRIVER_OFF_7', pushTitle: 'Driver 7 Hari OFF BID', pushBody: 'Satu driver sudah 7 hari OFF BID berturut-turut.', path: '/driver', dedupeKey: 'driver-off7:' + driver.id + ':' + date, entityType: 'driver', entityId: driver.id, values: { nama: driver.username ?? driver.driverCode, nominal: 'Rp' + driver.balanceAmount.toLocaleString('id-ID') } }));
+      }
       if (!charges.additional.includes(date) && !charges.soleSundayFine) continue;
       const totals = await db.transaction((tx) => postOffFees(tx, driver, date, week, input.runBy, !charges.soleSundayFine));
       summary.drivers_processed += 1;

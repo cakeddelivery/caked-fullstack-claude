@@ -91,6 +91,7 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
     for (const day of WEEKDAYS.filter((d) => d !== WEEKDAYS[1] && d !== WEEKDAYS[4])) await workDay(twoWeekdaysOff.driverId, day);
     await workDay(twoWeekdaysOff.driverId, SUNDAY); // worked Minggu too; still 2 OFF BID weekdays (Selasa, Jumat)
 
+    await onBid(wholeWeekOff.driverId, '2025-01-05'); // last worked the Sunday before, so the 7-day OFF cap has not been reached yet
     // wholeWeekOff: no setup at all — absence of any driverStatusEvents/orders rows is the failing state itself.
     // midweekJoiner: joined mid-week, never ON BID -> excluded entirely by the joinedAt gate, never fined.
 
@@ -218,6 +219,20 @@ describe.skipIf(!databaseUrl)('Weekly ON BID attendance close (Denda Bolos)', ()
     const rows = await entriesOf(later.driverId);
     expect(rows.filter((e) => e.entryType === 'WEEKLY_ABSENCE_PENALTY').map((e) => e.businessDate).sort()).toEqual(['2025-04-11', '2025-04-12', '2025-04-13']);
     expect(rows.some((e) => e.entryType === 'DAILY_PENALTY')).toBe(false);
+  });
+
+  it('stops whole-day OFF fees after 7 OFF days in a row and starts counting again after ON BID', async () => {
+    const driver = await newDriver();
+    await onBid(driver.driverId, '2025-05-04'); // Sunday before: the OFF stretch starts Monday 5 May
+    const weekly = (start: string) => runWeeklyAttendanceClose(resources.db, { weekStartDate: start, trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-cap-' + start });
+    await weekly('2025-05-05');
+    await weekly('2025-05-12');
+    const bolos = (await entriesOf(driver.driverId)).filter((e) => e.entryType === 'WEEKLY_ABSENCE_PENALTY').map((e) => e.businessDate).sort();
+    // 5 May is the free OFF; 6..11 May are days 2-7 and charged; 12..18 May (day 8 onward) are not.
+    expect(bolos).toEqual(['2025-05-06', '2025-05-07', '2025-05-08', '2025-05-09', '2025-05-10', '2025-05-11']);
+    // The close on day 7 also runs the daily path (admin notice) without error and without a second charge.
+    await runDailyClose(resources.db, { date: '2025-05-11', trigger: 'MANUAL', runBy: owner.userId, requestId: 'test-cap-daily' });
+    expect((await entriesOf(driver.driverId)).filter((e) => e.entryType === 'WEEKLY_ABSENCE_PENALTY')).toHaveLength(6);
   });
 
   it('refuses a future week and exposes the run history to Finance over the API', async () => {
