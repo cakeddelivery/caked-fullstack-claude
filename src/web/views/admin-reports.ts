@@ -2,6 +2,7 @@ import type { AppContext } from '../session.js';
 import { downloadFile, get, post, put } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, dataTable, errorState, field, openDialog, progressBar, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { exportBar } from './report-export.js';
+import { journalTab } from './admin-journal.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { trendChart } from './admin-dashboard.js';
@@ -27,8 +28,10 @@ type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date:
 type LabaRugi = { days: number; period?: { from: string; to: string }; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
 type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
-  as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_salary?: number; total: number };
-  equity: { paid_in_capital?: number; retained_earnings: number; total: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[]; note: string;
+  as_of: string; assets: { cash: number; pass_through_cash: number; claim_money_pending: number; receivable_from_drivers: number; receivable_from_merchants: number; total: number };
+  liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers: number; payable_salary: number; total: number };
+  equity: { paid_in_capital: number; prive: number; retained_earnings: number; unclassified_corrections: number; total: number }; unreconciled_difference: number;
+  cash_check: { journal: number; ledger: number; difference: number }; pass_through_accounts: { name: string; balance: number }[]; note: string;
 };
 type CompanyProfile = { name: string; npwp: string | null };
 type Pajak = { month: number; year: number; company: CompanyProfile; gross_turnover: number; rate: number; tax_due: number };
@@ -324,6 +327,7 @@ async function neracaTab(host: HTMLElement): Promise<void> {
   mount(host, skeleton(3));
   try {
     const { data } = await get<Neraca>('admin/reports?type=neraca');
+    const line = (label: string, amount: number, strong = false) => h('div', { class: 'ce-row-between' }, strong ? h('strong', null, label) : h('span', null, label), strong ? h('strong', null, rupiah(amount)) : h('span', null, rupiah(amount)));
     mount(host, h('div', { class: 'ce-stack' },
       exportBar('neraca', 7),
       h('p', { class: 'ce-muted' }, data.note),
@@ -334,17 +338,26 @@ async function neracaTab(host: HTMLElement): Promise<void> {
         kpiCard('skin', 'alert', 'Selisih Belum Terekonsiliasi', rupiah(data.unreconciled_difference), data.unreconciled_difference === 0 ? 'Sudah Cocok' : 'Perlu Dicek')]),
       card('Neraca Per ' + data.as_of, h('div', { class: 'ce-list' },
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Aset')),
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Kas'), h('span', null, rupiah(data.assets.cash))),
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Piutang Driver'), h('span', null, rupiah(data.assets.receivable_from_drivers))),
-        h('div', { class: 'ce-row-between' }, h('strong', null, 'Total Aset'), h('strong', null, rupiah(data.assets.total))),
+        line('Kas Rekening Saldo', data.assets.cash),
+        data.assets.pass_through_cash ? line('Kas Rekening Penampung', data.assets.pass_through_cash) : null,
+        data.assets.claim_money_pending ? line('Uang Klaim TF Di Rekening (Belum Dibayar Ke Driver)', data.assets.claim_money_pending) : null,
+        line('Piutang Driver (Saldo Minus)', data.assets.receivable_from_drivers),
+        data.assets.receivable_from_merchants ? line('Piutang Merchant (Biaya Admin)', data.assets.receivable_from_merchants) : null,
+        line('Total Aset', data.assets.total, true),
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Kewajiban')),
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Utang Ke Driver'), h('span', null, rupiah(data.liabilities.payable_to_drivers))),
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Utang Klaim TF'), h('span', null, rupiah(data.liabilities.payable_transfer_claims))),
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Utang Gaji'), h('span', null, rupiah(data.liabilities.payable_salary ?? 0))),
-        h('div', { class: 'ce-row-between' }, h('strong', null, 'Total Kewajiban'), h('strong', null, rupiah(data.liabilities.total))),
-        data.equity.paid_in_capital ? h('div', { class: 'ce-row-between' }, h('span', null, 'Modal Disetor (Ekuitas)'), h('span', null, rupiah(data.equity.paid_in_capital))) : null,
-        h('div', { class: 'ce-row-between' }, h('span', null, 'Laba Ditahan (Ekuitas)'), h('span', null, rupiah(data.equity.retained_earnings))),
-        h('div', { class: 'ce-row-between' }, h('strong', null, 'Selisih Belum Terekonsiliasi'), h('strong', { class: data.unreconciled_difference === 0 ? undefined : 'ce-money-out' }, rupiah(data.unreconciled_difference))))),
+        line('Utang Saldo Driver', data.liabilities.payable_to_drivers),
+        line('Utang Klaim TF', data.liabilities.payable_transfer_claims),
+        line('Utang BPJS Driver (Belum Disetor)', data.liabilities.payable_bpjs_drivers),
+        line('Utang Gaji', data.liabilities.payable_salary),
+        line('Total Kewajiban', data.liabilities.total, true),
+        h('div', { class: 'ce-row-between' }, h('strong', null, 'Ekuitas')),
+        line('Modal Disetor (Termasuk Saldo Awal)', data.equity.paid_in_capital),
+        data.equity.prive ? line('Prive (Ambil Pribadi Owner)', data.equity.prive) : null,
+        line('Laba Ditahan', data.equity.retained_earnings),
+        data.equity.unclassified_corrections ? line('Koreksi Lama Belum Berjenis', data.equity.unclassified_corrections) : null,
+        line('Total Ekuitas', data.equity.total, true),
+        line('Selisih', data.unreconciled_difference, true),
+        data.cash_check.difference ? h('p', { class: 'ce-hint' }, 'Kas Di Jurnal ' + rupiah(data.cash_check.journal) + ', Kas Di Mutasi Rekening ' + rupiah(data.cash_check.ledger) + '. Selisih ' + rupiah(data.cash_check.difference) + ' Berasal Dari Transaksi Lama Yang Tidak Tercatat Di Rekening.') : null)),
       card('Rekening Klaim TF (Pass-through)', data.pass_through_accounts.length
         ? h('div', { class: 'ce-list' }, data.pass_through_accounts.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, row.name), h('strong', null, rupiah(row.balance)))))
         : h('p', { class: 'ce-muted' }, 'Belum Ada Rekening Klaim TF.'))));
@@ -520,7 +533,7 @@ export function reportSectionLinks(app: AppContext): { id: string; label: string
     { id: 'ringkasan', label: 'Ringkasan Harian Dan Mingguan', icon: 'gauge' }, { id: 'reward', label: 'Statistik Reward Gratis Ongkir', icon: 'star' },
     { id: 'bulanan', label: 'Ringkasan Bulanan', icon: 'gauge' }, { id: 'tahunan', label: 'Ringkasan Tahunan', icon: 'gauge' }, { id: 'kepadatan', label: 'Kepadatan Order', icon: 'pin' }, { id: 'setoran', label: 'Setoran Dan Saldo Driver', icon: 'bike' },
     { id: 'topup-klaim', label: 'Top-up Dan Klaim Transfer', icon: 'upload' }, { id: 'laba-rugi', label: 'Laba Rugi', icon: 'file' },
-    { id: 'arus-kas', label: 'Arus Kas', icon: 'wallet' }, { id: 'neraca', label: 'Neraca', icon: 'shield' }, { id: 'pajak', label: 'Pajak', icon: 'key' },
+    { id: 'arus-kas', label: 'Arus Kas', icon: 'wallet' }, { id: 'neraca', label: 'Neraca', icon: 'shield' }, { id: 'jurnal', label: 'Jurnal Dan Buku Besar', icon: 'file' }, { id: 'pajak', label: 'Pajak', icon: 'key' },
     ...(canAdvise ? [{ id: 'advisor', label: 'Advisor AI', icon: 'star' as IconName }] : []),
   ];
 }
@@ -550,6 +563,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     { id: 'laba-rugi', label: 'Laba Rugi', group: 'Pembukuan', icon: 'file', render: period(labaRugiTab) },
     { id: 'arus-kas', label: 'Arus Kas', group: 'Pembukuan', icon: 'wallet', render: period(arusKasTab) },
     { id: 'neraca', label: 'Neraca', group: 'Pembukuan', icon: 'shield', render: (panel) => neracaTab(panel) },
+    { id: 'jurnal', label: 'Jurnal Dan Buku Besar', group: 'Pembukuan', icon: 'file', render: (panel) => journalTab(panel) },
     { id: 'pajak', label: 'Pajak', group: 'Pajak dan analisis', icon: 'key', render: async (panel) => {
       const body = h('div', { class: 'ce-stack' });
       const redraw = (): void => { mount(panel, monthYearPicker(month, year, (m, y) => { month = m; year = y; redraw(); }), body); void pajakTab(body, month, year); };

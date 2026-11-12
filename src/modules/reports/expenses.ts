@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Database } from '../../db/client.js';
+import type { Database, Transaction } from '../../db/client.js';
+import { canonicalExpenseCategory, EXPENSE_CATEGORIES } from '../accounting/coa.js';
 import { operatingExpenses, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -12,7 +13,8 @@ import { authorize } from '../rbac/policy.js';
 import { assertPeriodOpen } from './period-lock.js';
 
 const createSchema = z.object({
-  category: z.string().trim().min(2).max(60),
+  // Kategori terkunci (audit A3): only the fixed list; case and spacing are normalised to the canonical name.
+  category: z.string().trim().min(2).max(60).transform((value, ctx) => canonicalExpenseCategory(value) ?? (ctx.addIssue({ code: 'custom', message: 'Pilih kategori dari daftar: ' + EXPENSE_CATEGORIES.map((row) => row.name).join(', ') }), z.NEVER)),
   amount: z.number().int().min(1).max(1_000_000_000),
   expense_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   description: z.string().trim().max(500).optional(),
@@ -31,6 +33,16 @@ const view = (row: ExpenseRow) => ({
  * by Finance/Owner; assumed paid in cash on `expense_date` for the Arus Kas / Laba Rugi / Neraca reports.
  * A wrong entry is VOID-ed with a reason: the row stays on record, its Saldo mutation is reversed, and reports skip it.
  */
+/** Books one Pengeluaran and its Saldo cash-out inside the caller's transaction (also used by typed Koreksi Manual, audit B1). */
+export async function recordExpense(tx: Transaction, actorId: string, input: { category: string; amount: number; expense_date: string; description?: string | undefined }, requestId: string) {
+  await assertPeriodOpen(tx, input.expense_date);
+  const [created] = await tx.insert(operatingExpenses).values({ category: input.category, amount: input.amount, expenseDate: input.expense_date, description: input.description ?? null, createdBy: actorId }).returning();
+  const saldoAccount = await findActiveSaldoAccount(tx);
+  if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: created!.id, businessDate: input.expense_date, description: input.category });
+  await writeAudit(tx, { correlationId: requestId, actorId, action: 'reports.expense.created', entityType: 'operating_expense', entityId: created!.id, after: { category: input.category, amount: input.amount, expense_date: input.expense_date } });
+  return created!;
+}
+
 export function createExpenseService(db: Database) {
   return {
     async list(principal: Principal, query: z.infer<typeof listQuery>) {
@@ -45,11 +57,7 @@ export function createExpenseService(db: Database) {
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
-        await assertPeriodOpen(tx, input.expense_date);
-        const [created] = await tx.insert(operatingExpenses).values({ category: input.category, amount: input.amount, expenseDate: input.expense_date, description: input.description ?? null, createdBy: actor.user.id }).returning();
-        const saldoAccount = await findActiveSaldoAccount(tx);
-        if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: created!.id, businessDate: input.expense_date, description: input.category });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reports.expense.created', entityType: 'operating_expense', entityId: created!.id, after: { category: input.category, amount: input.amount, expense_date: input.expense_date } });
+        const created = await recordExpense(tx, actor.user.id, input, requestId);
         return view({ id: created!.id, category: created!.category, amount: created!.amount, expenseDate: created!.expenseDate, description: created!.description, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null, voidedAt: null, voidReason: null });
       });
     },

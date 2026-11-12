@@ -248,11 +248,14 @@ export function createFinanceService(db: Database, storage: FileStorage) {
     },
 
     /** Manual correction: append-only, always with a reason, and needs fresh verification because it moves money. */
-    async adjust(principal: Principal, driverId: string, input: { amount: number; reason: string }, requestId: string) {
+    async adjust(principal: Principal, driverId: string, input: { amount: number; kind: 'KOREKSI_POTONGAN' | 'DENDA' | 'BONUS' | 'SALAH_CATAT'; reason: string }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
-        const entry = await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: input.amount, businessDate: businessDate(), description: 'Penyesuaian: ' + input.reason, createdBy: actor.user.id, metadata: { reason: input.reason } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.balance.adjusted', entityType: 'driver', entityId: driverId, after: { amount: input.amount, reason: input.reason } });
+        // The flag keys are what Laba Rugi reads (reports/accounting.ts): correction lowers revenue, penalty is revenue, bonus is an expense.
+        const flag = input.kind === 'KOREKSI_POTONGAN' ? { correction: true } : input.kind === 'DENDA' ? { penalty: true } : input.kind === 'BONUS' ? { bonus: true } : {};
+        const label = input.kind === 'KOREKSI_POTONGAN' ? 'Koreksi potongan' : input.kind === 'DENDA' ? 'Denda manual' : input.kind === 'BONUS' ? 'Bonus' : 'Penyesuaian';
+        const entry = await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: input.amount, businessDate: businessDate(), description: label + ': ' + input.reason, createdBy: actor.user.id, metadata: { reason: input.reason, kind: input.kind, ...flag } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.balance.adjusted', entityType: 'driver', entityId: driverId, after: { amount: input.amount, kind: input.kind, reason: input.reason } });
         return entryView(entry!);
       });
     },

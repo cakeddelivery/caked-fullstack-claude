@@ -6,7 +6,8 @@ import { rupiah } from '../ui/format.js';
 
 type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
-const CATEGORIES = ['Gaji', 'Sewa', 'Listrik & Air', 'Internet', 'Marketing', 'Perlengkapan', 'Lainnya'];
+/** Same fixed list as src/modules/accounting/coa.ts EXPENSE_CATEGORIES (kategori terkunci, audit A3). */
+const CATEGORIES = ['Gaji', 'BPJSTK Staf', 'Setoran BPJS Driver', 'Sewa', 'Listrik & Air', 'Internet', 'Server & Aplikasi', 'Marketing', 'Perlengkapan', 'Transportasi', 'Biaya Bank', 'Pajak', 'Lainnya'];
 
 const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
@@ -36,9 +37,7 @@ export function renderAdminExpenses(host: HTMLElement, _app: AppContext, embedde
   }
 
   function addExpense(): void {
-    const category = field({ name: 'category', label: 'Kategori', required: true, placeholder: 'Pilih Atau Ketik Kategori', capitalize: true });
-    category.input.setAttribute('list', 'expense-categories');
-    category.root.append(h('datalist', { id: 'expense-categories' }, CATEGORIES.map((c) => h('option', { value: c }))));
+    const category = field({ name: 'category', label: 'Kategori', required: true, options: CATEGORIES.map((c) => ({ value: c, label: c })), hint: 'Setoran BPJS Driver Bukan Biaya: Mengurangi Utang BPJS Driver.' });
     const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
     const date = field({ name: 'expense_date', label: 'Tanggal', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) });
     const description = field({ name: 'description', label: 'Deskripsi (Opsional)', multiline: true, capitalize: true });

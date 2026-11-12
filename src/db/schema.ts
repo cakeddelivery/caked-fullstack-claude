@@ -1186,9 +1186,12 @@ export const accountTransactions = pgTable('account_transactions', {
   referenceId: uuid('reference_id'),
   businessDate: text('business_date').notNull(),
   description: text('description'),
+  /** MANUAL only (audit B1, Owner 12 Nov 2026): PRIVE (owner withdrawal) or SELISIH (bank difference / wrong entry). Null = an old, untyped correction. */
+  kind: text('kind'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
+  check('account_transactions_kind_valid', sql`${t.kind} is null or ${t.kind} in ('PRIVE', 'SELISIH')`),
   index('account_transactions_account_index').on(t.accountId, t.businessDate),
   check('account_transactions_direction_valid', sql`${t.direction} in ('IN', 'OUT')`),
   check('account_transactions_amount_valid', sql`${t.amount} > 0`),

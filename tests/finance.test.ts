@@ -235,9 +235,9 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
 
   it('adjusts balances only with verification and a reason, and keeps rule changes verified', async () => {
     const driver = await createDriver(resources.db, areaId, { balanceAmount: 0 });
-    expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', finance.token, { amount: 5000, reason: 'Koreksi salah hitung' }, idem())).statusCode).toBe(403);
-    expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', financeElevated.token, { amount: 5000, reason: 'x' }, idem())).statusCode).toBe(400);
-    const done = await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', financeElevated.token, { amount: 5000, reason: 'Koreksi salah hitung' }, idem());
+    expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', finance.token, { amount: 5000, kind: 'SALAH_CATAT', reason: 'Koreksi salah hitung' }, idem())).statusCode).toBe(403);
+    expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', financeElevated.token, { amount: 5000, kind: 'SALAH_CATAT', reason: 'x' }, idem())).statusCode).toBe(400);
+    const done = await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', financeElevated.token, { amount: 5000, kind: 'SALAH_CATAT', reason: 'Koreksi salah hitung' }, idem());
     expect(done.statusCode).toBe(201);
     expect(await balanceOf(driver.driverId)).toBe(5000);
     const ledger = (await call('GET', '/admin/finance/drivers/' + driver.driverId + '/ledger', finance.token)).json().data;
@@ -281,8 +281,8 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
   it('shows every driver balance mutation in one feed, with driver identity and a date filter', async () => {
     const driverA = await createDriver(resources.db, areaId, { balanceAmount: 0 });
     const driverB = await createDriver(resources.db, areaId, { balanceAmount: 0 });
-    expect((await call('POST', '/admin/finance/drivers/' + driverA.driverId + '/adjustments', financeElevated.token, { amount: 7000, reason: 'Uji riwayat gabungan A' }, idem())).statusCode).toBe(201);
-    expect((await call('POST', '/admin/finance/drivers/' + driverB.driverId + '/adjustments', financeElevated.token, { amount: 9000, reason: 'Uji riwayat gabungan B' }, idem())).statusCode).toBe(201);
+    expect((await call('POST', '/admin/finance/drivers/' + driverA.driverId + '/adjustments', financeElevated.token, { amount: 7000, kind: 'SALAH_CATAT', reason: 'Uji riwayat gabungan A' }, idem())).statusCode).toBe(201);
+    expect((await call('POST', '/admin/finance/drivers/' + driverB.driverId + '/adjustments', financeElevated.token, { amount: 9000, kind: 'SALAH_CATAT', reason: 'Uji riwayat gabungan B' }, idem())).statusCode).toBe(201);
     // An old entry, well outside any "today" filter, to prove the date range actually excludes it.
     await resources.db.insert(driverBalanceEntries).values({ driverId: driverA.driverId, entryType: 'ADJUSTMENT', amount: 1234, balanceAfter: 8234, businessDate: '2020-01-01', description: 'Entri lama' });
 

@@ -29,7 +29,7 @@ async function sumEntryMagnitude(db: Database, types: readonly string[], since: 
  * their own, so without this the iuran and denda later refunded would stay counted as income (Owner, 12 Nov 2026). Reported as a negative income line. */
 export async function feeCorrectionOf(db: Database, since: string, until: string): Promise<number> {
   const [row] = await db.select({ total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries)
-    .where(and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`${driverBalanceEntries.metadata} ? 'correction'`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until)));
+    .where(and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`(${driverBalanceEntries.metadata} ? 'correction' or ${driverBalanceEntries.metadata} ? 'penalty')`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until)));
   return Number(row?.total ?? 0);
 }
 /** Minus saldo written off when a driver disappears (Admin Keuangan > Status Driver > Tidak Ada Kabar / Kabur): a real loss, shown as an operating expense. */
@@ -42,9 +42,15 @@ export async function driverWriteoffOf(db: Database, since: string, until: strin
 export async function revenueOf(db: Database, since: string, until: string): Promise<number> {
   return (await sumEntryMagnitude(db, REVENUE_ENTRY_TYPES, since, until)) - (await feeCorrectionOf(db, since, until));
 }
+/** Bonus / kompensasi given through a typed saldo adjustment (audit B1): company money credited to a driver, an expense like rewards. */
+const bonusWhere = (since: string, until: string) => and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`${driverBalanceEntries.metadata} ? 'bonus'`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
+export async function driverBonusOf(db: Database, since: string, until: string): Promise<number> {
+  const [row] = await db.select({ total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries).where(bonusWhere(since, until));
+  return Number(row?.total ?? 0);
+}
 export async function rewardExpenseOf(db: Database, since: string, until: string): Promise<number> {
   // Collector fees (poin 23) are likewise company money credited to a driver, so they sit with rewards as an expense.
-  return sumEntryMagnitude(db, ['DAILY_REWARD', 'COLLECTOR_FEE'], since, until);
+  return (await sumEntryMagnitude(db, ['DAILY_REWARD', 'COLLECTOR_FEE'], since, until)) + (await driverBonusOf(db, since, until));
 }
 /** The company's cut of Marketplace orders — `orders.merchant_fee_amount`, previously recorded on every completed
  * Marketplace order but never read by any report (Owner, 12 Okt 2026: fold it into Laba Rugi alongside Driver
@@ -57,10 +63,12 @@ export async function merchantRevenueOf(db: Database, since: string, until: stri
   return Number(row?.total ?? 0);
 }
 /** Tanggal biaya di Laba Rugi: gaji memakai bulan kerja (`accrual_date`, tidak pernah melewati hari ini), biaya lain tanggal bayar. */
+/** Setoran BPJS driver pays Utang BPJS Driver (money collected from drivers), it is not a company cost (audit B2). BPJSTK Staf stays an expense. */
+const notDriverBpjsRemittance = () => sql`not (${operatingExpenses.category} ilike '%bpjs%' and ${operatingExpenses.category} not ilike '%staf%')`;
 const expenseReportDate = () => sql`least(coalesce(${operatingExpenses.accrualDate}, ${operatingExpenses.expenseDate}), ${businessDate()})`;
 export async function operatingExpenseOf(db: Database, since: string, until: string): Promise<{ total: number; by_category: { category: string; amount: number }[] }> {
   const raw = await db.select({ category: operatingExpenses.category, amount: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses)
-    .where(and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`)).groupBy(operatingExpenses.category);
+    .where(and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, notDriverBpjsRemittance(), sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`)).groupBy(operatingExpenses.category);
   const rows = raw.map((row) => ({ category: row.category, amount: Number(row.amount) }));
   const unpaid = (await unpaidSalaryOf(db, businessDate())).filter((item) => item.date >= since && item.date <= until).reduce((sum, item) => sum + item.amount, 0);
   if (unpaid > 0) rows.push({ category: UNPAID_SALARY_CATEGORY, amount: unpaid });
@@ -94,11 +102,12 @@ export const LABA_RUGI_COMPONENTS = [
   { key: 'IURAN', label: 'Iuran harian', kind: 'income', entryTypes: ['DAILY_DUES'] },
   { key: 'DENDA', label: 'Denda harian', kind: 'income', entryTypes: ['DAILY_PENALTY'] },
   { key: 'DENDA_BOLOS', label: 'Denda bolos mingguan', kind: 'income', entryTypes: ['WEEKLY_ABSENCE_PENALTY'] },
-  { key: 'KOREKSI_POTONGAN', label: 'Koreksi potongan (dikembalikan ke driver)', kind: 'income', entryTypes: [] },
+  { key: 'KOREKSI_POTONGAN', label: 'Koreksi potongan dan denda manual', kind: 'income', entryTypes: [] },
   { key: 'BIAYA_ADMIN_MERCHANT', label: 'Biaya admin Merchant', kind: 'income', entryTypes: [] },
   { key: 'PENDAPATAN_LAIN', label: 'Iklan banner, bunga bank dan pendapatan lain', kind: 'income', entryTypes: [] },
   { key: 'REWARD', label: 'Reward driver', kind: 'expense', entryTypes: ['DAILY_REWARD'] },
   { key: 'BIAYA_COLLECTOR', label: 'Biaya collector', kind: 'expense', entryTypes: ['COLLECTOR_FEE'] },
+  { key: 'BONUS_DRIVER', label: 'Bonus / kompensasi driver', kind: 'expense', entryTypes: [] },
   { key: 'BIAYA_OPERASIONAL', label: 'Biaya operasional', kind: 'expense', entryTypes: [] },
 ] as const;
 export type LabaRugiComponentKey = (typeof LABA_RUGI_COMPONENTS)[number]['key'];
@@ -108,6 +117,7 @@ export async function labaRugiComponentsOf(db: Database, since: string, until: s
   return Promise.all(LABA_RUGI_COMPONENTS.map(async (component) => {
     const amount = component.key === 'KOREKSI_POTONGAN' ? -(await feeCorrectionOf(db, since, until))
       : component.key === 'BIAYA_ADMIN_MERCHANT' ? await merchantRevenueOf(db, since, until)
+      : component.key === 'BONUS_DRIVER' ? await driverBonusOf(db, since, until)
       : component.key === 'PENDAPATAN_LAIN' ? (await otherIncomeOf(db, since, until)).income
       : component.key === 'BIAYA_OPERASIONAL' ? (await operatingExpenseOf(db, since, until)).total
       : await sumEntryMagnitude(db, component.entryTypes, since, until);
@@ -121,12 +131,20 @@ export const LABA_RUGI_DETAIL_LIMIT = 200;
 /** The individual rows behind one Laba Rugi line, newest first, capped at LABA_RUGI_DETAIL_LIMIT (`total_rows` says how many exist). */
 export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, since: string, until: string): Promise<{ rows: LabaRugiDetailRow[]; total_rows: number; total_amount: number }> {
   if (key === 'KOREKSI_POTONGAN') {
-    const where = and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`${driverBalanceEntries.metadata} ? 'correction'`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
+    const where = and(eq(driverBalanceEntries.entryType, 'ADJUSTMENT'), sql`(${driverBalanceEntries.metadata} ? 'correction' or ${driverBalanceEntries.metadata} ? 'penalty')`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
     const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries).where(where);
     const rows = await db.select({ date: driverBalanceEntries.businessDate, driverCode: drivers.driverCode, driverName: users.displayName, description: driverBalanceEntries.description, amount: driverBalanceEntries.amount })
       .from(driverBalanceEntries).innerJoin(drivers, eq(drivers.id, driverBalanceEntries.driverId)).innerJoin(users, eq(users.id, drivers.userId))
       .where(where).orderBy(desc(driverBalanceEntries.businessDate), desc(driverBalanceEntries.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
     return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.driverName + ' (' + row.driverCode + ')', description: row.description, amount: -row.amount })), total_rows: sum?.count ?? 0, total_amount: -Number(sum?.total ?? 0) };
+  }
+  if (key === 'BONUS_DRIVER') {
+    const where = bonusWhere(since, until);
+    const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries).where(where);
+    const rows = await db.select({ date: driverBalanceEntries.businessDate, driverCode: drivers.driverCode, driverName: users.displayName, description: driverBalanceEntries.description, amount: driverBalanceEntries.amount })
+      .from(driverBalanceEntries).innerJoin(drivers, eq(drivers.id, driverBalanceEntries.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+      .where(where).orderBy(desc(driverBalanceEntries.businessDate), desc(driverBalanceEntries.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
+    return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.driverName + ' (' + row.driverCode + ')', description: row.description, amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
   }
   if (key === 'BIAYA_ADMIN_MERCHANT') {
     const where = and(eq(orders.status, 'COMPLETED'), sql`${orders.merchantBranchId} is not null`, gte(orders.completedAt, dayRange(since).start), lt(orders.completedAt, dayRange(until).end));
@@ -143,7 +161,7 @@ export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, 
     return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.kind === 'BUNGA_BANK' ? 'Bunga bank' : row.kind === 'IKLAN_BANNER' ? 'Iklan banner' : 'Pendapatan lain', description: row.description ?? '-', amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
   }
   if (key === 'BIAYA_OPERASIONAL') {
-    const where = and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`);
+    const where = and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, notDriverBpjsRemittance(), sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`);
     const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(where);
     const rows = await db.select({ date: expenseReportDate(), category: operatingExpenses.category, description: operatingExpenses.description, amount: operatingExpenses.amount })
       .from(operatingExpenses).where(where).orderBy(desc(expenseReportDate()), desc(operatingExpenses.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);

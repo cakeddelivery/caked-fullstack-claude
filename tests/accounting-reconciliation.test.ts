@@ -95,7 +95,7 @@ describe.skipIf(!databaseUrl)('Company accounting: Saldo crosscheck and Marketpl
     const saldo = (accountsRes.json().data as { id: string; type: string; balance: number }[]).find((row) => row.type === 'SALDO')!;
     const today = businessDate();
     const before = (await call('GET', '/admin/reports?type=arus-kas&date_from=' + today + '&date_to=' + today, finance.token)).json().data as { closing_cash: number; other_movement: number };
-    const manual = await call('POST', '/admin/accounts/' + saldo.id + '/manual-entry', finance.token, { direction: 'IN', amount: 7000, reason: 'Uji kas awal dan akhir' });
+    const manual = await call('POST', '/admin/accounts/' + saldo.id + '/manual-entry', finance.token, { direction: 'IN', kind: 'SELISIH', amount: 7000, reason: 'Uji kas awal dan akhir' });
     expect(manual.statusCode).toBe(201);
 
     const flow = await call('GET', '/admin/reports?type=arus-kas&date_from=' + today + '&date_to=' + today, finance.token);

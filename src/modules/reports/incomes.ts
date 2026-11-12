@@ -1,7 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, gte, isNull, lte } from 'drizzle-orm';
 import { z } from 'zod';
-import type { Database } from '../../db/client.js';
+import type { Database, Transaction } from '../../db/client.js';
 import { otherIncomes, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -32,6 +32,16 @@ const view = (row: IncomeRow) => ({
  * Pemasukan (Owner, 1 Nov 2026): money that comes in outside the order flow, recorded by Finance/Owner and paid into the Saldo account.
  * MODAL is equity (Arus Kas financing, Neraca modal), BUNGA_BANK and LAIN are income in Laba Rugi. A wrong entry is VOID-ed with a reason.
  */
+/** Books one Pemasukan and its Saldo cash-in inside the caller's transaction (also used by typed Koreksi Manual, audit B1). */
+export async function recordIncome(tx: Transaction, actorId: string, input: { kind: string; amount: number; income_date: string; description?: string | undefined }, requestId: string) {
+  await assertPeriodOpen(tx, input.income_date);
+  const [created] = await tx.insert(otherIncomes).values({ kind: input.kind, amount: input.amount, incomeDate: input.income_date, description: input.description ?? null, createdBy: actorId }).returning();
+  const saldoAccount = await findActiveSaldoAccount(tx);
+  if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: input.amount, source: 'OTHER_INCOME', referenceId: created!.id, businessDate: input.income_date, description: input.kind });
+  await writeAudit(tx, { correlationId: requestId, actorId, action: 'reports.income.created', entityType: 'other_income', entityId: created!.id, after: { kind: input.kind, amount: input.amount, income_date: input.income_date } });
+  return created!;
+}
+
 export function createIncomeService(db: Database) {
   return {
     async list(principal: Principal, query: z.infer<typeof listQuery>) {
@@ -46,11 +56,7 @@ export function createIncomeService(db: Database) {
     async create(principal: Principal, input: z.infer<typeof createSchema>, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
-        await assertPeriodOpen(tx, input.income_date);
-        const [created] = await tx.insert(otherIncomes).values({ kind: input.kind, amount: input.amount, incomeDate: input.income_date, description: input.description ?? null, createdBy: actor.user.id }).returning();
-        const saldoAccount = await findActiveSaldoAccount(tx);
-        if (saldoAccount) await postAccountEntry(tx, { accountId: saldoAccount.id, direction: 'IN', amount: input.amount, source: 'OTHER_INCOME', referenceId: created!.id, businessDate: input.income_date, description: input.kind });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reports.income.created', entityType: 'other_income', entityId: created!.id, after: { kind: input.kind, amount: input.amount, income_date: input.income_date } });
+        const created = await recordIncome(tx, actor.user.id, input, requestId);
         return view({ id: created!.id, kind: created!.kind, amount: created!.amount, incomeDate: created!.incomeDate, description: created!.description, createdAt: created!.createdAt, createdByName: actor.user.displayName ?? null, voidedAt: null, voidReason: null });
       });
     },

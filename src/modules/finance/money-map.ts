@@ -7,6 +7,7 @@ import type { Principal } from '../auth/service.js';
 import { accountBalanceAsOf, passThroughBalances } from '../reports/accounting.js';
 import { authorize } from '../rbac/policy.js';
 import { findActiveSaldoAccount } from './accounts.js';
+import { unpaidSalaryOf } from '../reports/salary-accrual.js';
 
 const asNumber = (value: string | number | null | undefined): number => Number(value ?? 0);
 
@@ -41,15 +42,16 @@ export function createMoneyMapService(db: Database) {
       const [merchantRow] = await db.select({ total: sql<string>`coalesce(sum(${merchants.balanceAmount}), 0)::bigint` }).from(merchants).where(and(isNull(merchants.deletedAt), sql`${merchants.balanceAmount} > 0`));
       // BPJS is collected from drivers and passed on; the system has no remittance record, so what Finance books as an
       // expense whose category contains "BPJS" counts as already remitted.
-      const [bpjsCollected] = await db.select({ total: sql<string>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::bigint` }).from(driverBalanceEntries).where(eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'));
+      const [bpjsCollected] = await db.select({ total: sql<string>`coalesce(sum(-${driverBalanceEntries.amount}), 0)::bigint` }).from(driverBalanceEntries).where(eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'));
       const [bpjsRemitted] = await db.select({ total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(and(ilike(operatingExpenses.category, '%bpjs%'), sql`${operatingExpenses.category} not ilike '%staf%'`, isNull(operatingExpenses.deletedAt), isNull(operatingExpenses.voidedAt)));
-      const quotaLeft = await quotaRemainingOf(db, today.slice(0, 7));
+      // Every salary already earned but not yet paid (audit B8): Admin Ops/HRD slips not paid yet plus unclaimed Finance/Owner quota, all months.
+      const unpaidSalary = (await unpaidSalaryOf(db, today)).reduce((sum, item) => sum + item.amount, 0);
 
       const components = [
         { key: 'DRIVER_BALANCE', label: 'Saldo semua driver (termasuk reward)', amount: asNumber(driverRow?.total), note: 'Titipan driver yang belum dipakai. Saldo driver yang minus tidak dihitung.' },
         { key: 'MERCHANT_BALANCE', label: 'Dana Merchant belum dicairkan', amount: asNumber(merchantRow?.total), note: 'Hasil penjualan Merchant yang belum dibayarkan.' },
-        { key: 'BPJS', label: 'BPJS terkumpul, belum disetor', amount: Math.max(asNumber(bpjsCollected?.total) - asNumber(bpjsRemitted?.total), 0), note: 'Dihitung dari potongan BPJS driver dikurangi biaya dengan kategori yang memuat "BPJS".' },
-        { key: 'SALARY_QUOTA', label: 'Sisa kuota gaji bulan ini', amount: quotaLeft, note: 'Admin Finance dan Owner. Sisa kuota tidak dibawa ke bulan depan dan harus dibayarkan.' },
+        { key: 'BPJS', label: 'BPJS terkumpul, belum disetor', amount: Math.max(asNumber(bpjsCollected?.total) - asNumber(bpjsRemitted?.total), 0), note: 'Potongan BPJS driver dikurangi Pengeluaran kategori Setoran BPJS Driver. Sama dengan Utang BPJS Driver di Neraca.' },
+        { key: 'SALARY_QUOTA', label: 'Gaji belum dibayar', amount: unpaidSalary, note: 'Slip gaji Admin Ops/HRD yang belum dibayar dan sisa kuota Admin Finance/Owner. Sama dengan Utang Gaji di Neraca.' },
       ];
       const plotted = components.reduce((sum, c) => sum + c.amount, 0);
       const checkedToday = lastCheck?.businessDate === today;
