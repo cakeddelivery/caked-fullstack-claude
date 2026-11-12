@@ -2,7 +2,7 @@ import { emit, keys } from '../realtime/hub.js';
 import { PROGRESS_PHRASES } from '../../shared/sound-catalog.js';
 import { listRegionOptions } from '../pricing/regions.js';
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -30,8 +30,8 @@ import { businessName, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssign
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { isSelfOrder } from '../rewards/service.js';
-import { flagReusedPhoto, raiseFraudFlag, REPEATED_CANCEL_THRESHOLD, FAR_FROM_CUSTOMER_METERS } from '../fraud/service.js';
-import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward, restoreRewardForOrder } from '../rewards/service.js';
+import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS } from '../fraud/service.js';
+import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
 import { placesPricing } from './places-pricing.js';
@@ -43,65 +43,11 @@ import { resolveDriverOrderParties } from './parties.js';
 import { isOperationalDriver } from '../drivers/status.js';
 
 type Store = Database | Transaction;
-export const TERMINAL = ['COMPLETED', 'CANCELLED', 'FAILED'] as const;
 const PORTAL_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-
-/** Contract §13.1: the driver moves an order one step at a time, and only forward. */
-export const NEXT_PROGRESS: Record<string, string | undefined> = {
-  ACCEPTED: 'GOING_TO_PICKUP', ASSIGNED: 'GOING_TO_PICKUP', GOING_TO_PICKUP: 'ARRIVED_PICKUP', ARRIVED_PICKUP: 'PICKED_UP', PICKED_UP: 'GOING_TO_CUSTOMER', GOING_TO_CUSTOMER: 'ARRIVED_CUSTOMER', ARRIVED_CUSTOMER: 'COMPLETED',
-};
-
-/** Label of one pickup place: its outlet name and address together (Owner, 6 Okt 2026). */
-export function stopLabel(outletName: string | null | undefined, address: string): string { return outletName ? outletName + ' - ' + address : address; }
-
-/** Outlet names only (e.g. "KFC"), null where the place has no name (Owner, 6 Okt 2026). */
-export function pickupNames(pickup: PickupSnapshot): (string | null)[] {
-  const first = pickup as { outlet_name?: string | null } | null | undefined;
-  return [first?.outlet_name ?? null, ...(pickup?.additional ?? []).map((place) => place.outlet_name ?? null)];
-}
-
-/** Labels of every pickup place in order: the order's own pickup first, then the extra outlets. */
-export function pickupLabels(pickup: PickupSnapshot): string[] {
-  const first = pickup as { outlet_name?: string | null; address?: string } | null | undefined;
-  return [stopLabel(first?.outlet_name ?? null, first?.address ?? ''), ...(pickup?.additional ?? []).map((place) => stopLabel(place.outlet_name ?? null, place.address ?? ''))];
-}
-
-/** The pickup snapshot fields the progress and charge rules read (Owner, 6 Okt 2026). */
-export type PickupSnapshot = { service_code?: string | null; outlet_name?: string | null; address?: string; quantity?: number; additional?: { service_code?: string | null; outlet_name?: string | null; address?: string; stop_amount?: number; parking_amount?: number; quantity?: number }[]; parking_amount?: number; picked_stops?: number } | null | undefined;
-
-/** Pickups on the order: its own place plus every extra outlet. */
-export function pickupStops(pickup: PickupSnapshot): number { return 1 + (pickup?.additional?.length ?? 0); }
-
-/** How many outlets are picked up so far. Orders picked up before per-outlet progress existed have no count and count as done. */
-export function pickedStops(order: { pickupSnapshot: unknown }): number {
-  const pickup = order.pickupSnapshot as PickupSnapshot;
-  return pickup?.picked_stops ?? pickupStops(pickup);
-}
-
-/** After each pickup the driver goes to the next outlet until all are picked up, then to the customer (Owner, 6 Okt 2026). */
-export function nextProgressFor(order: { status: string; pickupSnapshot: unknown; pricingSnapshot?: unknown }): string | undefined {
-  // Bike and Car: order diterima, menuju alamat jemput, tiba di alamat jemput, menuju alamat tujuan, selesai.
-  const code = (order.pricingSnapshot as { service?: { code?: string } } | null | undefined)?.service?.code;
-  if (code === 'ED_BIKE' || code === 'ED_CAR') {
-    if (order.status === 'ARRIVED_PICKUP') return 'GOING_TO_CUSTOMER';
-    if (order.status === 'GOING_TO_CUSTOMER') return 'COMPLETED';
-  }
-  if (order.status === 'PICKED_UP') return pickedStops(order) < pickupStops(order.pickupSnapshot as PickupSnapshot) ? 'GOING_TO_PICKUP' : NEXT_PROGRESS.PICKED_UP;
-  return NEXT_PROGRESS[order.status];
-}
-
-/** Pembelian and the charge card stay open from the first pickup until the order completes. */
-export function chargesOpen(order: { status: string; pickupSnapshot: unknown }): boolean {
-  if (['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status)) return true;
-  const started = (order.pickupSnapshot as PickupSnapshot)?.picked_stops ?? 0;
-  return started > 0 && ['GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status);
-}
-
-/** Which service a place may have besides the order's own (Owner, 1 Nov 2026): Ed Food, Ed Shop and Ed Send orders can add a place of any of the three. */
-export const placeServiceAllowed = (orderService: string, placeService: string | null | undefined): boolean =>
-  !placeService || placeService === orderService || (['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(orderService) && ['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(placeService));
-export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined; over_25m?: boolean | undefined };
-export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; place_index?: number | undefined }[] | undefined };
+export * from './pickup-progress.js';
+export * from './cancel.js';
+import { TERMINAL, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
+import { cancelInTx } from './cancel.js';
 
 const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' | 'destination_quantity'>, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -113,17 +59,6 @@ const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' 
 
 export type OrderService = ReturnType<typeof createOrderService>;
 
-/** Shared by driver, admin, and Merchant-reject cancellation so all three apply the same reasons, fee and side
- * effects. Merchant rejection always carries fee 0 (never the Customer's or Driver's fault) — enforced by only
- * ever calling this with the MERCHANT_REJECTED reason (feePercent 0), never by a special-case here. */
-/** Ongkir when a driver finds the shop closed (Cak Ed, 8 Nov 2026): 2 places Rp3.000, 3 places Rp7.000, then Rp2.000 per extra place. */
-export const CLOSED_SHOP_MIN_PLACES = 2;
-export const CLOSED_SHOP_MAX_PLACES = 10;
-export function closedShopFee(places: number): number {
-  if (places < 3) return 3000;
-  return 7000 + (places - 3) * 2000;
-}
-
 /** Completion signals: the driver ordering for their own number, and a completion far from where the customer shared their position. Recorded, never blocked. */
 async function flagCompletion(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, actorId: string, input: { latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined }, requestId: string): Promise<void> {
   if (await isSelfOrder(tx, order.id)) await raiseFraudFlag(tx, { kind: 'SELF_ORDER', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { order_code: order.orderCode } });
@@ -134,48 +69,6 @@ async function flagCompletion(tx: Transaction, order: typeof orders.$inferSelect
   }
 }
 
-export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined; place_count?: number | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
-  if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
-  const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
-  if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
-  if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);
-  // Driver found the shop closed: the trip is paid by the places visited and counts as the driver's order (Cak Ed, 8 Nov 2026).
-  const closedShop = reason.code === 'MERCHANT_CLOSED' && by.type === 'DRIVER';
-  // 1 place (the default) is a plain cancel: no ongkir, no commission, not the driver's order (Cak Ed, 8 Nov 2026).
-  const places = closedShop && (input.place_count ?? 1) >= 2 ? input.place_count! : null;
-  const fee = places !== null ? closedShopFee(places) : Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
-  const closedCommission = places !== null ? Math.round(fee * Number(order.commissionPercent) / 100) : null;
-  const now = new Date();
-  const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee, ...(places !== null ? { closedShopPlaceCount: places, commissionAmount: closedCommission! } : {}) }).where(eq(orders.id, order.id)).returning();
-  emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
-  await pushOrderProgress(tx, order, 'CANCELLED');
-  const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
-  if (invoice) {
-    if (fee > 0) {
-      await tx.delete(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id));
-      await tx.insert(invoiceItems).values({ invoiceId: invoice.id, kind: 'CANCELLATION_FEE', label: 'Biaya pembatalan (' + reason.label + ')', amount: fee, sortOrder: 0 });
-      await tx.update(invoices).set({ status: 'FINAL', totalAmount: fee, finalizedAt: now, updatedAt: now }).where(eq(invoices.id, invoice.id));
-    } else await tx.update(invoices).set({ status: 'VOID', updatedAt: now }).where(eq(invoices.id, invoice.id));
-  }
-  await tx.update(orderAssignments).set({ status: 'ENDED', endedAt: now }).where(and(eq(orderAssignments.orderId, order.id), eq(orderAssignments.status, 'ACTIVE')));
-  await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee, ...(places !== null ? { place_count: places } : {}) } });
-  await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
-  await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
-  if (by.type === 'DRIVER' && order.assignedDriverId) {
-    const [recent] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, order.assignedDriverId), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, new Date(now.getTime() - 7 * 86_400_000))));
-    // Flagged at every 5th cancellation in 7 days, so a driver who keeps cancelling is noted again instead of once.
-    if ((recent?.total ?? 0) >= REPEATED_CANCEL_THRESHOLD && (recent?.total ?? 0) % REPEATED_CANCEL_THRESHOLD === 0) await raiseFraudFlag(tx, { kind: 'REPEATED_CANCELLATIONS', requestId, actorId: by.actorId, entityType: 'driver', entityId: order.assignedDriverId, driverId: order.assignedDriverId, details: { cancelled_by_driver_7_days: recent!.total, last_order_id: order.id } });
-  }
-  if (places !== null) {
-    // The ongkir is billed to the customer, the commission is taken from the driver now, and the trip counts toward reward/denda.
-    await tx.update(payments).set({ amount: fee, ...(order.paymentMethod === 'CASH_COD' ? { status: 'VERIFIED' } : {}), updatedAt: now }).where(eq(payments.orderId, order.id));
-    if (order.paymentMethod === 'CASH_COD') await tx.update(orders).set({ paymentStatus: 'VERIFIED' }).where(eq(orders.id, order.id));
-    if (order.assignedDriverId && closedCommission! > 0) await postEntry(tx, { driverId: order.assignedDriverId, type: 'ORDER_COMMISSION', amount: -closedCommission!, businessDate: businessDate(now), orderId: order.id, description: 'Komisi order ' + order.orderCode + ' (batal, toko tutup)', createdBy: by.actorId, metadata: { commission_percent: Number(order.commissionPercent), role: 'MAIN', closed_shop_places: places } });
-  }
-  if (order.assignedDriverId) await syncDriverState(tx, order.assignedDriverId);
-  if (order.boncenganDriverId) await syncDriverState(tx, order.boncenganDriverId);
-  return updated!;
-}
 
 /** Boncengan (Owner, 21 Okt 2026): ongkir is 2,5x the regular ongkir and is split 60% main driver, 40% second driver. */
 export const BONCENGAN_MULTIPLIER = 2.5;

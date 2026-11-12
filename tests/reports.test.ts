@@ -302,6 +302,22 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(future.total.net).toBe(0);
   });
 
+  it('shows order density per destination region and hour, adding up the same three ways', async () => {
+    expect((await call('GET', '/admin/reports/kepadatan', ops.token)).statusCode).toBe(403);
+    expect((await call('GET', '/admin/reports/kepadatan?days=3', owner.token)).statusCode).toBe(400);
+    const response = await call('GET', '/admin/reports/kepadatan?days=30', owner.token);
+    expect(response.statusCode).toBe(200);
+    const data = response.json().data;
+    expect(data.by_hour).toHaveLength(24);
+    expect(data.by_weekday).toHaveLength(7);
+    const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+    expect(sum(data.by_hour)).toBe(data.total);
+    expect(sum(data.by_weekday)).toBe(data.total);
+    expect(sum(data.regions.map((row: { total: number }) => row.total))).toBeLessThanOrEqual(data.total);
+    for (const row of data.regions) { expect(row.hours).toHaveLength(24); expect(sum(row.hours)).toBe(row.total); }
+    if (data.total > 0) { expect(data.peak_hour).toBeGreaterThanOrEqual(0); expect(data.peak_cell).toBeGreaterThan(0); }
+  });
+
   it('saves and returns company profile for the tax report', async () => {
     expect((await call('PUT', '/admin/reports/company-profile', ops.token, { name: 'Cak Ed', npwp: null })).statusCode).toBe(403);
     const saved = await call('PUT', '/admin/reports/company-profile', finance.token, { name: 'Cak Ed Indonesia', npwp: '01.234.567.8-901.000' });

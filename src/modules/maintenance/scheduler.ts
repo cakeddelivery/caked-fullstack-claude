@@ -2,6 +2,7 @@ import type { Database } from '../../db/client.js';
 import { writeAudit } from '../../shared/audit.js';
 import { businessDate, jakartaHourMinute } from '../../shared/time.js';
 import { sendDocumentExpiryReminders } from '../drivers/document-expiry.js';
+import { sendScheduledOrderReminders } from '../orders/scheduled.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { balanceAuditMessage, findBalanceMismatches } from './balance-audit.js';
 import { purgeOldData } from './retention.js';
@@ -18,6 +19,8 @@ export function startMaintenanceScheduler(db: Database, alertPhones: string[], l
   const tick = async () => {
     if (busy) return;
     const now = new Date();
+    // Every tick (5 minutes): reminders for orders whose jadwal jemput is close. Separate from the nightly work below.
+    try { await sendScheduledOrderReminders(db, now); } catch (error) { log.error('Scheduled order reminders failed: ' + (error instanceof Error ? error.message : 'unknown')); }
     const date = businessDate(now);
     if (jakartaHourMinute(now)[0] !== 2 || lastDate === date) return;
     busy = true;
