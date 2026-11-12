@@ -33,6 +33,8 @@ type Neraca = {
 type CompanyProfile = { name: string; npwp: string | null };
 type Pajak = { month: number; year: number; company: CompanyProfile; gross_turnover: number; rate: number; tax_due: number };
 type MonthlyPoint = { year: number; month: number; revenue: number; reward_expense: number; operating_expense: number; net: number };
+type YearFigures = { revenue: number; merchant_revenue: number; other_revenue: number; reward_expense: number; operating_expense: number; net: number };
+type RingkasanTahunan = { year: number; months: (YearFigures & { year: number; month: number; reached: boolean })[]; total: YearFigures; previous: (YearFigures & { year: number }) | null; delta: number | null; delta_percent: number | null; status: 'LABA' | 'RUGI' | 'IMPAS' };
 type RingkasanBulanan = { current: MonthlyPoint; previous: MonthlyPoint | null; delta: number | null; delta_percent: number | null; status: 'LABA' | 'RUGI' | 'IMPAS'; series: MonthlyPoint[] };
 
 const PAYMENT_LABEL: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer', QRIS: 'QRIS' };
@@ -147,12 +149,49 @@ async function performaTab(host: HTMLElement, days: number): Promise<void> {
 
 /** Periode Laba Rugi dan Arus Kas (Owner, 11 Nov 2026): bulan kalender atau rentang bebas; kosong = pilihan hari terakhir global. */
 let financePeriod: { from: string; to: string } | null = null;
+const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+/** Owner, 12 Nov 2026: laporan tahunan — laba bersih tiap bulan dalam satu tahun, total tahun itu, dan bandingannya dengan tahun sebelumnya. */
+async function tahunanTab(host: HTMLElement, year = new Date(Date.now() + 7 * 3_600_000).getUTCFullYear()): Promise<void> {
+  mount(host, skeleton(3));
+  try {
+    const { data } = await get<RingkasanTahunan>('admin/reports/tahunan?year=' + year);
+    const reached = data.months.filter((point) => point.reached);
+    const yearBar = h('div', { class: 'ce-row-between' },
+      button('‹ ' + (year - 1), { variant: 'ghost', onClick: () => { void tahunanTab(host, year - 1); } }),
+      h('strong', null, 'Tahun ' + year),
+      button(String(year + 1) + ' ›', { variant: 'ghost', onClick: () => { void tahunanTab(host, year + 1); } }));
+    mount(host, h('div', { class: 'ce-stack' },
+      card('Periode', yearBar),
+      card('Laba Rugi Tahun ' + year, h('div', { class: 'ce-stack' },
+        kpiGrid([
+          kpiCard('purple', 'gauge', 'Laba Bersih ' + year, rupiah(data.total.net), data.status === 'LABA' ? 'Laba' : data.status === 'RUGI' ? 'Rugi' : 'Impas'),
+          kpiCard('mint', 'chart', 'Pendapatan ' + year, rupiah(data.total.revenue + data.total.merchant_revenue + data.total.other_revenue)),
+          kpiCard('orange', 'wallet', 'Biaya Operasional', rupiah(data.total.operating_expense)),
+          kpiCard('skin', 'star', 'Reward Ke Driver', rupiah(data.total.reward_expense))]),
+        data.previous && data.delta !== null
+          ? h('p', { class: 'ce-muted' }, (data.delta >= 0 ? 'Naik ' : 'Turun ') + rupiah(Math.abs(data.delta)) + (data.delta_percent !== null ? ' (' + Math.abs(data.delta_percent) + '%)' : '') + ' Dari Tahun ' + data.previous.year + ' (' + rupiah(data.previous.net) + ').')
+          : h('p', { class: 'ce-muted' }, 'Belum Ada Data Tahun ' + (year - 1) + ' Untuk Dibandingkan.'))),
+      reached.length
+        ? card('Laba Bersih Per Bulan', barChart(reached.map((point) => ({ label: String(point.month).padStart(2, '0'), value: point.net })), { formatValue: rupiah }))
+        : card('Laba Bersih Per Bulan', h('p', { class: 'ce-muted' }, 'Belum Ada Data Di Tahun Ini.')),
+      card('Rincian Per Bulan', h('div', { class: 'ce-list' }, reached.map((point) => h('div', { class: 'ce-row-between' },
+        h('span', null, MONTH_NAMES[point.month - 1]),
+        h('strong', { class: point.net < 0 ? 'ce-money-out' : undefined }, rupiah(point.net)))))),
+      h('p', { class: 'ce-muted' }, 'Untuk Rincian Per Komponen Satu Tahun Penuh, Buka Laba Rugi Atau Arus Kas Lalu Pilih Tahun Ini Atau Tahun Lalu.')));
+  } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Ringkasan Tahunan Tidak Dapat Dimuat.', () => { void tahunanTab(host, year); })); }
+}
+
 const periodQuery = (days: number): string => (financePeriod ? 'date_from=' + financePeriod.from + '&date_to=' + financePeriod.to : 'days=' + days);
 const monthBounds = (offset: number): { from: string; to: string } => {
   const today = new Date(Date.now() + 7 * 3_600_000); // WIB
   const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + offset, 1));
   const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0));
   return { from: first.toISOString().slice(0, 10), to: last.toISOString().slice(0, 10) };
+};
+const yearBounds = (offset: number): { from: string; to: string } => {
+  const year = new Date(Date.now() + 7 * 3_600_000).getUTCFullYear() + offset;
+  return { from: year + '-01-01', to: year + '-12-31' };
 };
 function periodBar(rerun: () => void, days: number): HTMLElement {
   const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date', value: financePeriod?.from ?? '' });
@@ -162,6 +201,8 @@ function periodBar(rerun: () => void, days: number): HTMLElement {
     h('div', { class: 'ce-row' },
       button('Bulan Ini', { variant: 'ghost', onClick: () => pick(monthBounds(0)) }),
       button('Bulan Lalu', { variant: 'ghost', onClick: () => pick(monthBounds(-1)) }),
+      button('Tahun Ini', { variant: 'ghost', onClick: () => pick(yearBounds(0)) }),
+      button('Tahun Lalu', { variant: 'ghost', onClick: () => pick(yearBounds(-1)) }),
       financePeriod ? button('Kembali Ke ' + days + ' Hari Terakhir', { variant: 'ghost', onClick: () => pick(null) }) : null),
     h('div', { class: 'ce-two' }, from.root, to.root),
     button('Terapkan Rentang', { variant: 'primary', icon: 'check', onClick: () => {
@@ -439,7 +480,7 @@ export function reportSectionLinks(app: AppContext): { id: string; label: string
   return [
     { id: 'omset', label: 'Omset Dan Pendapatan', icon: 'chart' }, { id: 'performa', label: 'Performa Driver', icon: 'star' },
     { id: 'ringkasan', label: 'Ringkasan Harian Dan Mingguan', icon: 'gauge' }, { id: 'reward', label: 'Statistik Reward Gratis Ongkir', icon: 'star' },
-    { id: 'bulanan', label: 'Ringkasan Bulanan', icon: 'gauge' }, { id: 'setoran', label: 'Setoran Dan Saldo Driver', icon: 'bike' },
+    { id: 'bulanan', label: 'Ringkasan Bulanan', icon: 'gauge' }, { id: 'tahunan', label: 'Ringkasan Tahunan', icon: 'gauge' }, { id: 'setoran', label: 'Setoran Dan Saldo Driver', icon: 'bike' },
     { id: 'topup-klaim', label: 'Top-up Dan Klaim Transfer', icon: 'upload' }, { id: 'laba-rugi', label: 'Laba Rugi', icon: 'file' },
     { id: 'arus-kas', label: 'Arus Kas', icon: 'wallet' }, { id: 'neraca', label: 'Neraca', icon: 'shield' }, { id: 'pajak', label: 'Pajak', icon: 'key' },
     ...(canAdvise ? [{ id: 'advisor', label: 'Advisor AI', icon: 'star' as IconName }] : []),
@@ -464,6 +505,7 @@ export function renderAdminReports(host: HTMLElement, app: AppContext): void {
     { id: 'ringkasan', label: 'Ringkasan Harian Dan Mingguan', group: 'Bisnis', icon: 'gauge', render: (panel) => ringkasanTab(panel) },
     { id: 'reward', label: 'Statistik Reward Gratis Ongkir', group: 'Bisnis', icon: 'star', render: period(rewardTab) },
     { id: 'bulanan', label: 'Ringkasan Bulanan', group: 'Bisnis', icon: 'gauge', render: (panel) => bulananTab(panel) },
+    { id: 'tahunan', label: 'Ringkasan Tahunan', group: 'Bisnis', icon: 'gauge', render: (panel) => tahunanTab(panel) },
     { id: 'setoran', label: 'Setoran Dan Saldo Driver', group: 'Bisnis', icon: 'bike', render: period(setoranTab) },
     { id: 'topup-klaim', label: 'Top-up Dan Klaim Transfer', group: 'Bisnis', icon: 'upload', render: period(topupKlaimTab) },
     { id: 'laba-rugi', label: 'Laba Rugi', group: 'Pembukuan', icon: 'file', render: period(labaRugiTab) },
