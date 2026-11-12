@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { appSettings, setupCharges } from '../src/db/schema.js';
+import { appSettings, drivers, setupCharges } from '../src/db/schema.js';
 import { postEntry } from '../src/modules/finance/ledger.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { collectEvents } from '../src/modules/realtime/hub.js';
@@ -109,7 +109,9 @@ describe.skipIf(!databaseUrl)('Sound cues', () => {
     await staff.waitFor((event) => event.includes('"topic":"cue_order_completed"'));
     // Admin Ops hears each step as a spoken line with the driver's name; the driver's neighbour hears nothing.
     const spoken = await staff.waitFor((event) => event.includes('"topic":"cue_driver_progress"') && event.includes('COMPLETED'));
-    expect(JSON.parse(spoken.split('data: ')[1]!)).toMatchObject({ key: 'COMPLETED', text: expect.stringMatching(/^Driver .+ telah menyelesaikan order$/) });
+    const [row] = await resources.db.select({ username: drivers.username, code: drivers.driverCode }).from(drivers).where(eq(drivers.id, driver.driverId));
+    // The line names the driver by Nama Stay (login username), never the full name.
+    expect(JSON.parse(spoken.split('data: ')[1]!)).toMatchObject({ key: 'COMPLETED', text: 'Driver ' + (row!.username ?? row!.code) + ' telah menyelesaikan order' });
     expect(staff.events.some((event) => event.includes('menuju alamat tujuan'))).toBe(true);
     expect(other.events.some((event) => event.includes('cue_driver_progress'))).toBe(false);
     expect(other.events.some((event) => event.includes('cue_order_completed'))).toBe(false);
