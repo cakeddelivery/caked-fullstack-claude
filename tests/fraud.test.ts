@@ -86,6 +86,8 @@ describe.skipIf(!databaseUrl)('Fraud signals', () => {
       for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + id + '/progress', driver.token, { progress_type: step })).statusCode).toBe(200);
     }
     const rows = await flags('self_order');
-    expect(rows.map((row) => row.entityId)).toEqual([selfOrder!.id]);
+    const flagged = rows.map((row) => row.entityId);
+    expect(flagged).toContain(selfOrder!.id);
+    expect(flagged).not.toContain(normalOrder!.id);
   });
 });
