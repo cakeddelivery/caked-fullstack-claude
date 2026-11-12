@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { fileAssets, merchantProductPhotos, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders } from '../../db/schema.js';
+import { fileAssets, merchantProductPhotos, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders, otherIncomes } from '../../db/schema.js';
+import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -574,6 +575,16 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         const startsAt = new Date();
         const endsAt = new Date(startsAt.getTime() + existing.durationDays * 24 * 60 * 60 * 1000);
         const [updated] = await tx.update(merchantBannerSubmissions).set({ status: 'APPROVED', reviewedBy: actor.user.id, reviewedAt: new Date(), startsAt, endsAt, updatedAt: new Date() }).where(eq(merchantBannerSubmissions.id, submissionId)).returning();
+        // A verified banner payment is company income and cash in (audit B4, Owner 12 Nov 2026): book it once, on approval.
+        if (existing.priceAmount > 0) {
+          const [placement] = await tx.select({ name: merchantBannerPlacements.name }).from(merchantBannerPlacements).where(eq(merchantBannerPlacements.id, existing.placementId));
+          const [merchant] = await tx.select({ name: merchants.name }).from(merchants).where(eq(merchants.id, existing.merchantId));
+          const today = businessDate();
+          const [income] = await tx.insert(otherIncomes).values({ kind: 'IKLAN_BANNER', amount: existing.priceAmount, incomeDate: today, description: 'Iklan banner ' + (merchant?.name ?? 'Merchant') + ' (' + (placement?.name ?? 'banner') + ', ' + existing.durationDays + ' hari)', bannerSubmissionId: existing.id, createdBy: actor.user.id })
+            .onConflictDoNothing({ target: otherIncomes.bannerSubmissionId }).returning();
+          const account = income ? await findActiveSaldoAccount(tx) : undefined;
+          if (income && account) await postAccountEntry(tx, { accountId: account.id, direction: 'IN', amount: income.amount, source: 'OTHER_INCOME', referenceId: income.id, businessDate: today, description: 'IKLAN_BANNER' });
+        }
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'marketplace.banner_submission.approved', entityType: 'merchant_banner_submission', entityId: submissionId, before: { status: existing.status }, after: { status: 'APPROVED', starts_at: startsAt, ends_at: endsAt } });
         return shapeSubmission(updated!);
       });

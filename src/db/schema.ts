@@ -874,6 +874,8 @@ export const otherIncomes = pgTable('other_incomes', {
   amount: integer('amount').notNull(),
   incomeDate: text('income_date').notNull(),
   description: text('description'),
+  /** IKLAN_BANNER only: the approved Marketplace banner this income came from (one income per banner). */
+  bannerSubmissionId: uuid('banner_submission_id').unique(),
   createdBy: uuid('created_by').references(() => users.id),
   voidedAt: time('voided_at'),
   voidedBy: uuid('voided_by').references(() => users.id),
@@ -882,7 +884,7 @@ export const otherIncomes = pgTable('other_incomes', {
 }, (t) => [
   index('other_incomes_date_index').on(t.incomeDate),
   check('other_incomes_amount_valid', sql`${t.amount} > 0`),
-  check('other_incomes_kind_valid', sql`${t.kind} in ('MODAL', 'BUNGA_BANK', 'LAIN')`),
+  check('other_incomes_kind_valid', sql`${t.kind} in ('MODAL', 'BUNGA_BANK', 'LAIN', 'IKLAN_BANNER')`),
 ]);
 
 export const driverFeeRules = pgTable('driver_fee_rules', {

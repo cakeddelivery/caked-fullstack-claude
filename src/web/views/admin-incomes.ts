@@ -5,7 +5,7 @@ import { rupiah } from '../ui/format.js';
 
 type Income = { id: string; kind: string; amount: number; income_date: string; description: string | null; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
-const KIND_LABEL: Record<string, string> = { MODAL: 'Modal', BUNGA_BANK: 'Bunga Bank', LAIN: 'Pendapatan Lain' };
+const KIND_LABEL: Record<string, string> = { MODAL: 'Modal', BUNGA_BANK: 'Bunga Bank', LAIN: 'Pendapatan Lain', IKLAN_BANNER: 'Iklan Banner' };
 
 const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 

@@ -96,7 +96,7 @@ export const LABA_RUGI_COMPONENTS = [
   { key: 'DENDA_BOLOS', label: 'Denda bolos mingguan', kind: 'income', entryTypes: ['WEEKLY_ABSENCE_PENALTY'] },
   { key: 'KOREKSI_POTONGAN', label: 'Koreksi potongan (dikembalikan ke driver)', kind: 'income', entryTypes: [] },
   { key: 'BIAYA_ADMIN_MERCHANT', label: 'Biaya admin Merchant', kind: 'income', entryTypes: [] },
-  { key: 'PENDAPATAN_LAIN', label: 'Bunga bank dan pendapatan lain', kind: 'income', entryTypes: [] },
+  { key: 'PENDAPATAN_LAIN', label: 'Iklan banner, bunga bank dan pendapatan lain', kind: 'income', entryTypes: [] },
   { key: 'REWARD', label: 'Reward driver', kind: 'expense', entryTypes: ['DAILY_REWARD'] },
   { key: 'BIAYA_COLLECTOR', label: 'Biaya collector', kind: 'expense', entryTypes: ['COLLECTOR_FEE'] },
   { key: 'BIAYA_OPERASIONAL', label: 'Biaya operasional', kind: 'expense', entryTypes: [] },
@@ -140,7 +140,7 @@ export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, 
     const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${otherIncomes.amount}), 0)::bigint` }).from(otherIncomes).where(where);
     const rows = await db.select({ date: otherIncomes.incomeDate, kind: otherIncomes.kind, description: otherIncomes.description, amount: otherIncomes.amount })
       .from(otherIncomes).where(where).orderBy(desc(otherIncomes.incomeDate), desc(otherIncomes.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
-    return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.kind === 'BUNGA_BANK' ? 'Bunga bank' : 'Pendapatan lain', description: row.description ?? '-', amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
+    return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.kind === 'BUNGA_BANK' ? 'Bunga bank' : row.kind === 'IKLAN_BANNER' ? 'Iklan banner' : 'Pendapatan lain', description: row.description ?? '-', amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
   }
   if (key === 'BIAYA_OPERASIONAL') {
     const where = and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`);
