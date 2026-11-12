@@ -1,10 +1,11 @@
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { setupCharges } from '../src/db/schema.js';
+import { appSettings, setupCharges } from '../src/db/schema.js';
 import { postEntry } from '../src/modules/finance/ledger.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { collectEvents } from '../src/modules/realtime/hub.js';
@@ -54,6 +55,7 @@ describe.skipIf(!databaseUrl)('Sound cues', () => {
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
+    await resources.db.delete(appSettings).where(eq(appSettings.key, 'notification_sounds'));
     areaId = await createArea(resources.db, 'SND');
     await resources.db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, PORT));
