@@ -27,7 +27,7 @@ type LabaRugiDetail = { label: string; kind: 'income' | 'expense'; rows: { date:
 type LabaRugi = { days: number; period?: { from: string; to: string }; revenue: number; merchant_revenue: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[]; components: LabaRugiComponent[] };
 type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
-  as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; total: number };
+  as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_salary?: number; total: number };
   equity: { paid_in_capital?: number; retained_earnings: number; total: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[]; note: string;
 };
 type CompanyProfile = { name: string; npwp: string | null };
@@ -260,6 +260,7 @@ async function neracaTab(host: HTMLElement): Promise<void> {
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Kewajiban')),
         h('div', { class: 'ce-row-between' }, h('span', null, 'Utang Ke Driver'), h('span', null, rupiah(data.liabilities.payable_to_drivers))),
         h('div', { class: 'ce-row-between' }, h('span', null, 'Utang Klaim TF'), h('span', null, rupiah(data.liabilities.payable_transfer_claims))),
+        h('div', { class: 'ce-row-between' }, h('span', null, 'Utang Gaji'), h('span', null, rupiah(data.liabilities.payable_salary ?? 0))),
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Total Kewajiban'), h('strong', null, rupiah(data.liabilities.total))),
         data.equity.paid_in_capital ? h('div', { class: 'ce-row-between' }, h('span', null, 'Modal Disetor (Ekuitas)'), h('span', null, rupiah(data.equity.paid_in_capital))) : null,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Laba Ditahan (Ekuitas)'), h('span', null, rupiah(data.equity.retained_earnings))),

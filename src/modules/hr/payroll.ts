@@ -13,6 +13,7 @@ import { notify, staffWith } from '../notifications/triggers.js';
 import { accountBalance, findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { authorize } from '../rbac/policy.js';
 import { sumDriverEntries } from '../reports/accounting.js';
+import { DEFAULTS, bpjstkSplit, monthEndOf } from './payroll-rules.js';
 
 /**
  * Owner, 12 Okt 2026: a slip's base pay is attendance days that month x dailyRate (both snapshotted at generation
@@ -60,12 +61,7 @@ export async function monthlyDriverCommission(db: Database | Transaction, period
 }
 export const incentiveOf = (commission: number, bps: number): number => Math.round((commission * bps) / 10_000);
 const BPJSTK_CATEGORY = 'BPJSTK Staf';
-export const DEFAULTS = { baseSalary: 700_000, incentiveBps: 300, bpjstkMonthly: 28_400, bpjstkCompanyBps: 6000 } as const;
-/** Splits a BPJSTK total into the company's share and the part deducted from the salary; the Owner's is fully company-paid. */
-export function bpjstkSplit(total: number, companyBps: number, isOwner: boolean): { company: number; employee: number } {
-  const employee = isOwner ? 0 : Math.round((total * (10_000 - companyBps)) / 10_000);
-  return { company: total - employee, employee };
-}
+export { DEFAULTS, bpjstkSplit } from './payroll-rules.js';
 
 export function createPayrollService(db: Database, storage: FileStorage) {
   const slipView = (row: typeof payrollSlips.$inferSelect & { display_name?: string | null }) => ({
@@ -286,7 +282,7 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const remaining = quota - deduction - (took?.total ?? 0);
         if (input.amount > remaining) throw new AppError(422, 'QUOTA_EXCEEDED', 'Melebihi sisa kuota bulan ini. Sisa kuota: Rp' + Math.max(remaining, 0).toLocaleString('id-ID') + '.', { remaining: Math.max(remaining, 0) });
         const today = businessDate();
-        const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: input.amount, expenseDate: today, description: 'Gaji ' + person.displayName + ' periode ' + period + ' (pengambilan kuota)', createdBy: actor.user.id }).returning();
+        const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: input.amount, expenseDate: today, accrualDate: monthEndOf(period), description: 'Gaji ' + person.displayName + ' periode ' + period + ' (pengambilan kuota)', createdBy: actor.user.id }).returning();
         const saldo = await findActiveSaldoAccount(tx);
         if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: input.amount, source: 'OPERATING_EXPENSE', referenceId: expense!.id, businessDate: today, description: 'Gaji ' + person.displayName, createdBy: actor.user.id });
         // The draw is allowed regardless of the bank balance (the quota is the limit), but a negative saldo must not go unnoticed.
@@ -397,7 +393,7 @@ export function createPayrollService(db: Database, storage: FileStorage) {
         const now = new Date();
         const [proofAsset] = await tx.insert(fileAssets).values({ objectKey: stored.objectKey, mimeType: image.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum, ownerType: 'PAYROLL_SLIP', ownerId: slipId, uploadedBy: actor.user.id }).returning({ id: fileAssets.id });
 
-        const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: row.slip.totalAmount, expenseDate: businessDate(), description: 'Gaji ' + row.displayName + ' periode ' + row.slip.periodMonth + ' (' + row.slip.slipNumber + ')', createdBy: actor.user.id }).returning();
+        const [expense] = await tx.insert(operatingExpenses).values({ category: 'Gaji', amount: row.slip.totalAmount, expenseDate: businessDate(), accrualDate: monthEndOf(row.slip.periodMonth), description: 'Gaji ' + row.displayName + ' periode ' + row.slip.periodMonth + ' (' + row.slip.slipNumber + ')', createdBy: actor.user.id }).returning();
         const saldo = await findActiveSaldoAccount(tx);
         if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: row.slip.totalAmount, source: 'OPERATING_EXPENSE', referenceId: expense!.id, businessDate: businessDate(), description: 'Gaji ' + row.displayName, createdBy: actor.user.id });
 

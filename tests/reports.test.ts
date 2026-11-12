@@ -191,7 +191,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
     expect(data.assets.total).toBe(data.assets.cash + data.assets.receivable_from_drivers);
-    expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims);
+    expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims + data.liabilities.payable_salary);
     expect(data.unreconciled_difference).toBe(data.assets.total - (data.liabilities.total + data.equity.total));
     // This file's own postings: top-up approved (75000) minus the 30000 expense that stayed (the 500000 one was deleted, so it nets to 0).
     expect(data.assets.cash).toBe(cashBaseline + 75000 - 30000);

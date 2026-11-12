@@ -3,6 +3,8 @@ import type { Database, Transaction } from '../../db/client.js';
 import { accountTransactions, appSettings, companyAccounts, driverBalanceEntries, drivers, operatingExpenses, orders, otherIncomes, users } from '../../db/schema.js';
 import { findActiveSaldoAccount } from '../finance/accounts.js';
 import { dayRange } from '../finance/daily-close.js';
+import { businessDate } from '../../shared/time.js';
+import { UNPAID_SALARY_CATEGORY, unpaidSalaryOf } from './salary-accrual.js';
 
 /** The company's actual earned revenue — what it keeps from a driver's balance, not the delivery fee the driver
  * mostly keeps. Confirmed from src/modules/orders/service.ts: ORDER_COMMISSION debits the driver, and
@@ -40,10 +42,14 @@ export async function merchantRevenueOf(db: Database, since: string, until: stri
     .where(and(eq(orders.status, 'COMPLETED'), sql`${orders.merchantBranchId} is not null`, gte(orders.completedAt, sinceAt), lt(orders.completedAt, untilAt)));
   return Number(row?.total ?? 0);
 }
+/** Tanggal biaya di Laba Rugi: gaji memakai bulan kerja (`accrual_date`, tidak pernah melewati hari ini), biaya lain tanggal bayar. */
+const expenseReportDate = () => sql`least(coalesce(${operatingExpenses.accrualDate}, ${operatingExpenses.expenseDate}), ${businessDate()})`;
 export async function operatingExpenseOf(db: Database, since: string, until: string): Promise<{ total: number; by_category: { category: string; amount: number }[] }> {
   const raw = await db.select({ category: operatingExpenses.category, amount: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses)
-    .where(and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until))).groupBy(operatingExpenses.category);
+    .where(and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`)).groupBy(operatingExpenses.category);
   const rows = raw.map((row) => ({ category: row.category, amount: Number(row.amount) }));
+  const unpaid = (await unpaidSalaryOf(db, businessDate())).filter((item) => item.date >= since && item.date <= until).reduce((sum, item) => sum + item.amount, 0);
+  if (unpaid > 0) rows.push({ category: UNPAID_SALARY_CATEGORY, amount: unpaid });
   return { total: rows.reduce((sum, row) => sum + row.amount, 0), by_category: rows };
 }
 
@@ -111,11 +117,15 @@ export async function labaRugiDetailOf(db: Database, key: LabaRugiComponentKey, 
     return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.kind === 'BUNGA_BANK' ? 'Bunga bank' : 'Pendapatan lain', description: row.description ?? '-', amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
   }
   if (key === 'BIAYA_OPERASIONAL') {
-    const where = and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, gte(operatingExpenses.expenseDate, since), lte(operatingExpenses.expenseDate, until));
+    const where = and(sql`${operatingExpenses.deletedAt} is null and ${operatingExpenses.voidedAt} is null`, sql`${expenseReportDate()} >= ${since} and ${expenseReportDate()} <= ${until}`);
     const [sum] = await db.select({ count: sql<number>`count(*)::int`, total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(where);
-    const rows = await db.select({ date: operatingExpenses.expenseDate, category: operatingExpenses.category, description: operatingExpenses.description, amount: operatingExpenses.amount })
-      .from(operatingExpenses).where(where).orderBy(desc(operatingExpenses.expenseDate), desc(operatingExpenses.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
-    return { rows: rows.map((row) => ({ date: row.date, reference: '-', party: row.category, description: row.description ?? '-', amount: row.amount })), total_rows: sum?.count ?? 0, total_amount: Number(sum?.total ?? 0) };
+    const rows = await db.select({ date: expenseReportDate(), category: operatingExpenses.category, description: operatingExpenses.description, amount: operatingExpenses.amount })
+      .from(operatingExpenses).where(where).orderBy(desc(expenseReportDate()), desc(operatingExpenses.createdAt)).limit(LABA_RUGI_DETAIL_LIMIT);
+    const unpaid = (await unpaidSalaryOf(db, businessDate())).filter((item) => item.date >= since && item.date <= until);
+    const all = [...rows.map((row) => ({ date: String(row.date), reference: '-', party: row.category, description: row.description ?? '-', amount: row.amount })),
+      ...unpaid.map((item) => ({ date: item.date, reference: '-', party: UNPAID_SALARY_CATEGORY + ' · ' + item.party, description: item.description, amount: item.amount }))]
+      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, LABA_RUGI_DETAIL_LIMIT);
+    return { rows: all, total_rows: (sum?.count ?? 0) + unpaid.length, total_amount: Number(sum?.total ?? 0) + unpaid.reduce((acc, item) => acc + item.amount, 0) };
   }
   const component = LABA_RUGI_COMPONENTS.find((item) => item.key === key)!;
   const where = and(sql`${driverBalanceEntries.entryType} in ${component.entryTypes}`, gte(driverBalanceEntries.businessDate, since), lte(driverBalanceEntries.businessDate, until));
