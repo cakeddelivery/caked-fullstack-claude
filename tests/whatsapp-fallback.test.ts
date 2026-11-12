@@ -24,6 +24,8 @@ describe.skipIf(!databaseUrl)('Jalur cadangan saat WhatsApp gagal', () => {
 
   beforeAll(async () => {
     await prepareDatabase(db);
+    // Other test files leave queued messages behind; start from an empty queue so one pass reaches the messages below.
+    await db.delete(notificationOutbox);
     const areaId = await createArea(db, 'FBK');
     withPush = await createDriver(db, areaId, {});
     withoutPush = await createDriver(db, areaId, {});

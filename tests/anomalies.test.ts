@@ -57,11 +57,12 @@ describe.skipIf(!databaseUrl)('Peringatan anomali (kecurangan dasar)', () => {
     await depositWithProof(other.driverId, 'TOP-ANM-0002', 'same-image-hash');
     await depositWithProof(driver.driverId, 'TOP-ANM-0003', 'unique-image-hash');
     const data = (await call('/admin/anomalies', owner.token)).json().data;
-    const dupes = data.items.filter((item: { type: string }) => item.type === 'DUPLICATE_PROOF');
+    // Other test files may have left identical proof photos of their own, so look only at the deposits made here.
+    const dupes = data.items.filter((item: { type: string; refs: string[] }) => item.type === 'DUPLICATE_PROOF' && item.refs.some((ref) => ref.startsWith('TOP-ANM-')));
     expect(dupes).toHaveLength(1);
     expect(dupes[0].refs).toEqual(['TOP-ANM-0001', 'TOP-ANM-0002']);
     expect(dupes[0].severity).toBe('HIGH');
-    expect(data.totals.DUPLICATE_PROOF).toBe(1);
+    expect(data.totals.DUPLICATE_PROOF).toBeGreaterThanOrEqual(1);
   });
 
   it('flags a driver whose orders keep finishing within minutes of being created, and many orders to one customer', async () => {
