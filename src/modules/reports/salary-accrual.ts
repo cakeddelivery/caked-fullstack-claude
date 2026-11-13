@@ -1,6 +1,6 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, like, lte, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { payrollSlips, roles, salaryWithdrawals, staffProfiles, userRoles, users } from '../../db/schema.js';
+import { driverBalanceEntries, payrollSlips, roles, salaryWithdrawals, staffAttendance, staffProfiles, userRoles, users } from '../../db/schema.js';
 import { DEFAULTS, bpjstkSplit, monthEndOf } from '../hr/payroll-rules.js';
 
 /** Gaji dicatat per bulan kerja (Owner, 11 Nov 2026): biaya gaji masuk Laba Rugi di bulan orang itu bekerja, bukan bulan dibayar.
@@ -24,6 +24,8 @@ export async function unpaidSalaryOf(db: Database, today: string): Promise<Unpai
     if (slip.period < SALARY_ACCRUAL_FROM || slip.period > currentMonth || slip.total <= 0) continue;
     found.push({ date: clampToToday(monthEndOf(slip.period), today), party: slip.name, description: 'Slip gaji ' + slip.period + ' belum dibayar', amount: slip.total });
   }
+
+  found.push(...await estimatedStaffSalary(db, today));
 
   const people = await db.select({ user_id: users.id, name: users.displayName, role: roles.code, quota: staffProfiles.monthlyQuota, bpjstk: staffProfiles.bpjstkMonthly, company_bps: staffProfiles.bpjstkCompanyBps }).from(users)
     .innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId)).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
@@ -53,4 +55,53 @@ export async function unpaidSalaryOf(db: Database, today: string): Promise<Unpai
 function nextMonth(period: string): string {
   const [year, month] = period.split('-').map(Number) as [number, number];
   return month === 12 ? (year + 1) + '-01' : year + '-' + String(month + 1).padStart(2, '0');
+}
+
+/**
+ * Estimasi gaji Admin Ops dan HRD yang belum punya slip (Owner, 13 Nov 2026): tanpa ini biaya gaji mereka baru tampil
+ * setelah slip dibuat. Admin Ops = hari hadir bulan itu x tarif harian, HRD = gaji pokok + insentif 3 persen dari
+ * (komisi driver - reward) bulan itu; keduanya dikurangi bagian karyawan BPJSTK, sama seperti slip. Bulan berjalan
+ * dihitung sampai hari ini dan berubah sampai slip dibuat. Slip DRAFT dihitung di atas; slip PAID sudah jadi biaya.
+ */
+async function estimatedStaffSalary(db: Database, today: string): Promise<UnpaidSalary[]> {
+  const currentMonth = today.slice(0, 7);
+  const rows = await db.select({ user_id: users.id, name: users.displayName, role: roles.code, daily_rate: staffProfiles.dailyRate, base_salary: staffProfiles.baseSalary, incentive_bps: staffProfiles.incentiveBps, bpjstk: staffProfiles.bpjstkMonthly, company_bps: staffProfiles.bpjstkCompanyBps }).from(users)
+    .innerJoin(userRoles, eq(userRoles.userId, users.id)).innerJoin(roles, eq(roles.id, userRoles.roleId)).leftJoin(staffProfiles, eq(staffProfiles.userId, users.id))
+    .where(and(inArray(roles.code, ['OPS_ADMIN', 'HRD']), eq(userRoles.scopeType, 'GLOBAL'), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(users.deletedAt), eq(users.status, 'ACTIVE')));
+  if (!rows.length) return [];
+  const people = new Map<string, { name: string; hrd: boolean; dailyRate: number; baseSalary: number; incentiveBps: number; employeeShare: number }>();
+  for (const row of rows) {
+    const split = bpjstkSplit(row.bpjstk ?? DEFAULTS.bpjstkMonthly, row.company_bps ?? DEFAULTS.bpjstkCompanyBps, false);
+    const known = people.get(row.user_id);
+    people.set(row.user_id, { name: row.name, hrd: Boolean(known?.hrd) || row.role === 'HRD', dailyRate: row.daily_rate ?? 0, baseSalary: row.base_salary ?? DEFAULTS.baseSalary, incentiveBps: row.incentive_bps ?? DEFAULTS.incentiveBps, employeeShare: split.employee });
+  }
+  const ids = [...people.keys()];
+  const slips = await db.select({ user_id: payrollSlips.userId, period: payrollSlips.periodMonth }).from(payrollSlips).where(and(inArray(payrollSlips.userId, ids), ne(payrollSlips.status, 'VOID')));
+  const hasSlip = new Set(slips.map((slip) => slip.user_id + '|' + slip.period));
+  const found: UnpaidSalary[] = [];
+  for (let period = SALARY_ACCRUAL_FROM; period <= currentMonth; period = nextMonth(period)) {
+    const attendance = await db.select({ user_id: staffAttendance.userId, total: sql<number>`count(*)::int` }).from(staffAttendance)
+      .where(and(inArray(staffAttendance.userId, ids), eq(staffAttendance.attendanceType, 'CHECK_IN'), like(staffAttendance.businessDate, period + '-%'))).groupBy(staffAttendance.userId);
+    const days = new Map(attendance.map((row) => [row.user_id, row.total]));
+    let commission: number | null = null;
+    for (const [userId, person] of people) {
+      if (hasSlip.has(userId + '|' + period)) continue;
+      let gross: number;
+      if (person.hrd) {
+        if (commission === null) {
+          const [row] = await db.select({
+            commission: sql<string>`coalesce(sum(abs(${driverBalanceEntries.amount})) filter (where ${driverBalanceEntries.entryType} = 'ORDER_COMMISSION'), 0)::bigint`,
+            reward: sql<string>`coalesce(sum(abs(${driverBalanceEntries.amount})) filter (where ${driverBalanceEntries.entryType} = 'DAILY_REWARD'), 0)::bigint`,
+          }).from(driverBalanceEntries).where(and(gte(driverBalanceEntries.businessDate, period + '-01'), lte(driverBalanceEntries.businessDate, period + '-31')));
+          commission = Math.max(Number(row?.commission ?? 0) - Number(row?.reward ?? 0), 0);
+        }
+        gross = person.baseSalary + Math.round((commission * person.incentiveBps) / 10_000);
+      } else {
+        gross = (days.get(userId) ?? 0) * person.dailyRate;
+      }
+      const net = Math.max(gross - person.employeeShare, 0);
+      if (gross > 0 && net > 0) found.push({ date: clampToToday(monthEndOf(period), today), party: person.name, description: 'Estimasi gaji ' + period + ' (belum ada slip)', amount: net });
+    }
+  }
+  return found;
 }

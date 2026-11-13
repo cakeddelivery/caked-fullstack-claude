@@ -85,7 +85,7 @@ describe.skipIf(!databaseUrl)('Jurnal otomatis, Neraca dari jurnal, dan koreksi 
     const pnl = await labaRugi();
     expect(component(pnl, 'BONUS_DRIVER') - component(pnlBefore, 'BONUS_DRIVER')).toBe(20000);
     expect(component(pnl, 'KOREKSI_POTONGAN') - component(pnlBefore, 'KOREKSI_POTONGAN')).toBe(3000);
-    expect(pnlBefore.net - pnl.net).toBe(17000);
+    expect(Math.abs(pnlBefore.net - pnl.net - 17000)).toBeLessThanOrEqual(20); // Beban Pajak 0,5% follows the changed turnover
   });
 
   it('treats a Setoran BPJS Driver as paying the BPJS debt, not as a cost, and keeps Neraca balanced', async () => {
@@ -109,7 +109,7 @@ describe.skipIf(!databaseUrl)('Jurnal otomatis, Neraca dari jurnal, dan koreksi 
     const after = await neraca();
     expect(before.equity.prive - after.equity.prive).toBe(2500);
     expect(after.unreconciled_difference).toBe(0);
-    expect((await labaRugi()).net - pnlBefore.net).toBe(1500);
+    expect(Math.abs((await labaRugi()).net - pnlBefore.net - 1500)).toBeLessThanOrEqual(10); // minus 0,5% Beban Pajak on the extra income
 
     const journal = (await call('GET', '/admin/accounting/journal?date_from=' + today + '&date_to=' + today, finance.token)).json().data;
     expect(journal.totals.balanced).toBe(true);

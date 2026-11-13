@@ -13,6 +13,7 @@ export const COA = [
   { code: '2-1200', name: 'Utang Klaim TF', type: 'LIABILITY' },
   { code: '2-1400', name: 'Utang BPJS Driver', type: 'LIABILITY' },
   { code: '2-1500', name: 'Utang Gaji', type: 'LIABILITY' },
+  { code: '2-1700', name: 'Utang Pajak (PPh Final)', type: 'LIABILITY' },
   { code: '3-1000', name: 'Modal Disetor (Termasuk Saldo Awal)', type: 'EQUITY' },
   { code: '3-3000', name: 'Prive (Ambil Pribadi Owner)', type: 'EQUITY' },
   { code: '4-1000', name: 'Pendapatan Komisi Order', type: 'INCOME' },
@@ -62,7 +63,7 @@ export const EXPENSE_CATEGORIES = [
   { name: 'Perlengkapan', account: '6-2600' },
   { name: 'Transportasi', account: '6-2700' },
   { name: 'Biaya Bank', account: '6-9100' },
-  { name: 'Pajak', account: '6-9200' },
+  { name: 'Setoran Pajak', account: '2-1700' },
   { name: 'Lainnya', account: '6-9900' },
 ] as const satisfies readonly { name: string; account: AccountCode }[];
 
@@ -86,6 +87,6 @@ export function expenseAccountFor(category: string): AccountCode {
   if (text.includes('perlengkapan') || text.includes('atk')) return '6-2600';
   if (text.includes('bensin') || text.includes('transport')) return '6-2700';
   if (text.includes('bank')) return '6-9100';
-  if (text.includes('pajak')) return '6-9200';
+  if (text.includes('pajak')) return '2-1700'; // Setoran pajak pays Utang Pajak; the expense itself is accrued monthly (Beban Pajak).
   return '6-9900';
 }

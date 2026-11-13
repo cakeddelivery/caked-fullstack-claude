@@ -4,7 +4,7 @@ import type { Database } from '../../db/client.js';
 import { accountReconciliations, driverBalanceEntries, drivers, merchants, operatingExpenses, roles, salaryWithdrawals, staffProfiles, userRoles, users } from '../../db/schema.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
-import { accountBalanceAsOf, passThroughBalances } from '../reports/accounting.js';
+import { accountBalanceAsOf, passThroughBalances, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from '../reports/accounting.js';
 import { authorize } from '../rbac/policy.js';
 import { findActiveSaldoAccount } from './accounts.js';
 import { unpaidSalaryOf } from '../reports/salary-accrual.js';
@@ -46,12 +46,14 @@ export function createMoneyMapService(db: Database) {
       const [bpjsRemitted] = await db.select({ total: sql<string>`coalesce(sum(${operatingExpenses.amount}), 0)::bigint` }).from(operatingExpenses).where(and(ilike(operatingExpenses.category, '%bpjs%'), sql`${operatingExpenses.category} not ilike '%staf%'`, isNull(operatingExpenses.deletedAt), isNull(operatingExpenses.voidedAt)));
       // Every salary already earned but not yet paid (audit B8): Admin Ops/HRD slips not paid yet plus unclaimed Finance/Owner quota, all months.
       const unpaidSalary = (await unpaidSalaryOf(db, today)).reduce((sum, item) => sum + item.amount, 0);
+      const taxPayable = Math.max(await taxExpenseOf(db, TAX_ACCRUAL_FROM, today) - await taxPaidOf(db, today), 0);
 
       const components = [
         { key: 'DRIVER_BALANCE', label: 'Saldo semua driver (termasuk reward)', amount: asNumber(driverRow?.total), note: 'Titipan driver yang belum dipakai. Saldo driver yang minus tidak dihitung.' },
         { key: 'MERCHANT_BALANCE', label: 'Dana Merchant belum dicairkan', amount: asNumber(merchantRow?.total), note: 'Hasil penjualan Merchant yang belum dibayarkan.' },
         { key: 'BPJS', label: 'BPJS terkumpul, belum disetor', amount: Math.max(asNumber(bpjsCollected?.total) - asNumber(bpjsRemitted?.total), 0), note: 'Potongan BPJS driver dikurangi Pengeluaran kategori Setoran BPJS Driver. Sama dengan Utang BPJS Driver di Neraca.' },
         { key: 'SALARY_QUOTA', label: 'Gaji belum dibayar', amount: unpaidSalary, note: 'Slip gaji Admin Ops/HRD yang belum dibayar dan sisa kuota Admin Finance/Owner. Sama dengan Utang Gaji di Neraca.' },
+        { key: 'TAX', label: 'Pajak belum disetor', amount: taxPayable, note: 'PPh Final 0,5% yang sudah dicatat sebagai beban dikurangi Pengeluaran kategori Setoran Pajak. Sama dengan Utang Pajak di Neraca.' },
       ];
       const plotted = components.reduce((sum, c) => sum + c.amount, 0);
       const checkedToday = lastCheck?.businessDate === today;
