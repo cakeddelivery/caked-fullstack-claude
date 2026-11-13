@@ -6,7 +6,7 @@ import { drivers, users } from '../../db/schema.js';
 import type { Principal } from '../auth/service.js';
 import type { Config } from '../../config/env.js';
 import { resolvePortalOrder } from '../portal/service.js';
-import { closeAllClients, dispatch, flushEvents, keys, registerClient, runWithEvents, type RealtimeEvent, type RealtimeTopic } from './hub.js';
+import { closeAllClients, dispatch, flushEvents, keys, registerClient, runWithEvents, type RealtimeEvent } from './hub.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 const HEARTBEAT_MS = 25_000;
@@ -29,7 +29,7 @@ function openStream(request: FastifyRequest, reply: FastifyReply, keySet: Set<st
   heartbeat.unref(); lifetime.unref();
   let unregister: () => void = () => undefined;
   function close(): void { clearInterval(heartbeat); clearTimeout(lifetime); unregister(); if (!res.writableEnded) res.end(); }
-  unregister = registerClient({ keys: keySet, send: (topic: RealtimeTopic) => write('event: change\ndata: {"topic":"' + topic + '"}\n\n'), close }, accountKey);
+  unregister = registerClient({ keys: keySet, send: (topic, extra) => write('event: change\ndata: ' + JSON.stringify(extra ? { topic, ...extra } : { topic }) + '\n\n'), close }, accountKey);
   request.raw.on('close', close);
   request.raw.on('error', close);
 }

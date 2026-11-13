@@ -6,6 +6,8 @@ import { rupiah } from '../ui/format.js';
 import { systemTab, whatsappTab } from './admin-connections.js';
 import { orderParserTab } from './admin-order-parser-settings.js';
 import { photoField } from './register.js';
+import { CUE_INFO, PROGRESS_STEPS, PROGRESS_STEPS_LABEL, SOUND_CUES, SOUND_IDS, SOUND_ROLES, SOUND_ROLE_LABELS, type SoundSettings } from '../../shared/sound-catalog.js';
+import { SOUND_LABELS, playSound, speak } from '../ui/sounds.js';
 import type { HubSection } from './admin-hub.js';
 
 const STATUS_OPTIONS = [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }] as const;
@@ -316,6 +318,48 @@ async function companySiteTab(host: HTMLElement, canWrite: boolean): Promise<voi
 }
 
 /** Loyalty as its own page under the Pelanggan menu (Owner, 25 Okt 2026); the same program is also reachable from Master Data. */
+// ---- Sound notifikasi -------------------------------------------------------------------------------
+
+async function soundsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<SoundSettings>('settings/sounds');
+  const options = SOUND_IDS.map((id) => ({ value: id, label: SOUND_LABELS[id] }));
+  const toggleOptions = [{ value: 'on', label: 'Menyala' }, { value: 'off', label: 'Mati' }];
+  const voiceOptions = [{ value: 'on', label: 'Dibacakan (Suara Ucapan Indonesia)' }, { value: 'off', label: 'Nada Saja' }];
+  const rows = SOUND_CUES.map((cue) => {
+    const info = CUE_INFO[cue];
+    const current = data.cues[cue];
+    const state = withValue(field({ name: cue + '_on', label: 'Status', options: toggleOptions }), current.enabled ? 'on' : 'off');
+    const sound = withValue(field({ name: cue + '_sound', label: 'Nada', options }), current.sound);
+    const voice = info.spoken ? withValue(field({ name: cue + '_voice', label: 'Bentuk', options: voiceOptions }), current.voice ? 'on' : 'off') : null;
+    const roleBoxes = SOUND_ROLES.map((role) => {
+      const box = h('input', { type: 'checkbox', checked: current.roles.includes(role), disabled: !canWrite }) as HTMLInputElement;
+      return { role, box, node: h('label', { class: 'ce-check' }, box, ' ', SOUND_ROLE_LABELS[role]) };
+    });
+    if (!canWrite) for (const item of [state, sound, voice]) item?.input.setAttribute('disabled', '');
+    const preview = button('Coba Suara', { icon: 'bell', onClick: () => { playSound(sound.value() as (typeof SOUND_IDS)[number]); if (voice?.value() === 'on') speak(CUE_INFO[cue].hint.match(/"([^"]+)"/)?.[1] ?? info.title); } });
+    const node = h('div', { class: 'ce-stack' }, h('h3', null, info.title), h('p', { class: 'ce-muted' }, info.hint),
+      h('div', { class: 'ce-form-row' }, state.root, sound.root, voice?.root ?? null),
+      h('div', null, h('strong', null, 'Siapa Yang Mendengar'), h('div', { class: 'ce-actions' }, ...roleBoxes.map((item) => item.node))), preview);
+    return { cue, state, sound, voice, roleBoxes, node };
+  });
+  const stepBoxes = PROGRESS_STEPS.map((step) => {
+    const box = h('input', { type: 'checkbox', checked: data.progress_steps.includes(step), disabled: !canWrite }) as HTMLInputElement;
+    return { step, box, node: h('label', { class: 'ce-check' }, box, ' ', PROGRESS_STEPS_LABEL[step]) };
+  });
+  const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  mount(host, card('Sound Notifikasi', h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted' }, 'Atur Setiap Suara: Menyala Atau Mati, Nadanya, Dibacakan Atau Tidak, Dan Peran Mana Yang Mendengarnya. Suara Hanya Berbunyi Saat Aplikasi Atau Portal Terbuka Dan Setelah Layar Pernah Disentuh Atau Diklik (Aturan Peramban). Tombol "Suara" Di Pojok Atas Portal Admin Membisukan Hanya Perangkat Itu.'),
+    ...rows.map((row) => row.node),
+    h('div', { class: 'ce-stack' }, h('h3', null, 'Tahap Progress Yang Dibacakan'), h('p', { class: 'ce-muted' }, 'Berlaku Untuk "Progress Driver Dibacakan". Hilangkan Centang Pada Tahap Yang Tidak Perlu Dibacakan Supaya Tidak Terlalu Ramai.'),
+      h('div', { class: 'ce-actions' }, ...stepBoxes.map((item) => item.node))),
+    notice,
+    canWrite ? saveButton('Simpan Sound', async () => {
+      const cues = Object.fromEntries(rows.map((row) => [row.cue, { enabled: row.state.value() === 'on', sound: row.sound.value(), voice: row.voice?.value() === 'on', roles: row.roleBoxes.filter((item) => item.box.checked).map((item) => item.role) }]));
+      await put('admin/settings/sounds', { cues, progress_steps: stepBoxes.filter((item) => item.box.checked).map((item) => item.step) });
+      toast('Sound Notifikasi Disimpan. Perangkat Memakai Pilihan Baru Saat Tersambung Ulang.', 'success');
+    }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Sound Hanya Oleh Owner.')), { className: 'ce-settings' }));
+}
+
 export function renderLoyaltyPage(host: HTMLElement, app: AppContext): void {
   const canWrite = app.identity.permissions.includes('masterdata.manage');
   const body = h('div', { class: 'ce-stack' }, skeleton(3));
@@ -334,6 +378,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     { id: 'rating', label: 'Rating Driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
     { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
+    { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
     { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
     { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
     { id: 'company-site', label: 'Situs Company Profile', group: 'Sistem & Tampilan', icon: 'file', render: run(companySiteTab) },
