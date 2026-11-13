@@ -148,7 +148,7 @@ All modes converge into one lifecycle and one audit trail.
 - Admin may direct assign.
 - Admin may request Driver confirmation.
 - Admin may offer or broadcast to eligible Drivers.
-- Offer timeout is 60 seconds.
+- Offer timeout is 30 seconds by default, adjustable 15-120 seconds in Master Data (Owner decision, 12 Nov 2026; was 60 seconds).
 - Assignment uses hybrid FIFO + distance + Driver status.
 - Transaction locking must prevent two Drivers from winning one order.
 - There is no system maximum for active orders per Driver.
@@ -450,7 +450,7 @@ Every meaningful change must be verified at the appropriate level:
 - Cancel fee for lokasi tidak ditemukan.
 - Order state transition.
 - FIFO / hybrid dispatch selection.
-- 60-second offer timeout.
+- Offer timeout (30 seconds by default).
 - Multi-order Driver behavior.
 - Settlement and reconciliation.
 - RBAC and approval checks.
@@ -626,6 +626,7 @@ Current implementation:
 - 21 Okt 2026 (poin 17/18 tahap 2): satu order bisa memuat dua layanan (Ed Food + Ed Shop) — tiap tempat di Marketplace punya `service_code` (kolom `order_items.service_code`, migrasi `0066`; disimpan juga di `pickupSnapshot`). Ongkir tetap satu dari layanan order; charge jumlah order/jumlah item dihitung terpisah per layanan dengan tingkatan satuannya sendiri (`QuoteInput.parts`, `PricingRules.partTiers`, `loadServiceTiers`) lalu dijumlahkan, tampil sebagai baris terpisah berlabel layanan di invoice. Dihitung ulang saat pickup (`settleOrderCharges`). Ed Send + Ed Shop belum termasuk; estimasi di form pesanan masih memakai layanan utama. Dites di `tests/pricing.test.ts` dan `tests/pickup-details.test.ts`.
 - 21 Okt 2026 (poin 26): driver ON BID tanpa order yang posisi terakhirnya di luar radius geofence area (Master Data > Jam operasional & geofence) tetap ON PROGRESS — bukan STAY dan tidak masuk antrean; masuk kembali ke radius → STAY (antrean dari belakang, `staySince` baru). Dihitung di `isOutsideGeofence`/`operationalState` (`drivers/operations.ts`), dipicu `syncDriverState` setiap laporan lokasi (`reportLocation`) dan saat ON BID. Tanpa geofence aktif atau tanpa posisi terkirim dianggap di dalam radius (tidak menghukum GPS mati). Berlaku terlepas dari flag `enforced` (flag itu hanya untuk absensi). Dites di `tests/driver-status.test.ts`.
 - 21 Okt 2026 (poin 23): Collect data outlet Food/Shop. Admin menunjuk driver collector + fee per outlet (Admin > Driver > Collector Outlet; kolom `drivers.data_collector` / `collector_fee_amount`, migrasi `0067`). Driver collector melihat kartu Collect di Beranda dan mengirim data wajib: foto tampak depan, titik lokasi (GPS), WhatsApp outlet, region ongkir (harus ada di master ongkir), foto menu opsional (`outlet_submissions`, `src/modules/catalog/collector.ts`). Admin (`catalog.manage`) menyetujui → outlet masuk master `outlets` (kolom baru `whatsapp_number`) dan fee snapshot saat kirim langsung masuk saldo driver (entri ledger `COLLECTOR_FEE`, tanpa klaim terpisah — keputusan Owner 21 Okt). Ditolak = tanpa fee, alasan wajib. `COLLECTOR_FEE` dihitung bersama reward di biaya (`rewardExpenseOf`). Dites di `tests/outlet-collector.test.ts`.
+- 12 Nov 2026 (dispatch, perintah Owner): order berstatus WAITING_ADMIN (portal pelanggan, Marketplace, Order manual) ditawarkan otomatis ke antrean STAY satu per satu, terlama dulu (`src/modules/orders/dispatch.ts`, tabel `order_offers`, kolom `orders.dispatch_state`, migrasi `0088`). Saklar Aktif/Tidak Aktif di Master Data > Dispatch Order Ke Driver (`app_settings.order_dispatch`, bawaan mati; waktu tawar bawaan 30 detik (keputusan Owner 12 Nov 2026, menggantikan 60 detik di §5.3), jumlah driver bawaan 3). Saat aktif, order ditawarkan tanpa menunggu tinjauan Admin (§5.2 berlaku lagi saat saklar mati). Driver: popup penuh layar dengan bunyi dan hitung mundur, konfirmasi sebelum menolak; menolak atau mengabaikan 2 kali sehari turun ke urutan terbawah antrean. Tidak ada yang mengambil: Ops Admin mendapat popup dengan antrean STAY, atau rekomendasi driver yang sedang jalan (alamat sama, sejalan, terdekat, jumlah order aktif). Menerima penawaran memakai jalur yang sama dengan Tugaskan Driver (`assignInTx`, mode `OFFER_ACCEPTED`) sehingga antrean ikut sinkron. Pelanggan melihat animasi maskot "Mencari Driver". Batas platform: PWA tidak bisa membuka popup di atas aplikasi lain; di luar aplikasi driver mendapat notifikasi yang harus diketuk. Dites di `tests/order-dispatch.test.ts` dan `scripts/dispatch-smoke.mjs`.
 
 Next:
 - `production.yml` belum pernah sukses sampai akhir — login GHCR kini memakai pola staging (PR #27); run pertama atas izin Owner 20 Okt 2026.

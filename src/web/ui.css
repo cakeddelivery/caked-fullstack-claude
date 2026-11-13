@@ -2089,3 +2089,44 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-heat-l4 { background: rgba(124, 58, 237, 0.68); color: #fff; }
 .ce-heat-l5 { background: rgba(124, 58, 237, 0.88); color: #fff; }
 .ce-heat-head span { font-size: 0.66rem; white-space: nowrap; overflow: hidden; }
+
+/* Penawaran order (dispatch): memenuhi layar HP driver sampai dijawab atau waktunya habis. */
+.ce-offer { position: fixed; inset: 0; z-index: 900; display: flex; flex-direction: column; background: var(--surface-page); color: var(--text-primary); padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); animation: ce-offer-in var(--motion-fast) ease-out; }
+.ce-offer-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4); background: var(--brand-primary); color: var(--brand-on-primary); }
+.ce-offer-title { font-size: 1.35rem; font-weight: 800; }
+.ce-offer-timer { display: inline-flex; align-items: baseline; gap: 4px; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill); background: rgba(255, 255, 255, 0.18); font-size: var(--text-small); animation: ce-offer-pulse 1s ease-in-out infinite; }
+.ce-offer-seconds { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.ce-offer-body { flex: 1; overflow-y: auto; padding: var(--space-4); display: grid; gap: var(--space-3); align-content: start; }
+.ce-offer-fee { display: grid; gap: 2px; padding: var(--space-4); border-radius: var(--radius-card); background: var(--brand-primary-soft); text-align: center; }
+.ce-offer-fee strong { font-size: 2rem; line-height: 1.1; color: var(--brand-primary); }
+.ce-offer-fee small { color: var(--text-secondary); }
+.ce-offer-row { display: grid; gap: 2px; padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); }
+.ce-offer-label { font-size: var(--text-caption); color: var(--text-secondary); font-weight: 600; }
+.ce-offer-value { font-size: var(--text-body); font-weight: 600; overflow-wrap: anywhere; }
+.ce-offer-note { font-size: var(--text-small); color: var(--text-secondary); overflow-wrap: anywhere; }
+.ce-offer-actions { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); border-top: 1px solid var(--border-default); background: var(--surface-card); }
+@keyframes ce-offer-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes ce-offer-pulse { 50% { background: rgba(255, 255, 255, 0.34); } }
+@media (min-width: 720px) { .ce-offer { inset: 0; margin: auto; max-width: 520px; max-height: 760px; border-radius: var(--radius-container); box-shadow: var(--shadow-overlay); overflow: hidden; } }
+@media (prefers-reduced-motion: reduce) { .ce-offer, .ce-offer-timer { animation: none; } }
+
+/* Popup Ops Admin: order yang tidak diambil antrean STAY, dengan pilihan driver. */
+.ce-dispatch-list { display: grid; gap: var(--space-2); max-height: 320px; overflow-y: auto; }
+.ce-dispatch-driver { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: inherit; text-align: left; cursor: pointer; }
+.ce-dispatch-driver.is-picked { border-color: var(--brand-primary); background: var(--brand-primary-soft); box-shadow: inset 0 0 0 1px var(--brand-primary); }
+.ce-dispatch-driver:disabled { opacity: 0.55; cursor: not-allowed; }
+.ce-dispatch-name { display: grid; gap: 2px; min-width: 0; }
+.ce-dispatch-name small, .ce-dispatch-meta small { color: var(--text-secondary); font-size: var(--text-caption); }
+.ce-dispatch-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+
+/* Mencari driver (tampilan pelanggan): maskot Cak Ed melaju di jalan yang bergerak. */
+.ce-searching { display: grid; justify-items: center; gap: var(--space-1); padding: var(--space-3) 0; text-align: center; }
+.ce-searching-scene { position: relative; width: 100%; max-width: 320px; height: 150px; overflow: hidden; }
+.ce-searching-mascot { position: absolute; left: 50%; bottom: 14px; width: 140px; height: auto; margin-left: -70px; animation: ce-searching-ride 0.55s ease-in-out infinite alternate; }
+.ce-searching-road { position: absolute; left: 0; right: 0; bottom: 6px; height: 4px; border-radius: 2px; background: repeating-linear-gradient(90deg, var(--brand-primary) 0 28px, transparent 28px 56px); background-size: 56px 4px; opacity: 0.55; animation: ce-searching-road 0.5s linear infinite; }
+.ce-searching-ping { position: absolute; left: 50%; top: 50%; width: 90px; height: 90px; margin: -55px 0 0 -45px; border-radius: 50%; border: 2px solid var(--brand-primary); opacity: 0; animation: ce-searching-ping 2s ease-out infinite; }
+.ce-searching-ping-2 { animation-delay: 1s; }
+@keyframes ce-searching-ride { from { transform: translateY(0) rotate(-1deg); } to { transform: translateY(-5px) rotate(1deg); } }
+@keyframes ce-searching-road { from { background-position-x: 0; } to { background-position-x: 56px; } }
+@keyframes ce-searching-ping { 0% { transform: scale(0.5); opacity: 0.5; } 100% { transform: scale(2.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ce-searching-mascot, .ce-searching-road, .ce-searching-ping { animation: none; } }

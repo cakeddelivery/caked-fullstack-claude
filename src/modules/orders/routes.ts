@@ -8,11 +8,14 @@ import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
+import { createDispatchService, registerDispatchRoutes } from './dispatch.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
 export function registerOrderRoutes(app: FastifyInstance, db: Database, storage: FileStorage, config: Config, authenticate: Authenticate): OrderService {
   const service = createOrderService(db, storage, config);
+  const dispatch = createDispatchService(db, service.assignFromOffer);
+  registerDispatchRoutes(app, db, dispatch, authenticate);
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const paged = (request: FastifyRequest, result: { data: unknown; page: unknown }) => ({ data: result.data, meta: { request_id: request.id, page: result.page } });
   const id = (params: unknown, name = 'order_id'): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;

@@ -12,6 +12,7 @@ import { emit, keys } from '../realtime/hub.js';
 import { restoreRewardForOrder } from '../rewards/service.js';
 import { raiseFraudFlag, REPEATED_CANCEL_THRESHOLD } from '../fraud/service.js';
 import { TERMINAL } from './pickup-progress.js';
+import { closeDispatch } from './dispatch.js';
 /** Shared by driver, admin, and Merchant-reject cancellation so all three apply the same reasons, fee and side
  * effects. Merchant rejection always carries fee 0 (never the Customer's or Driver's fault) — enforced by only
  * ever calling this with the MERCHANT_REJECTED reason (feePercent 0), never by a special-case here. */
@@ -50,6 +51,7 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
   await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee, ...(places !== null ? { place_count: places } : {}) } });
   await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
   await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
+  await closeDispatch(tx, order.id, now);
   if (by.type === 'DRIVER' && order.assignedDriverId) {
     const [recent] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, order.assignedDriverId), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, new Date(now.getTime() - 7 * 86_400_000))));
     // Flagged at every 5th cancellation in 7 days, so a driver who keeps cancelling is noted again instead of once.

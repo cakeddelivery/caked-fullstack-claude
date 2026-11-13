@@ -1,6 +1,7 @@
 import type { AppContext } from '../session.js';
 import { get } from '../ui/api.js';
 import { locationReporter } from '../ui/location-reporter.js';
+import { watchOrderOffers } from '../ui/order-offer.js';
 import { createRouter } from '../ui/router.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -54,6 +55,8 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
       '/riwayat': (_route, host) => { setActive('/riwayat'); renderDriverOrders(host, app, router.navigate); },
       '/order-baru': (_route, host) => { setActive('/order-baru'); renderDriverOrderForm(host, app, router.navigate); },
       '/order/:id': (route, host) => { setActive('/riwayat'); const id = route.params.id ?? ''; if (id.startsWith(LOCAL_ORDER_PREFIX)) renderQueuedOrder(host, id.slice(LOCAL_ORDER_PREFIX.length), router.navigate); else renderDriverOrderDetail(host, app, id, router.navigate); },
+      // The push of a dispatch offer opens this address; the offer itself is shown over any screen by watchOrderOffers.
+      '/penawaran': (_route, host) => { setActive('/beranda'); renderDriverHome(host, app, router.navigate); },
       '/collect': (_route, host) => { setActive('/beranda'); renderDriverCollect(host, app, router.navigate); },
       '/saldo': (_route, host) => { setActive('/saldo'); renderDriverWallet(host, app); },
       '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },
@@ -65,6 +68,7 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
   content.addEventListener('ce:nav-visibility', (event) => setNavVisible((event as CustomEvent<{ visible: boolean }>).detail.visible));
   mount(root, shell);
   router.start();
+  watchOrderOffers(shell, router.navigate);
   // Reopening the app on any screen must resume sharing the position when the driver is still ON BID.
   void get<{ driver: { bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK' } }>('driver/home').then(({ data }) => locationReporter.sync(data.driver.bid_status), () => undefined);
   return () => { router.stop(); locationReporter.stop() };

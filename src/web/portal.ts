@@ -150,6 +150,17 @@ function phaseIndex(status: string): number {
   if (status === 'GOING_TO_PICKUP' || status === 'ARRIVED_PICKUP' || status === 'PICKED_UP') return 1;
   return 0;
 }
+/** While no driver holds the order yet: the Cak Ed mascot rides along a moving road (Cak Ed, 12 Nov 2026). Decorative; the text carries the meaning. */
+function searchingDriver(): HTMLElement {
+  return h('div', { class: 'ce-searching', role: 'status' },
+    h('div', { class: 'ce-searching-scene', 'aria-hidden': 'true' },
+      h('span', { class: 'ce-searching-ping' }), h('span', { class: 'ce-searching-ping ce-searching-ping-2' }),
+      h('img', { class: 'ce-searching-mascot', src: '/brand/driver-mascot.png', alt: '', width: 140, height: 117 }),
+      h('span', { class: 'ce-searching-road' })),
+    h('strong', null, 'Sedang Mencari Driver Untuk Anda'),
+    h('small', { class: 'ce-muted' }, 'Mohon Tunggu Sebentar. Halaman Ini Berubah Sendiri Begitu Driver Menerima Pesanan.'));
+}
+
 function phaseBar(status: string): HTMLElement {
   const current = phaseIndex(status);
   return h('ol', { class: 'ce-phases', 'aria-label': 'Tahap Pesanan' }, PHASES.map((name, index) =>
@@ -520,7 +531,8 @@ function render(view: View): void {
     notificationCard(view),
     h('section', { class: 'ce-card ce-status-card' }, h('div', { class: 'ce-card-body' },
       h('small', { class: 'ce-hint' }, 'Invoice ' + (invoice?.number ?? view.order_code) + ' · Atas Nama ' + view.customer_name),
-      h('h1', { class: 'ce-status-title' }, STATUS_LABEL[view.status] ?? view.status),
+      h('h1', { class: 'ce-status-title' }, view.status === 'WAITING_ADMIN' ? 'Mencari Driver' : STATUS_LABEL[view.status] ?? view.status),
+      view.status === 'WAITING_ADMIN' ? searchingDriver() : null,
       cancelled ? null : phaseBar(view.status),
       invoice ? h('div', { class: 'ce-badges' }, badge(invoice.status === 'FINAL' ? 'Invoice Final' : invoice.status === 'VOID' ? 'Invoice Dibatalkan' : 'Invoice Sementara', 'brand', 'file')) : null,
       h('details', { class: 'ce-fold ce-fold-hint' }, h('summary', null, 'Rincian Pengiriman'),
