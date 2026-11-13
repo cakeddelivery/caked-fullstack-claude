@@ -21,7 +21,7 @@ const TIPS = [
   'Lihat Lurus Ke Lensa Kamera Depan, Mata Terbuka, Kepala Tegak.',
   'Lepas Helm, Topi, Masker, Dan Kacamata Hitam. Rambut Jangan Menutupi Wajah.',
   'Bahu Dan Leher Ikut Masuk Bingkai. Pegang HP Setinggi Mata.',
-  'Berkerudung? Aktifkan Pilihan Memakai Kerudung Di Layar Hasil, Kerudung Akan Menutupi Sebagian Jaket.',
+  'Berkerudung? Aktifkan Pilihan Memakai Kerudung Di Layar Hasil, Kerah Jaket Akan Menutupi Kerudung.',
 ];
 
 export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => void; onDone: () => void }): void {
@@ -150,7 +150,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
     const reset = button('Cahaya Otomatis', { variant: 'ghost', icon: 'refresh', full: true, onClick: () => { bright = 0; warm = 0; mount(controls, ...controlRows()); redo(); } });
     const scarfBox = h('input', { id: 'pp-hijab', type: 'checkbox' });
     scarfBox.addEventListener('change', () => { hijab = scarfBox.checked; redo(); });
-    const scarf = h('label', { class: 'ce-pp-scarf', for: 'pp-hijab' }, scarfBox, h('span', null, h('strong', null, 'Memakai Kerudung'), h('small', null, 'Kerudung Menutupi Sebagian Jaket, Leher Tidak Ditampilkan.')));
+    const scarf = h('label', { class: 'ce-pp-scarf', for: 'pp-hijab' }, scarfBox, h('span', null, h('strong', null, 'Memakai Kerudung'), h('small', null, 'Kerah Jaket Menutupi Kerudung, Leher Tidak Ditampilkan.')));
     const controls = h('div', { class: 'ce-stack' });
     const controlRows = (): HTMLElement[] => [
       slider('pp-bright', 'Cahaya Wajah', 'Lebih Gelap', 'Lebih Terang', () => bright, (value) => { bright = value; }),
