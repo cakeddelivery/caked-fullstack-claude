@@ -224,7 +224,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   app.post('/api/v1/auth/otp/verify', authLimit, async (request, reply) => {
     await assertWhatsappOtp();
     const input = otpVerifySchema.parse(request.body);
-    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request), portalOnlyRolesFor(request));
+    const { refresh, ...data } = await service.verifyOtp(input.challenge_id, input.otp, input.device, request.id, undefined, allowedRolesFor(request), portalOnlyRolesFor(request), portalKindOf(config, request.headers.host) === 'app');
     if (refresh) reply.header('set-cookie', [refreshCookie(refresh.token, refresh.max_age_seconds, secureCookie), hintCookie(refresh.max_age_seconds, secureCookie)]);
     return result(request, data);
   });

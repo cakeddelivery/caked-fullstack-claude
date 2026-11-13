@@ -40,7 +40,7 @@ const rateLimited = (waitMs: number) => new AppError(429, 'RATE_LIMITED', waitMs
 export function createAuthService(db: Database, config: Config, live?: LiveOtpConfig, options: { fetcher?: typeof fetch } = {}) {
   const currentOtpConfig = () => (live ? live.otpConfig() : Promise.resolve(config));
   const lockPhone = (tx: Transaction, phone: string) => tx.execute(sql`select pg_advisory_xact_lock(hashtext(${phone}))`);
-  async function createSession(tx: Transaction, identity: { userId: string | null; customerId: string | null }, device: { name: string; platform: string }, requestId: string, persistence?: RefreshPolicy) {
+  async function createSession(tx: Transaction, identity: { userId: string | null; customerId: string | null; roleScope?: 'CUSTOMER' | null }, device: { name: string; platform: string }, requestId: string, persistence?: RefreshPolicy) {
     const accessToken = randomBytes(32).toString('base64url');
     const now = Date.now();
     // Persistent sessions carry a short access token that the refresh cookie renews; guests keep the plain session lifetime.
@@ -49,7 +49,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
     const refreshSecret = persistence ? randomBytes(32).toString('base64url') : null;
     const [createdDevice] = await tx.insert(devices).values({ ...identity, name: device.name, platform: device.platform }).returning();
     const [session] = await tx.insert(sessions).values({
-      ...identity, deviceId: createdDevice!.id, tokenHash: hashToken(accessToken, config.tokenSecret), kind: identity.userId ? 'ACCOUNT' : 'GUEST', verificationLevel: identity.userId ? 'VERIFIED' : 'BASIC', expiresAt,
+      userId: identity.userId, customerId: identity.customerId, ...(identity.roleScope ? { roleScope: identity.roleScope } : {}), deviceId: createdDevice!.id, tokenHash: hashToken(accessToken, config.tokenSecret), kind: identity.userId ? 'ACCOUNT' : 'GUEST', verificationLevel: identity.userId ? 'VERIFIED' : 'BASIC', expiresAt,
       ...(refreshSecret && persistence ? { refreshHash: hashRefresh(refreshSecret, config.tokenSecret), refreshExpiresAt: new Date(now + persistence.idleMs), refreshAbsoluteExpiresAt: new Date(now + persistence.absoluteMs) } : {}),
     }).returning();
     await audit(tx, requestId, 'session.created', 'session', session!.id, identity.userId, { device_id: createdDevice!.id, kind: session!.kind, expires_at: expiresAt, persistent: Boolean(persistence) });
@@ -156,7 +156,7 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       if (result.error) throw result.error;
       return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
     },
-    async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null, portalOnlyRoles?: readonly string[] | null) {
+    async verifyOtp(id: string, code: string, device: { name: string; platform: string }, requestId: string, guestCustomerId?: string, allowedRoles?: readonly string[] | null, portalOnlyRoles?: readonly string[] | null, customerFace = false) {
       const result = await db.transaction(async tx => {
         const [challenge] = await tx.select().from(otpChallenges).where(eq(otpChallenges.id, id)).for('update');
         if (!challenge || challenge.deliveryStatus !== 'SENT' || challenge.consumedAt || challenge.expiresAt <= new Date() || challenge.attempts >= challenge.maxAttempts) return { error: invalidOtp() };
@@ -171,8 +171,31 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         if (customer && customer.status !== 'ACTIVE') return { error: unauthorized() };
         if (user && user.status !== 'ACTIVE') { await audit(tx, requestId, 'auth.disabled_account', 'user', user.id, user.id); return { error: unauthorized() }; }
         // WhatsApp code is an extra sign-in option for registered portal accounts. On a portal host it never creates an account and only admits that portal's own roles.
-        if (user) assertPortalAccess(await grants(user.id), allowedRoles);
+        // Customer host: someone who also holds partner-portal roles (driver, admin, merchant) may sign in here with the same WhatsApp number,
+        // but only as a customer. Their session is scoped to the CUSTOMER role, so the code never reaches their partner permissions.
+        let customerScoped = false;
+        if (user) {
+          const held = await grants(user.id);
+          const partner = held.filter((grant) => PORTAL_ROLES.includes(grant.role));
+          const unrestricted = !allowedRoles || partner.some((grant) => allowedRoles.includes(grant.role));
+          if (customerFace && partner.length && !unrestricted) customerScoped = true;
+          else assertPortalAccess(held, allowedRoles);
+        }
         if (portalOnlyRoles?.length && (!user || !(await grants(user.id)).some((grant) => portalOnlyRoles.includes(grant.role)))) return { error: unauthorized() };
+        if (customerScoped && user && !(await grants(user.id)).some((grant) => grant.role === 'CUSTOMER')) {
+          // First customer sign-in of a partner: add a customer profile (adopting any guest record on this number) and the CUSTOMER role beside the existing ones.
+          if (customer) {
+            [customer] = await tx.update(customers).set({ userId: user.id, accountConvertedAt: new Date(), updatedAt: new Date() }).where(eq(customers.id, customer.id)).returning();
+          } else {
+            [customer] = await tx.insert(customers).values({ userId: user.id, whatsappNumber: challenge.whatsappNumber, name: user.displayName, accountConvertedAt: new Date() }).returning();
+            await audit(tx, requestId, 'customer.created', 'customer', customer!.id, user.id);
+          }
+          const [role] = await tx.select().from(roles).where(and(eq(roles.code, 'CUSTOMER'), isNull(roles.deletedAt)));
+          if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Konfigurasi akses belum tersedia.');
+          await tx.insert(userRoles).values({ userId: user.id, roleId: role.id, scopeType: 'SELF', scopeId: customer!.id });
+          await audit(tx, requestId, 'role.assigned', 'user', user.id, user.id, { role: 'CUSTOMER', scope: 'SELF', scope_id: customer!.id });
+          await tx.update(users).set({ permissionsVersion: randomUUID() }).where(eq(users.id, user.id));
+        }
         if (!user) {
           [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: challenge.whatsappNumber }).returning();
           if (customer) {
@@ -193,12 +216,14 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
         }
         await tx.update(users).set({ lastLoginAt: new Date(), updatedAt: new Date() }).where(eq(users.id, user!.id));
         const staff = (await grants(user!.id)).some((grant) => STAFF_ROLES.includes(grant.role));
-        const { session, refresh } = await createSession(tx, { userId: user!.id, customerId: customer?.id ?? null }, device, requestId, staff ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
+        const { session, refresh } = await createSession(tx, { userId: user!.id, customerId: customer?.id ?? null, roleScope: customerScoped ? 'CUSTOMER' : null }, device, requestId, staff && !customerScoped ? REFRESH_POLICY.staff : REFRESH_POLICY.member);
         await audit(tx, requestId, 'otp.verified', 'otp_challenge', id, user!.id);
-        return { data: { user_id: user!.id, customer_id: customer?.id ?? null, guest: false, session }, refresh };
+        return { data: { user_id: user!.id, customer_id: customer?.id ?? null, guest: false, session }, refresh, customerScoped };
       });
       if (result.error) throw result.error;
-      return { ...result.data!, roles: await grants(result.data!.user_id), refresh: result.refresh ?? null };
+      const scoped = (result as { customerScoped?: boolean }).customerScoped;
+      const held = await grants(result.data!.user_id);
+      return { ...result.data!, roles: scoped ? held.filter((grant) => grant.role === 'CUSTOMER') : held, refresh: result.refresh ?? null };
     },
     /**
      * Issues a session for an account that already authenticated some other way (Google login) and was resolved to

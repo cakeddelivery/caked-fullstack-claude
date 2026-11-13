@@ -638,6 +638,13 @@
       "when": 1794610000000,
       "tag": "0090_shift_report_whatsapp_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1794561929817,
+      "tag": "0091_customer_session_scope",
+      "breakpoints": true
     }
   ]
 }
