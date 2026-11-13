@@ -1,5 +1,5 @@
 import {
-  autoHarmony, bottomFade, chinOf, clamp, evaluateSelfie, harmonize, hijabFade, hijabHalfWidth, laplacianVariance, luma, neckHalfWidth, similarityFor, smoothstep, TEMPLATE, toTemplate,
+  autoHarmony, bottomFade, chinOf, clamp, evaluateSelfie, harmonize, hijabFade, hijabHalfWidth, laplacianVariance, luma, neckHalfWidth, shirtLikeness, similarityFor, smoothstep, TEMPLATE, toTemplate,
   type Check, type FaceGeometry, type Harmony, type Point, type SelfieStats, type Tone,
 } from './profile-photo-logic.js';
 
@@ -169,6 +169,24 @@ function boxBlur(src: Float32Array, width: number, height: number, radius: numbe
   return out;
 }
 
+/** Edge-aware smoothing of `src` that follows the edges of `guide` (He et al., guided filter), built on the box blur above. */
+function guidedFilter(guide: Float32Array, src: Float32Array, width: number, height: number, radius: number, eps: number): Float32Array {
+  const n = width * height;
+  const meanI = boxBlur(guide, width, height, radius); const meanP = boxBlur(src, width, height, radius);
+  const ii = new Float32Array(n); const ip = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) { ii[i] = guide[i]! * guide[i]!; ip[i] = guide[i]! * src[i]!; }
+  const corrI = boxBlur(ii, width, height, radius); const corrIp = boxBlur(ip, width, height, radius);
+  const a = new Float32Array(n); const b = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const variance = corrI[i]! - meanI[i]! * meanI[i]!; const covariance = corrIp[i]! - meanI[i]! * meanP[i]!;
+    a[i] = covariance / (variance + eps); b[i] = meanP[i]! - a[i]! * meanI[i]!;
+  }
+  const meanA = boxBlur(a, width, height, radius); const meanB = boxBlur(b, width, height, radius);
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i += 1) out[i] = clamp(meanA[i]! * guide[i]! + meanB[i]!, 0, 1);
+  return out;
+}
+
 const erode = (src: Float32Array, width: number, height: number): Float32Array => {
   const out = new Float32Array(src.length);
   for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
@@ -219,27 +237,45 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   };
 
   const faceHalf = 1.25 * TEMPLATE.ipd;
+  const skinTone = analysis.skin ?? { r: 180, g: 140, b: 115 }; const skinSum = skinTone.r + skinTone.g + skinTone.b;
+  const skinR = skinTone.r / skinSum; const skinG = skinTone.g / skinSum; const skinLum = luma(skinTone);
   const chinT = toTemplate(sim, chinOf(face)).y;
   for (let ty = 0; ty < H; ty += 1) {
-    const hw = hijab ? hijabHalfWidth(ty) : neckHalfWidth(ty); const fade = hijab ? hijabFade(ty) : bottomFade(ty);
+    const hw = hijab ? hijabHalfWidth(ty) : neckHalfWidth(ty, chinT); const fade = hijab ? hijabFade(ty) : bottomFade(ty);
     // The selfie is kept down to the chin and fades out just below it; the neck below is drawn from the driver's own skin tone.
-    const chinFade = hijab ? 1 : 1 - smoothstep(chinT - 0.05 * TEMPLATE.ipd, chinT + 0.3 * TEMPLATE.ipd, ty);
+    const chinFade = hijab ? 1 : 1 - smoothstep(chinT + 0.5 * TEMPLATE.ipd, chinT + 0.95 * TEMPLATE.ipd, ty);
     if (fade <= 0 || chinFade <= 0) continue;
     for (let tx = 0; tx < W; tx += 1) {
       const dx = tx - TEMPLATE.eyeX; const dy = ty - TEMPLATE.eyeY;
-      const clip = Number.isFinite(hw) ? clamp((hw - Math.abs(dx)) / 4 + 0.5, 0, 1) : 1;
+      const clip = Number.isFinite(hw) ? clamp((hw - Math.abs(dx)) / (hijab ? 4 : 11) + 0.5, 0, 1) : 1;
       if (clip <= 0) continue;
       const sx = sim.eye.x + (cos * dx - sin * dy) / sim.scale; const sy = sim.eye.y + (sin * dx + cos * dy) / sim.scale;
       if (sx < 0 || sy < 0 || sx > sw - 1 || sy > sh - 1) continue;
-      const conf = smoothstep(0.3, 0.72, maskAt(sx, sy));
       const pr = sample(sx, sy, 0); const pg = sample(sx, sy, 1); const pb = sample(sx, sy, 2);
+      // Around and below the chin a white or blue collar is dropped so only skin remains next to the jaw.
+      const shirt = hijab ? 0 : shirtLikeness(pr, pg, pb, (ty - (chinT - 0.9 * TEMPLATE.ipd)) / TEMPLATE.ipd) * smoothstep(0.45, 0.7, Math.abs(dx) / TEMPLATE.ipd);
+      // Below the chin only the driver's own skin is kept (their real neck); clothing of any colour is replaced by the drawn neck.
+      let keep = 1 - shirt;
+      const below = (ty - (chinT - 0.15 * TEMPLATE.ipd)) / TEMPLATE.ipd;
+      if (!hijab && below > 0) {
+        const sum = pr + pg + pb + 1; const lr = luma({ r: pr, g: pg, b: pb }) / Math.max(skinLum, 1);
+        const chroma = 1 - smoothstep(0.05, 0.11, Math.abs(pr / sum - skinR) + Math.abs(pg / sum - skinG));
+        const lit = smoothstep(0.25, 0.45, lr) * (1 - smoothstep(1.08, 1.3, lr));
+        keep *= 1 - smoothstep(0, 0.3, below) * (1 - chroma * lit);
+      }
+      const conf = smoothstep(0.3, 0.72, maskAt(sx, sy)) * keep;
       const i = ty * W + tx; alpha[i] = conf * clip * fade * chinFade;
       const [r, g, b] = harmonize(pr, pg, pb, (dx + faceHalf) / (2 * faceHalf), harmony);
       red[i] = r; green[i] = g; blue[i] = b;
     }
   }
-  // Shrink the cut-out by two pixels and soften it so no halo of the selfie's background survives around hair and ears.
-  alpha = boxBlur(erode(erode(alpha, W, H), W, H), W, H, 1);
+  // The person mask comes from a 256 px model, so its edge is coarse. Snap it to the real edges of the photo (hair strands,
+  // ears, jaw) with an edge-aware guided filter, then tighten it a little so no halo of the selfie's background survives.
+  const guide = new Float32Array(W * H);
+  for (let i = 0; i < guide.length; i += 1) guide[i] = (0.299 * red[i]! + 0.587 * green[i]! + 0.114 * blue[i]!) / 255;
+  alpha = guidedFilter(guide, alpha, W, H, 6, 0.0025);
+  for (let i = 0; i < alpha.length; i += 1) alpha[i] = smoothstep(0.42, 0.78, alpha[i]!);
+  alpha = boxBlur(erode(alpha, W, H), W, H, 1);
 
   if (hijab) {
     // Headscarf: the scarf lies over the front of the jacket and no neck is drawn. It casts a soft shadow on the jacket below it.
@@ -273,8 +309,9 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   const image = ctx.createImageData(W, H); const px = image.data;
   for (let ty = 0; ty < H; ty += 1) {
     const fromChin = (ty - chinT) / TEMPLATE.ipd;
-    const neckRow = smoothstep(-0.5, 0.1, fromChin) * bottomFade(ty);
-    const neckHalf = (0.5 + 0.28 * smoothstep(-0.2, 0.7, fromChin)) * TEMPLATE.ipd;
+    // The neck starts behind the jaw (hidden by the face in the middle, in shadow beside it) so its top edge is never seen.
+    const neckRow = smoothstep(-1.0, -0.45, fromChin) * bottomFade(ty);
+    const neckHalf = (0.52 + 0.42 * smoothstep(-0.1, 0.9, fromChin)) * TEMPLATE.ipd;
     for (let tx = 0; tx < W; tx += 1) {
       const i = ty * W + tx; const dx = Math.abs(tx - TEMPLATE.eyeX);
       const neck = neckRow * clamp((neckHalf - dx) / 10 + 0.5, 0, 1);
@@ -282,7 +319,7 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
       if (neck > 0) {
         const side = clamp(dx / neckHalf, 0, 1);
         const above = chinShadow[Math.max(0, ty - 8) * W + tx]!;
-        const tone = (0.9 + 0.1 * smoothstep(0, 0.7, fromChin)) * (1 - 0.22 * side * side) * (1 - 0.3 * above);
+        const tone = (0.92 + 0.08 * smoothstep(0, 0.7, fromChin)) * (1 - 0.42 * side * side) * (1 - 0.3 * above);
         const noise = Math.sin(tx * 12.9898 + ty * 78.233) * 43758.5453; const grain = (noise - Math.floor(noise) - 0.5) * 7;
         r += (nr * tone + grain - r) * neck; g += (ng * tone + grain - g) * neck; b += (nb * tone + grain - b) * neck;
       }
@@ -291,7 +328,7 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
       // The collar casts a soft shadow on whatever skin is next to it.
       const covered = Math.max(a, neck);
       if (covered > 0) {
-        const dark = 1 - covered * shadow[i]! * 0.5;
+        const dark = 1 - covered * shadow[i]! * 0.4;
         r *= dark; g *= dark; b *= dark;
       }
       const o = i * 4; px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255;

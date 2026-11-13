@@ -70,10 +70,26 @@ export function chinOf(face: Pick<FaceGeometry, 'mouth' | 'box'>): Point {
  * Half the width (in template pixels) the head layer may have at template row `y`. Above the chin the whole face is kept;
  * below it only a neck-wide column is, so the selfie's own shoulders and clothes never show next to the collar.
  */
-export function neckHalfWidth(y: number): number {
-  const below = (y - TEMPLATE.eyeY) / TEMPLATE.ipd;
-  if (below <= 1.0) return Infinity;
-  return Math.max(0.6, 1.2 - (below - 1.0) * 0.9) * TEMPLATE.ipd;
+export function neckHalfWidth(y: number, chinY: number = TEMPLATE.eyeY + 1.75 * TEMPLATE.ipd): number {
+  // Down from mid-face the head layer follows an ellipse around the face (so the jaw and ears are never cut), and below the
+  // chin it is only as wide as a neck. Shoulders and collars of the selfie therefore never show beside the chin.
+  const top = TEMPLATE.eyeY + 0.7 * TEMPLATE.ipd;
+  if (y <= top) return Infinity;
+  const t = (y - top) / Math.max(chinY + 0.2 * TEMPLATE.ipd - top, 1);
+  const ellipse = t < 1 ? 1.4 * TEMPLATE.ipd * Math.sqrt(1 - t * t) + 0.12 * TEMPLATE.ipd : 0;
+  return Math.max(ellipse, 0.76 * TEMPLATE.ipd);
+}
+
+/**
+ * How much a pixel below the mouth looks like a white or blue shirt rather than skin (0 = skin, 1 = shirt); used to drop
+ * a collar that sits right beside the chin. Skin is clearly more saturated and warmer than white or blue cloth.
+ */
+export function shirtLikeness(r: number, g: number, b: number, rowsBelowMouth: number): number {
+  const max = Math.max(r, g, b, 1); const sat = (max - Math.min(r, g, b)) / max;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  const white = smoothstep(0.26, 0.14, sat) * smoothstep(110, 165, lum);
+  const blue = smoothstep(0.98, 1.2, b / Math.max(r, 1));
+  return Math.max(white, blue) * smoothstep(0, 0.15, rowsBelowMouth);
 }
 
 /**

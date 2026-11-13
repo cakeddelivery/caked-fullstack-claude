@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoHarmony, bottomFade, chinOf, evaluateSelfie, harmonize, hijabFade, hijabHalfWidth, laplacianVariance, neckHalfWidth, similarityFor, TEMPLATE, toTemplate, withSliders, worstLevel,
+  autoHarmony, bottomFade, chinOf, evaluateSelfie, harmonize, hijabFade, hijabHalfWidth, laplacianVariance, neckHalfWidth, shirtLikeness, similarityFor, TEMPLATE, toTemplate, withSliders, worstLevel,
   type FaceGeometry, type SelfieStats,
 } from '../src/web/ui/profile-photo-logic.js';
 
@@ -31,9 +31,20 @@ describe('head placement', () => {
 
   it('keeps the whole face but only a neck-wide column below the jaw, and nothing under the placket', () => {
     expect(neckHalfWidth(TEMPLATE.eyeY)).toBe(Infinity);
-    expect(neckHalfWidth(TEMPLATE.eyeY + 2 * TEMPLATE.ipd)).toBeLessThan(TEMPLATE.ipd);
+    expect(neckHalfWidth(TEMPLATE.eyeY + 2.6 * TEMPLATE.ipd)).toBeLessThan(TEMPLATE.ipd);
     expect(bottomFade(TEMPLATE.eyeY)).toBe(1);
     expect(bottomFade(TEMPLATE.eyeY + 3 * TEMPLATE.ipd)).toBe(0);
+  });
+
+  it('keeps the jaw whole and drops a white or blue collar beside the chin', () => {
+    const chin = TEMPLATE.eyeY + 1.75 * TEMPLATE.ipd;
+    // the jaw one third of the way to the chin is never clipped to a neck, the neck below the chin is
+    expect(neckHalfWidth(chin - 0.5 * TEMPLATE.ipd, chin)).toBeGreaterThan(0.9 * TEMPLATE.ipd);
+    expect(neckHalfWidth(chin + 0.8 * TEMPLATE.ipd, chin)).toBeLessThan(0.8 * TEMPLATE.ipd);
+    expect(shirtLikeness(245, 245, 240, 0.5)).toBeGreaterThan(0.9);
+    expect(shirtLikeness(150, 190, 230, 0.5)).toBeGreaterThan(0.9);
+    expect(shirtLikeness(200, 150, 120, 0.5)).toBeLessThan(0.1);
+    expect(shirtLikeness(245, 245, 240, -0.2)).toBe(0);
   });
 
   it('lets a headscarf widen from the face down over the front of the jacket, then fade out', () => {
