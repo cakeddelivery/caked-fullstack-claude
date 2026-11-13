@@ -15,6 +15,9 @@ export const TEMPLATE = {
   ipd: 72.8,
   /** Where the collar window ends (below this the placket covers everything). Measured in multiples of `ipd` below the eyes. */
   placketIpd: 2.35,
+  /** The finished photo shows the person from the top of the head down to the elbows (Owner, 13 Nov 2026): these are the rows of the template that are kept. */
+  cropTop: 70,
+  cropBottom: 760,
 } as const;
 
 export type Point = { x: number; y: number };
@@ -70,25 +73,36 @@ export function chinOf(face: Pick<FaceGeometry, 'mouth' | 'box'>): Point {
  * Half the width (in template pixels) the head layer may have at template row `y`. Above the chin the whole face is kept;
  * below it only a neck-wide column is, so the selfie's own shoulders and clothes never show next to the collar.
  */
-export function neckHalfWidth(y: number): number {
-  const below = (y - TEMPLATE.eyeY) / TEMPLATE.ipd;
-  if (below <= 1.0) return Infinity;
-  return Math.max(0.6, 1.2 - (below - 1.0) * 0.9) * TEMPLATE.ipd;
+export function neckHalfWidth(y: number, chinY: number = TEMPLATE.eyeY + 1.75 * TEMPLATE.ipd): number {
+  // Down from mid-face the head layer follows an ellipse around the face (so the jaw and ears are never cut), and below the
+  // chin it is only as wide as a neck. Shoulders and collars of the selfie therefore never show beside the chin.
+  const top = TEMPLATE.eyeY + 0.7 * TEMPLATE.ipd;
+  if (y <= top) return Infinity;
+  const t = (y - top) / Math.max(chinY + 0.2 * TEMPLATE.ipd - top, 1);
+  const ellipse = t < 1 ? 1.4 * TEMPLATE.ipd * Math.sqrt(1 - t * t) + 0.12 * TEMPLATE.ipd : 0;
+  return Math.max(ellipse, 0.76 * TEMPLATE.ipd);
 }
 
 /**
- * Headscarf mode: half the width the head layer may have at template row `y`. The scarf widens from the face down to the
- * chest (about 1.9 eye distances each side at its widest), so it can lie over the front of the jacket.
+ * How much a pixel below the mouth looks like a white or blue shirt rather than skin (0 = skin, 1 = shirt); used to drop
+ * a collar that sits right beside the chin. Skin is clearly more saturated and warmer than white or blue cloth.
+ */
+export function shirtLikeness(r: number, g: number, b: number, rowsBelowMouth: number): number {
+  const max = Math.max(r, g, b, 1); const sat = (max - Math.min(r, g, b)) / max;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  const white = smoothstep(0.26, 0.14, sat) * smoothstep(110, 165, lum);
+  const blue = smoothstep(0.98, 1.2, b / Math.max(r, 1));
+  return Math.max(white, blue) * smoothstep(0, 0.15, rowsBelowMouth);
+}
+
+/**
+ * Headscarf mode: half the width the scarf may have at template row `y`. The scarf lies behind the jacket, so it only has to
+ * reach the collar opening (about 1.5 eye distances each side); the jacket overlay hides whatever lies beyond.
  */
 export function hijabHalfWidth(y: number): number {
   const below = (y - TEMPLATE.eyeY) / TEMPLATE.ipd;
   if (below <= 0.8) return Infinity;
-  return (1.25 + 0.65 * smoothstep(1.2, 3.2, below)) * TEMPLATE.ipd;
-}
-
-/** Headscarf mode: 1 down to the chest, then the cut-out fades away over the jacket. */
-export function hijabFade(y: number): number {
-  return 1 - smoothstep(3.1, 3.7, (y - TEMPLATE.eyeY) / TEMPLATE.ipd);
+  return (1.25 + 0.25 * smoothstep(1.2, 3.2, below)) * TEMPLATE.ipd;
 }
 
 /** 1 above the collar, fading to 0 just inside the placket so nothing of the selfie's chest remains. */
