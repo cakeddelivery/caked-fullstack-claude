@@ -15,6 +15,9 @@ export const TEMPLATE = {
   ipd: 72.8,
   /** Where the collar window ends (below this the placket covers everything). Measured in multiples of `ipd` below the eyes. */
   placketIpd: 2.35,
+  /** The finished photo shows the person from the top of the head down to the elbows (Owner, 13 Nov 2026): these are the rows of the template that are kept. */
+  cropTop: 70,
+  cropBottom: 760,
 } as const;
 
 export type Point = { x: number; y: number };

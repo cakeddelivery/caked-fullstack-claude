@@ -294,7 +294,7 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
       const o = i * 4; data[o] = r; data[o + 1] = g; data[o + 2] = b; data[o + 3] = 255;
     }
     context.putImageData(picture, 0, 0);
-    return canvas;
+    return toElbows(canvas);
   }
 
   // Neck base: the driver's own skin tone, shaded under the chin, inside the collar opening. It is narrow under the jaw and
@@ -336,7 +336,15 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   }
   ctx.putImageData(image, 0, 0);
   ctx.drawImage(template, 0, 0, W, H);
-  return out;
+  return toElbows(out);
+}
+
+/** The photo ends at the elbows: only the rows from just above the head to the elbow are kept. */
+function toElbows(full: HTMLCanvasElement): HTMLCanvasElement {
+  const height = TEMPLATE.cropBottom - TEMPLATE.cropTop;
+  const cropped = document.createElement('canvas'); cropped.width = full.width; cropped.height = height;
+  cropped.getContext('2d')!.drawImage(full, 0, TEMPLATE.cropTop, full.width, height, 0, 0, full.width, height);
+  return cropped;
 }
 
 export function canvasToJpeg(canvas: HTMLCanvasElement, quality = 0.86): Promise<string> {
