@@ -1,0 +1,2 @@
+ALTER TABLE "account_transactions" ADD COLUMN "kind" text;--> statement-breakpoint
+ALTER TABLE "account_transactions" ADD CONSTRAINT "account_transactions_kind_valid" CHECK ("account_transactions"."kind" is null or "account_transactions"."kind" in ('PRIVE', 'SELISIH'));

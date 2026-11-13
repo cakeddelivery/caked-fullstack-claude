@@ -86,11 +86,20 @@ describe.skipIf(!databaseUrl)('Company accounts: Saldo (real cash) and Klaim TF 
   it('records a manual correction with a mandatory reason, permission-gated', async () => {
     const account = (await call('GET', '/admin/accounts', owner.token)).json().data.find((row: { type: string }) => row.type === 'SALDO');
     expect((await call('POST', '/admin/accounts/' + account.id + '/manual-entry', finance.token, { direction: 'OUT', amount: 5000, reason: 'x' }, idem())).statusCode).toBe(400);
-    expect((await call('POST', '/admin/accounts/' + account.id + '/manual-entry', ops.token, { direction: 'OUT', amount: 5000, reason: 'Biaya admin bank' }, idem())).statusCode).toBe(403);
-    const ok = await call('POST', '/admin/accounts/' + account.id + '/manual-entry', finance.token, { direction: 'OUT', amount: 5000, reason: 'Biaya admin bank' }, idem());
+    expect((await call('POST', '/admin/accounts/' + account.id + '/manual-entry', ops.token, { direction: 'OUT', kind: 'BIAYA_BANK', amount: 5000, reason: 'Biaya admin bank' }, idem())).statusCode).toBe(403);
+    // Wajib berjenis (audit B1): no kind, or a kind that contradicts the direction, is refused.
+    expect((await call('POST', '/admin/accounts/' + account.id + '/manual-entry', finance.token, { direction: 'OUT', amount: 5000, reason: 'Biaya admin bank' }, idem())).statusCode).toBe(400);
+    expect((await call('POST', '/admin/accounts/' + account.id + '/manual-entry', finance.token, { direction: 'IN', kind: 'BIAYA_BANK', amount: 5000, reason: 'Biaya admin bank' }, idem())).statusCode).toBe(400);
+    const ok = await call('POST', '/admin/accounts/' + account.id + '/manual-entry', finance.token, { direction: 'OUT', kind: 'BIAYA_BANK', amount: 5000, reason: 'Biaya admin bank' }, idem());
     expect(ok.statusCode).toBe(201);
     const updated = (await call('GET', '/admin/accounts', owner.token)).json().data.find((row: { id: string }) => row.id === account.id);
     expect(updated.balance).toBe(account.balance - 5000);
+    // A typed bank fee is a Pengeluaran "Biaya Bank", so it reaches Laba Rugi.
+    const expenses = (await call('GET', '/admin/expenses', finance.token)).json().data as { category: string; amount: number; description: string }[];
+    expect(expenses.find((row) => row.category === 'Biaya Bank' && row.amount === 5000 && row.description.startsWith('Koreksi manual'))).toBeTruthy();
+    const selisih = await call('POST', '/admin/accounts/' + account.id + '/manual-entry', finance.token, { direction: 'IN', kind: 'SELISIH', amount: 1000, reason: 'Selisih mutasi bank' }, idem());
+    expect(selisih.statusCode).toBe(201);
+    expect(selisih.json().data.kind).toBe('SELISIH');
   });
 
   it('lets Finance edit a rekening (name, bank, opening balance, status)', async () => {

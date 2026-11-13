@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
+import { dailyCloseRuns, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
@@ -12,6 +12,7 @@ import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
 import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
 import { MAX_OFF_FEE_DAYS, offStreakBefore, workedDays } from './off-streak.js';
 import { queueAdminNotice } from '../notifications/triggers.js';
+import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -113,14 +114,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       const rows = await db.select().from(drivers).where(inArray(drivers.id, driverIds));
 
       const bpjs = rule('BPJSTK_DAILY');
-      const monthStart = date.slice(0, 7) + '-01';
-      const bpjsPaidRows = bpjs?.monthlyCap
-        ? await db.select({ driverId: driverBalanceEntries.driverId, paid: sql<number>`coalesce(sum(abs(${driverBalanceEntries.amount})), 0)::int` })
-            .from(driverBalanceEntries)
-            .where(and(inArray(driverBalanceEntries.driverId, driverIds), eq(driverBalanceEntries.entryType, 'DAILY_BPJSTK'), gte(driverBalanceEntries.businessDate, monthStart), lt(driverBalanceEntries.businessDate, date)))
-            .groupBy(driverBalanceEntries.driverId)
-        : [];
-      const bpjsPaidMap = new Map(bpjsPaidRows.map((row) => [row.driverId, row.paid]));
+      const bpjsPaidMap = await bpjstkPaidThisMonth(db, driverIds, date);
 
       for (const driver of rows) {
         if (!isOperationalDriver(driver.status)) continue;
@@ -142,7 +136,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
 
           if (charged && bpjs && bpjs.amount > 0 && driver.bpjstkActive) {
             const paidSoFar = bpjsPaidMap.get(driver.id) ?? 0;
-            const charge = bpjs.monthlyCap ? Math.max(0, Math.min(bpjs.amount, bpjs.monthlyCap - paidSoFar)) : bpjs.amount;
+            const charge = bpjstkChargeFor(bpjs, paidSoFar);
             if (charge > 0 && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -charge, description: 'BPJS Ketenagakerjaan ' + date })) summary.bpjstk += charge;
           }
 

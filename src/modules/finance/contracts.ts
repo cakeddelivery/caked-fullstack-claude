@@ -13,7 +13,15 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const allEntriesQuery = pageQuery.extend({ date_from: isoDate.optional(), date_to: isoDate.optional(), type: z.string().max(40).optional(), driver_id: z.string().uuid().optional() })
   .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] });
 export const depositReviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().max(300).optional() }).strict().refine((value) => value.decision === 'APPROVE' || Boolean(value.note), { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
-export const adjustmentSchema = z.object({ amount: z.number().int().refine((value) => value !== 0 && Math.abs(value) <= 50_000_000), reason: z.string().trim().min(5).max(300) }).strict();
+/**
+ * Penyesuaian saldo driver wajib berjenis (audit B1, Owner 12 Nov 2026), so Laba Rugi knows what it was:
+ * KOREKSI_POTONGAN gives back a fee charged by mistake (lowers revenue), DENDA charges a manual fine (revenue, must be
+ * negative), BONUS is company money given to the driver (expense, must be positive), SALAH_CATAT fixes a wrong entry
+ * and is neither revenue nor expense.
+ */
+export const ADJUSTMENT_KINDS = ['KOREKSI_POTONGAN', 'DENDA', 'BONUS', 'SALAH_CATAT'] as const;
+export const adjustmentSchema = z.object({ amount: z.number().int().refine((value) => value !== 0 && Math.abs(value) <= 50_000_000), kind: z.enum(ADJUSTMENT_KINDS), reason: z.string().trim().min(5).max(300) }).strict()
+  .refine((input) => !(input.kind === 'DENDA' && input.amount > 0) && !(input.kind === 'BONUS' && input.amount < 0), { message: 'Denda harus mengurangi saldo (negatif), bonus harus menambah saldo (positif).', path: ['amount'] });
 
 export const closeOutSchema = z.object({ outcome: z.enum(['RESIGN', 'ABSENT']), note: z.string().trim().min(5).max(300) }).strict();
 
