@@ -8,6 +8,10 @@ import { credentials, refreshSession } from './api.js';
  */
 export type RealtimeTopic = 'wallet' | 'queue' | 'orders' | 'chat' | 'finance' | 'location';
 
+/** Sound cues ride the same stream (see sounds.ts); they refresh no screen. */
+export type CueExtra = { text?: string; key?: string };
+const cueHandlers = new Set<{ onCue: (topic: string, extra: CueExtra) => void; onReady?: () => void }>();
+
 type Listener = { topics: ReadonlySet<RealtimeTopic>; fn: () => void; timer: number };
 
 const DEBOUNCE_MS = 150;
@@ -42,9 +46,13 @@ function handleBlock(block: string): void {
     if (line.startsWith('event:')) event = line.slice(6).trim();
     else if (line.startsWith('data:')) data += line.slice(5).trim();
   }
-  if (event === 'ready') { live = true; attempt = 0; notify(null); return; }
+  if (event === 'ready') { live = true; attempt = 0; notify(null); for (const handler of cueHandlers) handler.onReady?.(); return; }
   if (event !== 'change') return;
-  try { const { topic } = JSON.parse(data) as { topic?: RealtimeTopic }; if (topic) notify(topic); } catch { /* ignore a malformed signal */ }
+  try {
+    const { topic, text, key } = JSON.parse(data) as { topic?: string } & CueExtra;
+    if (topic?.startsWith('cue_')) { for (const handler of cueHandlers) handler.onCue(topic, { ...(text ? { text } : {}), ...(key ? { key } : {}) }); return; }
+    if (topic) notify(topic as RealtimeTopic);
+  } catch { /* ignore a malformed signal */ }
 }
 
 async function connect(): Promise<void> {
@@ -138,4 +146,12 @@ export function liveRefresh(host: HTMLElement, topics: RealtimeTopic[], load: ()
   const onVisible = (): void => { if (!document.hidden && host.isConnected) void run(); };
   document.addEventListener('visibilitychange', onVisible);
   return stopAll;
+}
+
+/** Keeps the stream open for the whole session (not only on screens that refresh) and reports sound cues. */
+export function onCue(onCueFn: (topic: string, extra: CueExtra) => void, onReady?: () => void): () => void {
+  const handler = { onCue: onCueFn, ...(onReady ? { onReady } : {}) };
+  cueHandlers.add(handler);
+  const release = subscribe([], () => undefined);
+  return () => { cueHandlers.delete(handler); release(); };
 }

@@ -56,6 +56,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         const number = await nextNumber(tx);
         const [row] = await tx.insert(driverRefundRequests).values({ requestNumber: number, driverId: driver.id, amount: driver.balanceAmount, reason: input.reason ?? null }).returning();
         emit('finance', [keys.staff, keys.driver(driver.id)]);
+        emit('cue_finance_resign', [keys.staff], { text: 'Driver ' + (driver.username ?? driver.driverCode) + ' mengajukan resign dan refund saldo' });
         if (driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'DRIVER', actorId: actor.user.id, requestId, reason: 'Mengajukan resign dan refund saldo ' + number });
         await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_REFUND', pushTitle: 'Refund Menunggu', pushBody: 'Pengajuan refund baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=refunds', dedupeKey: 'admin-refund:' + row!.id, entityType: 'driver_refund_request', entityId: row!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(driver.balanceAmount) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.submitted', entityType: 'driver_refund_request', entityId: row!.id, after: { request_number: number, amount: driver.balanceAmount } });

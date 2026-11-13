@@ -72,6 +72,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
         const [claim] = await tx.insert(transferClaims).values({ claimNumber: number, driverId: driver.id, totalAmount: total, items }).returning();
         await tx.update(payments).set({ claimStatus: 'SUBMITTED', claimId: claim!.id, updatedAt: new Date() }).where(inArray(payments.id, rows.map((row) => row.paymentId)));
         emit('finance', [keys.staff, keys.driver(driver.id)]);
+        emit('cue_finance_claim', [keys.staff], { text: 'Ada pengajuan klaim TF baru dari Driver ' + (driver.username ?? driver.driverCode) });
         await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_CLAIM', pushTitle: 'Klaim TF Menunggu', pushBody: 'Pengajuan klaim TF baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=claims', dedupeKey: 'admin-claim:' + claim!.id, entityType: 'transfer_claim', entityId: claim!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(total) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.claim.submitted', entityType: 'transfer_claim', entityId: claim!.id, after: { claim_number: number, total, orders: items.length } });
         return view(claim!);
