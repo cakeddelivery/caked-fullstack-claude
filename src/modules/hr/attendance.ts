@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, desc, eq, lt, or } from 'drizzle-orm';
+import { and, desc, eq, gte, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { customers, drivers, fileAssets, staffAttendance, staffShiftComplaints, staffShiftReports, users } from '../../db/schema.js';
+import { cancelReasons, customers, drivers, orders, fileAssets, staffAttendance, staffShiftComplaints, staffShiftReports, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -27,6 +27,9 @@ const complaintInput = z.object({
 const checkOutSchema = z.object({
   rejected_order_count: z.number().int().min(0).max(1000),
   pending_order_count: z.number().int().min(0).max(1000),
+  saved_contact_count: z.number().int().min(0).max(1000).default(0),
+  cancel_break_count: z.number().int().min(0).max(1000).default(0),
+  cancel_sudden_count: z.number().int().min(0).max(1000).default(0),
   complaints: z.array(complaintInput).max(20).default([]),
 }).strict();
 const resolveSchema = z.object({ resolution: z.string().min(64).max(1_400_000) }).strict();
@@ -43,7 +46,8 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
     evidence_file_id: row.evidenceAssetId, resolution_file_id: row.resolutionAssetId, status: row.status, resolved_at: row.resolvedAt,
   });
   const reportView = (row: typeof staffShiftReports.$inferSelect, complaints: ReturnType<typeof complaintView>[], extra?: { user_id?: string; display_name?: string | null }) => ({
-    id: row.id, business_date: row.businessDate, rejected_order_count: row.rejectedOrderCount, pending_order_count: row.pendingOrderCount, submitted_at: row.submittedAt,
+    id: row.id, business_date: row.businessDate, rejected_order_count: row.rejectedOrderCount, pending_order_count: row.pendingOrderCount,
+    saved_contact_count: row.savedContactCount, cancel_break_count: row.cancelBreakCount, cancel_sudden_count: row.cancelSuddenCount, shift_started_at: row.shiftStartedAt, submitted_at: row.submittedAt,
     complaints, ...(extra ?? {}),
   });
 
@@ -54,6 +58,21 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       return {
         checked_in: rows.find((row) => row.attendanceType === 'CHECK_IN') ? attendanceView(rows.find((row) => row.attendanceType === 'CHECK_IN')!) : null,
         checked_out: rows.find((row) => row.attendanceType === 'CHECK_OUT') ? attendanceView(rows.find((row) => row.attendanceType === 'CHECK_OUT')!) : null,
+      };
+    },
+
+    /** The web half of the end-of-shift report (Cak Ed, 13 Nov 2026): orders finished and cancelled (by reason) since this
+     * Admin Ops checked in. The WhatsApp-only items (contacts saved, break/sudden cancels, pending) stay manual input. */
+    async shiftSummary(principal: Principal) {
+      const actor = await requireSelf(db, principal);
+      const [checkIn] = await db.select().from(staffAttendance).where(and(eq(staffAttendance.userId, actor.user.id), eq(staffAttendance.businessDate, businessDate()), eq(staffAttendance.attendanceType, 'CHECK_IN')));
+      const since = checkIn?.occurredAt ?? new Date(Date.now() - 8 * 3_600_000);
+      const [done] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since)));
+      const cancelled = await db.select({ code: orders.cancellationReasonCode, label: cancelReasons.label, total: sql<number>`count(*)::int` }).from(orders)
+        .leftJoin(cancelReasons, eq(cancelReasons.code, orders.cancellationReasonCode)).where(and(eq(orders.status, 'CANCELLED'), gte(orders.cancelledAt, since))).groupBy(orders.cancellationReasonCode, cancelReasons.label);
+      return {
+        display_name: actor.user.displayName, shift_started_at: since, completed_order_count: done?.total ?? 0,
+        cancelled_by_reason: cancelled.map((row) => ({ code: row.code, label: row.label ?? row.code ?? 'Tanpa alasan', total: row.total })),
       };
     },
 
@@ -79,12 +98,12 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       return db.transaction(async (tx) => {
         const actor = await requireSelf(tx, principal);
         const today = businessDate();
-        const existing = await tx.select({ id: staffAttendance.id, type: staffAttendance.attendanceType }).from(staffAttendance).where(and(eq(staffAttendance.userId, actor.user.id), eq(staffAttendance.businessDate, today)));
+        const existing = await tx.select({ id: staffAttendance.id, type: staffAttendance.attendanceType, at: staffAttendance.occurredAt }).from(staffAttendance).where(and(eq(staffAttendance.userId, actor.user.id), eq(staffAttendance.businessDate, today)));
         if (!existing.some((row) => row.type === 'CHECK_IN')) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk diperlukan sebelum absen pulang.');
         if (existing.some((row) => row.type === 'CHECK_OUT')) throw new AppError(409, 'ALREADY_CHECKED_OUT', 'Absen pulang hari ini sudah tercatat.');
 
         const [attendance] = await tx.insert(staffAttendance).values({ userId: actor.user.id, attendanceType: 'CHECK_OUT', businessDate: today }).returning();
-        const [report] = await tx.insert(staffShiftReports).values({ userId: actor.user.id, businessDate: today, rejectedOrderCount: input.rejected_order_count, pendingOrderCount: input.pending_order_count }).returning();
+        const [report] = await tx.insert(staffShiftReports).values({ userId: actor.user.id, businessDate: today, rejectedOrderCount: input.rejected_order_count, pendingOrderCount: input.pending_order_count, savedContactCount: input.saved_contact_count, cancelBreakCount: input.cancel_break_count, cancelSuddenCount: input.cancel_sudden_count, shiftStartedAt: existing.find((row) => row.type === 'CHECK_IN')?.at ?? null }).returning();
 
         const complaints = [];
         for (const { item, image, stored } of uploaded) {
@@ -108,7 +127,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       const withComplaints = [];
       for (const row of page.data) {
         const complaints = await db.select().from(staffShiftComplaints).where(eq(staffShiftComplaints.shiftReportId, row.id));
-        withComplaints.push(reportView(row, complaints.map((item) => complaintView(item))));
+        withComplaints.push(reportView(row, complaints.map((item) => complaintView(item)), { display_name: actor.user.displayName }));
       }
       return { data: withComplaints, page: page.page };
     },
@@ -160,6 +179,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, db: Database, sto
   const id = (params: unknown): string => z.object({ id: z.string().uuid() }).parse(params).id;
 
   app.get('/api/v1/staff/attendance/today', async (request) => envelope(request, await service.today(await authenticate(request))));
+  app.get('/api/v1/staff/attendance/shift-summary', async (request) => envelope(request, await service.shiftSummary(await authenticate(request))));
   app.post('/api/v1/staff/attendance/check-in', async (request, reply) => reply.code(201).send(envelope(request, await service.checkIn(await authenticate(request), request.id))));
   app.post('/api/v1/staff/attendance/check-out', { bodyLimit: 8_000_000 }, async (request, reply) => {
     const principal = await authenticate(request);
