@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { InjectOptions } from 'fastify';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { customers, otpChallenges, users } from '../src/db/schema.js';
-import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+import { customers, otpChallenges, roles, userRoles, users } from '../src/db/schema.js';
+import { authHeader, createActor, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const APP = 'app.example.test';
@@ -78,4 +78,21 @@ describe.skipIf(!databaseUrl)('A partner (admin/driver/merchant) uses the same W
       expect(blocked.statusCode).toBeLessThan(500);
     });
   }
+
+  it('copes with a customer profile already linked to another number, and with a revoked CUSTOMER grant', async () => {
+    const actor = await createActor(resources.db, 'DRIVER', 'Driver lama', { type: 'GLOBAL' });
+    const [user] = await resources.db.select().from(users).where(eq(users.id, actor.userId));
+    // Old profile on a different number, already linked to the account.
+    const [old] = await resources.db.insert(customers).values({ userId: actor.userId, whatsappNumber: uniquePhone(), name: 'Profil lama' }).returning();
+    const first = await signInAsCustomer(user!.whatsappNumber);
+    expect(first.statusCode).toBe(200);
+    expect(first.json().data.customer_id).toBe(old!.id);
+    // Revoke the grant just created, then sign in again.
+    const [customerRole] = await resources.db.select().from(roles).where(eq(roles.code, 'CUSTOMER'));
+    await resources.db.update(userRoles).set({ revokedAt: new Date() }).where(and(eq(userRoles.userId, actor.userId), eq(userRoles.roleId, customerRole!.id)));
+    await resources.db.delete(otpChallenges).where(eq(otpChallenges.whatsappNumber, user!.whatsappNumber));
+    const second = await signInAsCustomer(user!.whatsappNumber);
+    expect(second.statusCode).toBe(200);
+    expect(second.json().data.roles.map((r: { role: string }) => r.role)).toEqual(['CUSTOMER']);
+  });
 });
