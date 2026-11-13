@@ -1,5 +1,5 @@
 import {
-  autoHarmony, bottomFade, chinOf, clamp, evaluateSelfie, harmonize, hijabHalfWidth, laplacianVariance, luma, neckHalfWidth, shirtLikeness, similarityFor, smoothstep, TEMPLATE, toTemplate,
+  autoHarmony, bottomFade, clamp, evaluateSelfie, harmonize, hijabHalfWidth, laplacianVariance, luma, similarityFor, smoothstep, TEMPLATE,
   type Check, type FaceGeometry, type Harmony, type Point, type SelfieStats, type Tone,
 } from './profile-photo-logic.js';
 
@@ -200,13 +200,12 @@ const erode = (src: Float32Array, width: number, height: number): Float32Array =
 export const autoHarmonyOf = (analysis: Analysis): Harmony => autoHarmony(analysis.skin ?? { r: 180, g: 140, b: 115 }, analysis.leftLum || 128, analysis.rightLum || 128);
 
 /**
- * Places the driver's head and neck above the jacket. The head is scaled and levelled so the eyes land on the reference
- * model's eyes; the neck is a column cut to the collar opening; light is matched by `harmony`; and the collar casts a soft
- * shadow on the neck so the join does not look pasted.
+ * Places the driver's own head and neck (real photo pixels, no drawn neck) behind the jacket overlay. The head is scaled and
+ * levelled so the eyes land on the reference model's eyes; light is matched by `harmony`; the jacket, collar included, is the
+ * front layer and casts a soft shadow on the skin next to it. Headscarves need no special mode: the collar covers them.
  */
-export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, template: HTMLImageElement, harmony: Harmony, options: { hijab?: boolean } = {}): HTMLCanvasElement {
+export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, template: HTMLImageElement, harmony: Harmony): HTMLCanvasElement {
   const { width: W, height: H } = TEMPLATE;
-  const hijab = options.hijab === true;
   const face = analysis.face!;
   const sim = similarityFor(face);
   const cos = Math.cos(sim.angle); const sin = Math.sin(sim.angle);
@@ -237,34 +236,20 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   };
 
   const faceHalf = 1.25 * TEMPLATE.ipd;
-  const skinTone = analysis.skin ?? { r: 180, g: 140, b: 115 }; const skinSum = skinTone.r + skinTone.g + skinTone.b;
-  const skinR = skinTone.r / skinSum; const skinG = skinTone.g / skinSum; const skinLum = luma(skinTone);
-  const chinT = toTemplate(sim, chinOf(face)).y;
   for (let ty = 0; ty < H; ty += 1) {
-    const hw = hijab ? hijabHalfWidth(ty) : neckHalfWidth(ty, chinT); const fade = bottomFade(ty);
-    // The selfie is kept down to the chin and fades out just below it; the neck below is drawn from the driver's own skin tone.
-    const chinFade = hijab ? 1 : 1 - smoothstep(chinT + 0.5 * TEMPLATE.ipd, chinT + 0.95 * TEMPLATE.ipd, ty);
-    if (fade <= 0 || chinFade <= 0) continue;
+    // Head, neck and whatever the driver wears under the chin come straight from the selfie; the jacket overlay (drawn last)
+    // hides everything from the collar down, so the only job here is to cut the person out and stop above the placket.
+    const hw = hijabHalfWidth(ty); const fade = bottomFade(ty);
+    if (fade <= 0) continue;
     for (let tx = 0; tx < W; tx += 1) {
       const dx = tx - TEMPLATE.eyeX; const dy = ty - TEMPLATE.eyeY;
-      const clip = Number.isFinite(hw) ? clamp((hw - Math.abs(dx)) / (hijab ? 4 : 11) + 0.5, 0, 1) : 1;
+      const clip = Number.isFinite(hw) ? clamp((hw - Math.abs(dx)) / 4 + 0.5, 0, 1) : 1;
       if (clip <= 0) continue;
       const sx = sim.eye.x + (cos * dx - sin * dy) / sim.scale; const sy = sim.eye.y + (sin * dx + cos * dy) / sim.scale;
       if (sx < 0 || sy < 0 || sx > sw - 1 || sy > sh - 1) continue;
       const pr = sample(sx, sy, 0); const pg = sample(sx, sy, 1); const pb = sample(sx, sy, 2);
-      // Around and below the chin a white or blue collar is dropped so only skin remains next to the jaw.
-      const shirt = hijab ? 0 : shirtLikeness(pr, pg, pb, (ty - (chinT - 0.9 * TEMPLATE.ipd)) / TEMPLATE.ipd) * smoothstep(0.45, 0.7, Math.abs(dx) / TEMPLATE.ipd);
-      // Below the chin only the driver's own skin is kept (their real neck); clothing of any colour is replaced by the drawn neck.
-      let keep = 1 - shirt;
-      const below = (ty - (chinT - 0.15 * TEMPLATE.ipd)) / TEMPLATE.ipd;
-      if (!hijab && below > 0) {
-        const sum = pr + pg + pb + 1; const lr = luma({ r: pr, g: pg, b: pb }) / Math.max(skinLum, 1);
-        const chroma = 1 - smoothstep(0.05, 0.11, Math.abs(pr / sum - skinR) + Math.abs(pg / sum - skinG));
-        const lit = smoothstep(0.25, 0.45, lr) * (1 - smoothstep(1.08, 1.3, lr));
-        keep *= 1 - smoothstep(0, 0.3, below) * (1 - chroma * lit);
-      }
-      const conf = smoothstep(0.3, 0.72, maskAt(sx, sy)) * keep;
-      const i = ty * W + tx; alpha[i] = conf * clip * fade * chinFade;
+      const conf = smoothstep(0.3, 0.72, maskAt(sx, sy));
+      const i = ty * W + tx; alpha[i] = conf * clip * fade;
       const [r, g, b] = harmonize(pr, pg, pb, (dx + faceHalf) / (2 * faceHalf), harmony);
       red[i] = r; green[i] = g; blue[i] = b;
     }
@@ -277,53 +262,19 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   for (let i = 0; i < alpha.length; i += 1) alpha[i] = smoothstep(0.42, 0.78, alpha[i]!);
   alpha = boxBlur(erode(alpha, W, H), W, H, 1);
 
-  // Neck base: the driver's own skin tone, shaded under the chin, inside the collar opening. It is narrow under the jaw and
-  // widens toward the collar (like a real neck), is darker at its sides and just under the chin, carries a little grain like a
-  // photo, and is the only thing shown where the selfie had a shirt there.
-  const skin = analysis.skin ?? { r: 180, g: 140, b: 115 };
-  let [nr, ng, nb] = harmonize(skin.r * 0.97, skin.g * 0.92, skin.b * 0.88, 0.5, harmony);
-  if (hijab) {
-    // Headscarf: the scarf lies behind the jacket, so the collar opening is filled with the scarf's own colour instead of a neck.
-    const cx = Math.round(sim.eye.x + (cos * 0 - sin * (chinT + 0.8 * TEMPLATE.ipd - TEMPLATE.eyeY)) / sim.scale);
-    const cy = Math.round(sim.eye.y + (sin * 0 + cos * (chinT + 0.8 * TEMPLATE.ipd - TEMPLATE.eyeY)) / sim.scale);
-    let sr = 0; let sg = 0; let sb = 0; let n = 0;
-    for (let oy = -3; oy <= 3; oy += 1) for (let ox = -3; ox <= 3; ox += 1) {
-      const xx = clamp(cx + ox, 0, sw - 1); const yy = clamp(cy + oy, 0, sh - 1); const o = (yy * sw + xx) * 4;
-      sr += src[o]!; sg += src[o + 1]!; sb += src[o + 2]!; n += 1;
-    }
-    [nr, ng, nb] = harmonize(sr / n, sg / n, sb / n, 0.5, harmony);
-  }
-  const chinShadow = boxBlur(alpha, W, H, 9);
-
   const out = document.createElement('canvas'); out.width = W; out.height = H;
   const ctx = out.getContext('2d')!;
   const image = ctx.createImageData(W, H); const px = image.data;
-  for (let ty = 0; ty < H; ty += 1) {
-    const fromChin = (ty - chinT) / TEMPLATE.ipd;
-    // The neck starts behind the jaw (hidden by the face in the middle, in shadow beside it) so its top edge is never seen.
-    const neckRow = smoothstep(-1.0, -0.45, fromChin) * bottomFade(ty);
-    const neckHalf = hijab ? (0.7 + 0.8 * smoothstep(-0.1, 0.9, fromChin)) * TEMPLATE.ipd : (0.52 + 0.42 * smoothstep(-0.1, 0.9, fromChin)) * TEMPLATE.ipd;
-    for (let tx = 0; tx < W; tx += 1) {
-      const i = ty * W + tx; const dx = Math.abs(tx - TEMPLATE.eyeX);
-      const neck = neckRow * clamp((neckHalf - dx) / 10 + 0.5, 0, 1);
-      let r = 255; let g = 255; let b = 255;
-      if (neck > 0) {
-        const side = clamp(dx / neckHalf, 0, 1);
-        const above = chinShadow[Math.max(0, ty - 8) * W + tx]!;
-        const tone = hijab ? 1 - 0.25 * above : (0.92 + 0.08 * smoothstep(0, 0.7, fromChin)) * (1 - 0.42 * side * side) * (1 - 0.3 * above);
-        const noise = Math.sin(tx * 12.9898 + ty * 78.233) * 43758.5453; const grain = (noise - Math.floor(noise) - 0.5) * 7;
-        r += (nr * tone + grain - r) * neck; g += (ng * tone + grain - g) * neck; b += (nb * tone + grain - b) * neck;
-      }
-      const a = alpha[i]!;
-      if (a > 0) { r += (red[i]! - r) * a; g += (green[i]! - g) * a; b += (blue[i]! - b) * a; }
-      // The collar casts a soft shadow on whatever skin is next to it.
-      const covered = Math.max(a, neck);
-      if (covered > 0) {
-        const dark = 1 - covered * shadow[i]! * 0.4;
-        r *= dark; g *= dark; b *= dark;
-      }
-      const o = i * 4; px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255;
+  for (let i = 0; i < W * H; i += 1) {
+    let r = 255; let g = 255; let b = 255;
+    const a = alpha[i]!;
+    if (a > 0) {
+      r += (red[i]! - r) * a; g += (green[i]! - g) * a; b += (blue[i]! - b) * a;
+      // The collar casts a soft shadow on the driver's own skin next to it.
+      const dark = 1 - a * shadow[i]! * 0.4;
+      r *= dark; g *= dark; b *= dark;
     }
+    const o = i * 4; px[o] = r; px[o + 1] = g; px[o + 2] = b; px[o + 3] = 255;
   }
   ctx.putImageData(image, 0, 0);
   ctx.drawImage(template, 0, 0, W, H);

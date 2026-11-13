@@ -2140,9 +2140,6 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-pp-preview { width: 100%; max-width: 360px; aspect-ratio: 640 / 690; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: #ffffff; object-fit: contain; }
 .ce-pp-light input[type='range'] { width: 100%; min-width: 0; height: 28px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--brand-primary); }
 .ce-avatar-photo { object-position: 50% 15%; }
-.ce-pp-scarf { display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
-.ce-pp-scarf input { flex: none; width: 22px; height: 22px; margin: 2px 0 0; accent-color: var(--brand-primary); }
-.ce-pp-scarf small { display: block; color: var(--text-tertiary); }
 /* Badge Gacor (Owner, 13 Nov 2026): gold name with a moving shine, the badge itself, and the (i) beside the name on customer screens. */
 .ce-gacor-badge { display: inline-block; flex: none; line-height: 0; vertical-align: middle; }
 .ce-gacor-svg { display: block; overflow: visible; }
