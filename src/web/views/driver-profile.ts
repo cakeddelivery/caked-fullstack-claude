@@ -9,6 +9,7 @@ import { installTile } from '../ui/install-app.js';
 import { logoutButton, portalSwitchTile, renderAccountSettings } from './account.js';
 import { resignPanel } from './driver-refund.js';
 import { openProfileChange, type ProfileForChange } from './driver-profile-change.js';
+import { renderProfilePhoto } from './driver-profile-photo.js';
 
 type Profile = {
   id: string; driver_code: string; full_name: string; whatsapp_number: string; email: string | null; area_name: string; status: string; verification_status: string;
@@ -49,10 +50,11 @@ const forChange = (data: Profile): ProfileForChange => ({ email: data.email, add
 export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   const details = h('div', { class: 'ce-stack' }, skeleton(4));
   const dataTile = h('div', { class: 'ce-stack' });
+  const photoTile = h('div', { class: 'ce-stack' });
   const settingsTile = h('div', { class: 'ce-stack' });
   // Keluar sits at the very bottom of the profile (Owner, 5 Okt 2026). Data Driver and Pengaturan sit right under Rating saya (Owner, 27 Okt 2026);
   // "Verifikasi tambahan" is an admin-portal feature and no longer shows here, only the link to the admin portal does.
-  const layout = (): HTMLElement => h('div', { class: 'ce-stack' }, details, dataTile, settingsTile, installTile(), portalSwitchTile(app), logoutButton(app));
+  const layout = (): HTMLElement => h('div', { class: 'ce-stack' }, details, dataTile, photoTile, settingsTile, installTile(), portalSwitchTile(app), logoutButton(app));
   mount(host, layout());
 
   /** Data Driver + Kendaraan + Dokumen used to be three separate cards; now one summary tile opens all of it as
@@ -99,6 +101,9 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     mount(dataTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => drawDataPage(data) },
       h('div', null, h('strong', null, 'Data Driver'), h('small', null, 'Data Pribadi, Kendaraan, Dan Dokumen')),
       icon('chevron', { size: 18 })));
+    mount(photoTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderProfilePhoto(host, { onBack: () => drawMain(data), onDone: () => drawMain(data) }) },
+      h('div', null, h('strong', null, 'Ganti Foto Profil'), h('small', null, 'Selfie Otomatis Berjaket Cak Ed')),
+      icon('camera', { size: 18 })));
     mount(settingsTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain(data), [{ label: 'Resign Dan Refund Saldo', icon: 'wallet', detail: resignPanel }]) },
       h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, Login, Sesi, Dan Perangkat')),
       icon('chevron', { size: 18 })));
