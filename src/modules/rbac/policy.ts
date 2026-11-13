@@ -13,7 +13,8 @@ export async function accessContext(db: Store, userId: string, sessionId: string
   if (!identity) throw new AppError(401, 'UNAUTHENTICATED', 'Sesi tidak aktif.');
   const assignments = await db.select({ assignment: userRoles, role: roles }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId))
     .where(and(eq(userRoles.userId, userId), eq(userRoles.status, 'ACTIVE'), isNull(userRoles.deletedAt), isNull(userRoles.revokedAt), lte(userRoles.effectiveFrom, now), or(isNull(userRoles.effectiveUntil), gt(userRoles.effectiveUntil, now)), eq(roles.status, 'ACTIVE'), isNull(roles.deletedAt)));
-  const active = assignments.filter(({ role }) => ROLE_CODES.includes(role.code as typeof ROLE_CODES[number]));
+  // A customer-host session of someone who also holds partner roles (role_scope 'CUSTOMER') only ever gets the CUSTOMER role.
+  const active = assignments.filter(({ role }) => ROLE_CODES.includes(role.code as typeof ROLE_CODES[number]) && (identity.session.roleScope !== 'CUSTOMER' || role.code === 'CUSTOMER'));
   const activeRoleIds = [...new Set(active.map(({ role }) => role.id))];
   const globalRoleIds = new Set(active.filter(({ assignment }) => scopeMatches(assignment, { type: 'GLOBAL' })).map(({ role }) => role.id));
   const grants = activeRoleIds.length
