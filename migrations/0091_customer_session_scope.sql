@@ -1,1 +1,1 @@
-ALTER TABLE "sessions" ADD COLUMN "role_scope" text;
+ALTER TABLE "sessions" ADD COLUMN IF NOT EXISTS "role_scope" text;
