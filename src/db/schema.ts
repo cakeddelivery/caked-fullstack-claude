@@ -897,6 +897,8 @@ export const otherIncomes = pgTable('other_incomes', {
   amount: integer('amount').notNull(),
   incomeDate: text('income_date').notNull(),
   description: text('description'),
+  /** IKLAN_BANNER only: the approved Marketplace banner this income came from (one income per banner). */
+  bannerSubmissionId: uuid('banner_submission_id').unique(),
   createdBy: uuid('created_by').references(() => users.id),
   voidedAt: time('voided_at'),
   voidedBy: uuid('voided_by').references(() => users.id),
@@ -905,7 +907,7 @@ export const otherIncomes = pgTable('other_incomes', {
 }, (t) => [
   index('other_incomes_date_index').on(t.incomeDate),
   check('other_incomes_amount_valid', sql`${t.amount} > 0`),
-  check('other_incomes_kind_valid', sql`${t.kind} in ('MODAL', 'BUNGA_BANK', 'LAIN')`),
+  check('other_incomes_kind_valid', sql`${t.kind} in ('MODAL', 'BUNGA_BANK', 'LAIN', 'IKLAN_BANNER')`),
 ]);
 
 export const driverFeeRules = pgTable('driver_fee_rules', {
@@ -1207,9 +1209,12 @@ export const accountTransactions = pgTable('account_transactions', {
   referenceId: uuid('reference_id'),
   businessDate: text('business_date').notNull(),
   description: text('description'),
+  /** MANUAL only (audit B1, Owner 12 Nov 2026): PRIVE (owner withdrawal) or SELISIH (bank difference / wrong entry). Null = an old, untyped correction. */
+  kind: text('kind'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
+  check('account_transactions_kind_valid', sql`${t.kind} is null or ${t.kind} in ('PRIVE', 'SELISIH')`),
   index('account_transactions_account_index').on(t.accountId, t.businessDate),
   check('account_transactions_direction_valid', sql`${t.direction} in ('IN', 'OUT')`),
   check('account_transactions_amount_valid', sql`${t.amount} > 0`),

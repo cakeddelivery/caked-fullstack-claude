@@ -326,13 +326,20 @@ function openLedger(row: BalanceRow, canAdjust: boolean, onChanged: () => void):
 }
 
 function openAdjustment(row: BalanceRow, onDone: () => void): void {
+  // Wajib berjenis (audit B1): the kind decides whether Laba Rugi counts it as revenue, expense, or neither.
+  const kind = field({ name: 'kind', label: 'Jenis Penyesuaian', required: true, options: [
+    { value: 'KOREKSI_POTONGAN', label: 'Koreksi Potongan (Kembalikan Potongan Yang Salah)' },
+    { value: 'DENDA', label: 'Denda Manual (Mengurangi Saldo, Jadi Pendapatan)' },
+    { value: 'BONUS', label: 'Bonus / Kompensasi (Menambah Saldo, Jadi Biaya)' },
+    { value: 'SALAH_CATAT', label: 'Salah Catat (Bukan Pendapatan Atau Biaya)' },
+  ] });
   const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, inputmode: 'numeric', hint: 'Positif Menambah Saldo, Negatif Mengurangi.' });
   const reason = field({ name: 'reason', label: 'Alasan Penyesuaian', required: true, multiline: true, maxlength: 300, minlength: 5, capitalize: true });
   const key = crypto.randomUUID();
   drawerForm({
-    title: 'Penyesuaian Saldo · ' + row.driver_code, fields: [amount, reason], submitLabel: 'Simpan Penyesuaian', successMessage: 'Penyesuaian Saldo Tercatat.',
+    title: 'Penyesuaian Saldo · ' + row.driver_code, fields: [kind, amount, reason], submitLabel: 'Simpan Penyesuaian', successMessage: 'Penyesuaian Saldo Tercatat.',
     intro: 'Koreksi Dicatat Sebagai Mutasi Baru Dan Tidak Dapat Dihapus. Membutuhkan Verifikasi Tambahan.',
-    onSubmit: async () => { await post('admin/finance/drivers/' + row.id + '/adjustments', { amount: Number(amount.value()), reason: reason.value() }, { idempotencyKey: key }); onDone(); },
+    onSubmit: async () => { await post('admin/finance/drivers/' + row.id + '/adjustments', { amount: Number(amount.value()), kind: kind.value(), reason: reason.value() }, { idempotencyKey: key }); onDone(); },
   });
 }
 
@@ -564,7 +571,7 @@ function openFee(code: FeeCode, fees: Fee[], onSaved: () => void): void {
     fields = [amount, status, orders, total]; apply = (body) => { body.DAILY_PENALTY = { amount: asNumber(amount), status: status.value(), min_orders: asNumber(orders), min_delivery_total: asNumber(total) }; };
   } else if (code === 'BPJSTK_DAILY') {
     const amount = numberField('amount', 'Iuran BPJS Ketenagakerjaan Per Hari (Rp)', current.amount, 'Hanya Untuk Driver Yang Terdaftar BPJSTK.');
-    const cap = numberField('monthly_cap', 'Target BPJSTK Per Bulan (Rp)', current.monthly_cap ?? 28400, 'Setelah Total Potongan Bulan Ini Mencapai Target, Potongan Harian Berhenti Otomatis Sampai Bulan Berikutnya.');
+    const cap = numberField('monthly_cap', 'Target BPJSTK Per Bulan (Rp)', current.monthly_cap ?? 28400, 'Setelah Total Potongan Bulan Ini Mencapai Target, Potongan Berhenti Mulai Hari Berikutnya Sampai Bulan Depan. Potongan Terakhir Hanya Sebesar Sisa Tagihan, Jadi Tidak Ada Kelebihan.');
     fields = [amount, cap, status]; apply = (body) => { body.BPJSTK_DAILY = { amount: asNumber(amount), status: status.value(), monthly_cap: asNumber(cap) }; };
   } else {
     const amount = numberField('amount', 'Nominal Denda Bolos (Rp)', current.amount, 'Driver Dapat 1x OFF BID Gratis Per Minggu (Senin-Sabtu Bebas Syarat; Minggu Boleh Asal Senin-Sabtu Lain ON BID + Minimal 1 Order Selesai). OFF BID Lebih Dari 1x Dalam Seminggu Kena Denda Ini, Flat Per Minggu. Dipotong Otomatis Minggu 23:59 WIB.');

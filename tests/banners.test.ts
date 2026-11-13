@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
+import { eq } from 'drizzle-orm';
+import { accountTransactions, otherIncomes } from '../src/db/schema.js';
 import { authHeader, createActor, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -31,6 +33,12 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
     await call('POST', '/merchant/profile', merchant.token, { name: 'Toko Banner ' + Date.now(), merchant_type: 'SHOP', area_id: areaId, address: 'Jl. Banner No. 1' });
   });
   afterAll(async () => {
+    // Banner income lands on today's Laba Rugi and Arus Kas; remove it so report tests sharing this database see only their own figures.
+    const booked = await resources.db.select({ id: otherIncomes.id }).from(otherIncomes).where(eq(otherIncomes.kind, 'IKLAN_BANNER'));
+    for (const row of booked) {
+      await resources.db.delete(accountTransactions).where(eq(accountTransactions.referenceId, row.id));
+      await resources.db.delete(otherIncomes).where(eq(otherIncomes.id, row.id));
+    }
     await app?.close();
     await resources.client.end();
     rmSync(storageDir, { recursive: true, force: true });
@@ -116,6 +124,11 @@ describe.skipIf(!databaseUrl)('Marketplace banner ads: placements, submissions, 
 
     // Approving twice is refused — it is no longer SUBMITTED.
     expect((await call('POST', '/admin/banner-submissions/' + approvedId + '/approve', ops.token, {})).json().error.code).toBe('SUBMISSION_INVALID_STATE');
+    // The verified payment is booked once as company income (audit B4).
+    const incomes = await resources.db.select().from(otherIncomes).where(eq(otherIncomes.bannerSubmissionId, approvedId));
+    expect(incomes).toHaveLength(1);
+    expect(incomes[0]).toMatchObject({ kind: 'IKLAN_BANNER', amount: approveResult.json().data.price_amount ?? incomes[0]!.amount });
+    expect(incomes[0]!.amount).toBeGreaterThan(0);
 
     const publicList = await call('GET', '/public/marketplace/banners', null);
     expect(publicList.statusCode).toBe(200);

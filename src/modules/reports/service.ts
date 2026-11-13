@@ -9,8 +9,8 @@ import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
 import { mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
-import { unpaidSalaryOf } from './salary-accrual.js';
-import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
+import { trialBalance } from '../accounting/journal.js';
+import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, merchantRevenueOf, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
 import { toCsv } from '../import/csv.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
@@ -206,46 +206,48 @@ export function createReportService(db: Database) {
       };
     },
 
+    /**
+     * Neraca from the journal (audit A1, PR 1 + PR 4; Owner 12 Nov 2026), so it balances by construction: saldo awal is
+     * Modal, potongan BPJS driver is Utang BPJS Driver, the Merchant admin fee is Piutang Merchant, and Klaim TF money
+     * already in the bank waits as Kas Penampung against Utang Klaim TF. Untyped old corrections show on their own line.
+     */
     async neraca(principal: Principal) {
       await requireAccess(principal);
       const today = businessDate();
-      const cash = await cashBalanceAsOf(db);
-      const passThrough = await passThroughBalances(db);
+      const [trial, ledgerCash, passThrough] = await Promise.all([trialBalance(db, INCEPTION_DATE, today), cashBalanceAsOf(db), passThroughBalances(db)]);
+      const bal = (code: string) => trial.accounts.find((row) => row.code === code)?.closing ?? 0;
 
-      // ::bigint — this sums every driver/claim with no date bound, so it is the figure most likely of all the
-      // reports to cross the 32-bit ::int range over the business's lifetime.
       const [receivable] = await db.select({ total: sql<string>`coalesce(sum(-${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} < 0`));
-      const [payableDriver] = await db.select({ total: sql<string>`coalesce(sum(${drivers.balanceAmount}), 0)::bigint` }).from(drivers).where(and(isNull(drivers.deletedAt), sql`${drivers.balanceAmount} > 0`));
-      const [payableClaim] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::bigint` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
-      const payableSalaryTotal = (await unpaidSalaryOf(db, today)).reduce((sum, item) => sum + item.amount, 0);
+      const [pendingClaims] = await db.select({ total: sql<string>`coalesce(sum(${transferClaims.totalAmount}), 0)::bigint` }).from(transferClaims).where(eq(transferClaims.status, 'SUBMITTED'));
       const receivableTotal = Number(receivable?.total ?? 0);
-      const payableDriverTotal = Number(payableDriver?.total ?? 0);
-      const payableClaimTotal = Number(payableClaim?.total ?? 0);
+      const pendingClaimTotal = Number(pendingClaims?.total ?? 0);
+      // Utang Saldo Driver (2-1100) is the net of all driver saldo; split it into what drivers are owed and what they owe.
+      const payableDriverTotal = bal('2-1100') + receivableTotal;
 
-      const income = await netIncomeOf(db, INCEPTION_DATE, today);
-      const assets = cash + receivableTotal;
-      const liabilities = payableDriverTotal + payableClaimTotal + payableSalaryTotal;
-      // Modal is equity (not income): it enters Neraca as paid-in capital and, through cash, balances the assets.
-      const capital = (await otherIncomeOf(db, INCEPTION_DATE, today)).capital;
-      const equity = income.net + capital;
+      const assets = { cash: bal('1-1100'), pass_through_cash: bal('1-1200'), claim_money_pending: pendingClaimTotal, receivable_from_drivers: receivableTotal, receivable_from_merchants: bal('1-1400'), total: 0 };
+      assets.total = assets.cash + assets.pass_through_cash + assets.claim_money_pending + assets.receivable_from_drivers + assets.receivable_from_merchants;
+      const liabilities = { payable_to_drivers: payableDriverTotal, payable_transfer_claims: bal('2-1200') + pendingClaimTotal, payable_bpjs_drivers: bal('2-1400'), payable_salary: bal('2-1500'), total: 0 };
+      liabilities.total = liabilities.payable_to_drivers + liabilities.payable_transfer_claims + liabilities.payable_bpjs_drivers + liabilities.payable_salary;
+      const equity = { paid_in_capital: bal('3-1000'), prive: bal('3-3000'), retained_earnings: trial.profit_and_loss.net_income + trial.balance_sheet.retained_earnings, unclassified_corrections: bal('9-1000') + bal('9-1100'), total: 0 };
+      equity.total = equity.paid_in_capital + equity.prive + equity.retained_earnings + equity.unclassified_corrections;
       return {
-        as_of: today,
-        assets: { cash, receivable_from_drivers: receivableTotal, total: assets },
-        liabilities: { payable_to_drivers: payableDriverTotal, payable_transfer_claims: payableClaimTotal, payable_salary: payableSalaryTotal, total: liabilities },
-        equity: { paid_in_capital: capital, retained_earnings: income.net, total: equity },
-        unreconciled_difference: assets - (liabilities + equity),
+        as_of: today, assets, liabilities, equity,
+        unreconciled_difference: assets.total - (liabilities.total + equity.total),
+        cash_check: { journal: assets.cash, ledger: ledgerCash, difference: ledgerCash - assets.cash },
         pass_through_accounts: passThrough,
-        note: 'Kas dihitung dari saldo rekening Saldo perusahaan (top-up driver masuk, biaya operasional keluar). Uang tunai COD di tangan driver dan transfer/QRIS langsung dari pelanggan belum tercatat sebagai kas di sini -- akan muncul sebagai selisih di atas. Rekening Klaim TF (pass-through) ditampilkan terpisah karena bukan uang perusahaan.',
+        note: 'Neraca disusun dari jurnal otomatis (Laporan > Jurnal), jadi selalu seimbang. Saldo awal rekening dicatat sebagai Modal. "Koreksi belum berjenis" berisi koreksi manual dan penyesuaian saldo lama yang belum punya jenis; mulai sekarang setiap koreksi wajib memilih jenis. Uang tunai COD di tangan driver dan transfer langsung pelanggan ke driver bukan uang perusahaan, jadi tidak tercatat di sini.',
       };
     },
 
     async pajak(principal: Principal, month: number, year: number) {
       await requireAccess(principal);
       const { since, until } = monthRange(year, month);
-      const grossTurnover = await revenueOf(db, since, until);
+      // Peredaran bruto = all company income, not just Driver-side fees (audit C3): Marketplace admin fee, iklan banner and other income too. Modal is equity, never turnover.
+      const [driverRevenue, merchantRevenue, other] = await Promise.all([revenueOf(db, since, until), merchantRevenueOf(db, since, until), otherIncomeOf(db, since, until)]);
+      const grossTurnover = driverRevenue + merchantRevenue + other.income;
       const profile = await loadCompanyProfile(db);
       const taxDue = Math.round(grossTurnover * PPH_FINAL_UMKM_RATE);
-      return { month, year, company: profile, gross_turnover: grossTurnover, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue };
+      return { month, year, company: profile, gross_turnover: grossTurnover, turnover_breakdown: { driver: driverRevenue, merchant: merchantRevenue, other: other.income }, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue };
     },
 
     async pajakCsv(principal: Principal, month: number, year: number) {

@@ -608,7 +608,21 @@
       "idx": 86,
       "version": "7",
       "when": 1794570000000,
-      "tag": "0086_order_dispatch",
+      "tag": "0086_banner_ad_income",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1794580000000,
+      "tag": "0087_typed_manual_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1794590000000,
+      "tag": "0088_order_dispatch",
       "breakpoints": true
     }
   ]

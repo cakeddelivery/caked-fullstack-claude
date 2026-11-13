@@ -56,14 +56,27 @@ function openEditDialog(account: Account, onSaved: () => void): void {
   });
 }
 
+/** Koreksi Manual wajib berjenis (audit B1): the kind decides where the money lands in Laba Rugi or Neraca. */
+const MANUAL_KINDS = [
+  { value: 'PENDAPATAN_LAIN', label: 'Pendapatan Lain (Masuk, Ke Laba Rugi)', direction: 'IN' },
+  { value: 'MODAL', label: 'Setoran Modal (Masuk, Ke Modal)', direction: 'IN' },
+  { value: 'BIAYA_BANK', label: 'Biaya Admin Bank (Keluar, Ke Laba Rugi)', direction: 'OUT' },
+  { value: 'BIAYA_LAIN', label: 'Biaya Lain (Keluar, Ke Laba Rugi)', direction: 'OUT' },
+  { value: 'PRIVE', label: 'Prive / Ambil Pribadi Owner (Keluar, Mengurangi Modal)', direction: 'OUT' },
+  { value: 'SELISIH_IN', label: 'Selisih / Salah Catat (Masuk)', direction: 'IN' },
+  { value: 'SELISIH_OUT', label: 'Selisih / Salah Catat (Keluar)', direction: 'OUT' },
+] as const;
+
 function openManualEntryDialog(account: Account, onSaved: () => void): void {
-  const direction = field({ name: 'direction', label: 'Arah', required: true, options: [{ value: 'IN', label: 'Masuk' }, { value: 'OUT', label: 'Keluar' }] });
+  const kinds = account.type === 'SALDO' ? MANUAL_KINDS : MANUAL_KINDS.filter((kind) => kind.value.startsWith('SELISIH'));
+  const kind = field({ name: 'kind', label: 'Jenis Koreksi', required: true, options: kinds.map((item) => ({ value: item.value, label: item.label })), hint: 'Pendapatan Dan Biaya Otomatis Tercatat Di Pemasukan/Pengeluaran Dan Laba Rugi.' });
   const amount = field({ name: 'amount', label: 'Nominal (Rp)', type: 'number', required: true, min: 1 });
-  const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, placeholder: 'Mis. Biaya Admin Bank, Koreksi Selisih', capitalize: true });
+  const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, placeholder: 'Mis. Biaya Admin Bank Oktober, Selisih Mutasi Bank', capitalize: true });
   drawerForm({
-    title: 'Koreksi Manual — ' + account.name, fields: [direction, amount, reason], submitLabel: 'Simpan', successMessage: 'Koreksi Tercatat.',
+    title: 'Koreksi Manual — ' + account.name, fields: [kind, amount, reason], submitLabel: 'Simpan', successMessage: 'Koreksi Tercatat.',
     onSubmit: async () => {
-      await post('admin/accounts/' + account.id + '/manual-entry', { direction: direction.value(), amount: Number(amount.value()), reason: reason.value() });
+      const picked = MANUAL_KINDS.find((item) => item.value === kind.value()) ?? MANUAL_KINDS[5];
+      await post('admin/accounts/' + account.id + '/manual-entry', { direction: picked.direction, kind: picked.value.startsWith('SELISIH') ? 'SELISIH' : picked.value, amount: Number(amount.value()), reason: reason.value() });
       onSaved();
     },
   });

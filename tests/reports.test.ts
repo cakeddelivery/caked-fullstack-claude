@@ -211,11 +211,12 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     const response = await call('GET', '/admin/reports?type=neraca', owner.token);
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
-    expect(data.assets.total).toBe(data.assets.cash + data.assets.receivable_from_drivers);
-    expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims + data.liabilities.payable_salary);
-    expect(data.unreconciled_difference).toBe(data.assets.total - (data.liabilities.total + data.equity.total));
+    expect(data.assets.total).toBe(data.assets.cash + data.assets.pass_through_cash + data.assets.claim_money_pending + data.assets.receivable_from_drivers + data.assets.receivable_from_merchants);
+    expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims + data.liabilities.payable_bpjs_drivers + data.liabilities.payable_salary);
+    // Built from the journal, so it always balances (audit A1).
+    expect(data.unreconciled_difference).toBe(0);
     // This file's own postings: top-up approved (75000) minus the 30000 expense that stayed (the 500000 one was deleted, so it nets to 0).
-    expect(data.assets.cash).toBe(cashBaseline + 75000 - 30000);
+    expect(data.cash_check.ledger).toBe(cashBaseline + 75000 - 30000);
     expect(Array.isArray(data.pass_through_accounts)).toBe(true);
     expect(typeof data.note).toBe('string');
   });
@@ -225,6 +226,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect((await call('POST', '/admin/incomes', finance.token, { kind: 'SALAH', amount: 1000, income_date: businessDate() }, idem())).statusCode).toBe(400);
     const before = await cashBalanceAsOf(db);
     const labaBefore = (await report('laba-rugi', owner.token)).json().data;
+    const neracaBefore = (await call('GET', '/admin/reports?type=neraca', owner.token)).json().data;
     const modal = await call('POST', '/admin/incomes', finance.token, { kind: 'MODAL', amount: 1000000, income_date: businessDate(), description: 'Modal awal' }, idem());
     expect(modal.statusCode).toBe(201);
     const bunga = await call('POST', '/admin/incomes', finance.token, { kind: 'BUNGA_BANK', amount: 25000, income_date: businessDate() }, idem());
@@ -245,8 +247,10 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(flow.net_cash_flow).toBe(flow.operating.net + 1000000);
 
     const neraca = (await call('GET', '/admin/reports?type=neraca', owner.token)).json().data;
-    expect(neraca.equity.paid_in_capital).toBe(1000000);
-    expect(neraca.equity.total).toBe(neraca.equity.paid_in_capital + neraca.equity.retained_earnings);
+    // Modal disetor now also holds every rekening's saldo awal (audit A1), so compare with the figure before this test's modal.
+    expect(neraca.equity.paid_in_capital - neracaBefore.equity.paid_in_capital).toBe(1000000);
+    expect(neraca.equity.total).toBe(neraca.equity.paid_in_capital + neraca.equity.prive + neraca.equity.retained_earnings + neraca.equity.unclassified_corrections);
+    expect(neraca.unreconciled_difference).toBe(0);
 
     const voided = await call('POST', '/admin/incomes/' + modal.json().data.id + '/void', finance.token, { reason: 'Salah input modal' });
     expect(voided.statusCode).toBe(200);

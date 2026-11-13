@@ -20,6 +20,7 @@ import { driverFeesFrom, feesStartDate } from './fee-start.js';
 import { attendanceAddDays } from './attendance-fees.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
+import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
 
 type Store = Database | Transaction;
 type Page = { limit: number; cursor?: string | undefined };
@@ -91,13 +92,14 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const { driver } = await requireOwnDriver(db, principal, 'settlements.read.own');
       const date = businessDate();
       // Independent reads, issued together (perf, 12 Nov 2026: Dompet was among the slowest endpoints in the load test).
-      const [today, rules, levels, [pending], [fresh], minimum, [firstTopUp], feesStart] = await Promise.all([
+      const [today, rules, levels, [pending], [fresh], minimum, bpjsPaid, [firstTopUp], feesStart] = await Promise.all([
         todayFigures(db, driver.id, date),
         db.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE')),
         db.select().from(driverRewardLevels).where(eq(driverRewardLevels.status, 'ACTIVE')).orderBy(driverRewardLevels.minOrders),
         db.select({ total: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${driverDeposits.amount}), 0)::int` }).from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id), eq(driverDeposits.status, 'PENDING_REVIEW'))),
         db.select({ balance: drivers.balanceAmount }).from(drivers).where(eq(drivers.id, driver.id)),
         minOnBidBalance(db),
+        bpjstkPaidThisMonth(db, [driver.id], date),
         // Whole-day OFF fees start the day after the driver's first approved top-up (Owner, 12 Nov 2026).
         db.select({ date: sql<string | null>`min(${driverBalanceEntries.businessDate})` }).from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), eq(driverBalanceEntries.entryType, 'DEPOSIT'))),
         feesStartDate(db),
@@ -105,7 +107,9 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const rule = (code: string) => rules.find((row) => row.code === code);
       const penalty = rule('DAILY_PENALTY');
       const dues = rule('DAILY_DUES')?.amount ?? 0;
-      const bpjs = driver.bpjstkActive ? (rule('BPJSTK_DAILY')?.amount ?? 0) : 0;
+      const bpjsRule = rule('BPJSTK_DAILY');
+      // Stops once this month's BPJSTK bill is paid; the last day is only the remainder (Owner, 12 Nov 2026).
+      const bpjs = driver.bpjstkActive && bpjsRule ? bpjstkChargeFor(bpjsRule, bpjsPaid.get(driver.id) ?? 0) : 0;
       const offFrom = driverFeesFrom(feesStart, firstTopUp?.date ?? undefined, (day) => attendanceAddDays(day, 1));
       const willBePenalised = Boolean(penalty && penalty.amount > 0 && today.orders < (penalty.minOrders ?? 0) && today.omset < (penalty.minDeliveryTotal ?? 0));
       let bestReward = 0;
@@ -244,11 +248,14 @@ export function createFinanceService(db: Database, storage: FileStorage) {
     },
 
     /** Manual correction: append-only, always with a reason, and needs fresh verification because it moves money. */
-    async adjust(principal: Principal, driverId: string, input: { amount: number; reason: string }, requestId: string) {
+    async adjust(principal: Principal, driverId: string, input: { amount: number; kind: 'KOREKSI_POTONGAN' | 'DENDA' | 'BONUS' | 'SALAH_CATAT'; reason: string }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.adjust', true);
-        const entry = await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: input.amount, businessDate: businessDate(), description: 'Penyesuaian: ' + input.reason, createdBy: actor.user.id, metadata: { reason: input.reason } });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.balance.adjusted', entityType: 'driver', entityId: driverId, after: { amount: input.amount, reason: input.reason } });
+        // The flag keys are what Laba Rugi reads (reports/accounting.ts): correction lowers revenue, penalty is revenue, bonus is an expense.
+        const flag = input.kind === 'KOREKSI_POTONGAN' ? { correction: true } : input.kind === 'DENDA' ? { penalty: true } : input.kind === 'BONUS' ? { bonus: true } : {};
+        const label = input.kind === 'KOREKSI_POTONGAN' ? 'Koreksi potongan' : input.kind === 'DENDA' ? 'Denda manual' : input.kind === 'BONUS' ? 'Bonus' : 'Penyesuaian';
+        const entry = await postEntry(tx, { driverId, type: 'ADJUSTMENT', amount: input.amount, businessDate: businessDate(), description: label + ': ' + input.reason, createdBy: actor.user.id, metadata: { reason: input.reason, kind: input.kind, ...flag } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.balance.adjusted', entityType: 'driver', entityId: driverId, after: { amount: input.amount, kind: input.kind, reason: input.reason } });
         return entryView(entry!);
       });
     },

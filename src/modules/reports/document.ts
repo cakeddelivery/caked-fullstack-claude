@@ -19,8 +19,9 @@ export type ReportDocument = {
 export type LabaRugiData = { revenue: number; other_revenue?: number; reward_expense: number; operating_expense: number; net: number; operating_expense_by_category: { category: string; amount: number }[] };
 export type ArusKasData = { operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number } }; financing?: { capital: number }; reallocation?: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 export type NeracaData = {
-  as_of: string; assets: { cash: number; receivable_from_drivers: number; total: number }; liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_salary?: number; total: number };
-  equity: { paid_in_capital?: number; retained_earnings: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
+  as_of: string; assets: { cash: number; pass_through_cash?: number; claim_money_pending?: number; receivable_from_drivers: number; receivable_from_merchants?: number; total: number };
+  liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers?: number; payable_salary?: number; total: number };
+  equity: { paid_in_capital?: number; prive?: number; retained_earnings: number; unclassified_corrections?: number; total?: number }; unreconciled_difference: number; pass_through_accounts: { name: string; balance: number }[];
 };
 export type TopupKlaimData = { deposits: Record<string, { count: number; amount: number }>; claims: Record<string, { count: number; amount: number }> };
 
@@ -70,13 +71,15 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
     const d = data.neraca!;
     return { ...base, period: 'Per ' + d.as_of, tables: [
       { title: 'Aset', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }], rows: [
-        { cells: ['Kas', d.assets.cash] }, { cells: ['Piutang driver', d.assets.receivable_from_drivers] }, { cells: ['Total aset', d.assets.total], strong: true },
+        { cells: ['Kas rekening Saldo', d.assets.cash] }, { cells: ['Kas rekening penampung', d.assets.pass_through_cash ?? 0] }, { cells: ['Uang klaim TF di rekening', d.assets.claim_money_pending ?? 0] },
+        { cells: ['Piutang driver', d.assets.receivable_from_drivers] }, { cells: ['Piutang Merchant', d.assets.receivable_from_merchants ?? 0] }, { cells: ['Total aset', d.assets.total], strong: true },
       ] },
       { title: 'Kewajiban dan ekuitas', columns: [{ label: 'Keterangan', kind: 'text' }, { label: 'Jumlah (Rp)', kind: 'idr' }], rows: [
-        { cells: ['Utang ke driver', d.liabilities.payable_to_drivers] }, { cells: ['Utang klaim TF', d.liabilities.payable_transfer_claims] }, { cells: ['Utang gaji', d.liabilities.payable_salary ?? 0] },
+        { cells: ['Utang ke driver', d.liabilities.payable_to_drivers] }, { cells: ['Utang klaim TF', d.liabilities.payable_transfer_claims] }, { cells: ['Utang BPJS driver', d.liabilities.payable_bpjs_drivers ?? 0] }, { cells: ['Utang gaji', d.liabilities.payable_salary ?? 0] },
         { cells: ['Total kewajiban', d.liabilities.total], strong: true },
-        ...(d.equity.paid_in_capital ? [{ cells: ['Modal disetor (ekuitas)', d.equity.paid_in_capital] }] : []), { cells: ['Laba ditahan (ekuitas)', d.equity.retained_earnings] },
-        { cells: ['Selisih belum terekonsiliasi', d.unreconciled_difference], strong: true },
+        { cells: ['Modal disetor (termasuk saldo awal)', d.equity.paid_in_capital ?? 0] }, ...(d.equity.prive ? [{ cells: ['Prive', d.equity.prive] }] : []), { cells: ['Laba ditahan', d.equity.retained_earnings] },
+        ...(d.equity.unclassified_corrections ? [{ cells: ['Koreksi lama belum berjenis', d.equity.unclassified_corrections] }] : []),
+        { cells: ['Selisih', d.unreconciled_difference], strong: true },
       ] },
       { title: 'Rekening Klaim TF (pass-through)', columns: [{ label: 'Rekening', kind: 'text' }, { label: 'Saldo (Rp)', kind: 'idr' }], rows: d.pass_through_accounts.length
         ? d.pass_through_accounts.map((row) => ({ cells: [row.name, row.balance] }))
