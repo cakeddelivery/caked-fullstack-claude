@@ -182,9 +182,16 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           else assertPortalAccess(held, allowedRoles);
         }
         if (portalOnlyRoles?.length && (!user || !(await grants(user.id)).some((grant) => portalOnlyRoles.includes(grant.role)))) return { error: unauthorized() };
-        if (customerScoped && user && !(await grants(user.id)).some((grant) => grant.role === 'CUSTOMER')) {
-          // First customer sign-in of a partner: add a customer profile (adopting any guest record on this number) and the CUSTOMER role beside the existing ones.
-          if (customer) {
+        if (customerScoped && user) {
+          const hasRole = (await grants(user.id)).some((grant) => grant.role === 'CUSTOMER');
+          // First customer sign-in of a partner: reuse the customer profile already linked to this account (it may carry another number) or adopt the guest on this number, else create one; then add the CUSTOMER role beside the existing ones.
+          const [linked] = await tx.select().from(customers).where(and(eq(customers.userId, user.id), isNull(customers.deletedAt))).for('update');
+          if (customer && customer.userId && customer.userId !== user.id) return { error: new AppError(409, 'CUSTOMER_NUMBER_CONFLICT', 'Nomor ini sudah terhubung ke akun pelanggan lain. Hubungi admin.') };
+          if (linked && customer && linked.id !== customer.id) return { error: new AppError(409, 'CUSTOMER_NUMBER_CONFLICT', 'Nomor ini sudah terhubung ke akun pelanggan lain. Hubungi admin.') };
+          if (linked) {
+            customer = linked;
+            if (customer.status !== 'ACTIVE') return { error: unauthorized() };
+          } else if (customer) {
             [customer] = await tx.update(customers).set({ userId: user.id, accountConvertedAt: new Date(), updatedAt: new Date() }).where(eq(customers.id, customer.id)).returning();
           } else {
             [customer] = await tx.insert(customers).values({ userId: user.id, whatsappNumber: challenge.whatsappNumber, name: user.displayName, accountConvertedAt: new Date() }).returning();
@@ -192,9 +199,14 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
           }
           const [role] = await tx.select().from(roles).where(and(eq(roles.code, 'CUSTOMER'), isNull(roles.deletedAt)));
           if (!role) throw new AppError(503, 'SERVICE_NOT_READY', 'Konfigurasi akses belum tersedia.');
-          await tx.insert(userRoles).values({ userId: user.id, roleId: role.id, scopeType: 'SELF', scopeId: customer!.id });
-          await audit(tx, requestId, 'role.assigned', 'user', user.id, user.id, { role: 'CUSTOMER', scope: 'SELF', scope_id: customer!.id });
-          await tx.update(users).set({ permissionsVersion: randomUUID() }).where(eq(users.id, user.id));
+          // An earlier CUSTOMER grant (revoked or expired) still occupies the unique slot: reactivate it instead of inserting a duplicate.
+          const [earlier] = await tx.select({ id: userRoles.id }).from(userRoles).where(and(eq(userRoles.userId, user.id), eq(userRoles.roleId, role.id), eq(userRoles.scopeType, 'SELF'), eq(userRoles.scopeId, customer!.id), isNull(userRoles.deletedAt)));
+          if (hasRole) { /* already active */ } else if (earlier) await tx.update(userRoles).set({ status: 'ACTIVE', revokedAt: null, effectiveFrom: new Date(), effectiveUntil: null, updatedAt: new Date() }).where(eq(userRoles.id, earlier.id));
+          else await tx.insert(userRoles).values({ userId: user.id, roleId: role.id, scopeType: 'SELF', scopeId: customer!.id });
+          if (!hasRole) {
+            await audit(tx, requestId, 'role.assigned', 'user', user.id, user.id, { role: 'CUSTOMER', scope: 'SELF', scope_id: customer!.id });
+            await tx.update(users).set({ permissionsVersion: randomUUID() }).where(eq(users.id, user.id));
+          }
         }
         if (!user) {
           [user] = await tx.insert(users).values({ userType: 'CUSTOMER', displayName: 'Customer', whatsappNumber: challenge.whatsappNumber }).returning();
