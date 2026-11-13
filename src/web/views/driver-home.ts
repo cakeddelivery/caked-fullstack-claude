@@ -1,3 +1,4 @@
+import { gacorBadge } from '../ui/gacor-badge.js';
 import type { AppContext } from '../session.js';
 import { get, post } from '../ui/api.js';
 import { getCached } from '../ui/offline-cache.js';
@@ -26,7 +27,7 @@ type Home = {
   driver: {
     id: string; driver_code: string; full_name: string; area_name: string; status: string; verification_status: string; bid_status: 'OFF_BID' | 'ON_BID' | 'BREAK';
     operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null; active_order_count: number; vehicle: { brand_model: string; plate_number: string; manufacture_year: number | null } | null;
-    completed_order_count: number; rating: number | null; balance: number; avatar_file_id: string | null; data_collector?: boolean;
+    completed_order_count: number; rating: number | null; balance: number; avatar_file_id: string | null; data_collector?: boolean; gacor?: boolean;
   };
   business_date: string;
   min_on_bid_balance: number;
@@ -147,7 +148,7 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
 
     // Owner, 27 Okt 2026: saldo and rating are compact icon + number buttons beside the bell; the bell opens the information list.
     const header = h('header', { class: 'ce-dh-header' },
-      h('div', null, h('small', null, hello), h('h1', null, driver.full_name), h('small', { class: 'ce-dh-code' }, driver.driver_code + ' · ' + driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : ''))),
+      h('div', null, h('small', null, hello), driver.gacor ? h('h1', { class: 'has-badge' }, h('span', { class: 'ce-gold-name' }, driver.full_name), gacorBadge(28)) : h('h1', null, driver.full_name), h('small', { class: 'ce-dh-code' }, driver.driver_code + ' · ' + driver.area_name + (driver.vehicle ? ' · ' + driver.vehicle.brand_model : ''))),
       h('div', { class: 'ce-dh-actions' },
         h('button', { type: 'button', class: 'ce-dh-chip' + (driver.balance <= warnAt ? ' is-low' : ''), 'aria-label': 'Saldo ' + rupiah(driver.balance), onClick: () => navigate('/saldo') }, icon('wallet', { size: 18 }), (() => { const value = h('strong', null, rupiah(driver.balance)); countUp(value, 'driver-balance', driver.balance, rupiah); return value; })()),
         h('button', { type: 'button', class: 'ce-dh-chip', 'aria-label': score === null ? 'Rating Saya, Belum Ada Rating' : 'Rating Saya ' + score.toFixed(1) + ' Dari 5', onClick: () => openRatingDialog() }, icon('star', { size: 18 }), h('strong', null, score === null ? '–' : score.toFixed(1))),
