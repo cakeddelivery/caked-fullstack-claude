@@ -1122,6 +1122,11 @@ export const staffShiftReports = pgTable('staff_shift_reports', {
   businessDate: text('business_date').notNull(),
   rejectedOrderCount: integer('rejected_order_count').notNull().default(0),
   pendingOrderCount: integer('pending_order_count').notNull().default(0),
+  /** WhatsApp-style shift report fields that the web has no data for (Cak Ed, 13 Nov 2026): contacts saved on the phone, and cancels from a Friday-prayer break or a sudden (tbtb) cause. */
+  savedContactCount: integer('saved_contact_count').notNull().default(0),
+  cancelBreakCount: integer('cancel_break_count').notNull().default(0),
+  cancelSuddenCount: integer('cancel_sudden_count').notNull().default(0),
+  shiftStartedAt: time('shift_started_at'),
   submittedAt: time('submitted_at').notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('staff_shift_reports_once_per_day').on(t.userId, t.businessDate),

@@ -3,12 +3,13 @@ import { get, post } from '../ui/api.js';
 import { badge, button, card, dataTable, emptyState, errorState, field, openDialog, pageHead, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
-import { dateOnly, dateTime, rupiah } from '../ui/format.js';
+import { clock, dateOnly, dateTime, rupiah } from '../ui/format.js';
 import { photoField } from './register.js';
 
 type Today = { checked_in: { occurred_at: string } | null; checked_out: { occurred_at: string } | null };
 type Complaint = { id: string; reason: string; customer_id: string | null; customer_name: string | null; driver_id: string | null; driver_name: string | null; evidence_file_id: string; resolution_file_id: string | null; status: 'PROSES' | 'CLEAR'; resolved_at: string | null };
-type ShiftReport = { id: string; business_date: string; rejected_order_count: number; pending_order_count: number; submitted_at: string; complaints: Complaint[]; display_name?: string | null };
+type ShiftReport = { id: string; business_date: string; rejected_order_count: number; pending_order_count: number; saved_contact_count: number; cancel_break_count: number; cancel_sudden_count: number; shift_started_at: string | null; submitted_at: string; complaints: Complaint[]; display_name?: string | null };
+type ShiftSummary = { display_name: string; shift_started_at: string; completed_order_count: number; cancelled_by_reason: { code: string | null; label: string; total: number }[] };
 type PayrollSlip = { id: string; slip_number: string; period_month: string; attendance_days: number; daily_rate: number; base_amount: number; incentive_amount: number; total_amount: number; status: 'DRAFT' | 'PAID' | 'VOID'; pay_proof_file_id: string | null; paid_at: string | null; created_at: string };
 type PickResult = { id: string; label: string };
 
@@ -44,6 +45,27 @@ function searchDrivers(query: string): Promise<PickResult[]> {
   return get<{ id: string; driver_code: string; full_name: string }[]>('admin/drivers?limit=5&q=' + encodeURIComponent(query)).then((res) => res.data.map((row) => ({ id: row.id, label: row.driver_code + ' · ' + row.full_name })));
 }
 
+/** Plain-text end-of-shift report in the format the Admin Ops group already uses on WhatsApp (Cak Ed, 13 Nov 2026): manual items plus what the web knows about the shift's orders. */
+export function shiftReportText(report: ShiftReport, name: string, web?: ShiftSummary | null): string {
+  const lines = [dateOnly(report.business_date), '', name + ' ' + (report.shift_started_at ? clock(report.shift_started_at) : '--:--').replace(':', '.') + ' - ' + clock(report.submitted_at).replace(':', '.'), ''];
+  lines.push(report.pending_order_count > 0 ? '• pending ' + report.pending_order_count : '• no pending');
+  lines.push(report.saved_contact_count > 0 ? '• save contact ' + report.saved_contact_count : '• no save contact');
+  if (report.cancel_break_count > 0) lines.push('• cancel break jum\'at ' + report.cancel_break_count);
+  if (report.cancel_sudden_count > 0) lines.push('• cancel tbtb ' + report.cancel_sudden_count);
+  if (report.cancel_break_count === 0 && report.cancel_sudden_count === 0) lines.push('• no cancel');
+  lines.push(report.complaints.length > 0 ? '• komplain ' + report.complaints.length + ': ' + report.complaints.map((row) => row.reason).join('; ') : '• no komplain');
+  lines.push(report.rejected_order_count > 0 ? '• penolakan ' + report.rejected_order_count : '• no penolakan');
+  if (web) {
+    lines.push('', 'Data website (order sejak masuk shift):', '• order selesai ' + web.completed_order_count);
+    for (const row of web.cancelled_by_reason) lines.push('• batal ' + row.label.toLowerCase() + ' ' + row.total);
+  }
+  return lines.join('\n');
+}
+
+async function copyText(text: string): Promise<void> {
+  try { await navigator.clipboard.writeText(text); toast('Laporan Disalin.', 'success'); } catch { toast('Salin Manual Dari Kotak Teks.', 'info'); }
+}
+
 function complaintRow(row: Complaint, canResolve: boolean, onResolved: () => void): HTMLElement {
   const status = COMPLAINT_STATUS[row.status]!;
   return h('article', { class: 'ce-list-item' },
@@ -73,7 +95,10 @@ function shiftReportCard(report: ShiftReport, canResolve: boolean, onResolved: (
   return card(dateOnly(report.business_date) + (report.display_name ? ' · ' + report.display_name : ''), [
     h('div', { class: 'ce-two' }, h('div', null, h('small', { class: 'ce-muted' }, 'Order Ditolak'), h('strong', { class: 'ce-block' }, String(report.rejected_order_count))),
       h('div', null, h('small', { class: 'ce-muted' }, 'Order Pending'), h('strong', { class: 'ce-block' }, String(report.pending_order_count)))),
+    h('div', { class: 'ce-two' }, h('div', null, h('small', { class: 'ce-muted' }, 'Save Contact'), h('strong', { class: 'ce-block' }, String(report.saved_contact_count))),
+      h('div', null, h('small', { class: 'ce-muted' }, 'Cancel Break Jum\'at / Tiba-Tiba'), h('strong', { class: 'ce-block' }, report.cancel_break_count + ' / ' + report.cancel_sudden_count))),
     report.complaints.length ? h('div', { class: 'ce-stack' }, report.complaints.map((row) => complaintRow(row, canResolve, onResolved))) : h('p', { class: 'ce-muted' }, 'Tidak Ada Komplain Pada Shift Ini.'),
+    report.display_name ? button('Salin Laporan WhatsApp', { size: 'sm', variant: 'secondary', onClick: () => { void copyText(shiftReportText(report, report.display_name!)); } }) : null,
   ]);
 }
 
@@ -111,21 +136,40 @@ function complaintBuilder(): { root: HTMLElement; collect: () => Promise<{ reaso
 function openCheckOutDialog(onDone: () => void): void {
   const rejected = field({ name: 'rejected_order_count', label: 'Jumlah Order Ditolak', type: 'number', required: true, value: '0', min: 0 });
   const pending = field({ name: 'pending_order_count', label: 'Jumlah Order Pending', type: 'number', required: true, value: '0', min: 0 });
+  const savedContacts = field({ name: 'saved_contact_count', label: 'Save Contact (Nomor Pelanggan Disimpan Di HP)', type: 'number', required: true, value: '0', min: 0 });
+  const cancelBreak = field({ name: 'cancel_break_count', label: 'Cancel Karena Break Jum\'at', type: 'number', required: true, value: '0', min: 0 });
+  const cancelSudden = field({ name: 'cancel_sudden_count', label: 'Cancel Tiba-Tiba (Tbtb)', type: 'number', required: true, value: '0', min: 0 });
   const complaints = complaintBuilder();
+  const summaryHost = h('div', { class: 'ce-stack' });
+  let web: ShiftSummary | null = null;
+  void get<ShiftSummary>('staff/attendance/shift-summary').then((res) => {
+    web = res.data;
+    mount(summaryHost, card('Data Dari Website (Otomatis)', [
+      h('div', { class: 'ce-row-between' }, h('span', null, 'Order Selesai Sejak Masuk Shift'), h('strong', null, String(web.completed_order_count))),
+      ...(web.cancelled_by_reason.length ? web.cancelled_by_reason.map((row) => h('div', { class: 'ce-row-between' }, h('span', null, 'Batal: ' + row.label), h('strong', null, String(row.total)))) : [h('small', { class: 'ce-muted' }, 'Belum Ada Order Dibatalkan.')]),
+    ]));
+  }).catch(() => { /* optional reference block; the form works without it */ });
   const submit = button('Absen Pulang', { variant: 'primary', icon: 'check', type: 'submit' });
   const form = h('form', { class: 'ce-form', novalidate: true, onSubmit: (event: Event) => {
     event.preventDefault();
     void withBusy(submit, async () => {
       let items;
       try { items = await complaints.collect(); } catch (error) { toast(error instanceof Error ? error.message : 'Lengkapi Dulu Komplain Yang Ditambahkan.', 'error'); return; }
-      await post('staff/attendance/check-out', { rejected_order_count: Number(rejected.value()) || 0, pending_order_count: Number(pending.value()) || 0, complaints: items });
+      const { data } = await post<{ report: ShiftReport }>('staff/attendance/check-out', {
+        rejected_order_count: Number(rejected.value()) || 0, pending_order_count: Number(pending.value()) || 0, saved_contact_count: Number(savedContacts.value()) || 0,
+        cancel_break_count: Number(cancelBreak.value()) || 0, cancel_sudden_count: Number(cancelSudden.value()) || 0, complaints: items,
+      });
       toast('Absen Pulang Tercatat.', 'success');
-      dialog.close();
-      onDone();
+      const text = shiftReportText(data.report, web?.display_name ?? '', web);
+      const box = h('textarea', { class: 'ce-input', rows: 12, readonly: true }) as HTMLTextAreaElement;
+      box.value = text;
+      const copy = button('Salin Laporan WhatsApp', { variant: 'primary', icon: 'check', onClick: () => { void copyText(text); } });
+      mount(dialogBody, h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Absen Pulang Tercatat. Salin Laporan Ini Lalu Kirim Ke Grup WhatsApp.'), box, copy, button('Selesai', { variant: 'ghost', onClick: () => { dialog.close(); onDone(); } })));
     });
-  } }, h('p', { class: 'ce-muted' }, 'Laporan Ini Wajib Diisi Setiap Pulang — Owner Memantau Order Ditolak/Pending Dan Komplain Tiap Shift.'),
-    rejected.root, pending.root, h('h3', { class: 'ce-section-title' }, 'Komplain (Jika Ada)'), complaints.root, h('div', { class: 'ce-dialog-foot' }, submit));
-  const dialog = openDialog({ title: 'Laporan Akhir Shift', variant: 'drawer', dismissible: false, body: form });
+  } }, h('p', { class: 'ce-muted' }, 'Laporan Ini Wajib Diisi Setiap Pulang — Owner Memantau Order Ditolak/Pending Dan Komplain Tiap Shift. Data Website Terisi Otomatis, Isi Sisanya Manual.'),
+    summaryHost, pending.root, rejected.root, savedContacts.root, cancelBreak.root, cancelSudden.root, h('h3', { class: 'ce-section-title' }, 'Komplain (Jika Ada)'), complaints.root, h('div', { class: 'ce-dialog-foot' }, submit));
+  const dialogBody = h('div', null, form);
+  const dialog = openDialog({ title: 'Laporan Akhir Shift', variant: 'drawer', dismissible: false, body: dialogBody });
 }
 
 /** Admin Ops self-service: clock in/out plus the mandatory end-of-shift report (Owner, 12 Okt 2026). */

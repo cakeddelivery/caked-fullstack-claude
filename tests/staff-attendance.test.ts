@@ -44,9 +44,15 @@ describe.skipIf(!databaseUrl)('Admin Ops attendance and mandatory end-of-shift r
     const finance2 = await createActor(db, 'FINANCE_ADMIN', 'Finance NoAttend');
     expect((await call('POST', '/staff/attendance/check-in', finance2.token)).statusCode).toBe(403);
 
-    const out1 = await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 2, pending_order_count: 1 });
+    const summary = await call('GET', '/staff/attendance/shift-summary', ops.token);
+    expect(summary.statusCode).toBe(200);
+    expect(summary.json().data).toMatchObject({ display_name: 'Ops Attendance 1', completed_order_count: expect.any(Number), cancelled_by_reason: expect.any(Array) });
+    expect((await call('GET', '/staff/attendance/shift-summary', finance2.token)).statusCode).toBe(403);
+
+    const out1 = await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 2, pending_order_count: 1, saved_contact_count: 3, cancel_break_count: 1, cancel_sudden_count: 1 });
     expect(out1.statusCode).toBe(201);
-    expect(out1.json().data.report).toMatchObject({ rejected_order_count: 2, pending_order_count: 1, complaints: [] });
+    expect(out1.json().data.report).toMatchObject({ rejected_order_count: 2, pending_order_count: 1, saved_contact_count: 3, cancel_break_count: 1, cancel_sudden_count: 1, complaints: [] });
+    expect(out1.json().data.report.shift_started_at).toBeTruthy();
     expect((await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0 })).statusCode).toBe(409);
 
     const today = await call('GET', '/staff/attendance/today', ops.token);
