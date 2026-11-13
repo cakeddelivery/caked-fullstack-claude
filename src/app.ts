@@ -75,6 +75,7 @@ import { registerCustomerAddressRoutes } from './modules/customer-addresses/rout
 import { registerPortalRoutes } from './modules/portal/routes.js';
 import { registerInsightReportRoutes } from './modules/reports/insights.js';
 import { registerDriverRiskRoutes } from './modules/insights/driver-risk.js';
+import { registerGacorRoutes } from './modules/drivers/gacor.js';
 import { registerAnomalyRoutes } from './modules/insights/anomalies.js';
 import { registerAuditLogRoutes } from './modules/audit/service.js';
 import { registerSupportRoutes } from './modules/support/service.js';
@@ -331,6 +332,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerImportRoutes(app, resources.db, storage, authenticate);
   registerInsightRoutes(app, resources.db, authenticate);
   registerDriverRiskRoutes(app, resources.db, authenticate);
+  registerGacorRoutes(app, resources.db, authenticate);
   registerAnomalyRoutes(app, resources.db, authenticate);
   registerSettingsRoutes(app, resources.db, storage, authenticate);
   registerAppIconRoutes(app, resources.db, storage, config, authenticate);

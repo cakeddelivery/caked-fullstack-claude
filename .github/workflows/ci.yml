@@ -137,6 +137,9 @@ jobs:
       - name: Dispatch flow (customer, driver, Ops Admin)
         run: node --import tsx scripts/dispatch-smoke.mjs
 
+      - name: Gacor menu and badge
+        run: node --import tsx scripts/gacor-smoke.mjs
+
       - name: Main flows across roles
         env:
           SMOKE_SCREENSHOTS: /home/runner/screens

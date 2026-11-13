@@ -4,13 +4,14 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
-import { and, asc, eq, gt, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
 import { appSettings, driverLocations, drivers, merchantBranches, orderOffers, orders, pushSubscriptions, serviceTypes, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { businessDate } from '../../shared/time.js';
+import { GACOR_BIG_FEE, GACOR_MIN_RATING } from '../drivers/gacor.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { renderMessage } from '../notifications/templates.js';
@@ -54,25 +55,52 @@ export async function startDispatch(tx: Transaction, order: OrderRow, now = new 
   await offerNext(tx, { ...order, dispatchState: 'SEARCHING' }, settings, now);
 }
 
-/** Offers the order to the next reachable STAY driver of its area, or hands it to Ops Admin when nobody is left. */
+type Tier = 'GACOR' | 'STAY' | 'RATING';
+/** Order of the rounds: Gacor drivers first, then the STAY queue, then (nobody waiting in the queue) drivers rated 4.5 or more. */
+const TIERS: readonly Tier[] = ['GACOR', 'STAY', 'RATING'];
+/** Service codes counted as light work for Gacor drivers (Owner, 13 Nov 2026: Ojek and Ed Send; Food has no queue data yet). */
+const LIGHT_SERVICE_CODES = ['ED_BIKE', 'ED_SEND'];
+
+/** An order goes to Gacor drivers first when its ongkir is above Rp50.000, or when it is light work (Ojek, Ed Send). */
+async function gacorEligible(tx: Transaction, order: OrderRow): Promise<boolean> {
+  if (order.deliveryFeeAmount > GACOR_BIG_FEE) return true;
+  const [service] = await tx.select({ code: serviceTypes.code }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
+  return Boolean(service && LIGHT_SERVICE_CODES.includes(service.code));
+}
+
+async function pickCandidate(tx: Transaction, order: OrderRow, tier: Tier, tried: string[], now: Date): Promise<{ id: string; userId: string } | undefined> {
+  const busy = tx.select({ id: orderOffers.driverId }).from(orderOffers).where(eq(orderOffers.status, 'PENDING'));
+  const reachable = sql`(exists (select 1 from ${pushSubscriptions} where ${pushSubscriptions.ownerType} = 'USER' and ${pushSubscriptions.ownerId} = ${drivers.userId} and ${pushSubscriptions.revokedAt} is null)
+    or exists (select 1 from ${driverLocations} where ${driverLocations.driverId} = ${drivers.id} and ${driverLocations.recordedAt} > ${new Date(now.getTime() - REACHABLE_LOCATION_MS).toISOString()}::timestamptz))`;
+  const rated = sql`coalesce((${drivers.ratingSummary}->>'count')::int, 0) >= 1 and coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) >= ${GACOR_MIN_RATING}`;
+  const tierFilter = tier === 'GACOR' ? isNotNull(drivers.gacorSince) : tier === 'STAY' ? eq(drivers.currentOperationalState, 'STAY') : rated;
+  // Gacor: the ones with the fewest running orders first (they may be on the road already); rating round: a driver with exactly one order first, then the better rated.
+  const order_by = tier === 'GACOR' ? [asc(drivers.currentActiveOrderCount), asc(drivers.staySince), asc(drivers.id)]
+    : tier === 'STAY' ? [asc(drivers.staySince), asc(drivers.id)]
+      : [sql`(${drivers.currentActiveOrderCount} = 1) desc`, sql`coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) desc`, asc(drivers.currentActiveOrderCount), asc(drivers.id)];
+  const [next] = await tx.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(and(
+    eq(drivers.areaId, order.areaId), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt), tierFilter,
+    inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} >= ${order.commissionAmount}`,
+    tried.length ? notInArray(drivers.id, tried) : undefined, notInArray(drivers.id, busy), reachable,
+  )).orderBy(...order_by).limit(1).for('update', { skipLocked: true });
+  return next;
+}
+
+/** Offers the order to the next reachable driver: Gacor drivers first, then the STAY queue, then drivers rated 4.5 or more; hands it to Ops Admin when nobody is left. */
 export async function offerNext(tx: Transaction, order: OrderRow, settings: DispatchSettings, now = new Date()): Promise<'OFFERED' | 'NEEDS_ADMIN'> {
-  const tried = await tx.select({ driverId: orderOffers.driverId }).from(orderOffers).where(eq(orderOffers.orderId, order.id));
-  if (tried.length < settings.max_drivers) {
-    const busy = tx.select({ id: orderOffers.driverId }).from(orderOffers).where(eq(orderOffers.status, 'PENDING'));
-    const reachable = sql`(exists (select 1 from ${pushSubscriptions} where ${pushSubscriptions.ownerType} = 'USER' and ${pushSubscriptions.ownerId} = ${drivers.userId} and ${pushSubscriptions.revokedAt} is null)
-      or exists (select 1 from ${driverLocations} where ${driverLocations.driverId} = ${drivers.id} and ${driverLocations.recordedAt} > ${new Date(now.getTime() - REACHABLE_LOCATION_MS).toISOString()}::timestamptz))`;
-    const [next] = await tx.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(and(
-      eq(drivers.areaId, order.areaId), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.currentOperationalState, 'STAY'), eq(drivers.verificationStatus, 'VERIFIED'),
-      inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} >= ${order.commissionAmount}`,
-      tried.length ? notInArray(drivers.id, tried.map((row) => row.driverId)) : undefined, notInArray(drivers.id, busy), reachable,
-    )).orderBy(asc(drivers.staySince), asc(drivers.id)).limit(1).for('update', { skipLocked: true });
-    if (next) {
-      const expiresAt = new Date(now.getTime() + settings.offer_seconds * 1000 + DELIVERY_GRACE_MS);
-      const [offer] = await tx.insert(orderOffers).values({ orderId: order.id, driverId: next.id, offeredAt: now, expiresAt }).returning({ id: orderOffers.id });
-      await notifyOffer(tx, order, next, offer!.id);
-      emit('orders', [keys.driver(next.id), keys.order(order.id), keys.staff]);
-      return 'OFFERED';
-    }
+  const tried = await tx.select({ driverId: orderOffers.driverId, tier: orderOffers.tier }).from(orderOffers).where(eq(orderOffers.orderId, order.id));
+  const triedIds = tried.map((row) => row.driverId);
+  const gacorOk = await gacorEligible(tx, order);
+  for (const tier of TIERS) {
+    if (tier === 'GACOR' && !gacorOk) continue;
+    if (tried.filter((row) => row.tier === tier).length >= settings.max_drivers) continue;
+    const next = await pickCandidate(tx, order, tier, triedIds, now);
+    if (!next) continue;
+    const expiresAt = new Date(now.getTime() + settings.offer_seconds * 1000 + DELIVERY_GRACE_MS);
+    const [offer] = await tx.insert(orderOffers).values({ orderId: order.id, driverId: next.id, offeredAt: now, expiresAt, tier }).returning({ id: orderOffers.id });
+    await notifyOffer(tx, order, next, offer!.id);
+    emit('orders', [keys.driver(next.id), keys.order(order.id), keys.staff]);
+    return 'OFFERED';
   }
   await tx.update(orders).set({ dispatchState: 'NEEDS_ADMIN' }).where(eq(orders.id, order.id));
   const pickup = pickupOf(order);
@@ -101,6 +129,8 @@ async function notifyOffer(tx: Transaction, order: OrderRow, driver: { id: strin
 async function recordMiss(tx: Transaction, driverId: string, now: Date): Promise<{ miss_count: number; moved_to_back: boolean }> {
   const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
   if (!driver) return { miss_count: 0, moved_to_back: false };
+  // A Gacor driver may decline or ignore offers without any queue penalty (Owner, 13 Nov 2026).
+  if (driver.gacorSince) return { miss_count: 0, moved_to_back: false };
   const today = businessDate(now);
   const count = (driver.offerMissDate === today ? driver.offerMissCount : 0) + 1;
   if (count < OFFER_MISS_LIMIT) {
@@ -146,7 +176,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
     }
     const today = businessDate(now);
     return {
-      id: offer.id, order_id: order.id, order_code: order.orderCode, service_name: row.service,
+      id: offer.id, tier: offer.tier, order_id: order.id, order_code: order.orderCode, service_name: row.service,
       outlet_name: pickup.outlet_name ?? pickup.merchant_name ?? null, pickup_address: pickup.address ?? null, pickup_region: pickup.region_name ?? null, pickup_notes: pickup.notes ?? null,
       destination_address: destination.address ?? null, destination_region: destination.region_name ?? null, destination_notes: destination.notes ?? null,
       delivery_fee: order.deliveryFeeAmount, commission_amount: order.commissionAmount, net_income: order.deliveryFeeAmount - order.commissionAmount,
@@ -225,7 +255,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       .where(and(eq(orders.status, 'WAITING_ADMIN'), isNull(orders.assignedDriverId), isNull(orders.deletedAt), eq(orders.dispatchState, 'NEEDS_ADMIN'))).orderBy(asc(orders.createdAt)).limit(20);
     if (!waiting.length) return { items: [] };
     const areaIds = [...new Set(waiting.map((row) => row.order.areaId))];
-    const pool = await db.select({ id: drivers.id, code: drivers.driverCode, username: drivers.username, name: users.displayName, areaId: drivers.areaId, state: drivers.currentOperationalState, staySince: drivers.staySince,
+    const pool = await db.select({ id: drivers.id, code: drivers.driverCode, username: drivers.username, name: users.displayName, areaId: drivers.areaId, state: drivers.currentOperationalState, staySince: drivers.staySince, gacorSince: drivers.gacorSince,
       active: drivers.currentActiveOrderCount, balance: drivers.balanceAmount, lat: driverLocations.latitude, lng: driverLocations.longitude })
       .from(drivers).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(driverLocations, eq(driverLocations.driverId, drivers.id))
       .where(and(inArray(drivers.areaId, areaIds), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES])));
@@ -243,7 +273,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
         if (branch?.lat && branch.lng) branchPoint = { lat: Number(branch.lat), lng: Number(branch.lng) };
       }
       const inArea = pool.filter((row) => row.areaId === order.areaId);
-      const view = (row: typeof pool[number]) => ({ id: row.id, driver_code: row.code, name: row.username ?? row.name, active_orders: row.active, enough_balance: row.balance >= order.commissionAmount,
+      const view = (row: typeof pool[number]) => ({ id: row.id, is_gacor: row.gacorSince !== null, driver_code: row.code, name: row.username ?? row.name, active_orders: row.active, enough_balance: row.balance >= order.commissionAmount,
         distance_m: branchPoint && row.lat && row.lng ? distanceMeters({ lat: Number(row.lat), lng: Number(row.lng) }, branchPoint) : null });
       const stay = inArea.filter((row) => row.state === 'STAY').sort((a, b) => (a.staySince?.getTime() ?? Infinity) - (b.staySince?.getTime() ?? Infinity) || a.code.localeCompare(b.code))
         .map((row, index) => ({ ...view(row), queue_position: index + 1, stay_minutes: row.staySince ? Math.max(0, Math.round((now.getTime() - row.staySince.getTime()) / 60_000)) : null }));

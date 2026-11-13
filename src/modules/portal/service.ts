@@ -108,7 +108,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         // Owner decision, 25 Sep 2026 (AGENTS.md §6.6/§8.4): the assigned driver's own WhatsApp number is shown on
         // this customer's own order invoice, as the one exception to the usual "never expose Driver phone number"
         // rule — never any other driver's number, and this page is per-order so it can only ever be this driver's.
-        order.assignedDriverId ? db.select({ name: users.displayName, whatsapp: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : Promise.resolve([]),
+        order.assignedDriverId ? db.select({ name: users.displayName, whatsapp: users.whatsappNumber, gacorSince: drivers.gacorSince }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : Promise.resolve([]),
         order.assignedDriverId ? db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : Promise.resolve([]),
         db.select({ score: ratings.score, review: ratings.review }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER'))),
         order.merchantBranchId
@@ -144,7 +144,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         nota_url: notaFileId ? '/api/v1/public/orders/' + token + '/nota' : null,
         item_check: check ? checkView(check) : null, item_checks: checks.map(checkView),
         pickup: { address: pickup.address, region_name: pickup.region_name }, destination: { address: destination.address, region_name: destination.region_name, ...(destination.additional?.length ? { additional: destination.additional.map((place) => ({ address: place.address, region_name: place.region_name, recipient_name: place.recipient_name ?? null, quantity: place.quantity ?? 0 })) } : {}) }, item_description: order.itemDescription, scheduled_pickup_at: order.scheduledPickupAt,
-        driver: driver ? { name: driver.name, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null, unread_messages: unread?.total ?? 0, photo_url: selfie?.fileId ? '/api/v1/public/orders/' + token + '/driver-photo' : null } : null,
+        driver: driver ? { name: driver.name, gacor: driver.gacorSince !== null, whatsapp_number: driver.whatsapp, vehicle: vehicle?.brand ?? null, plate_number: vehicle?.plate ?? null, unread_messages: unread?.total ?? 0, photo_url: selfie?.fileId ? '/api/v1/public/orders/' + token + '/driver-photo' : null } : null,
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
