@@ -108,7 +108,10 @@ try {
   await shot(desk, '6-admin-performa');
   await desk.getByRole('button', { name: 'Tambah Driver' }).click();
   await desk.waitForSelector('dialog[open]', { timeout: 5_000 }).catch(() => fail('dialog Tambah Driver tidak muncul'));
-  await desk.getByRole('button', { name: 'Jadikan Gacor' }).first().click();
+  const [target] = await db.select().from(drivers).where(eq(drivers.id, plain.driverId));
+  await desk.locator('dialog[open] input[type=search]').fill(target.driverCode);
+  const row = desk.locator('dialog[open] .ce-row-between').filter({ hasText: target.driverCode });
+  await row.getByRole('button', { name: 'Jadikan Gacor' }).click({ timeout: 10_000 }).catch(() => fail('driver uji tidak ada di daftar Tambah Driver'));
   await desk.waitForSelector('dialog[open]', { state: 'detached', timeout: 10_000 }).catch(() => fail('dialog tidak tertutup setelah menambah'));
   const [added] = await db.select().from(drivers).where(eq(drivers.id, plain.driverId));
   if (!added.gacorSince) fail('driver yang dipilih tidak menjadi Gacor');
