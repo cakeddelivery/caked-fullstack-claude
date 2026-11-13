@@ -25,10 +25,9 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
   const simDate = field({ name: 'sim_expires_on', label: 'SIM Berlaku Sampai', type: 'date', value: doc('SIM')?.expires_on ?? '' });
   const stnkPhoto = photoField('stnk_photo', 'Foto STNK Baru', { hint: docHint('STNK', 'STNK') });
   const stnkDate = field({ name: 'stnk_expires_on', label: 'STNK Berlaku Sampai', type: 'date', value: doc('STNK')?.expires_on ?? '' });
-  const selfie = photoField('selfie_photo', 'Foto Selfie Baru', { hint: 'Opsional.', camera: true });
   const motorPhoto = photoField('vehicle_photo', 'Foto Motor Baru', { hint: 'Opsional.' });
   const key = crypto.randomUUID();
-  const fields: Field[] = [email, address, region, bankName, bankNumber, brand, plate, year, simPhoto, simDate, stnkPhoto, stnkDate, selfie, motorPhoto];
+  const fields: Field[] = [email, address, region, bankName, bankNumber, brand, plate, year, simPhoto, simDate, stnkPhoto, stnkDate, motorPhoto];
 
   formDialog({
     title: 'Ajukan Perubahan Data', fields, submitLabel: 'Kirim Ke Admin', successMessage: 'Permintaan Terkirim. Data Berubah Setelah Admin Memverifikasi.',
@@ -40,7 +39,7 @@ export function openProfileChange(profile: ProfileForChange, onDone: () => void)
       if (bankNumber.value()) { body.bank_account_number = bankNumber.value(); body.bank_name = bankName.value(); }
       changed(brand, vehicle?.brand_model, 'vehicle_brand_model'); changed(plate, vehicle?.plate_number, 'plate_number');
       if (year.value() && Number(year.value()) !== vehicle?.manufacture_year) body.vehicle_year = Number(year.value());
-      for (const [photoItem, name] of [[simPhoto, 'sim_photo'], [stnkPhoto, 'stnk_photo'], [selfie, 'selfie_photo'], [motorPhoto, 'vehicle_photo']] as const) if (photoItem.value()) body[name] = photoItem.value();
+      for (const [photoItem, name] of [[simPhoto, 'sim_photo'], [stnkPhoto, 'stnk_photo'], [motorPhoto, 'vehicle_photo']] as const) if (photoItem.value()) body[name] = photoItem.value();
       // Dates start filled with the current expiry; they only travel with a new photo, and changing a date alone is explained instead of rejected by the server.
       for (const [photoItem, dateItem, label, type, name] of [[simPhoto, simDate, 'SIM', 'SIM', 'sim_expires_on'], [stnkPhoto, stnkDate, 'STNK', 'STNK', 'stnk_expires_on']] as const) {
         const changedDate = dateItem.value() && dateItem.value() !== (doc(type)?.expires_on ?? '');
