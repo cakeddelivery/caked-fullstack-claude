@@ -76,6 +76,21 @@ export function neckHalfWidth(y: number): number {
   return Math.max(0.6, 1.2 - (below - 1.0) * 0.9) * TEMPLATE.ipd;
 }
 
+/**
+ * Headscarf mode: half the width the head layer may have at template row `y`. The scarf widens from the face down to the
+ * chest (about 1.9 eye distances each side at its widest), so it can lie over the front of the jacket.
+ */
+export function hijabHalfWidth(y: number): number {
+  const below = (y - TEMPLATE.eyeY) / TEMPLATE.ipd;
+  if (below <= 0.8) return Infinity;
+  return (1.25 + 0.65 * smoothstep(1.2, 3.2, below)) * TEMPLATE.ipd;
+}
+
+/** Headscarf mode: 1 down to the chest, then the cut-out fades away over the jacket. */
+export function hijabFade(y: number): number {
+  return 1 - smoothstep(3.1, 3.7, (y - TEMPLATE.eyeY) / TEMPLATE.ipd);
+}
+
 /** 1 above the collar, fading to 0 just inside the placket so nothing of the selfie's chest remains. */
 export function bottomFade(y: number): number {
   const below = (y - TEMPLATE.eyeY) / TEMPLATE.ipd;

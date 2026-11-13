@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  autoHarmony, bottomFade, chinOf, evaluateSelfie, harmonize, laplacianVariance, neckHalfWidth, similarityFor, TEMPLATE, toTemplate, withSliders, worstLevel,
+  autoHarmony, bottomFade, chinOf, evaluateSelfie, harmonize, hijabFade, hijabHalfWidth, laplacianVariance, neckHalfWidth, similarityFor, TEMPLATE, toTemplate, withSliders, worstLevel,
   type FaceGeometry, type SelfieStats,
 } from '../src/web/ui/profile-photo-logic.js';
 
@@ -34,6 +34,16 @@ describe('head placement', () => {
     expect(neckHalfWidth(TEMPLATE.eyeY + 2 * TEMPLATE.ipd)).toBeLessThan(TEMPLATE.ipd);
     expect(bottomFade(TEMPLATE.eyeY)).toBe(1);
     expect(bottomFade(TEMPLATE.eyeY + 3 * TEMPLATE.ipd)).toBe(0);
+  });
+
+  it('lets a headscarf widen from the face down over the front of the jacket, then fade out', () => {
+    expect(hijabHalfWidth(TEMPLATE.eyeY)).toBe(Infinity);
+    const chin = hijabHalfWidth(TEMPLATE.eyeY + 1.7 * TEMPLATE.ipd);
+    const chest = hijabHalfWidth(TEMPLATE.eyeY + 3.2 * TEMPLATE.ipd);
+    expect(chest).toBeGreaterThan(chin);
+    expect(chest).toBeLessThanOrEqual(1.9 * TEMPLATE.ipd + 0.001);
+    expect(hijabFade(TEMPLATE.eyeY + 2 * TEMPLATE.ipd)).toBe(1);
+    expect(hijabFade(TEMPLATE.eyeY + 3.8 * TEMPLATE.ipd)).toBe(0);
   });
 
   it('takes the chin from the bottom of the face box', () => {

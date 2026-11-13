@@ -21,6 +21,7 @@ const TIPS = [
   'Lihat Lurus Ke Lensa Kamera Depan, Mata Terbuka, Kepala Tegak.',
   'Lepas Helm, Topi, Masker, Dan Kacamata Hitam. Rambut Jangan Menutupi Wajah.',
   'Bahu Dan Leher Ikut Masuk Bingkai. Pegang HP Setinggi Mata.',
+  'Berkerudung? Aktifkan Pilihan Memakai Kerudung Di Layar Hasil, Kerudung Akan Menutupi Sebagian Jaket.',
 ];
 
 export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => void; onDone: () => void }): void {
@@ -31,7 +32,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
   let source: HTMLCanvasElement | null = null;
   let analysis: ReturnType<Tools['analyzeSelfie']> | null = null;
   let result: HTMLCanvasElement | null = null;
-  let bright = 0; let warm = 0; let base: Harmony | null = null;
+  let bright = 0; let warm = 0; let hijab = false; let base: Harmony | null = null;
   let pending = false;
   const idempotencyKey = crypto.randomUUID();
 
@@ -109,7 +110,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
       // Let the "checking" screen paint before the heavy work starts.
       await new Promise((resolve) => window.setTimeout(resolve, 30));
       analysis = loaded.analyzeSelfie(engine, source!);
-      bright = 0; warm = 0;
+      bright = 0; warm = 0; hijab = false;
       base = analysis.face ? loaded.autoHarmonyOf(analysis) : null;
       result = analysis.face && worstLevel(analysis.checks) !== 'block' ? loaded.composeProfile(source!, analysis, template, base!) : null;
       goto('result');
@@ -138,7 +139,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
       if (busy) { again = true; return; }
       busy = true;
       window.requestAnimationFrame(() => {
-        try { result = tools!.composeProfile(source!, analysis!, template!, withSliders(base!, bright, warm)); preview.src = result.toDataURL('image/jpeg', 0.9); } finally { busy = false; if (again) { again = false; redo(); } }
+        try { result = tools!.composeProfile(source!, analysis!, template!, withSliders(base!, bright, warm), { hijab }); preview.src = result.toDataURL('image/jpeg', 0.9); } finally { busy = false; if (again) { again = false; redo(); } }
       });
     };
     const slider = (id: string, label: string, low: string, high: string, get: () => number, set: (value: number) => void): HTMLElement => {
@@ -147,6 +148,9 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
       return h('div', { class: 'ce-field' }, h('label', { for: id }, label), input, h('div', { class: 'ce-row-between ce-hint' }, h('small', null, low), h('small', null, high)));
     };
     const reset = button('Cahaya Otomatis', { variant: 'ghost', icon: 'refresh', full: true, onClick: () => { bright = 0; warm = 0; mount(controls, ...controlRows()); redo(); } });
+    const scarfBox = h('input', { id: 'pp-hijab', type: 'checkbox' });
+    scarfBox.addEventListener('change', () => { hijab = scarfBox.checked; redo(); });
+    const scarf = h('label', { class: 'ce-pp-scarf', for: 'pp-hijab' }, scarfBox, h('span', null, h('strong', null, 'Memakai Kerudung'), h('small', null, 'Kerudung Menutupi Sebagian Jaket, Leher Tidak Ditampilkan.')));
     const controls = h('div', { class: 'ce-stack' });
     const controlRows = (): HTMLElement[] => [
       slider('pp-bright', 'Cahaya Wajah', 'Lebih Gelap', 'Lebih Terang', () => bright, (value) => { bright = value; }),
@@ -163,6 +167,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
     } });
     return h('div', { class: 'ce-stack' }, head(), h('div', { class: 'ce-pp-stage' }, preview),
       level === 'warn' ? card('Perhatian', checkRows(checks, true)) : null,
+      card('Pilihan Busana', scarf),
       card('Atur Cahaya', controls, { className: 'ce-pp-light' }),
       h('p', { class: 'ce-hint' }, 'Cahaya Wajah Sudah Disesuaikan Otomatis Dengan Jaket. Geser Bila Masih Terlihat Beda.'),
       send, retake);
