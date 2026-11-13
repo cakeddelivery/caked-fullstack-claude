@@ -10,7 +10,7 @@ import { dayRange } from '../finance/daily-close.js';
 import { mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { trialBalance } from '../accounting/journal.js';
-import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, merchantRevenueOf, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, revenueOf, saveCompanyProfile } from './accounting.js';
+import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, merchantRevenueOf, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, PPH_FINAL_UMKM_RATE, revenueOf, saveCompanyProfile, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from './accounting.js';
 import { toCsv } from '../import/csv.js';
 import { loadBranding } from '../settings/service.js';
 import { composeReportDocument, REPORT_TYPES, type ReportData, type ReportType } from './document.js';
@@ -35,7 +35,6 @@ function periodOf(days: number, range?: { date_from?: string | undefined; date_t
 }
 const daysIn = (from: string, to: string): number => Math.round((new Date(to + 'T00:00:00Z').getTime() - new Date(from + 'T00:00:00Z').getTime()) / 86_400_000) + 1;
 const monthRange = (year: number, month: number) => ({ since: year + '-' + String(month).padStart(2, '0') + '-01', until: new Date(year, month, 0).toISOString().slice(0, 10) });
-const PPH_FINAL_UMKM_RATE = 0.005;
 
 /** Same "how far back" window every report shares: [since, end) in Jakarta business days, `days` inclusive of today. */
 function windowOf(days: number) {
@@ -226,8 +225,8 @@ export function createReportService(db: Database) {
 
       const assets = { cash: bal('1-1100'), pass_through_cash: bal('1-1200'), claim_money_pending: pendingClaimTotal, receivable_from_drivers: receivableTotal, receivable_from_merchants: bal('1-1400'), total: 0 };
       assets.total = assets.cash + assets.pass_through_cash + assets.claim_money_pending + assets.receivable_from_drivers + assets.receivable_from_merchants;
-      const liabilities = { payable_to_drivers: payableDriverTotal, payable_transfer_claims: bal('2-1200') + pendingClaimTotal, payable_bpjs_drivers: bal('2-1400'), payable_salary: bal('2-1500'), total: 0 };
-      liabilities.total = liabilities.payable_to_drivers + liabilities.payable_transfer_claims + liabilities.payable_bpjs_drivers + liabilities.payable_salary;
+      const liabilities = { payable_to_drivers: payableDriverTotal, payable_transfer_claims: bal('2-1200') + pendingClaimTotal, payable_bpjs_drivers: bal('2-1400'), payable_salary: bal('2-1500'), payable_tax: bal('2-1700'), total: 0 };
+      liabilities.total = liabilities.payable_to_drivers + liabilities.payable_transfer_claims + liabilities.payable_bpjs_drivers + liabilities.payable_salary + liabilities.payable_tax;
       const equity = { paid_in_capital: bal('3-1000'), prive: bal('3-3000'), retained_earnings: trial.profit_and_loss.net_income + trial.balance_sheet.retained_earnings, unclassified_corrections: bal('9-1000') + bal('9-1100'), total: 0 };
       equity.total = equity.paid_in_capital + equity.prive + equity.retained_earnings + equity.unclassified_corrections;
       return {
@@ -247,7 +246,9 @@ export function createReportService(db: Database) {
       const grossTurnover = driverRevenue + merchantRevenue + other.income;
       const profile = await loadCompanyProfile(db);
       const taxDue = Math.round(grossTurnover * PPH_FINAL_UMKM_RATE);
-      return { month, year, company: profile, gross_turnover: grossTurnover, turnover_breakdown: { driver: driverRevenue, merchant: merchantRevenue, other: other.income }, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue };
+      // Pajak is booked as an expense each month (Beban Pajak); Setoran Pajak expenses pay it down (Utang Pajak).
+      const [booked, paid] = await Promise.all([taxExpenseOf(db, TAX_ACCRUAL_FROM, until), taxPaidOf(db, until)]);
+      return { month, year, company: profile, gross_turnover: grossTurnover, turnover_breakdown: { driver: driverRevenue, merchant: merchantRevenue, other: other.income }, rate: PPH_FINAL_UMKM_RATE, tax_due: taxDue, tax_booked_total: booked, tax_paid_total: paid, tax_payable: booked - paid };
     },
 
     async pajakCsv(principal: Principal, month: number, year: number) {
@@ -369,10 +370,13 @@ export function registerReportRoutes(app: FastifyInstance, db: Database, authent
   });
 
   // Printable report: the letterhead comes from Branding (the same kop as the invoice); Excel and JPG both read this.
-  const documentQuery = z.object({ type: z.enum(REPORT_TYPES), days: z.coerce.number().int().min(1).max(90).default(7) }).strict();
+  // Excel and JPG follow the same month or date range as the screen (Owner, 13 Nov 2026), up to 366 days like the report itself.
+  const documentQuery = z.object({ type: z.enum(REPORT_TYPES), days: z.coerce.number().int().min(1).max(90).default(7), date_from: isoDate.optional(), date_to: isoDate.optional() }).strict()
+    .refine((value) => !value.date_from || !value.date_to || value.date_from <= value.date_to, { message: 'Tanggal awal harus sebelum atau sama dengan tanggal akhir.', path: ['date_to'] })
+    .refine((value) => !value.date_from || !value.date_to || (new Date(value.date_to).getTime() - new Date(value.date_from).getTime()) / (24 * 60 * 60 * 1000) <= 366, { message: 'Rentang tanggal maksimal 366 hari.', path: ['date_to'] });
   async function buildDocument(principal: Principal, query: z.infer<typeof documentQuery>) {
-    const data: ReportData = query.type === 'laba-rugi' ? { 'laba-rugi': await service.labaRugi(principal, query.days) }
-      : query.type === 'arus-kas' ? { 'arus-kas': await service.arusKas(principal, query.days) }
+    const data: ReportData = query.type === 'laba-rugi' ? { 'laba-rugi': await service.labaRugi(principal, query.days, query) }
+      : query.type === 'arus-kas' ? { 'arus-kas': await service.arusKas(principal, query.days, query) }
       : query.type === 'neraca' ? { neraca: await service.neraca(principal) }
       : { 'topup-klaim': await service.topupKlaim(principal, query.days) };
     const branding = await loadBranding(db);
