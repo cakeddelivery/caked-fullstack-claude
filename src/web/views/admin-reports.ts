@@ -29,12 +29,12 @@ type LabaRugi = { days: number; period?: { from: string; to: string }; revenue: 
 type ArusKas = { days: number; period?: { from: string; to: string }; opening_cash?: number; closing_cash?: number; other_movement?: number; operating: { cash_in: { driver_topup: number; other_income?: number }; cash_out: { operating_expense: number }; net: number }; financing?: { capital: number }; reallocation: { reward_to_driver_balance: number; collector_fee_to_driver_balance: number }; net_cash_flow: number };
 type Neraca = {
   as_of: string; assets: { cash: number; pass_through_cash: number; claim_money_pending: number; receivable_from_drivers: number; receivable_from_merchants: number; total: number };
-  liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers: number; payable_salary: number; total: number };
+  liabilities: { payable_to_drivers: number; payable_transfer_claims: number; payable_bpjs_drivers: number; payable_salary: number; payable_tax: number; total: number };
   equity: { paid_in_capital: number; prive: number; retained_earnings: number; unclassified_corrections: number; total: number }; unreconciled_difference: number;
   cash_check: { journal: number; ledger: number; difference: number }; pass_through_accounts: { name: string; balance: number }[]; note: string;
 };
 type CompanyProfile = { name: string; npwp: string | null };
-type Pajak = { month: number; year: number; company: CompanyProfile; gross_turnover: number; rate: number; tax_due: number };
+type Pajak = { month: number; year: number; company: CompanyProfile; gross_turnover: number; rate: number; tax_due: number; tax_booked_total: number; tax_paid_total: number; tax_payable: number };
 type MonthlyPoint = { year: number; month: number; revenue: number; reward_expense: number; operating_expense: number; net: number };
 type YearFigures = { revenue: number; merchant_revenue: number; other_revenue: number; reward_expense: number; operating_expense: number; net: number };
 type RingkasanTahunan = { year: number; months: (YearFigures & { year: number; month: number; reached: boolean })[]; total: YearFigures; previous: (YearFigures & { year: number }) | null; delta: number | null; delta_percent: number | null; status: 'LABA' | 'RUGI' | 'IMPAS' };
@@ -277,7 +277,7 @@ async function labaRugiTab(host: HTMLElement, days: number): Promise<void> {
     const { data } = await get<LabaRugi>('admin/reports?type=laba-rugi&' + periodQuery(days));
     mount(host, h('div', { class: 'ce-stack' },
       periodBar(() => { void labaRugiTab(host, days); }, days),
-      exportBar('laba-rugi', days),
+      exportBar('laba-rugi', days, financePeriod),
       h('p', { class: 'ce-muted' }, 'Model Akuntansi Sederhana Dari Data Sistem, Bukan Pembukuan Bersertifikat Akuntan.'),
       card('Laba Rugi · ' + periodLabel(data), kpiGrid([
         kpiCard('purple', 'chart', 'Pendapatan Driver', rupiah(data.revenue), 'Komisi + Iuran + Denda'),
@@ -302,7 +302,7 @@ async function arusKasTab(host: HTMLElement, days: number): Promise<void> {
     const { data } = await get<ArusKas>('admin/reports?type=arus-kas&' + periodQuery(days));
     mount(host, h('div', { class: 'ce-stack' },
       periodBar(() => { void arusKasTab(host, days); }, days),
-      exportBar('arus-kas', days),
+      exportBar('arus-kas', days, financePeriod),
       card('Arus Kas Operasi · ' + periodLabel(data), kpiGrid([
         kpiCard('purple', 'wallet', 'Kas Masuk', rupiah(data.operating.cash_in.driver_topup + (data.operating.cash_in.other_income ?? 0)), (data.operating.cash_in.other_income ?? 0) > 0 ? 'Top-up Driver + Bunga/Pendapatan Lain' : 'Top-up Driver'),
         kpiCard('orange', 'file', 'Kas Keluar', rupiah(data.operating.cash_out.operating_expense), 'Biaya Operasional'),
@@ -349,6 +349,7 @@ async function neracaTab(host: HTMLElement): Promise<void> {
         line('Utang Klaim TF', data.liabilities.payable_transfer_claims),
         line('Utang BPJS Driver (Belum Disetor)', data.liabilities.payable_bpjs_drivers),
         line('Utang Gaji', data.liabilities.payable_salary),
+        line('Utang Pajak', data.liabilities.payable_tax),
         line('Total Kewajiban', data.liabilities.total, true),
         h('div', { class: 'ce-row-between' }, h('strong', null, 'Ekuitas')),
         line('Modal Disetor (Termasuk Saldo Awal)', data.equity.paid_in_capital),
@@ -388,6 +389,7 @@ async function pajakTab(host: HTMLElement, month: number, year: number): Promise
       card('Profil Wajib Pajak', h('div', { class: 'ce-stack' }, nameInput, npwpInput, h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', onClick: () => { void saveProfile(); } }, 'Simpan Profil'))),
       card('Pajak PPh Final UMKM', h('div', { class: 'ce-stack' },
         kpiGrid([kpiCard('purple', 'chart', 'Peredaran Bruto', rupiah(data.gross_turnover), 'Komisi, Iuran, Denda, Biaya Admin Merchant, Iklan, Pendapatan Lain'), kpiCard('mint', 'key', 'Tarif', (data.rate * 100).toFixed(2) + '%'), kpiCard('orange', 'wallet', 'PPh Terutang', rupiah(data.tax_due))]),
+        kpiGrid([kpiCard('skin', 'file', 'Beban Pajak Tercatat', rupiah(data.tax_booked_total), 'Otomatis Tiap Bulan Di Laba Rugi, Mulai 1 Nov 2026'), kpiCard('mint', 'wallet', 'Sudah Disetor', rupiah(data.tax_paid_total), 'Pengeluaran Kategori Setoran Pajak'), kpiCard('purple', 'shield', 'Utang Pajak', rupiah(data.tax_payable), 'Tercatat Dikurangi Disetor')]),
         button('Unduh CSV Untuk Coretax', { variant: 'secondary', icon: 'download', onClick: (_event, target) => {
           void withBusy(target, () => downloadFile('admin/reports/pajak/export?month=' + month + '&year=' + year, 'pajak-pph-final-' + year + '-' + String(month).padStart(2, '0') + '.csv'), (error) => toast(error.message, 'error'));
         } })))));

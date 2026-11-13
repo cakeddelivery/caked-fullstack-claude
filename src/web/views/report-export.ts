@@ -128,8 +128,8 @@ function saveBlob(blob: Blob, filename: string): void {
 }
 
 /** Excel and JPG buttons for one report; both use the same document, so the two files always agree. */
-export function exportBar(type: string, days: number): HTMLElement {
-  const query = 'type=' + type + '&days=' + days;
+export function exportBar(type: string, days: number, range?: { from: string; to: string } | null): HTMLElement {
+  const query = 'type=' + type + '&days=' + days + (range ? '&date_from=' + range.from + '&date_to=' + range.to : '');
   const excel = button('Unduh Excel', { icon: 'file', onClick: (_event, target) => {
     void withBusy(target, () => downloadFile('admin/reports/export.xlsx?' + query, type + '-' + today() + '.xlsx'), (error) => toast(error.message, 'error'));
   } });

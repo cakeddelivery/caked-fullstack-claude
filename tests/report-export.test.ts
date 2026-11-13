@@ -56,6 +56,17 @@ describe('Report documents: Excel (.xlsx) and the JSON used for JPG', () => {
     expect(xlsx.statusCode).toBe(200);
     expect(xlsx.headers['content-type']).toContain('spreadsheetml');
     expect(xlsx.rawPayload.subarray(0, 2).toString()).toBe('PK');
+    // The export follows the same date range as the screen (Owner, 13 Nov 2026), with cash opening and closing in Arus Kas.
+    const ranged = await app.inject({ method: 'GET', url: '/api/v1/admin/reports/document?type=arus-kas&date_from=2026-11-01&date_to=2026-11-30', headers: authHeader(owner.token) });
+    expect(ranged.statusCode).toBe(200);
+    expect(ranged.json().data.period).toBe('2026-11-01 s.d. 2026-11-30');
+    const rows = (ranged.json().data.tables[0].rows as { cells: (string | number)[] }[]).map((row) => row.cells[0]);
+    expect(rows).toEqual(expect.arrayContaining(['Kas awal periode', 'Kas akhir periode']));
+    const pnl = await app.inject({ method: 'GET', url: '/api/v1/admin/reports/document?type=laba-rugi&date_from=2026-11-01&date_to=2026-11-30', headers: authHeader(owner.token) });
+    expect(pnl.json().data.period).toBe('2026-11-01 s.d. 2026-11-30');
+    expect((await app.inject({ method: 'GET', url: '/api/v1/admin/reports/export.xlsx?type=laba-rugi&date_from=2026-11-30&date_to=2026-11-01', headers: authHeader(owner.token) })).statusCode).toBe(400);
+    const rangedXlsx = await app.inject({ method: 'GET', url: '/api/v1/admin/reports/export.xlsx?type=laba-rugi&date_from=2026-11-01&date_to=2026-11-30', headers: authHeader(owner.token) });
+    expect(rangedXlsx.statusCode).toBe(200);
     const denied = await app.inject({ method: 'GET', url: '/api/v1/admin/reports/export.xlsx?type=laba-rugi&days=7' });
     expect(denied.statusCode).toBe(401);
   });

@@ -212,7 +212,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
     expect(response.statusCode).toBe(200);
     const data = response.json().data;
     expect(data.assets.total).toBe(data.assets.cash + data.assets.pass_through_cash + data.assets.claim_money_pending + data.assets.receivable_from_drivers + data.assets.receivable_from_merchants);
-    expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims + data.liabilities.payable_bpjs_drivers + data.liabilities.payable_salary);
+    expect(data.liabilities.total).toBe(data.liabilities.payable_to_drivers + data.liabilities.payable_transfer_claims + data.liabilities.payable_bpjs_drivers + data.liabilities.payable_salary + data.liabilities.payable_tax);
     // Built from the journal, so it always balances (audit A1).
     expect(data.unreconciled_difference).toBe(0);
     // This file's own postings: top-up approved (75000) minus the 30000 expense that stayed (the 500000 one was deleted, so it nets to 0).
@@ -235,7 +235,7 @@ describe.skipIf(!databaseUrl)('Reports: omset, setoran, top-up/klaim, performa',
 
     const laba = (await report('laba-rugi', owner.token)).json().data;
     expect(laba.other_revenue).toBe(25000);
-    expect(laba.net - labaBefore.net).toBe(25000);
+    expect(laba.net - labaBefore.net).toBe(25000 - 125); // bunga is turnover: PPh Final 0,5% is booked as Beban Pajak
     expect(laba.components.find((item: { key: string }) => item.key === 'PENDAPATAN_LAIN').amount).toBe(25000);
     const detail = await call('GET', '/admin/reports/laba-rugi/detail?component=PENDAPATAN_LAIN&days=7', owner.token);
     expect(detail.statusCode).toBe(200);

@@ -7,7 +7,7 @@ import { rupiah } from '../ui/format.js';
 type Expense = { id: string; category: string; amount: number; expense_date: string; description: string | null; created_by: string | null; created_at: string; voided: boolean; void_reason: string | null };
 
 /** Same fixed list as src/modules/accounting/coa.ts EXPENSE_CATEGORIES (kategori terkunci, audit A3). */
-const CATEGORIES = ['Gaji', 'BPJSTK Staf', 'Setoran BPJS Driver', 'Sewa', 'Listrik & Air', 'Internet', 'Server & Aplikasi', 'Marketing', 'Perlengkapan', 'Transportasi', 'Biaya Bank', 'Pajak', 'Lainnya'];
+const CATEGORIES = ['Gaji', 'BPJSTK Staf', 'Setoran BPJS Driver', 'Sewa', 'Listrik & Air', 'Internet', 'Server & Aplikasi', 'Marketing', 'Perlengkapan', 'Transportasi', 'Biaya Bank', 'Setoran Pajak', 'Lainnya'];
 
 const shortDate = (date: string): string => new Date(date + 'T12:00:00+07:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
