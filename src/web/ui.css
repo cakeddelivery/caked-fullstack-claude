@@ -2130,3 +2130,27 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 @keyframes ce-searching-road { from { background-position-x: 0; } to { background-position-x: 56px; } }
 @keyframes ce-searching-ping { 0% { transform: scale(0.5); opacity: 0.5; } 100% { transform: scale(2.4); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .ce-searching-mascot, .ce-searching-road, .ce-searching-ping { animation: none; } }
+
+/* Badge Gacor (Owner, 13 Nov 2026): gold name with a moving shine, the badge itself, and the (i) beside the name on customer screens. */
+.ce-gacor-badge { display: inline-block; flex: none; line-height: 0; vertical-align: middle; }
+.ce-gacor-svg { display: block; overflow: visible; }
+.ce-gold-name { font-weight: 800; background: linear-gradient(100deg, #a8680a 0%, #f5b93a 18%, #ffd25a 32%, #f0a91f 48%, #c47c08 64%, #f7c04a 80%, #a8680a 100%); background-size: 200% 100%; background-repeat: repeat-x; -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; animation: ce-gold-shine 3.4s linear infinite; filter: drop-shadow(0 0 .5px rgb(90 50 0 / 60%)); }
+@keyframes ce-gold-shine { from { background-position: 0 50%; } to { background-position: 200% 50%; } }
+.ce-gacor-spark { transform-box: fill-box; transform-origin: center; opacity: 0; animation: ce-gacor-twinkle 2.6s ease-in-out infinite; }
+.ce-gacor-d1 { animation-delay: .65s; } .ce-gacor-d2 { animation-delay: 1.3s; } .ce-gacor-d3 { animation-delay: 1.95s; } .ce-gacor-d4 { animation-delay: 2.4s; }
+@keyframes ce-gacor-twinkle { 0%, 100% { opacity: 0; transform: scale(.3) rotate(0deg); } 50% { opacity: 1; transform: scale(1) rotate(45deg); } }
+.ce-gacor-sweep { animation: ce-gacor-sweep 3.4s ease-in-out infinite; }
+@keyframes ce-gacor-sweep { 0% { transform: translateX(0); } 42%, 100% { transform: translateX(330px); } }
+@media (prefers-reduced-motion: reduce) { .ce-gold-name, .ce-gacor-spark, .ce-gacor-sweep { animation: none; } .ce-gacor-sweep { display: none; } }
+.ce-dh-header h1.has-badge { display: flex; align-items: center; gap: 6px; }
+.ce-dh-header h1.has-badge .ce-gold-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ce-driver-name { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.ce-gacor-i.ce-btn { min-height: 0; width: 22px; height: 22px; padding: 0; border-radius: 50%; font: italic 800 12px Georgia, serif; }
+.ce-gacor-info { display: grid; justify-items: center; gap: var(--space-3); text-align: center; }
+.ce-gacor-info ul { margin: 0; padding-left: var(--space-5); text-align: left; display: grid; gap: var(--space-1); }
+
+.ce-gacor-intro { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.ce-gacor-intro p { flex: 1 1 260px; margin: 0; }
+.ce-row-between { justify-content: space-between; align-items: center; }
+.ce-row-between > * { flex: 0 1 auto; }
+.ce-gacor-i.ce-btn { border-color: var(--border-default); }

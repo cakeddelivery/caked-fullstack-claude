@@ -173,6 +173,10 @@ export const drivers = pgTable('drivers', {
   /** Offers declined or ignored in a row on `offerMissDate`; at 2 the driver goes to the end of the STAY queue and this returns to 0. */
   offerMissCount: integer('offer_miss_count').notNull().default(0),
   offerMissDate: text('offer_miss_date'),
+  /** Gacor badge (Owner, 13 Nov 2026): set when an admin adds the driver to the Gacor list, null for regular drivers. Gacor drivers get dispatch offers first. */
+  gacorSince: time('gacor_since'),
+  /** An admin ignored the Gacor recommendation for this driver; it is not suggested again for 30 days. */
+  gacorDismissedAt: time('gacor_dismissed_at'),
   ratingSummary: jsonb('rating_summary'),
   balanceAmount: integer('balance_amount').notNull().default(0),
   lastOnlineAt: time('last_online_at'),
@@ -293,11 +297,14 @@ export const orderOffers = pgTable('order_offers', {
   offeredAt: time('offered_at').notNull().defaultNow(),
   expiresAt: time('expires_at').notNull(),
   respondedAt: time('responded_at'),
+  /** Which round of the dispatch order this offer came from: GACOR first, then the STAY queue, then drivers rated 4.5 or more. */
+  tier: text('tier').notNull().default('STAY'),
 }, (t) => [
   uniqueIndex('order_offers_one_pending_per_order').on(t.orderId).where(sql`${t.status} = 'PENDING'`),
   uniqueIndex('order_offers_one_pending_per_driver').on(t.driverId).where(sql`${t.status} = 'PENDING'`),
   index('order_offers_order_index').on(t.orderId, t.offeredAt),
   check('order_offers_status_valid', sql`${t.status} in ('PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'CANCELLED')`),
+  check('order_offers_tier_valid', sql`${t.tier} in ('GACOR', 'STAY', 'RATING')`),
 ]);
 
 export const driverLocations = pgTable('driver_locations', {

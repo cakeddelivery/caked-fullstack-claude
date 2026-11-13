@@ -6,6 +6,7 @@ import { dateTime, lineLabel, rupiah } from './ui/format.js';
 import { openFilePreview } from './ui/files.js';
 import { icon } from './ui/icons.js';
 import { openCustomerLogin } from './ui/customer-login.js';
+import { gacorInfoButton, gacorPhotoBadge } from './ui/gacor-badge.js';
 import { downloadInvoiceImage } from './ui/invoice-image.js';
 import { enablePush, pushBlockedReason, pushPermission } from './ui/push.js';
 import { watchOrder, type OrderStream } from './ui/realtime-order.js';
@@ -19,7 +20,7 @@ type View = {
   service_name: string | null; boncengan_driver: { name: string; plate_number: string | null } | null;
   order_code: string; status: string; created_at: string; completed_at: string | null; customer_name: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null;
   pickup: { address: string; region_name: string | null }; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; item_description: string | null; scheduled_pickup_at: string | null;
-  driver: { name: string; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
+  driver: { name: string; gacor?: boolean; whatsapp_number: string; vehicle: string | null; plate_number: string | null; unread_messages: number; photo_url: string | null } | null; payment: { method: string; status: string; has_proof: boolean };
   invoice: { number: string; status: string; issued_at: string; lines: Line[]; total_amount: number } | null; cancellation: { fee: number } | null;
   item_check: (ItemCheckView & { photo_url: string }) | null;
   item_checks?: (ItemCheckView & { photo_url: string })[];
@@ -107,8 +108,8 @@ function driverProfileCard(view: View, onOpenChat: () => void): HTMLElement | nu
   if (driver.unread_messages > 0) { chatIcon.classList.add('ce-chat-badge', 'has-unread'); chatIcon.setAttribute('data-count', String(driver.unread_messages)); }
   const partner = view.boncengan_driver;
   return h('section', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-driver-card' },
-    driverAvatar(driver.photo_url, initials),
-    h('div', { class: 'ce-driver-card-info' }, h('strong', null, driver.name), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed'),
+    driver.gacor ? gacorPhotoBadge(108, driver.photo_url, initials) : driverAvatar(driver.photo_url, initials),
+    h('div', { class: 'ce-driver-card-info' }, h('strong', { class: 'ce-driver-name' }, h('span', { class: driver.gacor ? 'ce-gold-name' : '' }, driver.name), driver.gacor ? gacorInfoButton() : null), h('small', null, [driver.vehicle, driver.plate_number].filter(Boolean).join(' · ') || 'Driver Cak Ed'),
       partner ? h('small', { class: 'ce-boncengan-note' }, 'Boncengan Dengan ' + partner.name + (partner.plate_number ? ' · ' + partner.plate_number : '')) : null),
     h('div', { class: 'ce-driver-card-actions' },
       h('button', { type: 'button', class: 'ce-icon-action', onClick: onOpenChat },
