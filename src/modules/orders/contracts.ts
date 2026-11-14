@@ -153,8 +153,13 @@ export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).str
 const marketplaceItemsField = z.array(z.object({ product_id: z.string().uuid(), quantity: z.number().int().min(1).max(999), option_choice_ids: z.array(z.string().uuid()).max(50).optional(), sku_key: z.string().min(1).max(400).optional() }).strict()).min(1).max(50);
 export const marketplaceQuoteSchema = z.object({ merchant_branch_id: z.string().uuid(), items: marketplaceItemsField, destination_region: text(120, 2) }).strict();
 export type MarketplaceQuoteRequest = z.infer<typeof marketplaceQuoteSchema>;
+/** Drivers the customer can pick for a Marketplace order (Cak Ed, 13 Nov 2026): who is ON BID, who is free, how long the busy ones take. */
+export const marketplaceDriversSchema = z.object({ merchant_branch_id: z.string().uuid(), destination_region: text(120, 2), gender: z.enum(['L', 'P']).optional() }).strict();
+export type MarketplaceDriversRequest = z.infer<typeof marketplaceDriversSchema>;
 export const marketplaceOrderSchema = z.object({
   merchant_branch_id: z.string().uuid(), items: marketplaceItemsField,
+  /** The driver the customer picked (agreeing to any wait) and/or the gender they asked for. */
+  requested_driver_id: z.string().uuid().optional(), requested_gender: z.enum(['L', 'P']).optional(),
   destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
   payment_method: z.enum(['CASH_COD', 'BANK_TRANSFER']), payment_proof: photo.optional(), notes: text(1000).optional(),
 }).strict().superRefine((value, context) => {

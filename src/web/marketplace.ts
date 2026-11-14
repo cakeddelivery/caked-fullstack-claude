@@ -13,6 +13,7 @@ import { addressSuggestions } from './ui/address-suggest.js';
 import { customerLoginPanel } from './ui/customer-login.js';
 import { installTile } from './ui/install-app.js';
 import { customerPushCard } from './ui/push-card.js';
+import { gacorBadge, gacorInfoButton } from './ui/gacor-badge.js';
 import { categoryArt, merchantArt, serviceArt } from './marketplace-art.js';
 
 type Merchant = { id: string; name: string; slug: string; merchant_type: 'FOOD' | 'SHOP'; area_id: string; rating_summary: { average: number; count: number }; logo_url?: string | null; cover_url?: string | null };
@@ -646,6 +647,105 @@ async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
   credentials.set(data.session.access_token, data.session.expires_at);
 }
 
+// ---- Pilih driver (Cak Ed, 13 Nov 2026) --------------------------------------------------------
+
+type Gender = 'L' | 'P';
+const GENDER_LABEL: Record<Gender, string> = { L: 'Laki-Laki', P: 'Perempuan' };
+type DriverChoice = { id: string; name: string; gender: Gender | null; is_gacor: boolean; rating: { average: number; count: number } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
+type DriverList = { drivers: DriverChoice[]; gender_counts: { all: number; L: number; P: number } };
+type RequestResult = { name: string | null; offer: 'SENT' | 'FALLBACK' | null };
+
+/** The customer may pick an ON BID driver and/or a gender. A driver still on the road needs an explicit "Bersedia Menunggu" first, showing the estimated minutes. */
+function driverChoiceCard(branchId: string, region: Field) {
+  let gender: Gender | '' = '';
+  let chosen: DriverChoice | null = null;
+  let data: DriverList | null = null;
+  let failed = false;
+  let ticket = 0;
+  const tabs = h('div', { class: 'ce-tabs ce-mp-gender', role: 'group', 'aria-label': 'Gender Driver' });
+  const notice = h('div', { class: 'ce-inline-notice ce-mp-driver-note', role: 'status', hidden: true });
+  const listHead = h('div', { class: 'ce-row-between', hidden: true });
+  const list = h('div', { class: 'ce-mp-drivers' });
+  const picked = h('div', { class: 'ce-mp-conf', role: 'status', hidden: true });
+  const root = h('section', { class: 'ce-mp-card', hidden: true },
+    h('h2', null, 'Pilih Driver'),
+    h('small', { class: 'ce-hint' }, 'Opsional. Tidak Memilih? Sistem Akan Mencarikan Driver Untuk Anda.'),
+    h('strong', { class: 'ce-mp-picker-label' }, 'Gender Driver'), tabs, notice, listHead, list, picked);
+
+  const waitText = (driver: DriverChoice): string => (driver.status === 'READY' ? 'Siap' : driver.wait_minutes === null ? 'Sibuk' : '± ' + driver.wait_minutes + ' Mnt');
+
+  function pick(driver: DriverChoice): void {
+    if (chosen?.id === driver.id) { chosen = null; draw(); return; }
+    if (driver.status === 'READY') { chosen = driver; draw(); return; }
+    const dialog = openDialog({
+      title: 'Driver Masih Mengantar', variant: 'sheet',
+      body: h('div', { class: 'ce-stack' },
+        driver.wait_minutes !== null
+          ? h('div', { class: 'ce-mp-wait' }, h('small', null, 'Perkiraan Perlu Menunggu'), h('strong', { class: 'ce-mp-wait-big' }, '± ' + driver.wait_minutes + ' Menit'),
+            driver.wait_region ? h('small', { class: 'ce-muted' }, 'Berdasarkan Kebiasaan Driver Menyelesaikan Order Di Wilayah ' + driver.wait_region + '.') : null)
+          : h('p', { class: 'ce-muted' }, 'Perkiraan Waktu Tunggu Belum Tersedia Karena Data Belum Cukup.'),
+        h('p', { class: 'ce-muted' }, 'Setelah Pesanan Dibuat, ' + driver.name + ' Langsung Menerima Notifikasi Dan Menjemput Setelah Order Sebelumnya Selesai.')),
+      footer: h('div', { class: 'ce-stack ce-mp-dialog-actions' },
+        button('Bersedia Menunggu', { variant: 'primary', full: true, onClick: () => { chosen = driver; draw(); dialog.close(); } }),
+        button('Pilih Driver Lain', { full: true, onClick: () => dialog.close() })),
+    });
+  }
+
+  function draw(): void {
+    const counts = data?.gender_counts;
+    mount(tabs, ([['', 'Semua', counts?.all], ['L', 'Laki-Laki', counts?.L], ['P', 'Perempuan', counts?.P]] as const).map(([value, label, count]) =>
+      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(gender === value), onClick: () => { gender = value; chosen = null; draw(); void load(); } }, count === undefined ? label : label + ' (' + count + ')')));
+    const shown = data?.drivers ?? [];
+    let message = '';
+    if (failed) message = 'Daftar Driver Belum Dapat Dimuat. Anda Tetap Bisa Membuat Pesanan Tanpa Memilih Driver.';
+    else if (data && gender && counts![gender] === 0) {
+      const other: Gender = gender === 'L' ? 'P' : 'L';
+      message = 'Driver ' + GENDER_LABEL[gender] + ' Belum Ada Yang ON BID.' + (counts![other] > 0 ? ' Saat Ini ' + counts![other] + ' Driver ' + GENDER_LABEL[other] + ' Tersedia.' : '');
+    } else if (data && gender && !chosen) message = counts![gender] + ' Driver ' + GENDER_LABEL[gender] + ' ON BID. Sistem Akan Mencarikan Driver ' + GENDER_LABEL[gender] + ' Untuk Pesanan Anda.';
+    else if (data && !gender && counts!.all === 0) message = 'Belum Ada Driver Yang ON BID Saat Ini. Pesanan Tetap Diteruskan Ke Admin.';
+    notice.hidden = !message;
+    notice.textContent = message;
+    notice.classList.toggle('ce-inline-notice-danger', Boolean(data && gender && counts![gender] === 0));
+    listHead.hidden = !shown.length;
+    mount(listHead, h('strong', { class: 'ce-mp-picker-label' }, 'Driver ON BID'), shown.some((driver) => driver.is_gacor) ? h('span', { class: 'ce-mp-gacor-legend' }, gacorBadge(22), gacorInfoButton()) : null);
+    mount(list, shown.map((driver) => h('button', { type: 'button', class: 'ce-mp-driver', 'aria-pressed': String(chosen?.id === driver.id), onClick: () => pick(driver) },
+      h('span', { class: 'ce-mp-driver-av', 'aria-hidden': 'true' }, driver.name.slice(0, 2).toUpperCase()),
+      h('span', { class: 'ce-mp-driver-text' },
+        h('strong', null, driver.name, driver.is_gacor ? h('span', { class: 'ce-mp-driver-gacor' }, gacorBadge(20)) : null),
+        h('small', null, [driver.gender ? GENDER_LABEL[driver.gender] : null, driver.rating ? 'Rating ' + driver.rating.average.toFixed(1).replace('.', ',') : null].filter(Boolean).join(' · ') || 'Driver')),
+      h('span', { class: 'ce-mp-driver-state', 'data-state': driver.status }, waitText(driver)))));
+    picked.hidden = !chosen;
+    if (chosen) mount(picked, icon('check', { size: 16 }), h('div', null, h('strong', null, 'Driver Pilihan: ' + chosen.name), chosen.status === 'BUSY' ? h('small', null, chosen.wait_minutes === null ? 'Bersedia Menunggu' : 'Bersedia Menunggu ± ' + chosen.wait_minutes + ' Menit') : h('small', null, 'Siap Menerima Pesanan'))); else mount(picked, []);
+  }
+
+  async function load(): Promise<void> {
+    const value = region.value();
+    if (!value) { root.hidden = true; chosen = null; return; }
+    root.hidden = false;
+    const mine = ++ticket;
+    try {
+      const { data: next } = await post<DriverList>('marketplace/drivers', { merchant_branch_id: branchId, destination_region: value, ...(gender ? { gender } : {}) }, { anonymous: true });
+      if (mine !== ticket) return;
+      data = next; failed = false;
+      if (chosen) {
+        const still = next.drivers.find((driver) => driver.id === chosen!.id);
+        if (!still) toast('Driver Pilihan Anda Sudah Tidak Tersedia.', 'error');
+        chosen = still ?? null;
+      }
+    } catch { if (mine !== ticket) return; data = null; failed = true; chosen = null; }
+    draw();
+  }
+  draw();
+
+  return {
+    root, load,
+    selection: (): { driverId?: string; gender?: Gender } => ({ ...(chosen ? { driverId: chosen.id } : {}), ...(gender ? { gender } : {}) }),
+    /** A reason the order cannot go out with the current choice, or null. */
+    problem: (): string | null => (data && gender && data.gender_counts[gender] === 0 ? 'Belum Ada Driver ' + GENDER_LABEL[gender] + ' Yang ON BID. Pilih Gender Lain Atau Semua.' : null),
+    result: (): string | null => chosen?.name ?? null,
+  };
+}
+
 async function showCheckout(): Promise<void> {
   if (!currentMerchant || !currentBranch || !cart.size) { void showBeranda(); return; }
   await restoreSession();
@@ -680,6 +780,7 @@ async function showCheckout(): Promise<void> {
   const submit = button(submitLabel, { variant: 'primary', type: 'submit', icon: 'check', full: true });
   const all: Field[] = [...(needsIdentity ? [name, phone] : []), address, region, notes, payment];
   let quoted = false;
+  const driverCard = driverChoiceCard(branch.id, region);
 
   // The cart lives on this page: each line keeps its own quantity box and the estimate follows every change.
   const lines = h('div', { class: 'ce-mp-lines' });
@@ -723,7 +824,7 @@ async function showCheckout(): Promise<void> {
       submitLabel.textContent = 'Buat Pesanan · ' + rupiah(data.total_amount);
     } catch (error) { quoted = false; mount(quoteBox, error instanceof Error ? error.message : 'Estimasi Ongkir Tidak Dapat Dimuat.'); }
   }
-  region.input.addEventListener('change', () => { void refreshQuote(); });
+  region.input.addEventListener('change', () => { void refreshQuote(); void driverCard.load(); });
 
   const form = h('form', { class: 'ce-form ce-mp-form', novalidate: true },
     summary,
@@ -731,6 +832,7 @@ async function showCheckout(): Promise<void> {
     h('section', { class: 'ce-mp-card' },
       h('div', { class: 'ce-row-between' }, h('h2', null, merchant.name), h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showMerchant(merchant, branch); } }, 'Tambah Menu')),
       h('small', { class: 'ce-hint' }, branch.name), lines),
+    driverCard.root,
     notes.root, payment.root, proofField,
     h('section', { class: 'ce-mp-card' }, h('h2', null, 'Ringkasan Pembayaran'), quoteBox),
     h('div', { class: 'ce-mp-submit' }, submit));
@@ -742,14 +844,19 @@ async function showCheckout(): Promise<void> {
     const missing = all.filter((part) => part.input.required && part.value() === '');
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
     if (payment.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah Bukti Transfer Terlebih Dahulu.'; return; }
+    const driverProblem = driverCard.problem();
+    if (driverProblem) { summary.hidden = false; summary.textContent = driverProblem; return; }
+    const wanted = driverCard.selection();
+    const wantedName = driverCard.result();
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
-      const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }>('customer/orders', {
+      const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string; request_offer: 'SENT' | 'FALLBACK' | null }>('customer/orders', {
         merchant_branch_id: branch.id, items: cartItemsPayload(),
         destination: { address: address.value(), region_name: region.value(), ...(notes.value() ? { notes: notes.value() } : {}) },
         payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
+        ...(wanted.driverId ? { requested_driver_id: wanted.driverId } : {}), ...(wanted.gender ? { requested_gender: wanted.gender } : {}),
       }, { idempotent: true });
-      showSuccess(data);
+      showSuccess(data, null, { name: wantedName, offer: data.request_offer });
     }, (error) => { toast(error.message, 'error'); });
   });
 
@@ -885,12 +992,14 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
 
 // ---- Success -----------------------------------------------------------------------------
 
-function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }, scheduledPickupAt: string | null = null): void {
+function showSuccess(order: { order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string }, scheduledPickupAt: string | null = null, requested: RequestResult = { name: null, offer: null }): void {
   mountPage(h('div', { class: 'ce-marketplace ce-mp ce-mp-success' },
     padded(
       h('div', { class: 'ce-mp-success-mark', 'aria-hidden': 'true' }, icon('check', { size: 34 })),
       h('h1', { class: 'ce-mp-success-title' }, 'Pesanan Diterima'),
-      h('p', { class: 'ce-muted ce-mp-success-note' }, 'Admin Kami Akan Meninjau Dan Menugaskan Driver Untuk Pesanan Anda.'),
+      h('p', { class: 'ce-muted ce-mp-success-note' }, requested.offer === 'SENT' && requested.name ? 'Permintaan Anda Sudah Dikirim Ke ' + requested.name + '. Anda Akan Dikabari Setelah Driver Menerima Pesanan.'
+        : requested.offer === 'FALLBACK' ? 'Driver Pilihan Anda Sudah Tidak Tersedia, Jadi Admin Kami Akan Mencarikan Driver Lain Untuk Pesanan Anda.'
+          : 'Admin Kami Akan Meninjau Dan Menugaskan Driver Untuk Pesanan Anda.'),
       card('Pesanan ' + order.order_code, keyValues([
         ['Total', rupiah(order.total_amount)], ['Ongkos Kirim', rupiah(order.delivery_fee)],
         ...(order.promo_discount > 0 ? [['Diskon Promo', '− ' + rupiah(order.promo_discount)] as const] : []),

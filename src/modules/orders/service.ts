@@ -37,7 +37,7 @@ import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type Quote
 import { placesPricing } from './places-pricing.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
 import type { RoutePlanInput } from './contracts.js';
-import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
+import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
 import { isOperationalDriver } from '../drivers/status.js';
@@ -49,6 +49,7 @@ export * from './cancel.js';
 import { TERMINAL, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
 import { cancelInTx } from './cancel.js';
 import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
+import { eligibleDrivers, genderLabel, listRequestableDrivers, type GenderCode } from './driver-request.js';
 
 const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' | 'destination_quantity'>, originRegion?: string | undefined): QuoteInput => ({
   tariff_type: input.tariff_type, route: input.route, destination_region: input.destination_region, origin_region: originRegion ?? input.origin_region,
@@ -213,6 +214,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (!row) throw new AppError(404, 'NOT_FOUND', 'Cabang Merchant tidak ditemukan atau sedang tutup.');
     if (!row.branch.regionName || !row.branch.tariffType) throw new AppError(422, 'BRANCH_NOT_READY', 'Cabang ini belum diverifikasi Admin untuk menerima order Marketplace.');
     return row;
+  }
+
+  /** What the customer asked for at checkout: a specific ON BID driver and/or a gender. Checked again here because the list they saw may be minutes old. */
+  async function resolveDriverRequest(store: Store, areaId: string, commissionAmount: number, driverId: string | undefined, gender: GenderCode | undefined): Promise<{ driverId: string | null; gender: GenderCode | null }> {
+    if (!driverId && !gender) return { driverId: null, gender: null };
+    const available = await eligibleDrivers(store, areaId, commissionAmount);
+    if (driverId) {
+      const driver = available.find((row) => row.id === driverId);
+      if (!driver) throw new AppError(422, 'REQUESTED_DRIVER_UNAVAILABLE', 'Driver yang Anda pilih sedang tidak tersedia. Silakan pilih driver lain.');
+      if (gender && driver.gender !== gender) throw new AppError(422, 'REQUESTED_DRIVER_GENDER', 'Driver yang Anda pilih bukan driver ' + genderLabel(gender) + '.');
+    } else if (gender && !available.some((row) => row.gender === gender)) {
+      throw new AppError(422, 'NO_DRIVER_FOR_GENDER', 'Belum ada driver ' + genderLabel(gender) + ' yang ON BID. Pilih gender lain atau biarkan sistem yang memilihkan.');
+    }
+    return { driverId: driverId ?? null, gender: gender ?? null };
   }
 
   const marketplaceServiceCode = (merchantType: string): 'ED_FOOD' | 'ED_SHOP' => (merchantType === 'FOOD' ? 'ED_FOOD' : 'ED_SHOP');
@@ -541,6 +556,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
     delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
+    requested: row.requestedDriverId || row.requestedGender ? { driver_id: row.requestedDriverId, gender: row.requestedGender } : null,
     boncengan: row.boncenganDriverId ? { driver_id: row.boncenganDriverId, main_percent: row.boncenganMainPercent } : null,
     scheduled_pickup_at: row.scheduledPickupAt, cancellation_reason: row.cancellationReasonCode, cancellation_fee: row.cancellationFeeAmount,
     invoice: invoice ?? null, created_at: row.createdAt, completed_at: row.completedAt, auto_completed: row.autoCompletedAt !== null, cancelled_at: row.cancelledAt,
@@ -776,6 +792,13 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return { delivery_fee: quote.deliveryFee, additional_charge: quote.additionalCharge, product_subtotal: productSubtotal, promo_discount: promoDiscount, promo_name: best?.promo.name ?? null, total_amount: quote.deliveryFee + quote.additionalCharge + productSubtotal - promoDiscount, lines };
     },
 
+    /** Drivers ON BID the customer can pick for this order, free ones first; a driver still on the road comes with the minutes to wait. Public like the quote: it needs no identity and shows only nicknames. */
+    async marketplaceDrivers(input: MarketplaceDriversRequest) {
+      const { merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
+      const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
+      return listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender });
+    },
+
     /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2) — no driver yet; an Admin assigns one
      * manually afterwards (see adminAssignDriver). Works for a Guest session exactly like a verified one. */
     async createMarketplaceOrder(principal: Principal, input: MarketplaceOrderRequest, requestId: string) {
@@ -792,6 +815,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
         const best = await findBestPromo(tx, branch.id, productLines, quote.deliveryFee);
         const promoDiscount = best?.discount ?? 0;
+        const requested = await resolveDriverRequest(tx, merchant.areaId, quote.commissionAmount, input.requested_driver_id, input.requested_gender);
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
         if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
         // Owner decision, 4 Okt 2026: the "10 orders in 90 days" free-shipping reward now also applies to Marketplace
@@ -810,7 +834,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [service] = await tx.select({ id: serviceTypes.id }).from(serviceTypes).where(eq(serviceTypes.code, marketplaceServiceCode(merchant.merchantType)));
         const [order] = await tx.insert(orders).values({
           orderCode, serviceTypeId: service!.id, customerId, areaId: merchant.areaId, source: 'CUSTOMER_PORTAL', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' ? 'SUBMITTED' : 'PENDING',
-          merchantBranchId: branch.id, merchantPrepStatus: 'NEW', merchantFeeAmount,
+          merchantBranchId: branch.id, merchantPrepStatus: 'NEW', merchantFeeAmount, requestedDriverId: requested.driverId, requestedGender: requested.gender,
           customerNameSnapshot: customer.name, customerWhatsappSnapshot: customer.whatsappNumber,
           pickupSnapshot: { address: branch.address, region_name: branch.regionName, merchant_branch_id: branch.id, merchant_name: merchant.name },
           destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null },
@@ -833,8 +857,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'WAITING_ADMIN', actorType: 'CUSTOMER', actorId: null, source: 'CUSTOMER_PORTAL', metadata: { order_code: orderCode, merchant_branch_id: branch.id } });
         const link = await issuePortalLink(tx, order!.id);
         await startDispatch(tx, order!);
-        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL' } });
-        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
+        // SENT: the chosen driver already has the offer. FALLBACK: that driver could no longer take it, so the order goes the usual way.
+        const requestOffer = requested.driverId ? (await hasLiveOffer(tx, order!.id) ? 'SENT' as const : 'FALLBACK' as const) : null;
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'WAITING_ADMIN', total_amount: totalAmount, source: 'CUSTOMER_PORTAL', ...(requested.driverId || requested.gender ? { requested_driver_id: requested.driverId, requested_gender: requested.gender, request_offer: requestOffer } : {}) } });
+        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt, request_offer: requestOffer };
       });
     },
 

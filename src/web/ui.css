@@ -2163,3 +2163,21 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-row-between { justify-content: space-between; align-items: center; }
 .ce-row-between > * { flex: 0 1 auto; }
 .ce-gacor-i.ce-btn { border-color: var(--border-default); }
+
+/* Pilih driver di checkout Marketplace (Cak Ed, 13 Nov 2026). Labels stay on one line; only descriptions wrap. */
+.ce-mp-gender { flex-wrap: nowrap; }
+.ce-mp-gender .ce-tab { flex: 1 1 0; min-width: 0; padding: 0 var(--space-1); white-space: nowrap; font-size: var(--text-caption); }
+.ce-mp-drivers { display: grid; gap: var(--space-2); }
+.ce-mp-driver { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 64px; padding: var(--space-2) var(--space-3); text-align: left; color: var(--text-primary); border: 1px solid var(--border-default); border-radius: var(--radius-card); background: var(--surface-card); }
+.ce-mp-driver[aria-pressed='true'] { border: 2px solid var(--brand-primary); background: var(--brand-primary-soft); }
+.ce-mp-driver-av { display: grid; place-items: center; flex: none; width: 44px; height: 44px; color: var(--brand-primary); font-weight: 700; border-radius: 50%; background: var(--brand-primary-soft); }
+.ce-mp-driver-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.ce-mp-driver-text strong, .ce-mp-driver-text small { display: flex; align-items: center; gap: var(--space-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ce-mp-driver-text small { color: var(--text-secondary); }
+.ce-mp-driver-gacor { display: inline-flex; flex: none; }
+.ce-mp-driver-state { flex: none; padding: 2px var(--space-2); font-size: var(--text-caption); font-weight: 700; white-space: nowrap; color: var(--status-success); border-radius: 999px; background: var(--status-success-soft); }
+.ce-mp-driver-state[data-state='BUSY'] { color: var(--status-warning); background: var(--status-warning-soft); }
+.ce-mp-gacor-legend { display: inline-flex; align-items: center; gap: var(--space-1); }
+.ce-mp-wait { display: grid; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-card); background: var(--status-warning-soft); }
+.ce-mp-wait small:first-child { color: var(--status-warning); font-weight: 700; }
+.ce-mp-wait-big { color: var(--status-warning); font-size: 2rem; line-height: 1.1; white-space: nowrap; }
