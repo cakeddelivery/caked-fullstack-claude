@@ -143,13 +143,22 @@ export function analyzeSelfie(engine: Engine, canvas: HTMLCanvasElement): Analys
 
 // ---- Composition ---------------------------------------------------------------------------------------------------
 
-export function loadTemplate(): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
+let watermarkImage: HTMLImageElement | null = null;
+
+/** Loads the jacket template (and, best effort, the watermark logo that the composition tiles over the white background). */
+export async function loadTemplate(): Promise<HTMLImageElement> {
+  const load = (src: string): Promise<HTMLImageElement> => new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Template Jaket Tidak Dapat Dimuat.'));
-    image.src = TEMPLATE.src;
+    image.onerror = () => reject(new Error('Gambar Tidak Dapat Dimuat.'));
+    image.src = src;
   });
+  const [template, mark] = await Promise.all([
+    load(TEMPLATE.src).catch(() => { throw new Error('Template Jaket Tidak Dapat Dimuat.'); }),
+    load(TEMPLATE.watermarkSrc).catch(() => null),
+  ]);
+  watermarkImage = mark;
+  return template;
 }
 
 /** Separable box blur of a one-channel float image; radius in pixels. */
@@ -207,7 +216,7 @@ export const autoHarmonyOf = (analysis: Analysis): Harmony => autoHarmony(analys
 export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, template: HTMLImageElement, harmony: Harmony): HTMLCanvasElement {
   const { width: W, height: H } = TEMPLATE;
   const face = analysis.face!;
-  const sim = similarityFor(face);
+  const sim = similarityFor(face, 1, 0.6);
   const cos = Math.cos(sim.angle); const sin = Math.sin(sim.angle);
   const sw = source.width; const sh = source.height;
   const src = source.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, sw, sh).data;
@@ -265,8 +274,11 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   const out = document.createElement('canvas'); out.width = W; out.height = H;
   const ctx = out.getContext('2d')!;
   const image = ctx.createImageData(W, H); const px = image.data;
+  const mark = watermarkLayer(W, H);
   for (let i = 0; i < W * H; i += 1) {
-    let r = 255; let g = 255; let b = 255;
+    // The white background carries a faint, tiled "Cak Ed Delivery" watermark; the driver and the jacket are drawn over it.
+    const wm = mark[i * 4 + 3]! / 255;
+    let r = 255 + (mark[i * 4]! - 255) * wm; let g = 255 + (mark[i * 4 + 1]! - 255) * wm; let b = 255 + (mark[i * 4 + 2]! - 255) * wm;
     const a = alpha[i]!;
     if (a > 0) {
       r += (red[i]! - r) * a; g += (green[i]! - g) * a; b += (blue[i]! - b) * a;
@@ -278,14 +290,29 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   }
   ctx.putImageData(image, 0, 0);
   ctx.drawImage(template, 0, 0, W, H);
-  return toElbows(out);
+  return toChest(out);
 }
 
-/** The photo ends at the elbows: only the rows from just above the head to the elbow are kept. */
-function toElbows(full: HTMLCanvasElement): HTMLCanvasElement {
-  const height = TEMPLATE.cropBottom - TEMPLATE.cropTop;
-  const cropped = document.createElement('canvas'); cropped.width = full.width; cropped.height = height;
-  cropped.getContext('2d')!.drawImage(full, 0, TEMPLATE.cropTop, full.width, height, 0, 0, full.width, height);
+/** The Cak Ed logo, small and many, tilted 45 degrees and staggered row by row, drawn faintly (RGBA pixels; empty without the logo). */
+function watermarkLayer(W: number, H: number): Uint8ClampedArray {
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const c = canvas.getContext('2d', { willReadFrequently: true })!;
+  if (watermarkImage && watermarkImage.naturalWidth > 0) {
+    const w = 74; const h = w * (watermarkImage.naturalHeight / watermarkImage.naturalWidth);
+    const stepX = 150; const stepY = 62; const reach = Math.hypot(W, H) / 2 + stepX;
+    c.translate(W / 2, H / 2); c.rotate(-Math.PI / 4); c.globalAlpha = 0.11;
+    for (let row = 0, y = -reach; y <= reach; row += 1, y += stepY) {
+      for (let x = -reach + (row % 2) * (stepX / 2); x <= reach; x += stepX) c.drawImage(watermarkImage, x - w / 2, y - h / 2, w, h);
+    }
+  }
+  return c.getImageData(0, 0, W, H).data;
+}
+
+/** The photo is a square (1:1) from just above the head to the chest, centred on the jacket. */
+function toChest(full: HTMLCanvasElement): HTMLCanvasElement {
+  const width = TEMPLATE.cropRight - TEMPLATE.cropLeft; const height = TEMPLATE.cropBottom - TEMPLATE.cropTop;
+  const cropped = document.createElement('canvas'); cropped.width = width; cropped.height = height;
+  cropped.getContext('2d')!.drawImage(full, TEMPLATE.cropLeft, TEMPLATE.cropTop, width, height, 0, 0, width, height);
   return cropped;
 }
 

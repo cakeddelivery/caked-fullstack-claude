@@ -29,6 +29,16 @@ describe('head placement', () => {
     expect(Math.hypot(left.x - right.x, left.y - right.y)).toBeCloseTo(TEMPLATE.ipd, 5);
   });
 
+  it('stands the whole face upright when asked to follow the eyes-to-mouth line', () => {
+    const leaning = face({ rightEye: { x: 400, y: 500 }, leftEye: { x: 520, y: 500 }, mouth: { x: 490, y: 600 } });
+    const eyesOnly = similarityFor(leaning);
+    const upright = similarityFor(leaning, 1, 1);
+    expect(eyesOnly.angle).toBeCloseTo(0, 5);
+    expect(upright.angle).not.toBeCloseTo(0, 2);
+    const mouth = toTemplate(upright, leaning.mouth);
+    expect(mouth.x).toBeCloseTo(TEMPLATE.eyeX, 3);
+  });
+
   it('keeps the whole face but only a neck-wide column below the jaw, and nothing under the placket', () => {
     expect(neckHalfWidth(TEMPLATE.eyeY)).toBe(Infinity);
     expect(neckHalfWidth(TEMPLATE.eyeY + 2.6 * TEMPLATE.ipd)).toBeLessThan(TEMPLATE.ipd);

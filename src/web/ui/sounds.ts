@@ -53,6 +53,28 @@ export function playSound(id: SoundId): void {
   } catch { /* silent */ }
 }
 
+/** Camera shutter: two short filtered noise clicks ("klik-klik"). Silent when sounds are muted or the phone refuses audio. */
+export function playShutter(): void {
+  try {
+    if (soundsMuted()) return;
+    const ctx = audio();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') void ctx.resume();
+    const start = ctx.currentTime + 0.01;
+    for (const [at, len, freq] of [[0, 0.05, 2400], [0.085, 0.09, 1500]] as const) {
+      const frames = Math.ceil(ctx.sampleRate * len);
+      const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < frames; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / frames) ** 2;
+      const source = ctx.createBufferSource(); source.buffer = buffer;
+      const filter = ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = freq; filter.Q.value = 0.9;
+      const gain = ctx.createGain(); gain.gain.value = 0.9;
+      source.connect(filter).connect(gain).connect(ctx.destination);
+      source.start(start + at);
+    }
+  } catch { /* silent */ }
+}
+
 let settings: SoundSettings = DEFAULT_SOUND_SETTINGS;
 let lastPlayed = 0;
 const MUTE_KEY = 'ce-sound-muted';
