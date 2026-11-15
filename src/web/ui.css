@@ -1621,6 +1621,10 @@ body.is-chat-open .ce-portal-head { display: none; }
   .ce-bottom-nav-admin .ce-nav-item.is-active .ce-icon { background: var(--brand-primary-soft); }
   .ce-bottom-nav-admin .ce-nav-item.is-active::before { background: var(--brand-primary); }
   .ce-bottom-nav-admin .ce-nav-item span { overflow: visible; text-overflow: clip; }
+  .ce-bottom-nav-admin .ce-nav-item-hot .ce-icon { background: var(--brand-primary); color: var(--brand-on-primary); }
+  .ce-bottom-nav-admin .ce-nav-item-hot.is-active .ce-icon { background: var(--brand-primary); }
+  .ce-bottom-nav-admin .ce-nav-mark { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 10px; height: 10px; padding: 0; border: 2px solid var(--surface-card); border-radius: 999px; background: var(--status-danger); box-sizing: content-box; font-style: normal; }
+  .ce-bottom-nav-admin .ce-nav-mark.has-count { min-width: 16px; height: 16px; padding: 0 3px; display: grid; place-items: center; font-size: 10px; font-weight: 800; line-height: 1; color: #fff; }
   .ce-shell-admin .ce-page-title, .ce-shell-admin .ce-route-enter > .ce-stack:not(.ce-hub) > .ce-page-head .ce-section-title { font-size: 22px; }
 }
 .ce-adm-menu-head { display: grid; gap: 2px; }
