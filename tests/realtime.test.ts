@@ -48,6 +48,7 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
   let otherDriver: { userId: string; driverId: string; token: string };
   let admin: { token: string };
   let finance: { token: string };
+  let merchant: { token: string };
 
   const call = (method: 'GET' | 'POST', url: string, token: string | null, payload?: unknown, headers: Record<string, string> = {}) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
@@ -70,6 +71,7 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
     otherDriver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     admin = await createActor(resources.db, 'OWNER', 'rt-owner');
     finance = await createActor(resources.db, 'FINANCE_ADMIN', 'rt-finance', { type: 'GLOBAL' }, { elevated: true });
+    merchant = await createActor(resources.db, 'MERCHANT', 'rt-merchant', { type: 'GLOBAL' });
   });
   afterAll(async () => {
     await app?.close();
@@ -132,8 +134,10 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
   it('tells staff a driver position changed, for the live map, without telling other drivers', async () => {
     const neighbour = await openStream('/api/v1/realtime/stream', authHeader(otherDriver.token));
     const staff = await openStream('/api/v1/realtime/stream', authHeader(admin.token));
+    const shop = await openStream('/api/v1/realtime/stream', authHeader(merchant.token));
     await neighbour.waitFor((event) => event.includes('event: ready'));
     await staff.waitFor((event) => event.includes('event: ready'));
+    await shop.waitFor((event) => event.includes('event: ready'));
     await call('POST', '/driver/status', driver.token, { bid_status: 'ON_BID' });
     const reported = await call('POST', '/driver/location', driver.token, { latitude: -7.1167, longitude: 112.4167, accuracy_m: 15 });
     expect(reported.statusCode).toBe(200);
@@ -141,7 +145,9 @@ describe.skipIf(!databaseUrl)('Realtime stream (SSE)', () => {
     await staff.waitFor((event) => event.includes('"topic":"location"'));
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(neighbour.events.some((event) => event.includes('"topic":"location"'))).toBe(false);
-    neighbour.close(); staff.close();
+    // A merchant account is not staff: it never hears the staff signals.
+    expect(shop.events.some((event) => event.includes('"topic":"location"'))).toBe(false);
+    neighbour.close(); staff.close(); shop.close();
   });
 
   it('shows a top-up request to Finance at once, and the verified balance to the driver at once', async () => {

@@ -2,13 +2,15 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { drivers, users } from '../../db/schema.js';
+import { drivers } from '../../db/schema.js';
+import { accessContext } from '../rbac/policy.js';
 import type { Principal } from '../auth/service.js';
 import type { Config } from '../../config/env.js';
 import { resolvePortalOrder } from '../portal/service.js';
 import { closeAllClients, dispatch, flushEvents, keys, registerClient, runWithEvents, type RealtimeEvent } from './hub.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+const STAFF_ROLE_CODES = ['OWNER', 'OPS_ADMIN', 'HRD', 'FINANCE_ADMIN'];
 const HEARTBEAT_MS = 25_000;
 /** Connections are recycled so a revoked session (or a stale access token) never keeps listening for long. */
 const MAX_LIFETIME_MS = 10 * 60_000;
@@ -62,12 +64,13 @@ export function registerRealtimeRoutes(app: FastifyInstance, db: Database, confi
     if (principal.userId) {
       accountKey = keys.user(principal.userId);
       keySet.add(accountKey);
-      const [driver] = await db.select({ id: drivers.id, areaId: drivers.areaId }).from(drivers).where(and(eq(drivers.userId, principal.userId), isNull(drivers.deletedAt)));
-      if (driver) { keySet.add(keys.driver(driver.id)); if (driver.areaId) keySet.add('area:' + driver.areaId); }
-      else {
-        const [user] = await db.select({ type: users.userType }).from(users).where(eq(users.id, principal.userId));
-        if (user && user.type !== 'CUSTOMER') keySet.add(keys.staff);
+      // Listening rights follow the roles this session really carries (a customer-host session of a partner only has CUSTOMER), never the account type.
+      const roleCodes = (await accessContext(db, principal.userId, principal.sessionId)).roleCodes as string[];
+      if (roleCodes.includes('DRIVER')) {
+        const [driver] = await db.select({ id: drivers.id, areaId: drivers.areaId }).from(drivers).where(and(eq(drivers.userId, principal.userId), isNull(drivers.deletedAt)));
+        if (driver) { keySet.add(keys.driver(driver.id)); if (driver.areaId) keySet.add('area:' + driver.areaId); }
       }
+      if (roleCodes.some((code) => STAFF_ROLE_CODES.includes(code))) keySet.add(keys.staff);
     } else keySet.add('session:' + principal.sessionId);
     openStream(request, reply, keySet, accountKey);
   });
