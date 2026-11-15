@@ -33,6 +33,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
   };
 
   beforeAll(async () => {
+    process.env.PARTNER_MIN_STOP_GAP_SECONDS = '0';
     await prepareDatabase(db);
     const areaId = await createArea(db, 'MTR');
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3141));
@@ -87,6 +88,23 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     const none = (await app.inject({ url: '/api/v1/driver/partner-form', headers: authHeader(outsider.token) })).json().data as { partners: unknown[] };
     expect(none.partners).toEqual([]);
     expect((await create(outsider.token, 'RSINU', lamongan)).statusCode).toBe(403);
+  });
+
+  it('jeda minimal antar tempat: laporan terlalu cepat ditolak tanpa menyimpan foto, dan order cepat ditandai Perlu Dicek untuk Admin', async () => {
+    process.env.PARTNER_MIN_STOP_GAP_SECONDS = '120';
+    try {
+      const lamongan = await service('RSINU', 'PMI LAMONGAN');
+      await db.update(partnerOrders).set({ status: 'CANCELLED' }).where(and(eq(partnerOrders.driverId, driver.driverId), eq(partnerOrders.status, 'ON_PROGRESS')));
+      const { id } = (await create(driver.token, 'RSINU', lamongan)).json().data as { id: string };
+      const tooFast = await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(9) });
+      expect(tooFast.statusCode).toBe(429);
+      expect(tooFast.json().error.code).toBe('STOP_TOO_FAST');
+      await db.update(partnerOrders).set({ startedAt: new Date(Date.now() - 3 * 60_000) }).where(eq(partnerOrders.id, id));
+      expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(9) })).statusCode).toBe(200);
+      const list = (await app.inject({ url: '/api/v1/admin/partners/' + ids.RSINU + '/orders', headers: authHeader(admin.token) })).json().data.orders as { id: string; review_flags: { code: string }[] }[];
+      expect(list.find((entry) => entry.id === id)!.review_flags.map((flag) => flag.code)).toContain('RUSHED');
+      await db.update(partnerOrders).set({ status: 'CANCELLED' }).where(eq(partnerOrders.id, id));
+    } finally { process.env.PARTNER_MIN_STOP_GAP_SECONDS = '0'; }
   });
 
   it('order RSINU: tiap tempat wajib foto dan GPS, tunggu dan parkir dihitung, komisi 10% tanpa parkir', async () => {

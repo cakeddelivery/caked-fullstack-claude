@@ -11,7 +11,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
-import { commissionFor, driverTotal, invoiceCode, isOutOfHours, monthKey, patientTotal, stopLabels, waitingCharge, WAIT_ARRIVE_LABEL, WAIT_PICKUP_LABEL } from './rules.js';
+import { commissionFor, driverTotal, invoiceCode, isOutOfHours, minStopGapSeconds, monthKey, patientTotal, reviewFlags, stopLabels, waitingCharge, WAIT_ARRIVE_LABEL, WAIT_PICKUP_LABEL } from './rules.js';
 
 export type PartnerInput = { code: string; name: string; kind: 'PER_TUJUAN' | 'KUNJUNGAN'; invoice_prefix: string; allow_parking: boolean; allow_waiting: boolean; status: 'ACTIVE' | 'INACTIVE' };
 export type ServiceInput = { name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; stops: string[] | null; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: 'ACTIVE' | 'INACTIVE' };
@@ -32,7 +32,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
     id: o.id, invoice_code: o.invoiceCode, service_id: o.serviceId, service_name: o.serviceName, stop_mode: o.stopMode, status: o.status, business_date: o.businessDate, started_at: o.startedAt.toISOString(), completed_at: o.completedAt?.toISOString() ?? null,
     driver_name: driverName, driver_fee: o.driverFee, out_of_hours_charge: o.outOfHoursCharge, waiting_charge: o.waitingCharge, waiting_started_at: o.waitingStartedAt?.toISOString() ?? null, waiting_ended_at: o.waitingEndedAt?.toISOString() ?? null,
     parking_amount: o.parkingAmount, driver_total: driverTotal(money(o)), commission_amount: o.commissionAmount, driver_net: driverTotal(money(o)) - o.commissionAmount,
-    ...(includePatient ? { patient_fee: o.patientFee, patient_total: patientTotal(money(o)) } : {}), stops: stops.map(stopView),
+    ...(includePatient ? { patient_fee: o.patientFee, patient_total: patientTotal(money(o)), review_flags: reviewFlags(o.startedAt, stops.map((row) => ({ reportedAt: row.reportedAt, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude) }))) } : {}), stops: stops.map(stopView),
   });
 
   async function partnerWithServices(partnerId?: string) {
@@ -270,8 +270,12 @@ export function createPartnerService(db: Database, storage: FileStorage) {
     /** The next place in order. Needs a GPS point; ARRIVAL stops and an "Ada" need a photo. The last place completes the order. */
     async reportStop(principal: Principal, orderId: string, input: StopReport, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
-      const [pre] = await db.select({ stopMode: partnerOrders.stopMode }).from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id)));
+      const [pre] = await db.select({ stopMode: partnerOrders.stopMode, startedAt: partnerOrders.startedAt }).from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id)));
       if (!pre) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
+      // Checked before the photo is stored so a too-early report leaves no orphan file; the same rule is enforced again under the order lock below.
+      const [{ last }] = await db.select({ last: sql<Date | null>`max(${partnerOrderStops.reportedAt})` }).from(partnerOrderStops).where(eq(partnerOrderStops.orderId, orderId)) as [{ last: Date | null }];
+      const earlyWait = Math.ceil(minStopGapSeconds() - (Date.now() - new Date(last ?? pre.startedAt).getTime()) / 1000);
+      if (earlyWait > 0) throw new AppError(429, 'STOP_TOO_FAST', 'Tunggu ' + Math.ceil(earlyWait / 60) + ' menit lagi sebelum melaporkan tempat berikutnya.', { retry_after_seconds: earlyWait });
       if (pre.stopMode === 'ADA_KOSONG' && !input.result) throw new AppError(422, 'VALIDATION_ERROR', 'Pilih Ada atau Kosong.');
       const needsPhoto = pre.stopMode === 'ARRIVAL' || input.result === 'ADA';
       if (needsPhoto && !input.photo) throw new AppError(422, 'VALIDATION_ERROR', 'Foto bukti wajib dilampirkan.');
@@ -285,6 +289,9 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         if (!next) throw new AppError(409, 'ORDER_INVALID_STATE', 'Semua tempat sudah dilaporkan.');
         const [partner] = await tx.select().from(partners).where(eq(partners.id, order.partnerId));
         const now = new Date();
+        const lastReport = [...stops].reverse().find((stop) => stop.reportedAt !== null)?.reportedAt ?? order.startedAt;
+        const waitSeconds = Math.ceil(minStopGapSeconds() - (now.getTime() - lastReport.getTime()) / 1000);
+        if (waitSeconds > 0) throw new AppError(429, 'STOP_TOO_FAST', 'Tunggu ' + Math.ceil(waitSeconds / 60) + ' menit lagi sebelum melaporkan tempat berikutnya.', { retry_after_seconds: waitSeconds });
         const isLast = next.seq === stops.length;
         if (input.parking_amount && !(partner?.allowParking && isLast)) throw new AppError(422, 'VALIDATION_ERROR', 'Parkir hanya diisi di tempat terakhir dan hanya untuk mitra yang memakai parkir.');
         let photoId: string | null = null;

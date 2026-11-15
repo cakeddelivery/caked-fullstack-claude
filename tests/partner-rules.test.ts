@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commissionFor, driverTotal, invoiceCode, isOutOfHours, patientTotal, stopLabels, waitingCharge } from '../src/modules/partners/rules.js';
+import { commissionFor, distanceMeters, driverTotal, invoiceCode, isOutOfHours, patientTotal, reviewFlags, stopLabels, waitingCharge } from '../src/modules/partners/rules.js';
 
 describe('Aturan order mitra RS', () => {
   it('jam operasional 07.00-22.00 WIB, di luar itu kena charge luar operasional', () => {
@@ -35,5 +35,15 @@ describe('Aturan order mitra RS', () => {
     expect(stopLabels('PMI LAMONGAN', null, true)).toEqual(['Tiba di RS Mitra', 'Ambil Berkas', 'Tiba di PMI LAMONGAN']);
     expect(stopLabels('Kunjungan', ['ARSY', 'SUYUDI'])).toEqual(['ARSY', 'SUYUDI']);
     expect(invoiceCode('RSINU', new Date('2025-09-01T02:14:00Z'), 1, 'Regar', 'PMI LAMONGAN')).toBe('RSINU0109250001-Regar-PMI LAMONGAN');
+  });
+
+  it('menandai order yang dilaporkan terlalu cepat atau semua dari satu titik', () => {
+    const start = new Date('2026-11-15T03:00:00Z');
+    const at = (minutes: number, latitude: number, longitude: number) => ({ reportedAt: new Date(start.getTime() + minutes * 60_000), latitude, longitude });
+    expect(reviewFlags(start, [at(10, -7.1, 112.4), at(40, -7.2, 112.5)])).toEqual([]);
+    expect(reviewFlags(start, [at(2, -7.1, 112.4), at(40, -7.2, 112.5)]).map((flag) => flag.code)).toEqual(['RUSHED']);
+    expect(reviewFlags(start, [at(10, -7.1, 112.4), at(40, -7.10001, 112.40001)]).map((flag) => flag.code)).toEqual(['SAME_SPOT']);
+    expect(reviewFlags(start, [{ reportedAt: null, latitude: null, longitude: null }])).toEqual([]);
+    expect(Math.round(distanceMeters({ latitude: 0, longitude: 0 }, { latitude: 0, longitude: 0.001 }))).toBe(111);
   });
 });
