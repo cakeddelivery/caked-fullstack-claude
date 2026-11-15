@@ -117,7 +117,7 @@ try {
   await desktop.page.goto(base + '/#/dashboard');
   await settle(desktop.page);
   const toggles = await desktop.page.$$eval('.ce-sidebar-group-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Pengaturan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
+  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Akuntansi', 'Karyawan', 'Tarif Dan Layanan', 'Aturan Dan Program', 'Sistem Dan Tampilan', 'Akun Dan Keamanan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
   const driverToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Driver' }).first();
   const wasOpen = (await driverToggle.getAttribute('aria-expanded')) === 'true';
   await driverToggle.click();
@@ -148,7 +148,7 @@ try {
   if (await desktop.page.locator('.ce-hub-nav:visible').count()) fail('Submenu Keuangan', 'pil bagian masih tampil di halaman Keuangan');
   const moneyItems = desktop.page.locator('.ce-sidebar-group', { has: desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Keuangan' }) }).locator('.ce-sidebar-item');
   const moneyCount = await moneyItems.count();
-  if (moneyCount < 10) fail('Submenu Keuangan', 'submenu Keuangan hanya ' + moneyCount);
+  if (moneyCount < 9) fail('Submenu Keuangan', 'submenu Keuangan hanya ' + moneyCount);
   for (let index = 0; index < moneyCount; index += 1) {
     const sub = moneyItems.nth(index);
     const name = ((await sub.textContent()) ?? '').trim();
@@ -160,6 +160,19 @@ try {
     if (shown !== name) fail('Submenu Keuangan', 'submenu "' + name + '" membuka bagian "' + shown + '"');
     if ((await sub.getAttribute('aria-current')) !== 'page') fail('Submenu Keuangan', 'submenu "' + name + '" tidak ditandai aktif');
   }
+  // Transaksi: Pengeluaran and Pemasukan are one menu with a switch between the two.
+  desktop.at('Transaksi');
+  await desktop.page.goto(base + '/#/keuangan?tab=transactions');
+  await settle(desktop.page);
+  for (const side of ['Pengeluaran', 'Pemasukan']) {
+    await desktop.page.getByRole('button', { name: side, exact: true }).click().catch(() => fail('Transaksi', 'pilihan "' + side + '" tidak ada'));
+    await settle(desktop.page);
+    if (await desktop.page.locator('.ce-empty-error').count()) fail('Transaksi', 'sisi ' + side + ' menampilkan error');
+  }
+  // Karyawan: its own group with Karyawan, Absensi, Laporan Shift, Rekap Gaji, and Slip Gaji.
+  desktop.at('Grup Karyawan');
+  const staffItems = await desktop.page.locator('.ce-sidebar-group', { has: desktop.page.locator('.ce-sidebar-group-toggle', { hasText: /^\s*Karyawan\s*$/ }) }).locator('.ce-sidebar-item').allTextContents();
+  for (const name of ['Karyawan', 'Absensi', 'Laporan Shift', 'Rekap Gaji', 'Slip Gaji']) if (!staffItems.map((item) => item.trim()).includes(name)) fail('Grup Karyawan', 'menu "' + name + '" tidak ada (' + staffItems.join(', ') + ')');
   desktop.at('Submenu Master Data');
   await desktop.page.goto(base + '/#/master');
   await settle(desktop.page);
@@ -206,7 +219,7 @@ try {
   phone.at('HP menu');
   await gotoMenu().catch(() => fail('HP menu', 'halaman Menu tidak muncul'));
   const groupNames = await phone.page.$$eval('.ce-adm-menu-row strong', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Master Data', 'Pengaturan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
+  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Akuntansi', 'Karyawan', 'Tarif Dan Layanan', 'Aturan Dan Program', 'Sistem Dan Tampilan', 'Akun Dan Keamanan']) if (!groupNames.includes(name)) fail('HP menu', 'grup "' + name + '" tidak ada di halaman Menu HP (' + groupNames.join(', ') + ')');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-menu.png'), fullPage: true });
   const menuLabels = labels.filter((label) => label !== 'Dashboard'); // Dashboard has its own tab in the bottom bar.
   for (const label of menuLabels) {
@@ -218,10 +231,10 @@ try {
   }
   // Phone Master Data: the group lists every section, and a section opens as a full page with a way back and no dropdown.
   phone.at('HP Master Data bagian');
-  await phone.page.goto(base + '/#/menu/master-data');
+  await phone.page.goto(base + '/#/menu/sistem-dan-tampilan');
   await settle(phone.page);
   const parts = await phone.page.locator('.ce-adm-menu-row').count();
-  if (parts < 15) fail('HP Master Data bagian', 'daftar submenu Master Data hanya ' + parts + ' baris');
+  if (parts < 8) fail('HP Master Data bagian', 'daftar submenu Sistem Dan Tampilan hanya ' + parts + ' baris');
   if (shots) await phone.page.screenshot({ path: join(shots, 'hp-master-data-bagian.png') });
   await phone.page.locator('.ce-adm-menu-row').nth(1).click();
   await checkPage(phone.page, 'HP Master Data bagian', true);
@@ -238,6 +251,8 @@ try {
   await checkPage(phone.page, 'HP Laporan bagian', true);
   if (await phone.page.locator('.ce-hub-nav:visible').count()) fail('HP Laporan bagian', 'dropdown/pil bagian masih tampil di halaman Laporan');
   if (!(await phone.page.locator('.ce-hub-back:visible').count())) fail('HP Laporan bagian', 'tombol kembali ke daftar bagian tidak ada');
+  await phone.page.locator('.ce-hub-back:visible').first().click();
+  if (!phone.page.url().endsWith('#/menu/laporan')) fail('HP Laporan bagian', 'tombol kembali tidak membuka daftar grup Laporan (' + phone.page.url() + ')');
   phone.at('HP Menu');
   await phone.page.goto(base + '/#/dashboard');
   await settle(phone.page);

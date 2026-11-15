@@ -5,6 +5,8 @@ import { routeQuery } from '../ui/router.js';
 
 export type HubSection = {
   id: string; label: string; group: string; icon: IconName;
+  /** Older ids of this section (bookmarks, links in messages); a URL that names one opens this section under its current id. */
+  aliases?: readonly string[];
   /** A count shown next to the label (e.g. pending verifications); null hides it. */
   badge?: () => number | null;
   render: (panel: HTMLElement, refresh: () => void) => void | Promise<void>;
@@ -27,7 +29,9 @@ type HubOptions = {
 export function renderHub(host: HTMLElement, options: HubOptions): { select: (id: string) => void; refresh: () => void } {
   const sections = options.sections;
   const requested = routeQuery('tab') ?? options.initial;
-  let active = sections.find((item) => item.id === requested)?.id ?? sections[0]?.id ?? '';
+  const matched = sections.find((item) => item.id === requested) ?? sections.find((item) => requested !== undefined && item.aliases?.includes(requested));
+  let active = matched?.id ?? sections[0]?.id ?? '';
+  if (matched && requested !== matched.id && routeQuery('tab') !== null) window.history.replaceState(null, '', (window.location.hash.split('?')[0] || '#/') + '?tab=' + encodeURIComponent(matched.id));
   const root = h('div', { class: 'ce-stack ce-hub' + (options.phoneMenu ? ' ce-hub-phone-menu' : '') + (options.inSidebar ? ' ce-hub-in-sidebar' : '') });
   const nav = h('nav', { class: 'ce-hub-nav', 'aria-label': options.title });
   const panel = h('section', { class: 'ce-hub-panel' });

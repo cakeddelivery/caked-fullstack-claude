@@ -3,6 +3,7 @@ import { liveRefresh } from '../ui/realtime.js';
 import { get, post, put, type ApiError, type PageInfo } from '../ui/api.js';
 import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, friendlyError, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy, type Field, type Tone } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
+import { routeQuery } from '../ui/router.js';
 import { authImage } from '../ui/files.js';
 import { icon, type IconName } from '../ui/icons.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
@@ -694,13 +695,30 @@ export function financeSectionLinks(app: AppContext): { id: string; label: strin
     { id: 'deposits', label: 'Top-up Saldo', icon: 'upload', permission: 'settlements.read.all' }, { id: 'claims', label: 'Klaim Transfer', icon: 'file', permission: 'settlements.read.all' },
     { id: 'refunds', label: 'Refund Resign Driver', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'balances', label: 'Saldo Driver', icon: 'bike', permission: 'settlements.read.all' },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', icon: 'history', permission: 'settlements.read.all' }, { id: 'merchants', label: 'Saldo Merchant', icon: 'shop', permission: 'settlements.read.all' },
-    ...(adjust ? [{ id: 'expenses', label: 'Pengeluaran', icon: 'chart' as IconName, permission: 'settlements.adjust' }, { id: 'incomes', label: 'Pemasukan', icon: 'upload' as IconName, permission: 'settlements.adjust' }] : []),
+    ...(adjust ? [{ id: 'transactions', label: 'Transaksi', icon: 'chart' as IconName, permission: 'settlements.adjust' }] : []),
     { id: 'accounts', label: 'Rekening', icon: 'wallet', permission: 'settlements.read.all' }, { id: 'rules', label: 'Aturan Iuran Dan Reward', icon: 'sliders', permission: 'settlements.read.all' },
     { id: 'close', label: 'Tutup Hari', icon: 'history', permission: 'settlements.read.all' },
   ];
 }
 
+/** Transaksi (Owner, 15 Nov 2026): Pengeluaran and Pemasukan are one menu with a switch; an old link to either opens its side. */
+let transactionSide: 'expenses' | 'incomes' = 'expenses';
+function transactionsTab(panel: HTMLElement, app: AppContext): void {
+  let side = transactionSide;
+  transactionSide = 'expenses';
+  const switcher = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Jenis Transaksi' });
+  const content = h('div', { class: 'ce-stack' });
+  const draw = (): void => {
+    mount(switcher, ([['expenses', 'Pengeluaran'], ['incomes', 'Pemasukan']] as const).map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(side === value), onClick: () => { side = value; draw(); } }, label)));
+    if (side === 'expenses') renderAdminExpenses(content, app, true); else renderAdminIncomes(content);
+  };
+  mount(panel, h('div', { class: 'ce-stack' }, switcher, content));
+  draw();
+}
+
 export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?: string): void {
+  // The hub rewrites an old ?tab=incomes to ?tab=transactions, so remember which side the old link meant.
+  if ((routeQuery('tab') ?? initial) === 'incomes') transactionSide = 'incomes';
   appRef = app;
   const can = (permission: string) => app.identity.permissions.includes(permission);
   const pending = { deposits: 0, claims: 0, low: 0, refunds: 0 };
@@ -711,7 +729,7 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
     { id: 'balances', label: 'Saldo Driver', group: 'Saldo', icon: 'bike', badge: () => pending.low, render: (panel) => { balancesTab(panel, can('settlements.adjust')); } },
     { id: 'all-entries', label: 'Riwayat Saldo Driver', group: 'Saldo', icon: 'history', render: (panel) => { allEntriesTab(panel); } },
     { id: 'merchants', label: 'Saldo Merchant', group: 'Saldo', icon: 'shop', render: (panel) => { merchantBalancesTab(panel, can('settlements.adjust')); } },
-    ...(can('settlements.adjust') ? [{ id: 'expenses', label: 'Pengeluaran', group: 'Transaksi', icon: 'chart' as const, render: (panel: HTMLElement) => { renderAdminExpenses(panel, app, true); } }, { id: 'incomes', label: 'Pemasukan', group: 'Transaksi', icon: 'upload' as const, render: (panel: HTMLElement) => { renderAdminIncomes(panel); } }] : []),
+    ...(can('settlements.adjust') ? [{ id: 'transactions', label: 'Transaksi', group: 'Transaksi', icon: 'chart' as const, aliases: ['expenses', 'incomes'], render: (panel: HTMLElement) => { transactionsTab(panel, app); } }] : []),
     { id: 'accounts', label: 'Rekening', group: 'Pengelolaan', icon: 'wallet', render: (panel) => { renderAdminAccounts(panel, app, true); } },
     { id: 'rules', label: 'Aturan Iuran Dan Reward', group: 'Pengelolaan', icon: 'sliders', render: (panel) => { rulesTab(panel, can('finance.rules.manage')); } },
     { id: 'close', label: 'Tutup Hari', group: 'Pengelolaan', icon: 'history', render: (panel) => { closeTab(panel, can('settlements.adjust')); } },
@@ -742,5 +760,5 @@ export function renderAdminFinance(host: HTMLElement, app: AppContext, initial?:
         grid)
       : grid;
   };
-  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, phoneMenu: { path: '/menu/keuangan', label: 'Keuangan' }, inSidebar: true });
+  hub = renderHub(host, { title: 'Verifikasi & Saldo', subtitle: 'Verifikasi Top-up Dan Klaim, Saldo Driver Dan Merchant, Serta Pengelolaan Rekening, Biaya, Dan Penutupan Harian.', sections, ...(initial ? { initial } : {}), kpis, phoneMenu: { path: '/menu', label: 'Menu' }, inSidebar: true });
 }
