@@ -36,29 +36,53 @@ import { renderAdminSupport } from '../views/admin-support.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
 
-type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[]; hint?: string; short?: string };
-/** `hub` is the page the group's submenus (its `items`, opened with `?tab=`) belong to, e.g. Laporan and Master Data. */
-type NavGroup = { label: string; items: NavItem[]; hub?: NavItem };
+/** `tabDefault` marks the first section of a hub page: the one it opens when the URL names no `?tab=`. */
+type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[]; hint?: string; short?: string; tabDefault?: boolean };
+/** `hub` is a page (Keuangan, Laporan) whose submenus (opened with `?tab=`) the group lists; `section` is the small heading above neighbouring groups. */
+type NavGroup = { label: string; items: NavItem[]; hub?: NavItem; section?: string };
 /** A group holding a single item of the same name (Dashboard) is a plain link, not an accordion with one row inside. */
 const isDirectLink = (group: NavGroup): boolean => group.items.length === 1 && group.items[0]!.label === group.label;
 
 /** Desktop collapsible sidebar; DESIGN_SYSTEM.md §8.4 collapses to bottom nav + More under 768px via CSS. */
 export function mountAdminShell(root: HTMLElement, app: AppContext): () => void {
   const can = (permission?: string | readonly string[]) => !permission || (typeof permission === 'string' ? app.identity.permissions.includes(permission) : permission.some((key) => app.identity.permissions.includes(key)));
-  // Owner, 1 Nov 2026 (grup menu desktop): Operasi, Order, Driver, Pelanggan, Merchant, Keuangan, Laporan, Master Data,
-  // Pengaturan under Dashboard. A group with several pages opens and closes softly; Dashboard, Laporan and Master Data are
-  // single pages (their sections are pills on the page), so they are plain links. "Cari menu" opens every matching group.
+  // Owner, 15 Nov 2026 (susunan menu baru): menus are grouped by function, under small section headings (Harian, Mitra,
+  // Finance, Tim, Pengaturan). The sections of the four hub pages (Keuangan, Laporan, Absensi & Gaji, Master Data) are
+  // submenus of whichever group fits them best, so a group can list tabs of several pages; each item still opens its own
+  // `?tab=` of its page. A tab no group names stays reachable: it lands in the catch-all group of its page.
+  const byId = <T extends { id: string }>(list: readonly T[]): Map<string, T> => new Map(list.map((entry) => [entry.id, entry]));
+  const financeLinks = byId(financeSectionLinks(app));
+  const reportLinks = byId(reportSectionLinks(app));
+  const staffLinks = byId(staffSectionLinks(app));
+  const dataLinks = byId(dataHubSections(app));
+  const claimed = new Set<string>();
+  type Link = { id: string; label: string; icon: IconName; permission?: string };
+  /** Items for the named tabs of one hub page (skipping tabs the account does not have); `rename` only changes the sidebar label. */
+  const tabs = (page: string, links: Map<string, Link>, ids: readonly string[], permission?: string | readonly string[], rename: Record<string, string> = {}): NavItem[] => ids.flatMap((id) => {
+    const link = links.get(id);
+    if (!link) return [];
+    claimed.add(page + ':' + id);
+    const itemPermission = permission ?? link.permission;
+    return [{ path: page + '?tab=' + encodeURIComponent(id), label: rename[id] ?? link.label, icon: link.icon, ...(itemPermission ? { permission: itemPermission } : {}), ...(id === [...links.keys()][0] ? { tabDefault: true } : {}) }];
+  });
+  /** Every tab of a hub page that no group named, so a new section can never disappear from the sidebar. */
+  const leftover = (page: string, links: Map<string, Link>, permission?: string | readonly string[]): NavItem[] => tabs(page, links, [...links.keys()].filter((id) => !claimed.has(page + ':' + id)), permission);
+  const financePage = '/keuangan', reportPage = '/laporan', staffPage = '/absensi-gaji', dataPage = '/master';
+  const financeTabs = (ids: readonly string[]): NavItem[] => tabs(financePage, financeLinks, ids);
+  const reportTabs = (ids: readonly string[]): NavItem[] => tabs(reportPage, reportLinks, ids, 'settlements.read.all');
+  const dataTabs = (ids: readonly string[], rename: Record<string, string> = {}): NavItem[] => tabs(dataPage, dataLinks, ids, DATA_HUB_PERMISSIONS, rename);
+
   const groups: NavGroup[] = [
     { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
-    { label: 'Operasi', items: [
+    { label: 'Operasi', section: 'Harian', items: [
       { path: '/live', label: 'Live Tracking', hint: 'Peta Posisi Driver Di Lapangan', icon: 'radar', permission: 'operations.read' },
       { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan Terkirim Dan Gagal', icon: 'whatsapp', permission: 'notifications.manage' },
     ] },
-    { label: 'Order', items: [
+    { label: 'Order', section: 'Harian', items: [
       { path: '/order', label: 'Order Dan Invoice', hint: 'Order, Invoice, Dan Penugasan Driver', icon: 'package', permission: 'orders.read.all' },
       { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung Ongkir Cepat', icon: 'search', permission: 'orders.read.all' },
     ] },
-    { label: 'Driver', items: [
+    { label: 'Driver', section: 'Mitra', items: [
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, Saldo, Dan Status Driver', icon: 'users', permission: 'drivers.read.all' },
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran Driver Baru', icon: 'shield', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan Ubah Data Driver', icon: 'file', permission: 'drivers.changes.review' },
@@ -70,28 +94,35 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector Dan Outlet', icon: 'pin', permission: 'catalog.manage' },
       { path: '/informasi', label: 'Informasi Driver', hint: 'Banner Informasi Ke Driver', icon: 'bell', permission: 'notifications.manage' },
     ] },
-    { label: 'Pelanggan', items: [
+    { label: 'Pelanggan', section: 'Mitra', items: [
       { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, Akun, Dan Riwayat Order', icon: 'users', permission: 'orders.read.all' },
       { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan Gratis Ongkir Pelanggan', icon: 'star', permission: 'masterdata.read' },
       { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan Dari Halaman Invoice', icon: 'chat', permission: 'orders.read.all' },
     ] },
-    { label: 'Merchant', items: [
+    { label: 'Merchant', section: 'Mitra', items: [
       { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet Hasil Collect Data Dan Status Klaim', icon: 'shop', permission: 'catalog.manage' },
       { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran Merchant Baru', icon: 'file', permission: 'catalog.manage' },
+      ...dataTabs(['outlets', 'products', 'merchant-applications', 'merchant-branches', 'merchant-categories', 'merchant', 'banner-placements', 'banner-submissions'],
+        { 'merchant-applications': 'Pendaftaran Akun Merchant', merchant: 'Biaya Merchant', 'banner-placements': 'Opsi Penempatan Banner', 'banner-submissions': 'Pengajuan Banner' }),
     ] },
-    // The sections of Verifikasi & Saldo and Absensi & Gaji are submenus here too (Owner, 1 Nov 2026), not pills on the page.
-    { label: 'Keuangan', hub: { path: '/keuangan', label: 'Keuangan', hint: 'Top-up, Klaim, Refund, Saldo, Tutup Hari', icon: 'wallet', permission: 'settlements.read.all' },
-      items: [
-        ...financeSectionLinks(app).map((link) => ({ path: '/keuangan?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: link.permission })),
-        ...staffSectionLinks(app).map((link) => ({ path: '/absensi-gaji?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: link.permission })),
-        { path: '/absensi', label: 'Absensi', hint: 'Absensi Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
-      ] },
-    // Owner, 1 Nov 2026: the sections of Laporan and Master Data are submenus of the sidebar, not pills on the page.
-    { label: 'Laporan', hub: { path: '/laporan', label: 'Laporan', hint: 'Omset, Laba Rugi, Arus Kas, Dan Lainnya', icon: 'chart', permission: 'settlements.read.all' },
-      items: reportSectionLinks(app).map((link) => ({ path: '/laporan?tab=' + encodeURIComponent(link.id), label: link.label, icon: link.icon, permission: 'settlements.read.all' })) },
-    { label: 'Master Data', hub: { path: '/master', label: 'Master Data', hint: 'Tarif, Katalog, Banner, Impor, Reward', icon: 'sliders', permission: DATA_HUB_PERMISSIONS },
-      items: dataHubSections(app).map((section) => ({ path: '/master?tab=' + encodeURIComponent(section.id), label: section.label, icon: section.icon, permission: DATA_HUB_PERMISSIONS })) },
-    { label: 'Pengaturan', items: [
+    { label: 'Keuangan', section: 'Finance', hub: { path: financePage, label: 'Keuangan', hint: 'Top-up, Klaim, Refund, Saldo, Tutup Hari', icon: 'wallet', permission: 'settlements.read.all' },
+      items: [...financeTabs(['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'close'])] },
+    { label: 'Laporan', section: 'Finance', hub: { path: reportPage, label: 'Laporan', hint: 'Omset, Performa, Dan Ringkasan Bisnis', icon: 'chart', permission: 'settlements.read.all' },
+      items: reportTabs(['omset', 'performa', 'ringkasan', 'reward', 'bulanan', 'tahunan', 'kepadatan', 'setoran', 'topup-klaim', 'advisor']) },
+    { label: 'Akuntansi', section: 'Finance', items: [...reportTabs(['laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak']), ...leftover(reportPage, reportLinks, 'settlements.read.all')] },
+    { label: 'Karyawan', section: 'Tim', items: [
+      ...tabs(staffPage, staffLinks, ['staff']),
+      { path: '/absensi', label: 'Absensi', hint: 'Absen Masuk Dan Pulang Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+      ...tabs(staffPage, staffLinks, ['shift-reports', 'recap', 'payroll']),
+      ...leftover(staffPage, staffLinks),
+    ] },
+    { label: 'Tarif Dan Layanan', section: 'Pengaturan', items: dataTabs(['ongkir', 'layanan', 'biaya', 'satuan', 'area', 'operasional']) },
+    { label: 'Aturan Dan Program', section: 'Pengaturan', items: [
+      ...financeTabs(['rules']),
+      ...dataTabs(['min-balance', 'dispatch', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Pengaturan Loyalty' }),
+    ] },
+    { label: 'Sistem Dan Tampilan', section: 'Pengaturan', items: [...dataTabs(['branding', 'app-icons', 'sounds', 'company-site', 'whatsapp', 'order-parser', 'system', 'import']), ...leftover(dataPage, dataLinks, DATA_HUB_PERMISSIONS), ...leftover(financePage, financeLinks)] },
+    { label: 'Akun Dan Keamanan', section: 'Pengaturan', items: [
       { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage' },
       { path: '/monitoring', label: 'Monitoring Sistem', hint: 'Server, Cadangan, Cloudflare, Dan Langganan', icon: 'gauge', permission: 'owner.users.manage' },
       { path: '/log-audit', label: 'Log Audit', hint: 'Siapa Mengubah Apa Dan Kapan', icon: 'history', permission: 'owner.users.manage' },
@@ -165,9 +196,15 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
   menuSearch.addEventListener('input', filterSidebar);
   asideList.append(menuSearch);
+  let lastSection: string | undefined;
   for (const group of groups) {
     const visible = group.items.filter((item) => can(item.permission));
     if (!visible.length) continue;
+    // A section heading (Harian, Mitra, ...) is drawn only when one of its groups is visible to this account.
+    if (group.section !== lastSection) {
+      lastSection = group.section;
+      if (group.section) asideList.append(h('div', { class: 'ce-sidebar-section', 'aria-hidden': 'true' }, group.section));
+    }
     if (isDirectLink(group)) {
       const direct = visible[0]!;
       const directButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: direct.label, onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
@@ -219,7 +256,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   let menuNode: HTMLButtonElement | null = null;
   // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
   // sections here, and each opens as a full page. Typing in "Cari menu" lists matching menus from every group instead.
-  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', Keuangan: 'wallet', Laporan: 'chart', 'Master Data': 'sliders', Pengaturan: 'key' };
+  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', Keuangan: 'wallet', Laporan: 'chart', Akuntansi: 'file', Karyawan: 'users', 'Tarif Dan Layanan': 'route', 'Aturan Dan Program': 'sliders', 'Sistem Dan Tampilan': 'gauge', 'Akun Dan Keamanan': 'key' };
   const slug = (label: string): string => label.toLowerCase().replace(/\s+/g, '-');
   const markMenuActive = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
@@ -269,21 +306,27 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     menuGroups.some((group) => group.items.some((item) => can(item.permission))) ? (menuNode = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate('/menu') }, icon('more', { size: 20 }), h('span', null, 'Menu'))) : null);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
+  let activeGroup: string | null = null;
   function setActive(path: string): void {
+    activeGroup = null;
     menuNode?.classList.remove('is-active'); menuNode?.setAttribute('aria-current', 'false');
-    // A hub page (Laporan, Master Data) is shown by its group's submenus: the one named by ?tab= (else the first) is current.
-    const hubGroup = groups.find((entry) => entry.items.some((item) => item.path.startsWith(path + '?tab=')));
-    const tab = hubGroup ? routeQuery('tab') : null;
-    const activePath = hubGroup ? (hubGroup.items.find((item) => item.path === path + '?tab=' + encodeURIComponent(tab ?? ''))?.path ?? hubGroup.items.find((item) => item.path.startsWith(path + '?tab='))?.path ?? path) : path;
+    // A hub page (Keuangan, Laporan, Absensi & Gaji, Master Data) is shown by its submenus, which may sit in several groups:
+    // the one named by ?tab= (else the page's default section) is current.
+    const tabPrefix = path + '?tab=';
+    const tabItems = groups.flatMap((entry) => entry.items).filter((item) => item.path.startsWith(tabPrefix));
+    const tab = tabItems.length ? routeQuery('tab') : null;
+    const activeTab = tabItems.find((item) => item.path === tabPrefix + encodeURIComponent(tab ?? '')) ?? tabItems.find((item) => item.tabDefault) ?? tabItems[0];
+    const activePath = activeTab?.path ?? path;
     for (const { item, node, size } of navNodes) {
-      const active = item.path === activePath || item === hubGroup?.hub;
+      const active = item.path === activePath || (tabItems.length > 0 && item.path === path);
       node.classList.toggle('is-active', active);
       node.setAttribute('aria-current', active ? 'page' : 'false');
       node.firstElementChild?.replaceWith(icon(item.icon, { size, filled: active }));
     }
     crumb.replaceChildren();
-    const group = hubGroup ?? groups.find((entry) => entry.items.some((item) => item.path === path));
-    const current = (hubGroup ?? group)?.items.find((item) => item.path === activePath) ?? group?.hub;
+    const group = groups.find((entry) => entry.items.some((item) => item.path === activePath)) ?? groups.find((entry) => entry.hub?.path === path);
+    const current = group?.items.find((item) => item.path === activePath) ?? group?.hub;
+    activeGroup = group?.label ?? null;
     if (!group || !current) return;
     setGroupOpen(group.label, true);
     const sep = () => h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/');
@@ -353,7 +396,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/absensi-gaji': guarded('/absensi-gaji', 'staff.attendance.read.all', (host) => renderAdminStaff(host, app)),
       '/keuangan': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app)),
       '/laporan': guarded('/laporan', 'settlements.read.all', (host) => renderAdminReports(host, app)),
-      '/keuangan/biaya': guarded('/keuangan', 'settlements.adjust', (host) => renderAdminFinance(host, app, 'expenses')),
+      '/keuangan/biaya': guarded('/keuangan', 'settlements.adjust', (host) => renderAdminFinance(host, app, 'transactions')),
       '/keuangan/rekening': guarded('/keuangan', 'settlements.read.all', (host) => renderAdminFinance(host, app, 'accounts')),
       '/profil': guarded('/profil', undefined, (host) => {
         const accountHost = h('div', { class: 'ce-stack' });
@@ -385,9 +428,17 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // A section picked inside the page (a Laporan card) changes ?tab= without a navigation; keep the sidebar in step.
   const onHubTab = (): void => setActive(router.path);
   window.addEventListener('ce-hub-tab', onHubTab);
+  // Phone: the back link of a hub page returns to the Menu list of the group the open section belongs to.
+  const onBackLink = (event: Event): void => {
+    const link = event.target instanceof Element ? event.target.closest('.ce-hub-back') : null;
+    if (!link || link.classList.contains('ce-adm-menu-back') || !activeGroup) return;
+    event.preventDefault();
+    router.navigate('/menu/' + slug(activeGroup));
+  };
+  body.addEventListener('click', onBackLink);
   const onElevation = (): void => { openStepUpPopup(app); };
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
-  return () => { window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }
