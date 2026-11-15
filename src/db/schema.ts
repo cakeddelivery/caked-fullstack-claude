@@ -1903,3 +1903,102 @@ export const supportStatusEvents = pgTable('support_status_events', {
   note: text('note'),
   occurredAt: time('occurred_at').notNull().defaultNow(),
 }, (t) => [index('support_status_events_request_index').on(t.requestId, t.occurredAt)]);
+
+// Mitra Rumah Sakit dan laboratorium (Cak Ed, 15 Nov 2026): RSINU, RSIM, Prodia. Their orders live apart from the regular `orders`
+// so they never touch the driver saldo, target, reward, Gacor or ON BID. Money is settled per periode (tahap 2), not per order.
+export const partners = pgTable('partners', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  code: text('code').notNull(),
+  name: text('name').notNull(),
+  /** PER_TUJUAN = ongkir per tujuan (RSINU, RSIM); KUNJUNGAN = kunjungan harian dengan tagihan flat (Prodia). */
+  kind: text('kind').notNull().default('PER_TUJUAN'),
+  invoicePrefix: text('invoice_prefix').notNull(),
+  nextSeq: integer('next_seq').notNull().default(1),
+  allowParking: boolean('allow_parking').notNull().default(true),
+  allowWaiting: boolean('allow_waiting').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('partners_code_active_unique').on(t.code).where(sql`${t.deletedAt} is null`),
+  check('partners_kind_valid', sql`${t.kind} in ('PER_TUJUAN', 'KUNJUNGAN')`),
+  check('partners_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+]);
+export const partnerServices = pgTable('partner_services', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  name: text('name').notNull(),
+  /** Ongkir pasien: what is claimed from the partner. Ongkir driver: what the driver is paid. Both in rupiah. */
+  patientFee: integer('patient_fee').notNull().default(0),
+  driverFee: integer('driver_fee').notNull().default(0),
+  outOfHoursCharge: integer('out_of_hours_charge').notNull().default(0),
+  /** The places reported one by one, in order; null = derived from the name ("A - B - C" = three places, otherwise Ambil + Tiba). */
+  stops: jsonb('stops').$type<string[] | null>(),
+  /** ARRIVAL = each place is reported with time, GPS and photo; ADA_KOSONG = each place is reported as Ada (samples) or Kosong. */
+  stopMode: text('stop_mode').notNull().default('ARRIVAL'),
+  commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }).notNull().default('10'),
+  /** The first N completed orders of a driver in a month carry no commission (Prodia Surabaya: 2). */
+  commissionFreeMonthly: integer('commission_free_monthly').notNull().default(0),
+  /** KUNJUNGAN services count one visit per working day; a driver can open it once a day. */
+  oncePerDay: boolean('once_per_day').notNull().default(false),
+  sortOrder: integer('sort_order').notNull().default(0),
+  status: text('status').notNull().default('ACTIVE'),
+  ...timestamps(),
+}, (t) => [
+  index('partner_services_partner_index').on(t.partnerId, t.sortOrder),
+  check('partner_services_stop_mode_valid', sql`${t.stopMode} in ('ARRIVAL', 'ADA_KOSONG')`),
+  check('partner_services_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
+  check('partner_services_fees_valid', sql`${t.patientFee} >= 0 and ${t.driverFee} >= 0 and ${t.outOfHoursCharge} >= 0`),
+]);
+/** The drivers allowed to input orders for a partner. */
+export const partnerDrivers = pgTable('partner_drivers', {
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  isCoordinator: boolean('is_coordinator').notNull().default(false),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.partnerId, t.driverId] })]);
+export const partnerOrders = pgTable('partner_orders', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  partnerId: uuid('partner_id').notNull().references(() => partners.id),
+  serviceId: uuid('service_id').notNull().references(() => partnerServices.id),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  invoiceCode: text('invoice_code').notNull().unique(),
+  serviceName: text('service_name').notNull(),
+  stopMode: text('stop_mode').notNull(),
+  /** Price snapshot: a later change of the master never touches an order already made. */
+  patientFee: integer('patient_fee').notNull(),
+  driverFee: integer('driver_fee').notNull(),
+  outOfHoursCharge: integer('out_of_hours_charge').notNull().default(0),
+  waitingCharge: integer('waiting_charge').notNull().default(0),
+  waitingStartedAt: time('waiting_started_at'),
+  waitingEndedAt: time('waiting_ended_at'),
+  parkingAmount: integer('parking_amount').notNull().default(0),
+  commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }).notNull().default('0'),
+  commissionAmount: integer('commission_amount').notNull().default(0),
+  status: text('status').notNull().default('ON_PROGRESS'),
+  /** Jakarta calendar day (yyyy-mm-dd) the order started, for the periods and the once-a-day rule. */
+  businessDate: text('business_date').notNull(),
+  startedAt: time('started_at').notNull().defaultNow(),
+  completedAt: time('completed_at'),
+  cancelledAt: time('cancelled_at'),
+  cancelNote: text('cancel_note'),
+  ...timestamps(),
+}, (t) => [
+  index('partner_orders_partner_date_index').on(t.partnerId, t.businessDate),
+  index('partner_orders_driver_status_index').on(t.driverId, t.status),
+  check('partner_orders_status_valid', sql`${t.status} in ('ON_PROGRESS', 'COMPLETED', 'CANCELLED')`),
+]);
+export const partnerOrderStops = pgTable('partner_order_stops', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  orderId: uuid('order_id').notNull().references(() => partnerOrders.id),
+  seq: integer('seq').notNull(),
+  label: text('label').notNull(),
+  /** Set when reported. ADA or KOSONG for ADA_KOSONG services. */
+  result: text('result'),
+  reportedAt: time('reported_at'),
+  latitude: numeric('latitude', { precision: 9, scale: 6 }),
+  longitude: numeric('longitude', { precision: 9, scale: 6 }),
+  accuracyM: integer('accuracy_m'),
+  photoAssetId: uuid('photo_asset_id').references(() => fileAssets.id),
+  note: text('note'),
+}, (t) => [uniqueIndex('partner_order_stops_seq_unique').on(t.orderId, t.seq), check('partner_order_stops_result_valid', sql`${t.result} is null or ${t.result} in ('ADA', 'KOSONG')`)]);

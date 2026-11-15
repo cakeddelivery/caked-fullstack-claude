@@ -659,6 +659,13 @@
       "when": 1794706266195,
       "tag": "0093_shift_report_cancel_items",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1794733295968,
+      "tag": "0094_partner_orders",
+      "breakpoints": true
     }
   ]
 }

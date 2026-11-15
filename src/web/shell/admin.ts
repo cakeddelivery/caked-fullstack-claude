@@ -31,6 +31,7 @@ import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports, reportSectionLinks } from '../views/admin-reports.js';
 import { renderAdminDriverRisk } from '../views/admin-driver-risk.js';
 import { renderAdminGacor } from '../views/admin-gacor.js';
+import { renderAdminPartnerMaster, renderAdminPartnerOrders } from '../views/admin-partners.js';
 import { renderAdminAnomalies } from '../views/admin-anomalies.js';
 import { renderAdminSupport } from '../views/admin-support.js';
 import { renderAdminAnnouncements } from '../views/admin-announcements.js';
@@ -44,7 +45,7 @@ type NavGroup = { label: string; items: NavItem[]; hub?: NavItem; section?: stri
 const isDirectLink = (group: NavGroup): boolean => group.items.length === 1 && group.items[0]!.label === group.label;
 
 /** Desktop collapsible sidebar; DESIGN_SYSTEM.md §8.4 collapses to bottom nav + More under 768px via CSS. */
-export function mountAdminShell(root: HTMLElement, app: AppContext): () => void {
+export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu: readonly { id: string; code: string; name: string }[] = []): () => void {
   const can = (permission?: string | readonly string[]) => !permission || (typeof permission === 'string' ? app.identity.permissions.includes(permission) : permission.some((key) => app.identity.permissions.includes(key)));
   // Owner, 15 Nov 2026 (susunan menu baru): menus are grouped by function, under small section headings (Harian, Mitra,
   // Finance, Tim, Pengaturan). The sections of the four hub pages (Keuangan, Laporan, Absensi & Gaji, Master Data) are
@@ -105,6 +106,11 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran Merchant Baru', icon: 'file', permission: 'catalog.manage' },
       ...dataTabs(['outlets', 'products', 'merchant-applications', 'merchant-branches', 'merchant-categories', 'merchant', 'banner-placements', 'banner-submissions'],
         { 'merchant-applications': 'Pendaftaran Akun Merchant', merchant: 'Biaya Merchant', 'banner-placements': 'Opsi Penempatan Banner', 'banner-submissions': 'Pengajuan Banner' }),
+    ] },
+    // Cak Ed, 15 Nov 2026: Mitra > Rumah Sakit, one submenu per partner (RSINU, RSIM, Prodia ...); the list comes from Master Mitra.
+    { label: 'Rumah Sakit', section: 'Mitra', items: [
+      ...partnerMenu.map((partner): NavItem => ({ path: '/mitra/' + partner.id, label: partner.name, hint: 'Transaksi ' + partner.name, icon: 'package', permission: 'orders.read.all' })),
+      { path: '/mitra-master', label: 'Master Mitra', hint: 'Tujuan, Ongkir, Dan Driver Terpilih Tiap Mitra', icon: 'shop', permission: 'orders.read.all' },
     ] },
     { label: 'Keuangan', section: 'Finance', hub: { path: financePage, label: 'Keuangan', hint: 'Top-up, Klaim, Refund, Saldo, Tutup Hari', icon: 'wallet', permission: 'settlements.read.all' },
       items: [...financeTabs(['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'close'])] },
@@ -310,7 +316,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   let menuNode: HTMLButtonElement | null = null;
   // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
   // sections here, and each opens as a full page. Typing in "Cari menu" lists matching menus from every group instead.
-  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', Keuangan: 'wallet', Laporan: 'chart', Akuntansi: 'file', Karyawan: 'users', 'Tarif Dan Layanan': 'route', 'Aturan Dan Program': 'sliders', 'Sistem Dan Tampilan': 'gauge', 'Akun Dan Keamanan': 'key' };
+  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', 'Rumah Sakit': 'package', Keuangan: 'wallet', Laporan: 'chart', Akuntansi: 'file', Karyawan: 'users', 'Tarif Dan Layanan': 'route', 'Aturan Dan Program': 'sliders', 'Sistem Dan Tampilan': 'gauge', 'Akun Dan Keamanan': 'key' };
   const slug = (label: string): string => label.toLowerCase().replace(/\s+/g, '-');
   const markMenuActive = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
@@ -462,6 +468,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/driver/risiko': guarded('/driver/risiko', 'drivers.read.all', (host) => renderAdminDriverRisk(host, app, (path) => router.navigate(path))),
       '/bantuan': guarded('/bantuan', 'orders.read.all', (host) => renderAdminSupport(host, app, (path) => router.navigate(path))),
       '/driver/gacor': guarded('/driver/gacor', 'drivers.read.all', (host) => renderAdminGacor(host, app)),
+      '/mitra-master': guarded('/mitra-master', 'orders.read.all', (host) => renderAdminPartnerMaster(host, app)),
+      '/mitra/:id': (route, host) => guarded('/mitra', 'orders.read.all', (target) => renderAdminPartnerOrders(target, app, (route as { params: Record<string, string> }).params.id ?? ''))(route, host),
       '/driver/rating': guarded('/driver/rating', 'drivers.read.all', (host) => renderDriverRatings(host, app)),
       '/pelanggan': guarded('/pelanggan', 'orders.read.all', (host) => renderAdminCustomers(host, app)),
       '/pelanggan/loyalty': guarded('/pelanggan/loyalty', 'masterdata.read', (host) => renderLoyaltyPage(host, app)),
