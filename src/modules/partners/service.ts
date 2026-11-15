@@ -11,7 +11,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
-import { commissionFor, driverTotal, invoiceCode, isOutOfHours, monthKey, patientTotal, stopLabels, waitingCharge } from './rules.js';
+import { commissionFor, driverTotal, invoiceCode, isOutOfHours, monthKey, patientTotal, stopLabels, waitingCharge, WAIT_ARRIVE_LABEL, WAIT_PICKUP_LABEL } from './rules.js';
 
 export type PartnerInput = { code: string; name: string; kind: 'PER_TUJUAN' | 'KUNJUNGAN'; invoice_prefix: string; allow_parking: boolean; allow_waiting: boolean; status: 'ACTIVE' | 'INACTIVE' };
 export type ServiceInput = { name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; stops: string[] | null; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: 'ACTIVE' | 'INACTIVE' };
@@ -58,7 +58,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         partners: rows.map((partner) => ({
           id: partner.id, code: partner.code, name: partner.name, kind: partner.kind, invoice_prefix: partner.invoicePrefix, allow_parking: partner.allowParking, allow_waiting: partner.allowWaiting, status: partner.status,
           services: services.filter((service) => service.partnerId === partner.id).map((service) => ({
-            id: service.id, name: service.name, patient_fee: service.patientFee, driver_fee: service.driverFee, out_of_hours_charge: service.outOfHoursCharge, margin: service.patientFee - service.driverFee, stops: service.stops, stop_labels: stopLabels(service.name, service.stops),
+            id: service.id, name: service.name, patient_fee: service.patientFee, driver_fee: service.driverFee, out_of_hours_charge: service.outOfHoursCharge, margin: service.patientFee - service.driverFee, stops: service.stops, stop_labels: stopLabels(service.name, service.stops, partner.allowWaiting),
             stop_mode: service.stopMode, commission_percent: Number(service.commissionPercent), commission_free_monthly: service.commissionFreeMonthly, once_per_day: service.oncePerDay, status: service.status,
           })),
           drivers: members.filter((member) => member.partnerId === partner.id).map((member) => ({ driver_id: member.driverId, name: member.name, username: member.username, is_coordinator: member.isCoordinator })),
@@ -220,7 +220,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         partners: rows.map((partner) => ({
           id: partner.id, code: partner.code, name: partner.name, kind: partner.kind, allow_parking: partner.allowParking, allow_waiting: partner.allowWaiting,
           services: services.filter((service) => service.partnerId === partner.id).map((service) => ({
-            id: service.id, name: service.name, driver_fee: service.driverFee, stop_labels: stopLabels(service.name, service.stops), stop_mode: service.stopMode, once_per_day: service.oncePerDay,
+            id: service.id, name: service.name, driver_fee: service.driverFee, stop_labels: stopLabels(service.name, service.stops, partner.allowWaiting), stop_mode: service.stopMode, once_per_day: service.oncePerDay,
             used_today: service.oncePerDay && doneToday.some((entry) => entry.serviceId === service.id),
           })),
         })),
@@ -261,7 +261,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
           partnerId: partner.id, serviceId: service.id, driverId: driver.id, invoiceCode: code, serviceName: service.name, stopMode: service.stopMode, patientFee: service.patientFee, driverFee: service.driverFee,
           outOfHoursCharge: isOutOfHours(now) ? service.outOfHoursCharge : 0, commissionPercent: service.commissionPercent, businessDate: today, startedAt: now,
         }).returning();
-        await tx.insert(partnerOrderStops).values(stopLabels(service.name, service.stops).map((label, index) => ({ orderId: order!.id, seq: index + 1, label })));
+        await tx.insert(partnerOrderStops).values(stopLabels(service.name, service.stops, partner.allowWaiting).map((label, index) => ({ orderId: order!.id, seq: index + 1, label })));
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.created', entityType: 'partner_order', entityId: order!.id, after: { invoice_code: code, service: service.name } });
         return { id: order!.id, invoice_code: code };
       });
@@ -290,6 +290,14 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         let photoId: string | null = null;
         if (uploaded) { const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType: 'ORDER', ownerId: order.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id }); photoId = asset!.id; }
         await tx.update(partnerOrderStops).set({ result: input.result ?? null, reportedAt: now, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, photoAssetId: photoId, note: input.note ?? null }).where(eq(partnerOrderStops.id, next.id));
+        // The wait runs from "Tiba di RS Mitra" to "Ambil Berkas" and is charged when the second tap lands.
+        const arrived = stops.find((stop) => stop.seq === next.seq - 1);
+        const waitDone = partner?.allowWaiting && next.label === WAIT_PICKUP_LABEL && arrived?.label === WAIT_ARRIVE_LABEL && arrived.reportedAt !== null;
+        if (waitDone) {
+          const charge = waitingCharge((now.getTime() - arrived!.reportedAt!.getTime()) / 60_000);
+          await tx.update(partnerOrders).set({ waitingStartedAt: arrived!.reportedAt, waitingEndedAt: now, waitingCharge: charge, updatedAt: now }).where(eq(partnerOrders.id, order.id));
+          order.waitingCharge = charge; order.waitingStartedAt = arrived!.reportedAt; order.waitingEndedAt = now;
+        }
         if (!isLast) { await tx.update(partnerOrders).set({ updatedAt: now }).where(eq(partnerOrders.id, order.id)); return { id: order.id, status: 'ON_PROGRESS', completed: false }; }
         // Last place: close the waiting, add the parkir, take the commission and complete.
         let waiting = order.waitingCharge;
@@ -306,28 +314,6 @@ export function createPartnerService(db: Database, storage: FileStorage) {
       });
     },
 
-    /** Mulai or selesai tunggu, for the partners that allow a charge tunggu. */
-    async waiting(principal: Principal, orderId: string, action: 'START' | 'END', requestId: string) {
-      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
-      return db.transaction(async (tx) => {
-        const [order] = await tx.select().from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id), isNull(partnerOrders.deletedAt))).for('update');
-        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
-        const [partner] = await tx.select({ allow: partners.allowWaiting }).from(partners).where(eq(partners.id, order.partnerId));
-        if (!partner?.allow) throw new AppError(422, 'VALIDATION_ERROR', 'Mitra ini tidak memakai charge tunggu.');
-        if (order.status !== 'ON_PROGRESS') throw new AppError(409, 'ORDER_INVALID_STATE', 'Order sudah berada pada status akhir.');
-        const now = new Date();
-        if (action === 'START') {
-          if (order.waitingStartedAt) throw new AppError(409, 'ORDER_INVALID_STATE', 'Tunggu sudah dimulai.');
-          await tx.update(partnerOrders).set({ waitingStartedAt: now, updatedAt: now }).where(eq(partnerOrders.id, order.id));
-          return { id: order.id, waiting: 'STARTED' };
-        }
-        if (!order.waitingStartedAt || order.waitingEndedAt) throw new AppError(409, 'ORDER_INVALID_STATE', 'Tunggu belum dimulai atau sudah selesai.');
-        const charge = waitingCharge((now.getTime() - order.waitingStartedAt.getTime()) / 60_000);
-        await tx.update(partnerOrders).set({ waitingEndedAt: now, waitingCharge: charge, updatedAt: now }).where(eq(partnerOrders.id, order.id));
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.waiting_ended', entityType: 'partner_order', entityId: order.id, after: { waiting_charge: charge } });
-        return { id: order.id, waiting: 'ENDED', waiting_charge: charge };
-      });
-    },
   };
 }
 export type PartnerService = ReturnType<typeof createPartnerService>;

@@ -32,6 +32,7 @@ describe('Aturan order mitra RS', () => {
   it('daftar tempat dan nomor invoice mengikuti format lama', () => {
     expect(stopLabels('RSIM - LAMKOT 1 - LAMKOT 2 - RSIM', null)).toEqual(['RSIM', 'LAMKOT 1', 'LAMKOT 2', 'RSIM']);
     expect(stopLabels('PMI LAMONGAN', null)).toEqual(['Ambil Berkas Di RS Mitra', 'Tiba di PMI LAMONGAN']);
+    expect(stopLabels('PMI LAMONGAN', null, true)).toEqual(['Tiba di RS Mitra', 'Ambil Berkas', 'Tiba di PMI LAMONGAN']);
     expect(stopLabels('Kunjungan', ['ARSY', 'SUYUDI'])).toEqual(['ARSY', 'SUYUDI']);
     expect(invoiceCode('RSINU', new Date('2025-09-01T02:14:00Z'), 1, 'Regar', 'PMI LAMONGAN')).toBe('RSINU0109250001-Regar-PMI LAMONGAN');
   });

@@ -34,11 +34,16 @@ export const commissionBase = (o: OrderMoney): number => o.driverFee + o.outOfHo
 export const commissionFor = (o: OrderMoney, percent: number, ordinal: number, freeMonthly: number): number =>
   ordinal <= freeMonthly || percent <= 0 ? 0 : Math.round(commissionBase(o) * percent / 100);
 
-/** The places a driver reports, in order: the configured list, else "A - B - C" as three places, else Ambil Berkas + Tiba. */
-export function stopLabels(name: string, stops: string[] | null): string[] {
+export const WAIT_ARRIVE_LABEL = 'Tiba di RS Mitra';
+export const WAIT_PICKUP_LABEL = 'Ambil Berkas';
+
+/** The places a driver reports, in order: the configured list, else "A - B - C" as three places, else the single-destination default.
+ * With a charge tunggu the default is Tiba di RS Mitra, Ambil Berkas, Tiba di tujuan: the wait runs from the first tap to the second (Cak Ed, 15 Nov 2026). */
+export function stopLabels(name: string, stops: string[] | null, withWaiting = false): string[] {
   if (stops && stops.length) return stops;
   const parts = name.split(' - ').map((part) => part.trim()).filter(Boolean);
-  return parts.length > 1 ? parts : ['Ambil Berkas Di RS Mitra', 'Tiba di ' + name];
+  if (parts.length > 1) return parts;
+  return withWaiting ? [WAIT_ARRIVE_LABEL, WAIT_PICKUP_LABEL, 'Tiba di ' + name] : ['Ambil Berkas Di RS Mitra', 'Tiba di ' + name];
 }
 
 /** RSINU0109250001-Regar-PMI LAMONGAN: partner prefix + ddmmyy + running number + driver + tujuan (Cak Ed, 15 Nov 2026). */

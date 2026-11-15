@@ -100,7 +100,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
       h('p', { class: 'ce-hint' }, order.invoice_code), list,
       adaKosong ? h('button', { type: 'button', class: 'ce-btn ce-btn-ghost ce-btn-full', onClick: () => { void copyText(whatsappText(order.stops)); } }, 'Salin Teks WhatsApp') : null,
     ];
-    if (order.allow_waiting) parts.push(h('small', { class: 'ce-hint' }, 'Charge Tunggu Rp5.000 Tiap 30 Menit, Maksimal Rp20.000. Waktu Tunggu Tercatat Dari Klik Tiba Di Tujuan.'));
+    if (order.allow_waiting) parts.push(h('small', { class: 'ce-hint' }, 'Charge Tunggu Rp5.000 Tiap 30 Menit, Maksimal Rp20.000. Waktu Tunggu Dihitung Dari Klik Tiba Di RS Mitra Sampai Klik Ambil Berkas.'));
     if (next) {
       const parking = last && order.allow_parking ? field({ name: 'parking', label: 'Parkir (Rp)', type: 'number', inputmode: 'numeric', min: '0', max: '50000', value: '0', hint: 'Isi Jika Ada Parkir. Tidak Dihitung Komisi.' }) : null;
       const photoField = (): CameraField => cameraField({ label: 'Foto Bukti ' + next.label, hint: 'Foto Langsung Dari Kamera Sebagai Bukti Di ' + next.label + '.' });
