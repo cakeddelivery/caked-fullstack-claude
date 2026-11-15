@@ -111,4 +111,14 @@ describe.skipIf(!databaseUrl)('Rate limit counts signed-in requests per session,
     expect(limited).toBeGreaterThanOrEqual(90);
     expect((await call(token('C'), '10.8.8.4')).statusCode).not.toBe(429);
   });
+
+  it('counts sign-in requests per address even when every request carries a different Bearer token', async () => {
+    const statuses = new Set<number>();
+    for (let index = 0; index < 30; index += 1) {
+      const token = Buffer.from(String(index).padStart(32, 'x')).toString('base64url').padEnd(43, 'A').slice(0, 43);
+      const response = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', headers: { authorization: 'Bearer ' + token }, payload: {} });
+      statuses.add(response.statusCode);
+    }
+    expect(statuses.has(429)).toBe(true);
+  });
 });
