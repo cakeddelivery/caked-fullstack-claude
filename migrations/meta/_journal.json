@@ -673,6 +673,13 @@
       "when": 1794735040651,
       "tag": "0095_monthly_driver_reward",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1794736626093,
+      "tag": "0096_monthly_reward_mitra",
+      "breakpoints": true
     }
   ]
 }

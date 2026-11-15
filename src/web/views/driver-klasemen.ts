@@ -6,14 +6,14 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { klasemenTable, openKlasemenPreview, type Klasemen } from './klasemen.js';
 
 export type RewardItem = {
-  id: string; month: string; month_label: string; category: 'ORDERS' | 'FEE'; category_label: string; value: number; prize_amount: number;
+  id: string; month: string; month_label: string; category: 'ORDERS' | 'FEE' | 'MITRA'; category_label: string; value: number; prize_amount: number;
   status: 'PENDING_CLAIM' | 'CLAIMED' | 'PAID' | 'REJECTED' | 'EXPIRED'; claim_method: 'SALDO' | 'TRANSFER' | null; claim_expires_at: string; transfer_reference: string | null; reject_reason: string | null;
   driver_name?: string; driver_code?: string; bank_name?: string | null; bank_account_number?: string | null; bank_account_name?: string | null; claimed_at?: string | null;
 };
 export const REWARD_STATUS: Record<RewardItem['status'], { label: string; tone: Tone }> = {
   PENDING_CLAIM: { label: 'Belum Diklaim', tone: 'warning' }, CLAIMED: { label: 'Menunggu Verifikasi', tone: 'info' }, PAID: { label: 'Selesai', tone: 'success' }, REJECTED: { label: 'Ditolak', tone: 'danger' }, EXPIRED: { label: 'Hangus', tone: 'neutral' },
 };
-export const rewardValue = (item: Pick<RewardItem, 'category' | 'value'>): string => (item.category === 'ORDERS' ? item.value + ' Order' : rupiah(item.value) + ' Ongkir');
+export const rewardValue = (item: Pick<RewardItem, 'category' | 'value'>): string => (item.category === 'FEE' ? rupiah(item.value) + ' Ongkir' : item.value + (item.category === 'MITRA' ? ' Order Mitra RS' : ' Order'));
 type Tab = 'klasemen' | 'hadiah';
 
 function recentMonths(): { value: string; label: string }[] {

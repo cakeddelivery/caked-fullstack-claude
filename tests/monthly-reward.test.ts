@@ -5,13 +5,13 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { accountTransactions, driverBalanceEntries, driverMonthlyRewards, drivers, notificationOutbox, operatingExpenses, orderAssignments, orders, ratings, setupCharges } from '../src/db/schema.js';
+import { accountTransactions, driverBalanceEntries, driverMonthlyRewards, drivers, notificationOutbox, operatingExpenses, orderAssignments, orders, partnerOrders, partnerServices, partners, ratings, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { rank, REWARD_EXPENSE_CATEGORY, type StandingRow } from '../src/modules/rewards/monthly.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
-const row = (code: string, ordersDone: number, fee: number): StandingRow => ({ driver_id: code, code, name: code, orders: ordersDone, fee });
+const row = (code: string, ordersDone: number, fee: number, mitra = 0): StandingRow => ({ driver_id: code, code, name: code, orders: ordersDone, fee, mitra });
 
 describe('Klasemen reward bulanan', () => {
   it('mengurutkan per kategori, seri dipecah kategori lain lalu kode driver, driver tanpa order tidak masuk', () => {
@@ -61,7 +61,7 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
     driverArea = areaId;
     // Reruns on a used database: earlier drivers and rewards of these months must not take part.
     await db.update(drivers).set({ status: 'TRAINING' });
-    await db.delete(driverMonthlyRewards).where(inArray(driverMonthlyRewards.month, ['2026-02', '2026-03']));
+    await db.delete(driverMonthlyRewards).where(inArray(driverMonthlyRewards.month, ['2026-01', '2026-02', '2026-03']));
     await db.insert(setupCharges).values({ areaId, regionName: 'Lamongan Kota', regionKey: regionKey('Lamongan Kota'), tariffType: 'LAMKOT', amount: 10000 });
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3071));
     finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Hadiah', { type: 'GLOBAL' }, { elevated: true });
@@ -93,9 +93,9 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
   });
 
   it('hanya Finance/Owner yang mengatur hadiah, dan bulan berjalan tidak bisa ditutup', async () => {
-    expect((await call('PUT', '/admin/monthly-reward-config', ops.token, { orders_prize: 1, fee_prize: 1, claim_days: 7 })).statusCode).toBe(403);
+    expect((await call('PUT', '/admin/monthly-reward-config', ops.token, { orders_prize: 1, fee_prize: 1, mitra_prize: 1, claim_days: 7 })).statusCode).toBe(403);
     expect((await call('POST', '/admin/monthly-rewards/close', finance.token, { month: '2999-01' })).statusCode).toBe(422);
-    expect((await call('PUT', '/admin/monthly-reward-config', finance.token, { orders_prize: 100_000, fee_prize: 200_000, claim_days: 7 })).statusCode).toBe(200);
+    expect((await call('PUT', '/admin/monthly-reward-config', finance.token, { orders_prize: 100_000, fee_prize: 200_000, mitra_prize: 25_000, claim_days: 7 })).statusCode).toBe(200);
     expect((await call('GET', '/admin/monthly-rewards', finance.token)).json().data.config).toMatchObject({ claim_days: 7 });
   });
 
@@ -157,6 +157,29 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
     expect((await call('POST', '/admin/monthly-rewards/close', finance.token, { month: '2026-02' })).json().data.created).toBe(2);
     const list = (await call('GET', '/admin/monthly-rewards', finance.token)).json().data as { items: { month: string; category: string; driver_id: string }[] };
     expect(list.items.filter((item) => item.month === '2026-02').map((item) => [item.category, item.driver_id]).sort()).toEqual([['FEE', q.driverId], ['ORDERS', d.driverId]]);
+  });
+
+  it('Mitra RS: order RSIM dan RSINU digabung, satu driver terbanyak mendapat Rp25.000', async () => {
+    const [x, y] = [await completedDriver(), await completedDriver()];
+    const [rsinu] = await db.select().from(partners).where(eq(partners.code, 'RSINU'));
+    const [rsim] = await db.select().from(partners).where(eq(partners.code, 'RSIM'));
+    const [prodia] = await db.select().from(partners).where(eq(partners.code, 'PRODIA'));
+    const serviceOf = async (partnerId: string) => (await db.select().from(partnerServices).where(eq(partnerServices.partnerId, partnerId)))[0]!;
+    let seq = 0;
+    const make = async (driverId: string, partner: typeof rsinu, day: string) => {
+      const service = await serviceOf(partner!.id);
+      seq += 1;
+      await db.delete(partnerOrders).where(eq(partnerOrders.invoiceCode, 'TEST-MITRA-' + day + '-' + seq));
+      await db.insert(partnerOrders).values({ partnerId: partner!.id, serviceId: service.id, driverId, invoiceCode: 'TEST-MITRA-' + day + '-' + seq + '-' + Date.now(), serviceName: service.name, stopMode: 'ARRIVAL', patientFee: 1000, driverFee: 1000, status: 'COMPLETED', businessDate: day, completedAt: new Date(day + 'T05:00:00Z') });
+    };
+    // x: 1 RSINU + 2 RSIM = 3 together; y: 2 RSINU = 2; Prodia does not count.
+    await make(x.driverId, rsinu, '2026-01-05'); await make(x.driverId, rsim, '2026-01-06'); await make(x.driverId, rsim, '2026-01-07');
+    await make(y.driverId, rsinu, '2026-01-08'); await make(y.driverId, rsinu, '2026-01-09'); await make(y.driverId, prodia, '2026-01-10'); await make(y.driverId, prodia, '2026-01-11');
+    await db.update(drivers).set({ status: 'TRAINING' }).where(inArray(drivers.id, [a.driverId, b.driverId, c.driverId]));
+    await db.delete(driverMonthlyRewards).where(eq(driverMonthlyRewards.month, '2026-01'));
+    expect((await call('POST', '/admin/monthly-rewards/close', finance.token, { month: '2026-01' })).json().data.created).toBe(1);
+    const list = (await call('GET', '/admin/monthly-rewards', finance.token)).json().data as { items: { month: string; category: string; driver_id: string; prize_amount: number; value: number }[] };
+    expect(list.items.filter((item) => item.month === '2026-01').map((item) => [item.category, item.driver_id, item.prize_amount, item.value])).toEqual([['MITRA', x.driverId, 25_000, 3]]);
   });
 
   it('dua hadiah bulan itu sudah selesai', async () => {

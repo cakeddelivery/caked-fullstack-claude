@@ -2,8 +2,8 @@ import { badge, dataTable, emptyState } from '../ui/components.js';
 import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
 
-export type KlasemenRow = { rank: number; driver_id: string; code: string; name: string; orders: number; fee: number; is_me?: boolean };
-export type KlasemenCategory = { category: 'ORDERS' | 'FEE'; label: string; prize: number; rows: KlasemenRow[]; winner: string | null };
+export type KlasemenRow = { rank: number; driver_id: string; code: string; name: string; orders: number; fee: number; mitra: number; is_me?: boolean };
+export type KlasemenCategory = { category: 'ORDERS' | 'FEE' | 'MITRA'; label: string; prize: number; rows: KlasemenRow[]; winner: string | null };
 export type Klasemen = { month: string; month_label: string; is_current: boolean; closed: boolean; generated_at: string; driver_count: number; config: { orders_prize: number; fee_prize: number }; categories: KlasemenCategory[] };
 
 const MEDAL = ['🥇', '🥈', '🥉'];
@@ -13,8 +13,9 @@ export const rankLabel = (rank: number): string => (MEDAL[rank - 1] ?? '') + ' '
 export function klasemenTable(category: KlasemenCategory, limit?: number): HTMLElement {
   if (!category.rows.length) return emptyState('chart', 'Belum Ada Order Selesai', 'Klasemen Terisi Setelah Ada Order Selesai Bulan Ini.');
   const rows = limit ? category.rows.slice(0, limit) : category.rows;
-  return dataTable([{ label: '#', num: true }, { label: 'Driver', title: true }, { label: 'Order', num: true }, { label: 'Ongkir', num: true }],
-    rows.map((row) => [rankLabel(row.rank), h('div', null, h('strong', null, row.name), row.is_me ? badge('Anda', 'info') : null, h('small', { class: 'ce-hint ce-block' }, row.code)), String(row.orders), rupiah(row.fee)]));
+  const mitra = category.category === 'MITRA';
+  return dataTable([{ label: '#', num: true }, { label: 'Driver', title: true }, { label: mitra ? 'Order Mitra RS' : 'Order', num: true }, ...(mitra ? [] : [{ label: 'Ongkir', num: true }])],
+    rows.map((row) => [rankLabel(row.rank), h('div', null, h('strong', null, row.name), row.is_me ? badge('Anda', 'info') : null, h('small', { class: 'ce-hint ce-block' }, row.code)), String(mitra ? row.mitra : row.orders), ...(mitra ? [] : [rupiah(row.fee)])]));
 }
 
 const esc = (value: string): string => value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char);
@@ -27,9 +28,9 @@ export function openKlasemenPreview(data: Klasemen): void {
   const section = (category: KlasemenCategory) => {
     const prize = category.prize > 0 ? '<p class="prize">Hadiah juara: ' + rp(category.prize) + '</p>' : '';
     const body = category.rows.length
-      ? category.rows.map((row) => '<tr' + (row.rank <= 1 ? ' class="top"' : '') + '><td class="n">' + row.rank + '</td><td>' + esc(row.name) + '<small>' + esc(row.code) + '</small></td><td class="n">' + row.orders + '</td><td class="n">' + rp(row.fee) + '</td></tr>').join('')
+      ? category.rows.map((row) => '<tr' + (row.rank <= 1 ? ' class="top"' : '') + '><td class="n">' + row.rank + '</td><td>' + esc(row.name) + '<small>' + esc(row.code) + '</small></td><td class="n">' + (category.category === 'MITRA' ? row.mitra : row.orders) + '</td><td class="n">' + (category.category === 'MITRA' ? '-' : rp(row.fee)) + '</td></tr>').join('')
       : '<tr><td colspan="4">Belum ada order selesai.</td></tr>';
-    return '<h2>' + esc(category.label) + '</h2>' + prize + '<table><thead><tr><th class="n">#</th><th>Driver</th><th class="n">Order</th><th class="n">Ongkir</th></tr></thead><tbody>' + body + '</tbody></table>';
+    return '<h2>' + esc(category.label) + '</h2>' + prize + '<table><thead><tr><th class="n">#</th><th>Driver</th><th class="n">' + (category.category === 'MITRA' ? 'Order Mitra RS' : 'Order') + '</th><th class="n">' + (category.category === 'MITRA' ? '' : 'Ongkir') + '</th></tr></thead><tbody>' + body + '</tbody></table>';
   };
   const printed = new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Asia/Jakarta' });
   win.document.write('<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Klasemen Driver ' + esc(data.month_label) + '</title><style>'

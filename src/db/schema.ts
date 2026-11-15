@@ -889,7 +889,7 @@ export const driverMonthlyRewards = pgTable('driver_monthly_rewards', {
 }, (t) => [
   uniqueIndex('driver_monthly_reward_one_per_category').on(t.month, t.category),
   index('driver_monthly_reward_driver_index').on(t.driverId, t.month),
-  check('driver_monthly_reward_category_valid', sql`${t.category} in ('ORDERS', 'FEE')`),
+  check('driver_monthly_reward_category_valid', sql`${t.category} in ('ORDERS', 'FEE', 'MITRA')`),
   check('driver_monthly_reward_status_valid', sql`${t.status} in ('PENDING_CLAIM', 'CLAIMED', 'PAID', 'REJECTED', 'EXPIRED')`),
   check('driver_monthly_reward_method_valid', sql`${t.claimMethod} is null or ${t.claimMethod} in ('SALDO', 'TRANSFER')`),
   check('driver_monthly_reward_prize_positive', sql`${t.prizeAmount} > 0`),

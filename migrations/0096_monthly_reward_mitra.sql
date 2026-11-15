@@ -1,0 +1,2 @@
+ALTER TABLE "driver_monthly_rewards" DROP CONSTRAINT "driver_monthly_reward_category_valid";--> statement-breakpoint
+ALTER TABLE "driver_monthly_rewards" ADD CONSTRAINT "driver_monthly_reward_category_valid" CHECK ("driver_monthly_rewards"."category" in ('ORDERS', 'FEE', 'MITRA'));

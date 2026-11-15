@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { appSettings, driverMonthlyRewards, drivers, operatingExpenses, orders, ratings, users } from '../../db/schema.js';
+import { appSettings, driverMonthlyRewards, drivers, operatingExpenses, orders, partnerOrders, partners, ratings, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute } from '../../shared/time.js';
@@ -15,15 +15,17 @@ import { mainOmsetSql, partnerOmsetSql, postEntry } from '../finance/ledger.js';
 import { driverBase, idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 
-export type RewardCategory = 'ORDERS' | 'FEE';
-export const CATEGORY_LABEL: Record<RewardCategory, string> = { ORDERS: 'Order Terbanyak', FEE: 'Ongkir Terbanyak' };
+export type RewardCategory = 'ORDERS' | 'FEE' | 'MITRA';
+export const CATEGORY_LABEL: Record<RewardCategory, string> = { ORDERS: 'Order Terbanyak', FEE: 'Ongkir Terbanyak', MITRA: 'Order Mitra RS Terbanyak' };
+/** Mitra RS prize (Cak Ed, 15 Nov 2026): RSIM and RSINU orders are counted together; one driver wins Rp25.000 a month. */
+export const MITRA_PARTNER_CODES = ['RSINU', 'RSIM'] as const;
 export const REWARD_EXPENSE_CATEGORY = 'Hadiah Bulanan Driver';
 const CONFIG_KEY = 'monthly_reward_config';
 const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
-export type RewardConfig = { orders_prize: number; fee_prize: number; claim_days: number };
-export const DEFAULT_REWARD_CONFIG: RewardConfig = { orders_prize: 50_000, fee_prize: 50_000, claim_days: 7 };
-const configSchema = z.object({ orders_prize: z.number().int().min(0).max(100_000_000), fee_prize: z.number().int().min(0).max(100_000_000), claim_days: z.number().int().min(1).max(90) }).strict();
+export type RewardConfig = { orders_prize: number; fee_prize: number; mitra_prize: number; claim_days: number };
+export const DEFAULT_REWARD_CONFIG: RewardConfig = { orders_prize: 50_000, fee_prize: 50_000, mitra_prize: 25_000, claim_days: 7 };
+const configSchema = z.object({ orders_prize: z.number().int().min(0).max(100_000_000), fee_prize: z.number().int().min(0).max(100_000_000), mitra_prize: z.number().int().min(0).max(100_000_000).default(25_000), claim_days: z.number().int().min(1).max(90) }).strict();
 const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 export const monthOf = (date: string): string => date.slice(0, 7);
@@ -38,7 +40,7 @@ export async function loadRewardConfig(store: Database | Transaction): Promise<R
   return parsed.success ? parsed.data : DEFAULT_REWARD_CONFIG;
 }
 
-export type StandingRow = { driver_id: string; code: string; name: string; orders: number; fee: number };
+export type StandingRow = { driver_id: string; code: string; name: string; orders: number; fee: number; mitra: number };
 export type Ranked = StandingRow & { rank: number };
 
 /** Drivers' completed orders and ongkir of one calendar month. A Boncengan order counts for both drivers, each with their own share of the ongkir. Training drivers do not take part. */
@@ -57,13 +59,16 @@ export async function monthlyFigures(db: Database | Transaction, month: string):
     current.orders += row.total; current.fee += Number(row.fee);
     totals.set(row.driverId, current);
   }
-  return people.map((person) => ({ driver_id: person.id, code: person.code, name: person.username ?? person.name, orders: totals.get(person.id)?.orders ?? 0, fee: totals.get(person.id)?.fee ?? 0 }));
+  const mitra = await db.select({ driverId: partnerOrders.driverId, total: sql<number>`count(*)::int` }).from(partnerOrders).innerJoin(partners, eq(partners.id, partnerOrders.partnerId))
+    .where(and(eq(partnerOrders.status, 'COMPLETED'), isNull(partnerOrders.deletedAt), inArray(partners.code, [...MITRA_PARTNER_CODES]), sql`${partnerOrders.businessDate} like ${month + '-%'}`)).groupBy(partnerOrders.driverId);
+  const mitraOf = new Map(mitra.map((row) => [row.driverId, row.total]));
+  return people.map((person) => ({ driver_id: person.id, code: person.code, name: person.username ?? person.name, orders: totals.get(person.id)?.orders ?? 0, fee: totals.get(person.id)?.fee ?? 0, mitra: mitraOf.get(person.id) ?? 0 }));
 }
 
 /** Rank by the category, then by the other category, then by driver code (so a tie never depends on chance). Drivers without any order are not ranked. */
 export function rank(rows: StandingRow[], category: RewardCategory): Ranked[] {
-  const key = (row: StandingRow) => (category === 'ORDERS' ? [row.orders, row.fee] : [row.fee, row.orders]) as [number, number];
-  return rows.filter((row) => row.orders > 0).sort((a, b) => key(b)[0] - key(a)[0] || key(b)[1] - key(a)[1] || a.code.localeCompare(b.code)).map((row, index) => ({ ...row, rank: index + 1 }));
+  const key = (row: StandingRow) => (category === 'ORDERS' ? [row.orders, row.fee] : category === 'FEE' ? [row.fee, row.orders] : [row.mitra, row.orders]) as [number, number];
+  return rows.filter((row) => (category === 'MITRA' ? row.mitra > 0 : row.orders > 0)).sort((a, b) => key(b)[0] - key(a)[0] || key(b)[1] - key(a)[1] || a.code.localeCompare(b.code)).map((row, index) => ({ ...row, rank: index + 1 }));
 }
 
 type Store = Database | Transaction;
@@ -94,10 +99,11 @@ export function createMonthlyRewardService(db: Database) {
     const current = monthOf(businessDate());
     return {
       month, month_label: monthLabel(month), is_current: month === current, closed: month < current, generated_at: new Date(), driver_count: rows.length,
-      config: { orders_prize: config.orders_prize, fee_prize: config.fee_prize },
+      config: { orders_prize: config.orders_prize, fee_prize: config.fee_prize, mitra_prize: config.mitra_prize },
       categories: [
         { category: 'ORDERS' as const, label: CATEGORY_LABEL.ORDERS, prize: config.orders_prize, rows: shape('ORDERS'), winner: winners.find((item) => item.category === 'ORDERS')?.driverId ?? null },
         { category: 'FEE' as const, label: CATEGORY_LABEL.FEE, prize: config.fee_prize, rows: shape('FEE'), winner: winners.find((item) => item.category === 'FEE')?.driverId ?? null },
+        { category: 'MITRA' as const, label: CATEGORY_LABEL.MITRA, prize: config.mitra_prize, rows: shape('MITRA'), winner: winners.find((item) => item.category === 'MITRA')?.driverId ?? null },
       ],
     };
   }
@@ -108,7 +114,7 @@ export function createMonthlyRewardService(db: Database) {
     const config = await loadRewardConfig(db);
     const rows = await monthlyFigures(db, month);
     const picks: { category: RewardCategory; row: Ranked; prize: number }[] = [];
-    const prizeOf = (category: RewardCategory) => (category === 'ORDERS' ? config.orders_prize : config.fee_prize);
+    const prizeOf = (category: RewardCategory) => (category === 'ORDERS' ? config.orders_prize : category === 'FEE' ? config.fee_prize : config.mitra_prize);
     const ranked = { ORDERS: rank(rows, 'ORDERS'), FEE: rank(rows, 'FEE') };
     // One prize per driver (Cak Ed, 15 Nov 2026). A driver who tops both categories keeps Order Terbanyak; the Ongkir Terbanyak prize goes to the
     // driver with the highest rating of the two runners-up (rank 2 of each category).
@@ -117,19 +123,22 @@ export function createMonthlyRewardService(db: Database) {
       const top = ranked[category][0];
       if (category === 'FEE' && picks.some((pick) => pick.row.driver_id === top.driver_id)) {
         const runners = [ranked.ORDERS[1], ranked.FEE[1]].filter((row): row is Ranked => Boolean(row));
-        const ratings = await averageRatings(db, runners.map((row) => row.driver_id));
-        const best = [...runners].sort((x, y) => (ratings.get(y.driver_id) ?? 0) - (ratings.get(x.driver_id) ?? 0) || x.rank - y.rank || x.code.localeCompare(y.code))[0];
+        const average = await averageRatings(db, runners.map((row) => row.driver_id));
+        const best = [...runners].sort((x, y) => (average.get(y.driver_id) ?? 0) - (average.get(x.driver_id) ?? 0) || x.rank - y.rank || x.code.localeCompare(y.code))[0];
         if (best) picks.push({ category, row: best, prize: prizeOf(category) });
       } else picks.push({ category, row: top, prize: prizeOf(category) });
     }
+    // Mitra RS is its own pool and does not count against the one-prize rule above.
+    const mitraTop = rank(rows, 'MITRA')[0];
+    if (mitraTop && prizeOf('MITRA') > 0) picks.push({ category: 'MITRA', row: mitraTop, prize: prizeOf('MITRA') });
     const created: typeof driverMonthlyRewards.$inferSelect[] = [];
     for (const pick of picks) {
       const expires = new Date(Date.now() + config.claim_days * 86_400_000);
-      const [row] = await db.insert(driverMonthlyRewards).values({ month, category: pick.category, driverId: pick.row.driver_id, value: pick.category === 'ORDERS' ? pick.row.orders : pick.row.fee, prizeAmount: pick.prize, claimExpiresAt: expires }).onConflictDoNothing().returning();
+      const [row] = await db.insert(driverMonthlyRewards).values({ month, category: pick.category, driverId: pick.row.driver_id, value: pick.category === 'ORDERS' ? pick.row.orders : pick.category === 'FEE' ? pick.row.fee : pick.row.mitra, prizeAmount: pick.prize, claimExpiresAt: expires }).onConflictDoNothing().returning();
       if (row) created.push(row);
     }
     for (const row of created) {
-      const value = row.category === 'ORDERS' ? row.value + ' order selesai' : 'total ongkir ' + idr(row.value);
+      const value = row.category === 'FEE' ? 'total ongkir ' + idr(row.value) : row.value + (row.category === 'MITRA' ? ' order Mitra RS selesai' : ' order selesai');
       await queueDriverNotice(db, {
         driverId: row.driverId, template: 'MONTHLY_REWARD_WON', dedupeKey: 'monthly-reward:' + row.id, entityType: 'driver_monthly_reward', entityId: row.id,
         values: { kategori: CATEGORY_LABEL[row.category as RewardCategory], bulan: monthLabel(month), nilai: value, hadiah: idr(row.prizeAmount), batas: row.claimExpiresAt.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }), link: driverBase() + '/#/hadiah' },

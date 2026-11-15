@@ -6,7 +6,7 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { REWARD_STATUS, rewardValue, type RewardItem } from './driver-klasemen.js';
 import { klasemenTable, openKlasemenPreview, rankLabel, type Klasemen } from './klasemen.js';
 
-type Config = { orders_prize: number; fee_prize: number; claim_days: number };
+type Config = { orders_prize: number; fee_prize: number; mitra_prize: number; claim_days: number };
 type Tab = 'ringkasan' | 'klaim' | 'pengaturan';
 const TABS: { key: Tab; label: string }[] = [{ key: 'ringkasan', label: 'Klasemen' }, { key: 'klaim', label: 'Klaim Hadiah' }, { key: 'pengaturan', label: 'Pengaturan' }];
 
@@ -78,11 +78,12 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
     const config = data.config;
     const orders = field({ name: 'orders_prize', label: 'Hadiah Order Terbanyak (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(config.orders_prize), hint: 'Isi 0 Untuk Menonaktifkan Hadiah Kategori Ini.' });
     const fee = field({ name: 'fee_prize', label: 'Hadiah Ongkir Terbanyak (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(config.fee_prize) });
+    const mitraPrize = field({ name: 'mitra_prize', label: 'Hadiah Order Mitra RS Terbanyak (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(config.mitra_prize), hint: 'Order RSIM Dan RSINU Digabung, Satu Driver Pemenang Tiap Bulan.' });
     const days = field({ name: 'claim_days', label: 'Batas Klaim (Hari)', type: 'number', inputmode: 'numeric', min: 1, max: 90, value: String(config.claim_days), hint: 'Lewat Batas Ini Hadiah Hangus.' });
-    const save = button('Simpan Pengaturan', { variant: 'primary', icon: 'check', onClick: (_event, target) => { void withBusy(target, async () => { await change(() => put('admin/monthly-reward-config', { orders_prize: Number(orders.value()) || 0, fee_prize: Number(fee.value()) || 0, claim_days: Number(days.value()) || 14 }), 'Pengaturan Hadiah Disimpan.'); }); } });
+    const save = button('Simpan Pengaturan', { variant: 'primary', icon: 'check', onClick: (_event, target) => { void withBusy(target, async () => { await change(() => put('admin/monthly-reward-config', { orders_prize: Number(orders.value()) || 0, fee_prize: Number(fee.value()) || 0, mitra_prize: Number(mitraPrize.value()) || 0, claim_days: Number(days.value()) || 14 }), 'Pengaturan Hadiah Disimpan.'); }); } });
     mount(content, card('Hadiah Bulanan Driver', h('div', { class: 'ce-form' },
       h('p', { class: 'ce-hint' }, 'Perubahan berlaku untuk bulan yang ditutup berikutnya. Satu driver maksimal satu hadiah: bila juara dua kategori, hadiah Ongkir Terbanyak untuk peringkat 2 (dari dua kategori) dengan rating tertinggi.'),
-      orders.root, fee.root, days.root, canConfigure ? save : h('p', { class: 'ce-hint' }, 'Hanya Owner Atau Admin Finance Yang Dapat Mengubah.'),
+      orders.root, fee.root, mitraPrize.root, days.root, canConfigure ? save : h('p', { class: 'ce-hint' }, 'Hanya Owner Atau Admin Finance Yang Dapat Mengubah.'),
       keyValues([['Hadiah Saldo', 'Masuk saldo driver, tercatat sebagai Reward di Laba Rugi'], ['Hadiah Transfer', 'Tercatat sebagai Biaya Operasional dan mengurangi rekening Saldo']]))));
   }
 
@@ -102,7 +103,7 @@ export function renderAdminKlasemenDetail(host: HTMLElement, _app: AppContext, m
   const content = h('div', { class: 'ce-stack' }, skeleton(5));
   mount(host, h('div', { class: 'ce-stack' }, button('Kembali', { icon: 'back', onClick: () => navigate('/driver/klasemen') }), content));
   void get<Klasemen>('admin/klasemen?month=' + month).then(({ data }) => {
-    const top = (category: Klasemen['categories'][number]) => category.rows[0] ? h('p', null, 'Juara: ', h('strong', null, rankLabel(1) + ' ' + category.rows[0].name), ' (' + category.rows[0].orders + ' order, ' + rupiah(category.rows[0].fee) + ')') : null;
+    const top = (category: Klasemen['categories'][number]) => category.rows[0] ? h('p', null, 'Juara: ', h('strong', null, rankLabel(1) + ' ' + category.rows[0].name), category.category === 'MITRA' ? ' (' + category.rows[0].mitra + ' order Mitra RS)' : ' (' + category.rows[0].orders + ' order, ' + rupiah(category.rows[0].fee) + ')') : null;
     mount(content, h('div', { class: 'ce-stack' }, pageHead('Klasemen ' + data.month_label, (data.is_current ? 'Peringkat sementara. ' : 'Hasil akhir. ') + data.driver_count + ' driver aktif.', button('Pratinjau PDF', { icon: 'file', variant: 'primary', onClick: () => openKlasemenPreview(data) })),
       data.categories.map((category) => card(category.label + (category.prize > 0 ? ' · Hadiah ' + rupiah(category.prize) : ''), h('div', { class: 'ce-stack' }, top(category), klasemenTable(category))))));
   }, (error) => mount(content, errorState(error instanceof Error ? error.message : 'Klasemen Tidak Dapat Dimuat.', () => renderAdminKlasemenDetail(host, _app, month, navigate))));
