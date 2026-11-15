@@ -1133,6 +1133,8 @@ export const staffShiftReports = pgTable('staff_shift_reports', {
   savedContactCount: integer('saved_contact_count').notNull().default(0),
   cancelBreakCount: integer('cancel_break_count').notNull().default(0),
   cancelSuddenCount: integer('cancel_sudden_count').notNull().default(0),
+  /** Cancels grouped by the reason the Admin Ops picked, [{ reason, count }] (Cak Ed, 15 Nov 2026); supersedes the two fixed columns above, kept for reports saved before. */
+  cancelItems: jsonb('cancel_items').$type<{ reason: string; count: number }[]>().notNull().default([]),
   shiftStartedAt: time('shift_started_at'),
   submittedAt: time('submitted_at').notNull().defaultNow(),
 }, (t) => [
