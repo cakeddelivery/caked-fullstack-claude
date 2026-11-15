@@ -127,10 +127,10 @@ try {
   await desktop.page.goto(base + '/#/dashboard');
   await settle(desktop.page);
   const toggles = await desktop.page.$$eval('.ce-sidebar-group-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Akuntansi', 'Karyawan', 'Tarif Dan Layanan', 'Aturan Dan Program', 'Sistem Dan Tampilan', 'Akun Dan Keamanan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
+  for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Akuntansi', 'Tarif Dan Layanan', 'Aturan Dan Program', 'Sistem Dan Tampilan', 'Akun Dan Keamanan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
   // Section headings (Harian, Mitra, ...) are an accordion: opening one closes the others.
   const sectionNames = await desktop.page.$$eval('.ce-sidebar-section-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
-  for (const name of ['Harian', 'Mitra', 'Finance', 'Tim', 'Pengaturan']) if (!sectionNames.includes(name)) fail('Grup sidebar', 'judul bagian "' + name + '" tidak ada (' + sectionNames.join(', ') + ')');
+  for (const name of ['Harian', 'Mitra', 'Finance', 'Karyawan', 'Pengaturan']) if (!sectionNames.includes(name)) fail('Grup sidebar', 'judul bagian "' + name + '" tidak ada (' + sectionNames.join(', ') + ')');
   const mitraToggle = desktop.page.locator('.ce-sidebar-section-toggle', { hasText: 'Mitra' }).first();
   const harianToggle = desktop.page.locator('.ce-sidebar-section-toggle', { hasText: 'Harian' }).first();
   await mitraToggle.click();
@@ -190,8 +190,8 @@ try {
   }
   // Karyawan: its own group with Karyawan, Absensi, Laporan Shift, Rekap Gaji, and Slip Gaji.
   desktop.at('Grup Karyawan');
-  const staffItems = await desktop.page.locator('.ce-sidebar-group', { has: desktop.page.locator('.ce-sidebar-group-toggle', { hasText: /^\s*Karyawan\s*$/ }) }).locator('.ce-sidebar-item').allTextContents();
-  for (const name of ['Karyawan', 'Absensi', 'Laporan Shift', 'Rekap Gaji', 'Slip Gaji']) if (!staffItems.map((item) => item.trim()).includes(name)) fail('Grup Karyawan', 'menu "' + name + '" tidak ada (' + staffItems.join(', ') + ')');
+  const staffItems = await desktop.page.locator('.ce-sidebar-item').allTextContents();
+  for (const name of ['Data Karyawan', 'Absensi', 'Laporan Shift', 'Rekap Gaji', 'Slip Gaji']) if (!staffItems.map((item) => item.trim()).includes(name)) fail('Grup Karyawan', 'menu "' + name + '" tidak ada (' + staffItems.join(', ') + ')');
   desktop.at('Submenu Master Data');
   await desktop.page.goto(base + '/#/master');
   await settle(desktop.page);
