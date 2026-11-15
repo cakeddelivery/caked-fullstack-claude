@@ -99,3 +99,30 @@
 www.{$COMPANY_DOMAIN} {
 	redir https://{$COMPANY_DOMAIN}{uri} permanent
 }
+
+# Isolated staging (same VPS), named like production: staging-app = marketplace (app.), staging-admin/driver/merchant = the portals,
+# staging = company profile (caked.id). One host-only bridge listener (cak-ed-staging.service on 172.18.0.1:3101) with its own DB
+# and no workers; the portal split comes from ALLOWED_ORIGIN/ADMIN_ORIGIN/DRIVER_ORIGIN/MERCHANT_ORIGIN in staging.env.
+staging-app.caked.id, staging-driver.caked.id, staging-admin.caked.id, staging-merchant.caked.id {
+	reverse_proxy 172.18.0.1:3101 {
+		health_uri /health/live
+		health_interval 30s
+		health_timeout 5s
+	}
+	log {
+		output stdout
+		format json
+	}
+}
+
+# Staging company profile: static files from the staging checkout (mounted at /srv/company-site-staging), so a change to company-site/
+# can be reviewed here before it reaches production. No /site-config here: the page falls back to its built-in text.
+staging.caked.id {
+	encode zstd gzip
+	root * /srv/company-site-staging
+	file_server
+	log {
+		output stdout
+		format json
+	}
+}

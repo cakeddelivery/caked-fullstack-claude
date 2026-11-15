@@ -111,6 +111,8 @@ services:
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - ./company-site:/srv/company-site:ro
+      # Staging copy of the company site (staging.caked.id); override STAGING_COMPANY_SITE_DIR if the staging checkout lives elsewhere.
+      - ${STAGING_COMPANY_SITE_DIR:-/home/ubuntu/cak-ed-staging/app/company-site}:/srv/company-site-staging:ro
       - company_site_config:/srv/site-config:ro
       - caddy_data:/data
       - caddy_config:/config

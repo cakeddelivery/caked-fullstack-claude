@@ -1,5 +1,14 @@
 (function () {
   document.getElementById('year').textContent = new Date().getFullYear();
+
+  // On the staging copy (staging.caked.id) the marketplace and portal links lead to their staging hosts, so a change can be tried end to end.
+  if (location.hostname.indexOf('staging.') === 0) {
+    document.querySelectorAll('a[href^="https://"]').forEach(function (link) {
+      var href = link.getAttribute('href') || '';
+      var match = /^https:\/\/(app|driver|merchant)\.caked\.id(\/.*)?$/.exec(href);
+      if (match) link.setAttribute('href', 'https://staging-' + match[1] + '.caked.id' + (match[2] || '/'));
+    });
+  }
   var toggle = document.getElementById('navToggle');
   var nav = document.getElementById('nav');
   toggle.addEventListener('click', function () {

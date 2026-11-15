@@ -11,6 +11,7 @@ const NAMES: Record<PortalKind, string> = {
 /** Production and explicitly supported staging portals; unknown hosts (including localhost) stay generic. */
 export function portalKind(): PortalKind {
   const first = window.location.hostname.toLowerCase().split('.')[0];
+  if (first === 'staging-app') return 'app';
   if (first === 'staging-admin') return 'admin';
   if (first === 'staging-driver') return 'driver';
   if (first === 'staging-merchant') return 'merchant';
@@ -38,9 +39,10 @@ export function registrationRoute(): 'driver' | 'merchant' | null {
   return window.location.hash.startsWith('#/daftar') ? 'driver' : null;
 }
 
-/** The public company profile (caked.id) for a customer host such as app.caked.id; null when the host does not follow that pattern. */
+/** The public company profile (caked.id) for a customer host such as app.caked.id (staging: staging-app. -> staging.); null when the host does not follow that pattern. */
 export function companyUrl(): string | null {
   const host = window.location.hostname.toLowerCase();
+  if (host.startsWith('staging-app.')) return window.location.protocol + '//staging.' + host.slice('staging-app.'.length) + (window.location.port ? ':' + window.location.port : '');
   return host.startsWith('app.') ? window.location.protocol + '//' + host.slice(4) + (window.location.port ? ':' + window.location.port : '') : null;
 }
 
