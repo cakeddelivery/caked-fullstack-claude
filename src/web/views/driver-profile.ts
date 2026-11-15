@@ -52,9 +52,10 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
   const dataTile = h('div', { class: 'ce-stack' });
   const photoTile = h('div', { class: 'ce-stack' });
   const settingsTile = h('div', { class: 'ce-stack' });
+  const guideTile = h('div', { class: 'ce-stack' });
   // Keluar sits at the very bottom of the profile (Owner, 5 Okt 2026). Data Driver and Pengaturan sit right under Rating saya (Owner, 27 Okt 2026);
   // "Verifikasi tambahan" is an admin-portal feature and no longer shows here, only the link to the admin portal does.
-  const layout = (): HTMLElement => h('div', { class: 'ce-stack' }, details, dataTile, photoTile, settingsTile, installTile(), portalSwitchTile(app), logoutButton(app));
+  const layout = (): HTMLElement => h('div', { class: 'ce-stack' }, details, dataTile, photoTile, guideTile, settingsTile, installTile(), portalSwitchTile(app), logoutButton(app));
   mount(host, layout());
 
   /** Data Driver + Kendaraan + Dokumen used to be three separate cards; now one summary tile opens all of it as
@@ -104,6 +105,10 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     mount(photoTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderProfilePhoto(host, { onBack: () => drawMain(data), onDone: () => drawMain(data) }) },
       h('div', null, h('strong', null, 'Ganti Foto Profil'), h('small', null, 'Selfie Otomatis Berjaket Cak Ed')),
       icon('camera', { size: 18 })));
+    // Panduan Dan FAQ (Cak Ed, 15 Nov 2026): step-by-step help with animated phone mockups.
+    mount(guideTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => { window.location.hash = '#/panduan'; } },
+      h('div', null, h('strong', null, 'Panduan Dan FAQ'), h('small', null, 'Cara Memakai Aplikasi Dan Jawaban Pertanyaan')),
+      icon('chevron', { size: 18 })));
     mount(settingsTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain(data), [{ label: 'Resign Dan Refund Saldo', icon: 'wallet', detail: resignPanel }]) },
       h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, Login, Sesi, Dan Perangkat')),
       icon('chevron', { size: 18 })));
