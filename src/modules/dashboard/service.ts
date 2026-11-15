@@ -88,6 +88,8 @@ export function createDashboardService(db: Database) {
       }
 
       if (has('drivers.applications.review')) queues.driver_applications = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(inArray(driverApplications.status, ['PENDING', 'INTERVIEW'])));
+      // Interviews planned for today (the Interview tab of the HRD bottom bar shows a red dot while this is above zero).
+      if (has('drivers.applications.review')) queues.interviews_today = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverApplications).where(and(eq(driverApplications.status, 'INTERVIEW'), gte(driverApplications.interviewAt, start), lt(driverApplications.interviewAt, end))));
       if (has('drivers.changes.review')) queues.driver_changes = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverChangeRequests).where(eq(driverChangeRequests.status, 'PENDING')));
       if (canFinance) {
         queues.deposits = await count(db.select({ total: sql<number>`count(*)::int` }).from(driverDeposits).where(eq(driverDeposits.status, 'PENDING_REVIEW')));
