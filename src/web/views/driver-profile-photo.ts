@@ -2,6 +2,7 @@ import { get, post, type ApiError } from '../ui/api.js';
 import { badge, button, card, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon } from '../ui/icons.js';
+import { playShutter } from '../ui/sounds.js';
 import { worstLevel, withSliders, type Check, type Harmony } from '../ui/profile-photo-logic.js';
 
 /**
@@ -83,6 +84,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
     const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true });
     const take = button('Ambil Selfie', { icon: 'camera', variant: 'primary', onClick: () => {
       if (!video.videoWidth) { toast('Kamera Belum Siap. Tunggu Sebentar.', 'info'); return; }
+      playShutter();
       void ensureTools().then((loaded) => { source = loaded.snapshot(video); stopCamera(); void check(); }, () => toast('Alat Pengolah Foto Tidak Dapat Dimuat. Periksa Sinyal Lalu Coba Lagi.', 'error'));
     } });
     take.classList.add('ce-camera-take'); take.setAttribute('data-camera-take', ''); take.hidden = true;

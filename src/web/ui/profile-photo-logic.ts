@@ -7,6 +7,8 @@
 /** The jacket template. Coordinates are in template pixels (640 x 840); `ipd` is the distance between the pupils of the reference model. */
 export const TEMPLATE = {
   src: '/brand/jaket-template.png',
+  /** The faint logo tiled over the white background. */
+  watermarkSrc: '/brand/watermark-cak-ed.png',
   width: 640,
   height: 840,
   /** Midpoint between the eyes of the reference model, where the driver's eyes are anchored. */
@@ -18,6 +20,9 @@ export const TEMPLATE = {
   /** The finished photo shows the person from the top of the head down to the chest, just under the logo patch (Owner, 13 Nov 2026 elbows, changed to chest on 15 Nov 2026): these are the rows of the template that are kept. */
   cropTop: 70,
   cropBottom: 570,
+  /** The photo is square (1:1, Owner 15 Nov 2026): columns kept, centred on the model's axis. */
+  cropLeft: 62,
+  cropRight: 562,
 } as const;
 
 export type Point = { x: number; y: number };

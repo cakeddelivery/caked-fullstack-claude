@@ -143,13 +143,22 @@ export function analyzeSelfie(engine: Engine, canvas: HTMLCanvasElement): Analys
 
 // ---- Composition ---------------------------------------------------------------------------------------------------
 
-export function loadTemplate(): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
+let watermarkImage: HTMLImageElement | null = null;
+
+/** Loads the jacket template (and, best effort, the watermark logo that the composition tiles over the white background). */
+export async function loadTemplate(): Promise<HTMLImageElement> {
+  const load = (src: string): Promise<HTMLImageElement> => new Promise((resolve, reject) => {
     const image = new Image();
     image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error('Template Jaket Tidak Dapat Dimuat.'));
-    image.src = TEMPLATE.src;
+    image.onerror = () => reject(new Error('Gambar Tidak Dapat Dimuat.'));
+    image.src = src;
   });
+  const [template, mark] = await Promise.all([
+    load(TEMPLATE.src).catch(() => { throw new Error('Template Jaket Tidak Dapat Dimuat.'); }),
+    load(TEMPLATE.watermarkSrc).catch(() => null),
+  ]);
+  watermarkImage = mark;
+  return template;
 }
 
 /** Separable box blur of a one-channel float image; radius in pixels. */
@@ -284,25 +293,26 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   return toChest(out);
 }
 
-/** Many small "Cak Ed Delivery" labels, tilted 45 degrees and staggered row by row, in a soft brand purple (RGBA pixels). */
+/** The Cak Ed logo, small and many, tilted 45 degrees and staggered row by row, drawn faintly (RGBA pixels; empty without the logo). */
 function watermarkLayer(W: number, H: number): Uint8ClampedArray {
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
   const c = canvas.getContext('2d', { willReadFrequently: true })!;
-  c.translate(W / 2, H / 2); c.rotate(-Math.PI / 4);
-  c.font = '700 13px "Plus Jakarta Sans", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.fillStyle = 'rgba(103, 58, 183, 0.09)';
-  const stepX = 118; const stepY = 40; const reach = Math.hypot(W, H) / 2 + stepX;
-  for (let row = 0, y = -reach; y <= reach; row += 1, y += stepY) {
-    for (let x = -reach + (row % 2) * (stepX / 2); x <= reach; x += stepX) c.fillText('Cak Ed Delivery', x, y);
+  if (watermarkImage && watermarkImage.naturalWidth > 0) {
+    const w = 74; const h = w * (watermarkImage.naturalHeight / watermarkImage.naturalWidth);
+    const stepX = 150; const stepY = 62; const reach = Math.hypot(W, H) / 2 + stepX;
+    c.translate(W / 2, H / 2); c.rotate(-Math.PI / 4); c.globalAlpha = 0.11;
+    for (let row = 0, y = -reach; y <= reach; row += 1, y += stepY) {
+      for (let x = -reach + (row % 2) * (stepX / 2); x <= reach; x += stepX) c.drawImage(watermarkImage, x - w / 2, y - h / 2, w, h);
+    }
   }
   return c.getImageData(0, 0, W, H).data;
 }
 
-/** The photo ends at the chest: only the rows from just above the head to the chest are kept. */
+/** The photo is a square (1:1) from just above the head to the chest, centred on the jacket. */
 function toChest(full: HTMLCanvasElement): HTMLCanvasElement {
-  const height = TEMPLATE.cropBottom - TEMPLATE.cropTop;
-  const cropped = document.createElement('canvas'); cropped.width = full.width; cropped.height = height;
-  cropped.getContext('2d')!.drawImage(full, 0, TEMPLATE.cropTop, full.width, height, 0, 0, full.width, height);
+  const width = TEMPLATE.cropRight - TEMPLATE.cropLeft; const height = TEMPLATE.cropBottom - TEMPLATE.cropTop;
+  const cropped = document.createElement('canvas'); cropped.width = width; cropped.height = height;
+  cropped.getContext('2d')!.drawImage(full, TEMPLATE.cropLeft, TEMPLATE.cropTop, width, height, 0, 0, width, height);
   return cropped;
 }
 

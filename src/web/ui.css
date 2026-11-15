@@ -522,7 +522,7 @@ details.ce-hero-fold > summary { color: var(--text-inverse); font-weight: 700; c
 /* Order form: the back row stays at the top while scrolling (Owner, 6 Okt 2026). */
 .ce-form-head { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 6; padding-block: var(--space-2); background: var(--surface-page); }
 /* The shutter inside the camera frame (Owner, 6 Okt 2026). */
-.ce-camera-take { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: #ffffff; color: #51159b; border-color: #ffffff; }
+.ce-camera-take { position: absolute; bottom: 12px; left: 0; right: 0; width: max-content; margin: 0 auto; background: #ffffff; color: #51159b; border-color: #ffffff; }
 /* The share-location request is a full-width button, not a bare text link (Owner, 6 Okt 2026). */
 .ce-chat-suggestions-end { justify-content: flex-end; }
 /* Full-page chat (driver order detail, customer portal): the list fills the space between the header and the
@@ -2143,7 +2143,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-selfie-guide::before { content: ''; width: 62%; aspect-ratio: 3 / 4; margin-top: -14%; border: 3px dashed #ffffff; border-radius: 50%; box-shadow: 0 0 0 999px rgb(0 0 0 / 0.35); }
 .ce-tips { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-4); }
 .ce-pp-stage { display: grid; justify-items: center; }
-.ce-pp-preview { width: 100%; max-width: 360px; aspect-ratio: 640 / 500; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: #ffffff; object-fit: contain; }
+.ce-pp-preview { width: 100%; max-width: 360px; aspect-ratio: 1 / 1; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: #ffffff; object-fit: contain; }
 .ce-pp-light input[type='range'] { width: 100%; min-width: 0; height: 28px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--brand-primary); }
 .ce-avatar-photo { object-position: 50% 15%; }
 /* Badge Gacor (Owner, 13 Nov 2026): gold name with a moving shine, the badge itself, and the (i) beside the name on customer screens. */
