@@ -117,7 +117,7 @@ function shiftReportCard(report: ShiftReport, canResolve: boolean, onResolved: (
 
 let complaintSeq = 0;
 /** Zero or more complaint tickets, built up before submit — each one expands into its own small form. */
-function complaintBuilder(): { root: HTMLElement; collect: () => Promise<{ reason: string; customer_id?: string; driver_id?: string; evidence: string }[]> } {
+function complaintBuilder(): { root: HTMLElement; started: () => boolean; collect: () => Promise<{ reason: string; customer_id?: string; driver_id?: string; evidence: string }[]> } {
   type Row = { key: number; reason: ReturnType<typeof field>; customerPicker: ReturnType<typeof pickerField>; driverPicker: ReturnType<typeof pickerField>; proof: ReturnType<typeof photoField>; root: HTMLElement };
   const rows: Row[] = [];
   const list = h('div', { class: 'ce-stack' });
@@ -133,6 +133,7 @@ function complaintBuilder(): { root: HTMLElement; collect: () => Promise<{ reaso
     list.append(root);
   }
   return {
+    started: () => rows.length > 0,
     root: h('div', { class: 'ce-stack' }, list, button('+ Tambah Komplain', { variant: 'secondary', onClick: addRow })),
     collect: async () => {
       const out = [];
@@ -148,7 +149,7 @@ function complaintBuilder(): { root: HTMLElement; collect: () => Promise<{ reaso
 
 /** Cancel section of the report (Cak Ed, 15 Nov 2026): tap a reason button to add a count for it; a reason already picked
  * disappears from the buttons until its row is removed, so each reason appears once. All optional. */
-function cancelBuilder(): { root: HTMLElement; collect: () => { reason: string; count: number }[] } {
+function cancelBuilder(): { root: HTMLElement; started: () => boolean; collect: () => { reason: string; count: number }[] } {
   const rows = new Map<string, HTMLInputElement>();
   const picker = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Pilih Alasan Cancel' });
   const list = h('div', { class: 'ce-stack' });
@@ -159,7 +160,7 @@ function cancelBuilder(): { root: HTMLElement; collect: () => { reason: string; 
   }
   function add(code: string): void {
     const input = h('input', { type: 'number', min: 0, inputmode: 'numeric', placeholder: 'Jumlah', 'aria-label': 'Jumlah Cancel ' + cancelLabel(code) }) as HTMLInputElement;
-    const row = h('div', { class: 'ce-row-between' }, h('strong', null, cancelLabel(code)), input,
+    const row = h('div', { class: 'ce-cancel-row' }, h('strong', null, cancelLabel(code)), input,
       button('Hapus', { size: 'sm', variant: 'ghost', onClick: () => { rows.delete(code); row.remove(); paint(); } }));
     rows.set(code, input);
     list.append(row);
@@ -168,6 +169,7 @@ function cancelBuilder(): { root: HTMLElement; collect: () => { reason: string; 
   }
   paint();
   return {
+    started: () => rows.size > 0,
     root: h('div', { class: 'ce-field' }, h('label', null, 'Cancel (Opsional)'), list, picker, h('small', { class: 'ce-hint' }, 'Pilih Alasan Cancel Lalu Isi Jumlahnya. Alasan Yang Sudah Dipilih Tidak Muncul Lagi.')),
     collect: () => [...rows.entries()].map(([reason, input]) => ({ reason, count: Math.floor(Number(input.value)) })).filter((item) => item.count > 0),
   };
@@ -189,7 +191,7 @@ function openCheckOutDialog(onDone: () => void): void {
     ]));
   }).catch(() => { /* optional reference block; the form works without it */ });
   const submit = button('Absen Pulang', { variant: 'primary', icon: 'check', type: 'submit' });
-  const form = h('form', { class: 'ce-form', novalidate: true, onSubmit: (event: Event) => {
+  const form = h('form', { class: 'ce-form ce-shift-report', novalidate: true, onSubmit: (event: Event) => {
     event.preventDefault();
     if (savedContacts.value().trim() === '') { savedContacts.setError('Isi Jumlah Save Contact (Isi 0 Jika Tidak Ada).'); return; }
     void withBusy(submit, async () => {
@@ -203,13 +205,18 @@ function openCheckOutDialog(onDone: () => void): void {
       const text = shiftReportText(data.report, web?.display_name ?? '', web);
       const box = h('textarea', { class: 'ce-input', rows: 12, readonly: true }) as HTMLTextAreaElement;
       box.value = text;
-      const copy = button('Salin Laporan WhatsApp', { variant: 'primary', icon: 'check', onClick: () => { void copyText(text); } });
-      mount(dialogBody, h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Absen Pulang Tercatat. Salin Laporan Ini Lalu Kirim Ke Grup WhatsApp.'), box, copy, button('Selesai', { variant: 'ghost', onClick: () => { dialog.close(); onDone(); } })));
+      dialog.close();
+      const result = openDialog({ title: 'Laporan Akhir Shift', variant: 'modal', body: h('div', { class: 'ce-stack' }, h('p', { class: 'ce-muted' }, 'Absen Pulang Tercatat. Salin Laporan Ini Lalu Kirim Ke Grup WhatsApp.'), box,
+        button('Salin Laporan WhatsApp', { variant: 'primary', icon: 'check', onClick: () => { void copyText(text); } }), button('Selesai', { variant: 'ghost', onClick: () => result.close() })), onClose: onDone });
+      result.root.classList.add('ce-dialog-report');
     });
   } }, h('p', { class: 'ce-muted' }, 'Hanya Save Contact Yang Wajib Diisi. Data Website Terisi Otomatis, Sisanya Isi Jika Ada.'),
     summaryHost, savedContacts.root, pending.root, rejected.root, cancels.root, h('h3', { class: 'ce-section-title' }, 'Komplain (Jika Ada)'), complaints.root, h('div', { class: 'ce-dialog-foot' }, submit));
   const dialogBody = h('div', null, form);
-  const dialog = openDialog({ title: 'Laporan Akhir Shift', variant: 'drawer', dismissible: false, body: dialogBody });
+  // A popup with an X (Cak Ed, 15 Nov 2026): closing it with anything typed asks first; the saved report moves to its own result popup.
+  const filled = (): boolean => [savedContacts, pending, rejected].some((item) => item.value().trim() !== '') || cancels.started() || complaints.started();
+  const dialog = openDialog({ title: 'Laporan Akhir Shift', variant: 'modal', body: dialogBody, dirty: filled });
+  dialog.root.classList.add('ce-dialog-report');
 }
 
 const ROLE_LABEL: Record<string, string> = { OPS_ADMIN: 'Admin OPS', FINANCE_ADMIN: 'Admin Keuangan', HRD: 'HRD', OWNER: 'Owner' };

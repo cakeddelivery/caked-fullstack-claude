@@ -2199,3 +2199,12 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-absen-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
 .ce-absen-log { padding: var(--space-3) 0; border-bottom: 1px solid var(--border-default); }
 .ce-absen-times { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+
+/* Laporan Akhir Shift popup (Cak Ed, 15 Nov 2026): roomier edges, compact cancel rows. */
+.ce-dialog-report { width: min(94vw, 560px); }
+.ce-dialog-report .ce-dialog-head { padding: var(--space-5) var(--space-6) 0; }
+.ce-dialog-report .ce-dialog-body { max-height: 72dvh; padding: var(--space-5) var(--space-6) var(--space-6); }
+.ce-shift-report { display: grid; gap: var(--space-5); }
+.ce-cancel-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto; align-items: center; gap: var(--space-3); }
+.ce-cancel-row input { min-height: var(--control-height); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; width: 100%; }
+@media (max-width: 479px) { .ce-dialog-report .ce-dialog-head { padding: var(--space-4) var(--space-5) 0; } .ce-dialog-report .ce-dialog-body { padding: var(--space-4) var(--space-5) var(--space-5); } }
