@@ -20,6 +20,9 @@ export const CATEGORY_LABEL: Record<RewardCategory, string> = { ORDERS: 'Order T
 /** Mitra RS prize (Cak Ed, 15 Nov 2026): RSIM and RSINU orders are counted together; one driver wins Rp25.000 a month. */
 export const MITRA_PARTNER_CODES = ['RSINU', 'RSIM'] as const;
 export const REWARD_EXPENSE_CATEGORY = 'Hadiah Bulanan Driver';
+/** The first month that takes part (Cak Ed, 15 Nov 2026: the first winners are for November). Earlier months are never closed, by the timer or by hand. */
+export const DEFAULT_FIRST_REWARD_MONTH = '2026-11';
+export const firstRewardMonth = (): string => process.env.MONTHLY_REWARD_FIRST_MONTH ?? DEFAULT_FIRST_REWARD_MONTH;
 const CONFIG_KEY = 'monthly_reward_config';
 const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
@@ -110,6 +113,7 @@ export function createMonthlyRewardService(db: Database) {
 
   /** Closes a finished month: the winners are fixed once (one row per month and category) and each gets the WhatsApp with the claim link. Safe to run again. */
   async function closeMonth(month: string, requestId: string, actorId: string | null) {
+    if (month < firstRewardMonth()) throw new AppError(422, 'MONTH_NOT_ELIGIBLE', 'Hadiah bulanan baru berlaku mulai ' + monthLabel(firstRewardMonth()) + '.');
     if (month >= monthOf(businessDate())) throw new AppError(422, 'MONTH_NOT_FINISHED', 'Bulan ini belum selesai, klasemen baru bisa ditutup setelah bulan berganti.');
     const config = await loadRewardConfig(db);
     const rows = await monthlyFigures(db, month);
@@ -181,9 +185,9 @@ export function createMonthlyRewardService(db: Database) {
         if (row.status !== 'PENDING_CLAIM') throw new AppError(409, 'ALREADY_CLAIMED', 'Hadiah ini sudah diklaim.', { status: row.status });
         let bank: { bankName: string | null; bankAccountNumber: string | null; bankAccountName: string | null } = { bankName: null, bankAccountNumber: null, bankAccountName: null };
         if (input.method === 'TRANSFER') {
-          const bankName = input.bank_name ?? driver.bankName; const number = input.bank_account_number ?? driver.bankAccountNumber;
-          if (!bankName || !number) throw new AppError(422, 'BANK_REQUIRED', 'Isi nama bank dan nomor rekening untuk hadiah transfer.');
-          bank = { bankName, bankAccountNumber: number, bankAccountName: input.bank_account_name ?? actor.user.displayName };
+          // Only the account registered in the driver's profile (changed through the reviewed data-change flow); a typed-in account is ignored.
+          if (!driver.bankName || !driver.bankAccountNumber) throw new AppError(422, 'BANK_REQUIRED', 'Rekening belum terdaftar di profil. Lengkapi rekening lewat Profil, atau pilih Tambah ke Saldo.');
+          bank = { bankName: driver.bankName, bankAccountNumber: driver.bankAccountNumber, bankAccountName: actor.user.displayName };
         }
         const [updated] = await tx.update(driverMonthlyRewards).set({ status: 'CLAIMED', claimMethod: input.method, claimedAt: new Date(), rejectReason: null, ...bank }).where(eq(driverMonthlyRewards.id, id)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reward.monthly.claimed', entityType: 'driver_monthly_reward', entityId: id, after: { method: input.method } });
@@ -203,8 +207,9 @@ export function createMonthlyRewardService(db: Database) {
     async verify(principal: Principal, id: string, input: { transfer_reference?: string | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify', true);
-        const [row] = await tx.select({ r: driverMonthlyRewards, name: users.displayName }).from(driverMonthlyRewards).innerJoin(drivers, eq(drivers.id, driverMonthlyRewards.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(eq(driverMonthlyRewards.id, id)).for('update', { of: driverMonthlyRewards });
+        const [row] = await tx.select({ r: driverMonthlyRewards, name: users.displayName, ownerUserId: users.id }).from(driverMonthlyRewards).innerJoin(drivers, eq(drivers.id, driverMonthlyRewards.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(eq(driverMonthlyRewards.id, id)).for('update', { of: driverMonthlyRewards });
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Hadiah tidak ditemukan.');
+        if (row.ownerUserId === actor.user.id) throw new AppError(403, 'SELF_REVIEW_FORBIDDEN', 'Anda tidak dapat memverifikasi hadiah milik sendiri. Minta Admin Finance atau Owner lain.');
         if (row.r.status !== 'CLAIMED' || !row.r.claimMethod) throw new AppError(409, 'NOT_CLAIMED', 'Hadiah ini belum diklaim atau sudah diproses.', { status: row.r.status });
         const today = businessDate();
         const label = CATEGORY_LABEL[row.r.category as RewardCategory] + ' ' + monthLabel(row.r.month);
@@ -230,6 +235,8 @@ export function createMonthlyRewardService(db: Database) {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify', true);
         const [row] = await tx.select().from(driverMonthlyRewards).where(eq(driverMonthlyRewards.id, id)).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Hadiah tidak ditemukan.');
+        const [owner] = await tx.select({ userId: drivers.userId }).from(drivers).where(eq(drivers.id, row.driverId));
+        if (owner?.userId === actor.user.id) throw new AppError(403, 'SELF_REVIEW_FORBIDDEN', 'Anda tidak dapat memproses hadiah milik sendiri. Minta Admin Finance atau Owner lain.');
         if (row.status !== 'CLAIMED') throw new AppError(409, 'NOT_CLAIMED', 'Hadiah ini belum diklaim atau sudah diproses.', { status: row.status });
         const [updated] = await tx.update(driverMonthlyRewards).set({ status: 'PENDING_CLAIM', claimMethod: null, claimedAt: null, rejectReason: reason, claimExpiresAt: new Date(Math.max(row.claimExpiresAt.getTime(), Date.now() + 3 * 86_400_000)) }).where(eq(driverMonthlyRewards.id, id)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reward.monthly.sent_back', entityType: 'driver_monthly_reward', entityId: id, after: { reason } });
@@ -259,6 +266,7 @@ export function startMonthlyRewardScheduler(db: Database, service: MonthlyReward
       const now = new Date();
       const [hour, minute] = jakartaHourMinute(now);
       const previous = previousMonth(monthOf(businessDate(now)));
+      if (previous < firstRewardMonth()) lastClosed = previous;
       if (lastClosed !== previous && (hour > 0 || minute >= 5)) {
         const result = await service.closeMonth(previous, 'monthly-reward-' + previous, null);
         lastClosed = previous;

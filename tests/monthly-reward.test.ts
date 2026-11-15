@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import { and, eq, inArray } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { accountTransactions, driverBalanceEntries, driverMonthlyRewards, drivers, notificationOutbox, operatingExpenses, orderAssignments, orders, partnerOrders, partnerServices, partners, ratings, setupCharges } from '../src/db/schema.js';
+import { accountTransactions, driverBalanceEntries, driverMonthlyRewards, drivers, roles, userRoles, notificationOutbox, operatingExpenses, orderAssignments, orders, partnerOrders, partnerServices, partners, ratings, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { rank, REWARD_EXPENSE_CATEGORY, type StandingRow } from '../src/modules/rewards/monthly.js';
-import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
+import { authHeader, createActor, issueSession, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 const row = (code: string, ordersDone: number, fee: number, mitra = 0): StandingRow => ({ driver_id: code, code, name: code, orders: ordersDone, fee, mitra });
@@ -33,6 +33,7 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
   let b: { userId: string; driverId: string; token: string };
   let c: { userId: string; driverId: string; token: string };
   const month = '2026-03';
+  process.env.MONTHLY_REWARD_FIRST_MONTH = '2026-01';
   const json = { 'content-type': 'application/json' };
   const call = (method: 'GET' | 'POST' | 'PUT', url: string, token: string, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : json) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
@@ -129,13 +130,36 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
     expect(entries.map((entry) => entry.amount)).toEqual([100_000]);
   });
 
+  it('bulan sebelum bulan pertama tidak bisa ditutup, dan pemilik hadiah tidak bisa memverifikasi hadiahnya sendiri', async () => {
+    process.env.MONTHLY_REWARD_FIRST_MONTH = '2026-11';
+    const old = await call('POST', '/admin/monthly-rewards/close', finance.token, { month: '2026-10' });
+    process.env.MONTHLY_REWARD_FIRST_MONTH = '2026-01';
+    expect(old.statusCode).toBe(422);
+    expect(old.json().error.code).toBe('MONTH_NOT_ELIGIBLE');
+    // A driver who also holds the Finance role may not review their own prize, but still reviews others'.
+    const [mine] = (await call('GET', '/driver/monthly-rewards', b.token)).json().data.items as { id: string }[];
+    expect((await call('POST', '/driver/monthly-rewards/' + mine!.id + '/claim', b.token, { method: 'SALDO' })).statusCode).toBe(200);
+    const [role] = await db.select().from(roles).where(eq(roles.code, 'FINANCE_ADMIN'));
+    await db.insert(userRoles).values({ userId: b.userId, roleId: role!.id, scopeType: 'GLOBAL', assignedBy: b.userId, reason: 'test fixture', effectiveFrom: new Date() });
+    const own = await issueSession(db, b.userId, { elevated: true });
+    const refused = await call('POST', '/admin/monthly-rewards/' + mine!.id + '/verify', own, {});
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error.code).toBe('SELF_REVIEW_FORBIDDEN');
+    expect((await call('POST', '/admin/monthly-rewards/' + mine!.id + '/send-back', own, { reason: 'Coba sendiri.' })).statusCode).toBe(403);
+    // Put it back so the next test starts from an unclaimed prize.
+    expect((await call('POST', '/admin/monthly-rewards/' + mine!.id + '/send-back', finance.token, { reason: 'Uji selesai, klaim ulang.' })).statusCode).toBe(200);
+    await db.delete(userRoles).where(and(eq(userRoles.userId, b.userId), eq(userRoles.roleId, role!.id)));
+  });
+
   it('klaim transfer: butuh rekening dan bukti, dikembalikan bila salah, lalu tercatat sebagai biaya dan keluar dari rekening Saldo', async () => {
     const reference = 'TRF-' + Date.now();
     const [mine] = (await call('GET', '/driver/monthly-rewards', b.token)).json().data.items as { id: string }[];
     expect((await call('POST', '/driver/monthly-rewards/' + mine!.id + '/claim', b.token, { method: 'TRANSFER' })).statusCode).toBe(422);
-    expect((await call('POST', '/driver/monthly-rewards/' + mine!.id + '/claim', b.token, { method: 'TRANSFER', bank_name: 'BCA', bank_account_number: '12345678' })).json().data).toMatchObject({ status: 'CLAIMED', claim_method: 'TRANSFER', bank_name: 'BCA' });
+    // A typed-in account is ignored: only the account registered in the profile is used.
+    await db.update(drivers).set({ bankName: 'BCA', bankAccountNumber: '12345678' }).where(eq(drivers.id, b.driverId));
+    expect((await call('POST', '/driver/monthly-rewards/' + mine!.id + '/claim', b.token, { method: 'TRANSFER', bank_name: 'MANDIRI', bank_account_number: '99999999' })).json().data).toMatchObject({ status: 'CLAIMED', claim_method: 'TRANSFER', bank_name: 'BCA', bank_account_number: '12345678' });
     expect((await call('POST', '/admin/monthly-rewards/' + mine!.id + '/send-back', finance.token, { reason: 'Nomor rekening salah, mohon klaim ulang.' })).json().data).toMatchObject({ status: 'PENDING_CLAIM', claim_method: null });
-    expect((await call('POST', '/driver/monthly-rewards/' + mine!.id + '/claim', b.token, { method: 'TRANSFER', bank_name: 'BCA', bank_account_number: '87654321' })).statusCode).toBe(200);
+    expect((await call('POST', '/driver/monthly-rewards/' + mine!.id + '/claim', b.token, { method: 'TRANSFER' })).statusCode).toBe(200);
     expect((await call('POST', '/admin/monthly-rewards/' + mine!.id + '/verify', finance.token, {})).statusCode).toBe(422);
     const paid = await call('POST', '/admin/monthly-rewards/' + mine!.id + '/verify', finance.token, { transfer_reference: reference });
     expect(paid.json().data).toMatchObject({ status: 'PAID', transfer_reference: reference });

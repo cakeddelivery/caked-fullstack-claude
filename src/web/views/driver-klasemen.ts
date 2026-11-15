@@ -34,20 +34,19 @@ export function renderDriverKlasemen(host: HTMLElement, _app: AppContext, initia
 
   function claimDialog(item: RewardItem, bank: { bank_name: string | null; bank_account_number: string | null }): void {
     const method = field({ name: 'method', label: 'Hadiah Diambil Sebagai', options: [{ value: 'SALDO', label: 'Tambah Ke Saldo' }, { value: 'TRANSFER', label: 'Transfer Ke Rekening' }], buttons: true, value: 'SALDO' });
-    const bankName = field({ name: 'bank_name', label: 'Nama Bank', value: bank.bank_name ?? '', maxlength: 60, placeholder: 'Contoh: BCA' });
-    const number = field({ name: 'bank_account_number', label: 'Nomor Rekening', value: bank.bank_account_number ?? '', inputmode: 'numeric', maxlength: 25 });
-    const holder = field({ name: 'bank_account_name', label: 'Atas Nama', maxlength: 100, hint: 'Kosongkan Jika Sama Dengan Nama Akun.' });
-    const bankBox = h('div', { class: 'ce-form' }, bankName.root, number.root, holder.root);
+    const bankBox = h('div', { class: 'ce-form' }, bank.bank_name && bank.bank_account_number
+      ? h('p', { class: 'ce-hint' }, 'Transfer Ke Rekening Terdaftar: ' + bank.bank_name + ' ' + bank.bank_account_number + '. Untuk Mengubah Rekening, Ajukan Lewat Profil.')
+      : h('p', { class: 'ce-field-error' }, 'Rekening Belum Terdaftar Di Profil. Lengkapi Dulu, Atau Pilih Tambah Ke Saldo.'));
     const sync = () => { bankBox.hidden = method.value() !== 'TRANSFER'; };
     method.root.addEventListener('click', () => window.setTimeout(sync, 0));
     method.root.addEventListener('change', sync);
     sync();
     formDialog({
       title: 'Klaim Hadiah ' + item.category_label, intro: 'Hadiah ' + rupiah(item.prize_amount) + '. Setelah Diklaim, Admin Finance Memverifikasi Lalu Hadiah Masuk Ke Saldo Atau Ditransfer.',
-      fields: [method, { root: bankBox, input: bankName.input, name: 'bank', value: () => '', setError: () => undefined }], submitLabel: 'Kirim Klaim', successMessage: 'Klaim Terkirim. Menunggu Verifikasi Admin Finance.',
+      fields: [method, { root: bankBox, input: method.input, name: 'bank', value: () => '', setError: () => undefined }], submitLabel: 'Kirim Klaim', successMessage: 'Klaim Terkirim. Menunggu Verifikasi Admin Finance.',
       onSubmit: async () => {
         const chosen = method.value() as 'SALDO' | 'TRANSFER';
-        await post('driver/monthly-rewards/' + item.id + '/claim', chosen === 'SALDO' ? { method: chosen } : { method: chosen, bank_name: bankName.value().trim(), bank_account_number: number.value().trim(), ...(holder.value().trim() ? { bank_account_name: holder.value().trim() } : {}) });
+        await post('driver/monthly-rewards/' + item.id + '/claim', { method: chosen });
         await draw();
       },
     });
