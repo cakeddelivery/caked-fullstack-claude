@@ -30,7 +30,7 @@ describe('frontend portal hostname recognition', () => {
   it('normalizes case without accepting arbitrary staging prefixes', () => {
     location('STAGING-DRIVER.caked.id');
     expect(portalKind()).toBe('driver');
-    for (const host of ['localhost', '127.0.0.1', 'staging-app.caked.id', 'staging-driver-extra.caked.id', 'preview-driver.caked.id', 'staging.caked.id']) {
+    for (const host of ['localhost', '127.0.0.1', 'staging-app-extra.caked.id', 'staging-driver-extra.caked.id', 'preview-driver.caked.id', 'staging.caked.id']) {
       location(host, '/daftar');
       expect(portalKind()).toBe('generic');
       expect(registrationKinds()).toEqual(['driver', 'merchant']);
@@ -44,6 +44,9 @@ describe('frontend portal hostname recognition', () => {
     expect(companyUrl()).toBe('https://caked.id');
     location('staging-driver.caked.id');
     expect(companyUrl()).toBeNull();
+    location('staging-app.caked.id');
+    expect(portalKind()).toBe('app');
+    expect(companyUrl()).toBe('https://staging.caked.id');
   });
   it('preserves explicit customer routes and legacy fragment routes', () => {
     for (const host of ['app.caked.id', 'localhost']) {
