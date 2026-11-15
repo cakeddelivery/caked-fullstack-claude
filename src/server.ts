@@ -12,6 +12,7 @@ import { startMonitoringAlertScheduler } from './modules/monitoring/alerts.js';
 import { createRequestMetrics } from './modules/monitoring/metrics.js';
 import { createMonitoring } from './modules/monitoring/service.js';
 import { startInterviewReminderScheduler } from './modules/drivers/interview.js';
+import { createMonthlyRewardService, startMonthlyRewardScheduler } from './modules/rewards/monthly.js';
 import { startMaintenanceScheduler } from './modules/maintenance/scheduler.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
 import { startDispatchWorker } from './modules/orders/dispatch.js';
@@ -41,10 +42,11 @@ async function main() {
   const stopMonitoringAlert = startMonitoringAlertScheduler(database.db, parseRecipients(process.env.HEALTH_ALERT_WHATSAPP ?? process.env.DAILY_REPORT_OWNER_WHATSAPP), () => monitoring.snapshot(), app.log);
   const stopMaintenance = startMaintenanceScheduler(database.db, parseRecipients(process.env.HEALTH_ALERT_WHATSAPP ?? process.env.DAILY_REPORT_OWNER_WHATSAPP), app.log);
   const stopInterviewReminders = startInterviewReminderScheduler(database.db, app.log);
+  const stopMonthlyReward = startMonthlyRewardScheduler(database.db, createMonthlyRewardService(database.db), app.log);
   const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
   const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
   const stopDispatch = startDispatchWorker(database.db, app.log);
-  app.addHook('onClose', async () => { stopDispatch(); stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopOutbox(); await database.client.end({ timeout: 5 }); });
+  app.addHook('onClose', async () => { stopDispatch(); stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopMonthlyReward(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {
     if (closing) return;

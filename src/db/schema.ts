@@ -834,7 +834,7 @@ export const ratings = pgTable('ratings', {
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
 
-export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE'] as const;
+export const BALANCE_ENTRY_TYPES = ['ORDER_COMMISSION', 'DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD', 'WEEKLY_ABSENCE_PENALTY', 'DEPOSIT', 'ADJUSTMENT', 'BALANCE_REFUND', 'COLLECTOR_FEE', 'MONTHLY_REWARD'] as const;
 const entryTypeList = sql.raw(BALANCE_ENTRY_TYPES.map((type) => "'" + type + "'").join(', '));
 
 /** Append-only. The balance is the sum of the entries; drivers.balance_amount is only a locked running copy. */
@@ -861,6 +861,38 @@ export const driverBalanceEntries = pgTable('driver_balance_entries', {
   uniqueIndex('driver_balance_one_daily_entry').on(t.driverId, t.entryType, t.businessDate).where(sql`${t.entryType} in ('DAILY_DUES', 'DAILY_PENALTY', 'DAILY_BPJSTK', 'DAILY_REWARD')`),
   check('driver_balance_type_valid', sql`${t.entryType} in (${entryTypeList})`),
   check('driver_balance_amount_nonzero', sql`${t.amount} <> 0`),
+]);
+
+/** Monthly driver reward (Owner, 15 Nov 2026): one winner per category per calendar month. The winner claims as Saldo or bank transfer; Admin Finance verifies. */
+export const MONTHLY_REWARD_STATUSES = ['PENDING_CLAIM', 'CLAIMED', 'PAID', 'REJECTED', 'EXPIRED'] as const;
+export const driverMonthlyRewards = pgTable('driver_monthly_rewards', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  month: text('month').notNull(),
+  category: text('category').notNull(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  value: integer('value').notNull(),
+  prizeAmount: integer('prize_amount').notNull(),
+  status: text('status').notNull().default('PENDING_CLAIM'),
+  claimMethod: text('claim_method'),
+  claimExpiresAt: time('claim_expires_at').notNull(),
+  claimedAt: time('claimed_at'),
+  bankName: text('bank_name'),
+  bankAccountNumber: text('bank_account_number'),
+  bankAccountName: text('bank_account_name'),
+  verifiedBy: uuid('verified_by').references(() => users.id),
+  verifiedAt: time('verified_at'),
+  transferReference: text('transfer_reference'),
+  rejectReason: text('reject_reason'),
+  expenseId: uuid('expense_id'),
+  notifiedAt: time('notified_at'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  uniqueIndex('driver_monthly_reward_one_per_category').on(t.month, t.category),
+  index('driver_monthly_reward_driver_index').on(t.driverId, t.month),
+  check('driver_monthly_reward_category_valid', sql`${t.category} in ('ORDERS', 'FEE')`),
+  check('driver_monthly_reward_status_valid', sql`${t.status} in ('PENDING_CLAIM', 'CLAIMED', 'PAID', 'REJECTED', 'EXPIRED')`),
+  check('driver_monthly_reward_method_valid', sql`${t.claimMethod} is null or ${t.claimMethod} in ('SALDO', 'TRANSFER')`),
+  check('driver_monthly_reward_prize_positive', sql`${t.prizeAmount} > 0`),
 ]);
 
 export const driverDeposits = pgTable('driver_deposits', {

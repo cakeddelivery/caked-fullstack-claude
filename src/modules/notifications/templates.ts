@@ -112,6 +112,16 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'wilayah', 'link', 'usaha'] as const,
     body: 'Pendaftaran driver baru dari {nama} ({wilayah}) menunggu diperiksa.\nBuka pengajuan: {link}\n— {usaha}',
   },
+  MONTHLY_REWARD_WON: {
+    label: 'Pemenang reward bulanan (ke driver pemenang saja, berisi link klaim hadiah)',
+    placeholders: ['nama', 'kategori', 'bulan', 'nilai', 'hadiah', 'batas', 'link', 'usaha'] as const,
+    body: 'Selamat {nama}! 🎉 Anda juara {kategori} bulan {bulan} dengan {nilai}. Hadiah Anda {hadiah}.\nKlaim hadiah (pilih transfer ke rekening atau tambah ke saldo) paling lambat {batas}:\n{link}\n— {usaha}',
+  },
+  ADMIN_MONTHLY_REWARD_CLAIM: {
+    label: 'Pemenang reward bulanan sudah klaim hadiah (ke Admin Finance, berisi link verifikasi)',
+    placeholders: ['nama', 'kategori', 'bulan', 'hadiah', 'metode', 'link', 'usaha'] as const,
+    body: '{nama} mengklaim hadiah {kategori} bulan {bulan} sebesar {hadiah} ({metode}). Menunggu verifikasi.\nBuka: {link}\n— {usaha}',
+  },
   ADMIN_NEW_DEPOSIT: {
     label: 'Pengajuan top-up driver (ke admin, berisi link pengajuan)',
     placeholders: ['nama', 'nomor', 'nominal', 'link', 'usaha'] as const,

@@ -13,6 +13,7 @@ import { renderDriverOrderForm } from '../views/driver-order-form.js';
 import { renderDriverOrders } from '../views/driver-orders.js';
 import { renderDriverPartner } from '../views/driver-partner.js';
 import { renderDriverProfile } from '../views/driver-profile.js';
+import { renderDriverKlasemen } from '../views/driver-klasemen.js';
 import { renderDriverWallet } from '../views/driver-wallet.js';
 
 type NavItem = { path: string; label: string; icon: IconName };
@@ -61,6 +62,8 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
       '/collect': (_route, host) => { setActive('/beranda'); renderDriverCollect(host, app, router.navigate); },
       '/mitra': (_route, host) => { setActive('/beranda'); renderDriverPartner(host, app, router.navigate); },
       '/saldo': (_route, host) => { setActive('/saldo'); renderDriverWallet(host, app); },
+      '/klasemen': (_route, host) => { setActive('/saldo'); renderDriverKlasemen(host, app, 'klasemen'); },
+      '/hadiah': (_route, host) => { setActive('/saldo'); renderDriverKlasemen(host, app, 'hadiah'); },
       '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },
     },
     '/beranda',

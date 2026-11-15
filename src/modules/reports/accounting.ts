@@ -50,7 +50,7 @@ export async function driverBonusOf(db: Database, since: string, until: string):
 }
 export async function rewardExpenseOf(db: Database, since: string, until: string): Promise<number> {
   // Collector fees (poin 23) are likewise company money credited to a driver, so they sit with rewards as an expense.
-  return (await sumEntryMagnitude(db, ['DAILY_REWARD', 'COLLECTOR_FEE'], since, until)) + (await driverBonusOf(db, since, until));
+  return (await sumEntryMagnitude(db, ['DAILY_REWARD', 'MONTHLY_REWARD', 'COLLECTOR_FEE'], since, until)) + (await driverBonusOf(db, since, until));
 }
 /** The company's cut of Marketplace orders — `orders.merchant_fee_amount`, previously recorded on every completed
  * Marketplace order but never read by any report (Owner, 12 Okt 2026: fold it into Laba Rugi alongside Driver
@@ -155,7 +155,7 @@ export const LABA_RUGI_COMPONENTS = [
   { key: 'KOREKSI_POTONGAN', label: 'Koreksi potongan dan denda manual', kind: 'income', entryTypes: [] },
   { key: 'BIAYA_ADMIN_MERCHANT', label: 'Biaya admin Merchant', kind: 'income', entryTypes: [] },
   { key: 'PENDAPATAN_LAIN', label: 'Iklan banner, bunga bank dan pendapatan lain', kind: 'income', entryTypes: [] },
-  { key: 'REWARD', label: 'Reward driver', kind: 'expense', entryTypes: ['DAILY_REWARD'] },
+  { key: 'REWARD', label: 'Reward driver', kind: 'expense', entryTypes: ['DAILY_REWARD', 'MONTHLY_REWARD'] },
   { key: 'BIAYA_COLLECTOR', label: 'Biaya collector', kind: 'expense', entryTypes: ['COLLECTOR_FEE'] },
   { key: 'BONUS_DRIVER', label: 'Bonus / kompensasi driver', kind: 'expense', entryTypes: [] },
   { key: 'BIAYA_OPERASIONAL', label: 'Biaya operasional', kind: 'expense', entryTypes: [] },

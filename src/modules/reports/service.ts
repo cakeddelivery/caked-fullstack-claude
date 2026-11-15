@@ -192,7 +192,7 @@ export function createReportService(db: Database) {
       const net = flow.cash_in.driver_topup + flow.cash_in.other_income - flow.cash_out.operating_expense - flow.cash_out.driver_refund;
       // Owner, 25 Okt 2026: rewards and collector fees credit a driver's saldo — the money stays in the bank but changes
       // owner from the company to the driver — so they are shown as a reallocation, not as cash leaving the account.
-      const [reward, collectorFee] = await Promise.all([sumDriverEntries(db, ['DAILY_REWARD'], sinceDate, today), sumDriverEntries(db, ['COLLECTOR_FEE'], sinceDate, today)]);
+      const [reward, collectorFee] = await Promise.all([sumDriverEntries(db, ['DAILY_REWARD', 'MONTHLY_REWARD'], sinceDate, today), sumDriverEntries(db, ['COLLECTOR_FEE'], sinceDate, today)]);
       return {
         days: daysIn(sinceDate, today), period: { from: sinceDate, to: today },
         opening_cash: flow.opening_cash, closing_cash: flow.closing_cash, other_movement: flow.other_movement,

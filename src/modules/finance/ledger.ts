@@ -6,7 +6,7 @@ import { AppError } from '../../shared/errors.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { DEFAULT_MIN_ON_BID_BALANCE, minOnBidBalance } from './min-balance.js';
 
-export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE';
+export type EntryType = 'ORDER_COMMISSION' | 'DAILY_DUES' | 'DAILY_PENALTY' | 'DAILY_BPJSTK' | 'DAILY_REWARD' | 'WEEKLY_ABSENCE_PENALTY' | 'DEPOSIT' | 'ADJUSTMENT' | 'BALANCE_REFUND' | 'COLLECTOR_FEE' | 'MONTHLY_REWARD';
 
 export type LedgerPost = {
   driverId: string;
@@ -50,7 +50,7 @@ export async function postEntry(tx: Transaction, post: LedgerPost) {
   }).returning();
   await tx.update(drivers).set({ balanceAmount: balanceAfter, updatedAt: new Date() }).where(eq(drivers.id, post.driverId));
   emit('wallet', [keys.driver(post.driverId), keys.staff]);
-  if (post.type === 'DAILY_REWARD' && post.amount > 0) emit('cue_driver_reward', [keys.driver(post.driverId)]);
+  if ((post.type === 'DAILY_REWARD' || post.type === 'MONTHLY_REWARD') && post.amount > 0) emit('cue_driver_reward', [keys.driver(post.driverId)]);
   // A posting that drops the balance to the block threshold takes an ON BID driver off the road immediately.
   if (post.amount < 0 && balanceAfter < await minOnBidBalance(tx)) {
     const [current] = await tx.select({ bid: drivers.bidStatus }).from(drivers).where(eq(drivers.id, post.driverId));
