@@ -1,0 +1,1 @@
+ALTER TABLE "staff_shift_reports" ADD COLUMN "cancel_items" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -34,8 +34,8 @@ describe.skipIf(!databaseUrl)('Admin Ops attendance and mandatory end-of-shift r
   it('requires check-in before check-out, blocks a second check-in/out the same day, and is forbidden to non-Ops roles', async () => {
     const ops = await createActor(db, 'OPS_ADMIN', 'Ops Attendance 1');
 
-    expect((await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0 })).statusCode).toBe(422);
-    expect((await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0 })).json().error.code).toBe('ATTENDANCE_REQUIRED');
+    expect((await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0, saved_contact_count: 0 })).statusCode).toBe(422);
+    expect((await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0, saved_contact_count: 0 })).json().error.code).toBe('ATTENDANCE_REQUIRED');
 
     const in1 = await call('POST', '/staff/attendance/check-in', ops.token);
     expect(in1.statusCode).toBe(201);
@@ -49,11 +49,19 @@ describe.skipIf(!databaseUrl)('Admin Ops attendance and mandatory end-of-shift r
     expect(summary.json().data).toMatchObject({ display_name: 'Ops Attendance 1', completed_order_count: expect.any(Number), cancelled_by_reason: expect.any(Array) });
     expect((await call('GET', '/staff/attendance/shift-summary', finance2.token)).statusCode).toBe(403);
 
-    const out1 = await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 2, pending_order_count: 1, saved_contact_count: 3, cancel_break_count: 1, cancel_sudden_count: 1 });
+    const out1 = await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 2, pending_order_count: 1, saved_contact_count: 3, cancels: [{ reason: 'BREAK_JUMAT', count: 1 }, { reason: 'TIBA_TIBA', count: 2 }] });
     expect(out1.statusCode).toBe(201);
-    expect(out1.json().data.report).toMatchObject({ rejected_order_count: 2, pending_order_count: 1, saved_contact_count: 3, cancel_break_count: 1, cancel_sudden_count: 1, complaints: [] });
+    expect(out1.json().data.report).toMatchObject({ rejected_order_count: 2, pending_order_count: 1, saved_contact_count: 3, cancels: [{ reason: 'BREAK_JUMAT', count: 1 }, { reason: 'TIBA_TIBA', count: 2 }], complaints: [] });
+    // Only Save Contact is mandatory (Cak Ed, 15 Nov 2026): every other report field may be left out.
+    const ops3 = await createActor(db, 'OPS_ADMIN', 'Ops Attendance 3');
+    await call('POST', '/staff/attendance/check-in', ops3.token);
+    expect((await call('POST', '/staff/attendance/check-out', ops3.token, { complaints: [] })).statusCode).toBe(400);
+    expect((await call('POST', '/staff/attendance/check-out', ops3.token, { saved_contact_count: 0, cancels: [{ reason: 'TIBA_TIBA', count: 1 }, { reason: 'TIBA_TIBA', count: 1 }] })).statusCode).toBe(400);
+    const minimal = await call('POST', '/staff/attendance/check-out', ops3.token, { saved_contact_count: 0 });
+    expect(minimal.statusCode).toBe(201);
+    expect(minimal.json().data.report).toMatchObject({ rejected_order_count: 0, pending_order_count: 0, cancels: [] });
     expect(out1.json().data.report.shift_started_at).toBeTruthy();
-    expect((await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0 })).statusCode).toBe(409);
+    expect((await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0, saved_contact_count: 0 })).statusCode).toBe(409);
 
     const today = await call('GET', '/staff/attendance/today', ops.token);
     expect(today.json().data.checked_in).toBeTruthy();
@@ -67,7 +75,7 @@ describe.skipIf(!databaseUrl)('Admin Ops attendance and mandatory end-of-shift r
 
     await call('POST', '/staff/attendance/check-in', ops.token);
     const out = await call('POST', '/staff/attendance/check-out', ops.token, {
-      rejected_order_count: 0, pending_order_count: 0,
+      rejected_order_count: 0, pending_order_count: 0, saved_contact_count: 0,
       complaints: [{ reason: 'Driver terlambat sampai lokasi', customer_id: customer.customerId, driver_id: driver.driverId, evidence: tinyJpeg(1) }],
     });
     expect(out.statusCode).toBe(201);
@@ -106,7 +114,7 @@ describe.skipIf(!databaseUrl)('Admin Ops attendance and mandatory end-of-shift r
   it('lets the Admin Ops who filed a complaint resolve their own, but not another Ops’ complaint', async () => {
     const ops = await createActor(db, 'OPS_ADMIN', 'Ops Attendance 4');
     await call('POST', '/staff/attendance/check-in', ops.token);
-    const out = await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0, complaints: [{ reason: 'Komplain pelanggan soal estimasi waktu', evidence: tinyJpeg(4) }] });
+    const out = await call('POST', '/staff/attendance/check-out', ops.token, { rejected_order_count: 0, pending_order_count: 0, saved_contact_count: 0, complaints: [{ reason: 'Komplain pelanggan soal estimasi waktu', evidence: tinyJpeg(4) }] });
     const complaint = out.json().data.report.complaints[0];
 
     const otherOps = await createActor(db, 'OPS_ADMIN', 'Ops Attendance 5');

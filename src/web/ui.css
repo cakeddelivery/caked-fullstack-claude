@@ -2181,3 +2181,15 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-mp-wait { display: grid; gap: var(--space-1); padding: var(--space-3); border-radius: var(--radius-card); background: var(--status-warning-soft); }
 .ce-mp-wait small:first-child { color: var(--status-warning); font-weight: 700; }
 .ce-mp-wait-big { color: var(--status-warning); font-size: 2rem; line-height: 1.1; white-space: nowrap; }
+
+/* Absensi (Cak Ed, 15 Nov 2026): profile + live clock + shift hours + Masuk/Pulang buttons; history sits beside it on desktop. */
+.ce-absen-grid { display: grid; grid-template-columns: minmax(320px, 420px) minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+@media (max-width: 899px) { .ce-absen-grid { grid-template-columns: minmax(0, 1fr); } }
+.ce-absen-profile { display: flex; align-items: center; gap: var(--space-3); }
+.ce-absen-avatar { display: grid; place-items: center; width: 44px; height: 44px; flex: none; color: var(--brand-on-accent); border-radius: 50%; background: var(--brand-accent); font-weight: 800; }
+.ce-absen-live { display: grid; justify-items: center; gap: var(--space-1); padding: var(--space-4); border-radius: var(--radius-card); background: var(--brand-primary-soft); text-align: center; }
+.ce-clock { font-size: 2.5rem; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ce-absen-hours { display: grid; gap: var(--space-1); }
+.ce-absen-actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); }
+.ce-absen-log { padding: var(--space-3) 0; border-bottom: 1px solid var(--border-default); }
+.ce-absen-times { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }

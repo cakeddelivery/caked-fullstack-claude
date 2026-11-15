@@ -18,6 +18,8 @@ import { authorize } from '../rbac/policy.js';
  * end-of-shift report — rejected/pending order counts plus zero or more complaint tickets — so Owner can monitor
  * what happened that shift without a separate step the Admin could skip.
  */
+/** Cancel causes an Admin Ops can pick in the end-of-shift report (Cak Ed, 15 Nov 2026). */
+export const SHIFT_CANCEL_REASONS = ['BREAK_JUMAT', 'TIBA_TIBA', 'CUSTOMER_BATAL', 'DRIVER_TIDAK_ADA', 'LAINNYA'] as const;
 const complaintInput = z.object({
   reason: z.string().trim().min(3).max(500),
   customer_id: z.string().uuid().optional(),
@@ -25,11 +27,11 @@ const complaintInput = z.object({
   evidence: z.string().min(64).max(1_400_000),
 }).strict();
 const checkOutSchema = z.object({
-  rejected_order_count: z.number().int().min(0).max(1000),
-  pending_order_count: z.number().int().min(0).max(1000),
-  saved_contact_count: z.number().int().min(0).max(1000).default(0),
-  cancel_break_count: z.number().int().min(0).max(1000).default(0),
-  cancel_sudden_count: z.number().int().min(0).max(1000).default(0),
+  rejected_order_count: z.number().int().min(0).max(1000).default(0),
+  pending_order_count: z.number().int().min(0).max(1000).default(0),
+  saved_contact_count: z.number().int().min(0).max(1000),
+  cancels: z.array(z.object({ reason: z.enum(SHIFT_CANCEL_REASONS), count: z.number().int().min(1).max(1000) }).strict()).max(SHIFT_CANCEL_REASONS.length)
+    .refine((items) => new Set(items.map((item) => item.reason)).size === items.length, 'Alasan cancel tidak boleh dobel.').default([]),
   complaints: z.array(complaintInput).max(20).default([]),
 }).strict();
 const resolveSchema = z.object({ resolution: z.string().min(64).max(1_400_000) }).strict();
@@ -47,7 +49,8 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
   });
   const reportView = (row: typeof staffShiftReports.$inferSelect, complaints: ReturnType<typeof complaintView>[], extra?: { user_id?: string; display_name?: string | null }) => ({
     id: row.id, business_date: row.businessDate, rejected_order_count: row.rejectedOrderCount, pending_order_count: row.pendingOrderCount,
-    saved_contact_count: row.savedContactCount, cancel_break_count: row.cancelBreakCount, cancel_sudden_count: row.cancelSuddenCount, shift_started_at: row.shiftStartedAt, submitted_at: row.submittedAt,
+    saved_contact_count: row.savedContactCount,
+    cancels: row.cancelItems.length ? row.cancelItems : [...(row.cancelBreakCount > 0 ? [{ reason: 'BREAK_JUMAT', count: row.cancelBreakCount }] : []), ...(row.cancelSuddenCount > 0 ? [{ reason: 'TIBA_TIBA', count: row.cancelSuddenCount }] : [])], shift_started_at: row.shiftStartedAt, submitted_at: row.submittedAt,
     complaints, ...(extra ?? {}),
   });
 
@@ -103,7 +106,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
         if (existing.some((row) => row.type === 'CHECK_OUT')) throw new AppError(409, 'ALREADY_CHECKED_OUT', 'Absen pulang hari ini sudah tercatat.');
 
         const [attendance] = await tx.insert(staffAttendance).values({ userId: actor.user.id, attendanceType: 'CHECK_OUT', businessDate: today }).returning();
-        const [report] = await tx.insert(staffShiftReports).values({ userId: actor.user.id, businessDate: today, rejectedOrderCount: input.rejected_order_count, pendingOrderCount: input.pending_order_count, savedContactCount: input.saved_contact_count, cancelBreakCount: input.cancel_break_count, cancelSuddenCount: input.cancel_sudden_count, shiftStartedAt: existing.find((row) => row.type === 'CHECK_IN')?.at ?? null }).returning();
+        const [report] = await tx.insert(staffShiftReports).values({ userId: actor.user.id, businessDate: today, rejectedOrderCount: input.rejected_order_count, pendingOrderCount: input.pending_order_count, savedContactCount: input.saved_contact_count, cancelItems: input.cancels, shiftStartedAt: existing.find((row) => row.type === 'CHECK_IN')?.at ?? null }).returning();
 
         const complaints = [];
         for (const { item, image, stored } of uploaded) {
