@@ -116,11 +116,20 @@ staging-app.caked.id, staging-driver.caked.id, staging-admin.caked.id, staging-m
 }
 
 # Staging company profile: static files from the staging checkout (mounted at /srv/company-site-staging), so a change to company-site/
-# can be reviewed here before it reaches production. No /site-config here: the page falls back to its built-in text.
+# can be reviewed here before it reaches production. Hero text and banner come from the same read-only volume as production
+# (/site-config), so staging shows what the Admin saved. no-cache: a change shows up without purging Cloudflare.
 staging.caked.id {
 	encode zstd gzip
-	root * /srv/company-site-staging
-	file_server
+	header Cache-Control "no-cache"
+	handle /site-config/* {
+		uri strip_prefix /site-config
+		root * /srv/site-config
+		file_server
+	}
+	handle {
+		root * /srv/company-site-staging
+		file_server
+	}
 	log {
 		output stdout
 		format json
