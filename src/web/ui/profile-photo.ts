@@ -207,7 +207,7 @@ export const autoHarmonyOf = (analysis: Analysis): Harmony => autoHarmony(analys
 export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, template: HTMLImageElement, harmony: Harmony): HTMLCanvasElement {
   const { width: W, height: H } = TEMPLATE;
   const face = analysis.face!;
-  const sim = similarityFor(face);
+  const sim = similarityFor(face, 1, 0.6);
   const cos = Math.cos(sim.angle); const sin = Math.sin(sim.angle);
   const sw = source.width; const sh = source.height;
   const src = source.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, sw, sh).data;
@@ -265,8 +265,11 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   const out = document.createElement('canvas'); out.width = W; out.height = H;
   const ctx = out.getContext('2d')!;
   const image = ctx.createImageData(W, H); const px = image.data;
+  const mark = watermarkLayer(W, H);
   for (let i = 0; i < W * H; i += 1) {
-    let r = 255; let g = 255; let b = 255;
+    // The white background carries a faint, tiled "Cak Ed Delivery" watermark; the driver and the jacket are drawn over it.
+    const wm = mark[i * 4 + 3]! / 255;
+    let r = 255 + (mark[i * 4]! - 255) * wm; let g = 255 + (mark[i * 4 + 1]! - 255) * wm; let b = 255 + (mark[i * 4 + 2]! - 255) * wm;
     const a = alpha[i]!;
     if (a > 0) {
       r += (red[i]! - r) * a; g += (green[i]! - g) * a; b += (blue[i]! - b) * a;
@@ -278,11 +281,25 @@ export function composeProfile(source: HTMLCanvasElement, analysis: Analysis, te
   }
   ctx.putImageData(image, 0, 0);
   ctx.drawImage(template, 0, 0, W, H);
-  return toElbows(out);
+  return toChest(out);
 }
 
-/** The photo ends at the elbows: only the rows from just above the head to the elbow are kept. */
-function toElbows(full: HTMLCanvasElement): HTMLCanvasElement {
+/** Many small "Cak Ed Delivery" labels, tilted 45 degrees and staggered row by row, in a soft brand purple (RGBA pixels). */
+function watermarkLayer(W: number, H: number): Uint8ClampedArray {
+  const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
+  const c = canvas.getContext('2d', { willReadFrequently: true })!;
+  c.translate(W / 2, H / 2); c.rotate(-Math.PI / 4);
+  c.font = '700 13px "Plus Jakarta Sans", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = 'rgba(103, 58, 183, 0.09)';
+  const stepX = 118; const stepY = 40; const reach = Math.hypot(W, H) / 2 + stepX;
+  for (let row = 0, y = -reach; y <= reach; row += 1, y += stepY) {
+    for (let x = -reach + (row % 2) * (stepX / 2); x <= reach; x += stepX) c.fillText('Cak Ed Delivery', x, y);
+  }
+  return c.getImageData(0, 0, W, H).data;
+}
+
+/** The photo ends at the chest: only the rows from just above the head to the chest are kept. */
+function toChest(full: HTMLCanvasElement): HTMLCanvasElement {
   const height = TEMPLATE.cropBottom - TEMPLATE.cropTop;
   const cropped = document.createElement('canvas'); cropped.width = full.width; cropped.height = height;
   cropped.getContext('2d')!.drawImage(full, 0, TEMPLATE.cropTop, full.width, height, 0, 0, full.width, height);

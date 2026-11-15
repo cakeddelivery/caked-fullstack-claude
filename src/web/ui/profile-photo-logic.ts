@@ -15,9 +15,9 @@ export const TEMPLATE = {
   ipd: 72.8,
   /** Where the collar window ends (below this the placket covers everything). Measured in multiples of `ipd` below the eyes. */
   placketIpd: 2.35,
-  /** The finished photo shows the person from the top of the head down to the elbows (Owner, 13 Nov 2026): these are the rows of the template that are kept. */
+  /** The finished photo shows the person from the top of the head down to the chest, just under the logo patch (Owner, 13 Nov 2026 elbows, changed to chest on 15 Nov 2026): these are the rows of the template that are kept. */
   cropTop: 70,
-  cropBottom: 760,
+  cropBottom: 570,
 } as const;
 
 export type Point = { x: number; y: number };
@@ -49,12 +49,22 @@ export function eyePair(face: Pick<FaceGeometry, 'rightEye' | 'leftEye'>): { a: 
 
 export type Similarity = { scale: number; angle: number; eye: Point; ipd: number };
 
-/** Scale and rotation that put the driver's eyes where the reference model's eyes are, level and the same distance apart. */
-export function similarityFor(face: Pick<FaceGeometry, 'rightEye' | 'leftEye'>, maxScaleDown = 1): Similarity {
+/**
+ * Scale and rotation that put the driver's eyes where the reference model's eyes are, the same distance apart. With
+ * `axisWeight` above 0 the rotation also takes the line from the eyes to the mouth into account, so the whole face, not just
+ * the eye line, stands upright above the jacket (0 = eyes exactly level, 1 = the eyes-to-mouth line exactly vertical).
+ */
+export function similarityFor(face: Pick<FaceGeometry, 'rightEye' | 'leftEye'> & Partial<Pick<FaceGeometry, 'mouth'>>, maxScaleDown = 1, axisWeight = 0): Similarity {
   const { a, b } = eyePair(face);
   const ipd = Math.hypot(b.x - a.x, b.y - a.y);
-  const angle = Math.atan2(b.y - a.y, b.x - a.x);
-  return { scale: (TEMPLATE.ipd / Math.max(ipd, 1)) * maxScaleDown, angle, eye: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, ipd };
+  const eyeAngle = Math.atan2(b.y - a.y, b.x - a.x);
+  const eye = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  let angle = eyeAngle;
+  if (axisWeight > 0 && face.mouth && face.mouth.y - eye.y > ipd * 0.3) {
+    const axisAngle = Math.atan2(-(face.mouth.x - eye.x), face.mouth.y - eye.y);
+    angle = eyeAngle + axisWeight * clamp(axisAngle - eyeAngle, -0.35, 0.35);
+  }
+  return { scale: (TEMPLATE.ipd / Math.max(ipd, 1)) * maxScaleDown, angle, eye, ipd };
 }
 
 /** Where a point of the selfie lands in the template (the inverse of the mapping `composeProfile` samples with). */
