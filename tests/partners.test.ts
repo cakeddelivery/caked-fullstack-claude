@@ -37,7 +37,7 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     await prepareDatabase(db);
     const areaId = await createArea(db, 'MTR');
     app = await buildApp(testConfig(databaseUrl!, storageDir, 3141));
-    admin = await createActor(db, 'OPS_ADMIN', 'Ops Mitra');
+    admin = await createActor(db, 'OPS_ADMIN', 'Ops Mitra', { type: 'GLOBAL' }, { elevated: true });
     finance = await createActor(db, 'FINANCE_ADMIN', 'Finance Mitra');
     driver = await createDriver(db, areaId);
     outsider = await createDriver(db, areaId);
@@ -105,6 +105,19 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
       expect(list.find((entry) => entry.id === id)!.review_flags.map((flag) => flag.code)).toContain('RUSHED');
       await db.update(partnerOrders).set({ status: 'CANCELLED' }).where(eq(partnerOrders.id, id));
     } finally { process.env.PARTNER_MIN_STOP_GAP_SECONDS = '0'; }
+  });
+
+  it('mengubah tarif dan mengoreksi order Mitra butuh verifikasi tambahan, membatalkan tidak', async () => {
+    const plain = await createActor(db, 'OPS_ADMIN', 'Ops Biasa');
+    const lamongan = await service('RSINU', 'PMI LAMONGAN');
+    const body = { name: 'PMI LAMONGAN', patient_fee: 14_000, driver_fee: 12_000, out_of_hours_charge: 3_000, stops: null, stop_mode: 'ARRIVAL', commission_percent: 10, commission_free_monthly: 0, once_per_day: false, status: 'ACTIVE' };
+    const refused = await post(plain.token, '/api/v1/admin/partners/' + ids.RSINU + '/services/' + lamongan, body, 'PATCH');
+    expect(refused.statusCode).toBe(403);
+    expect(refused.json().error.code).toBe('ELEVATION_REQUIRED');
+    expect((await post(admin.token, '/api/v1/admin/partners/' + ids.RSINU + '/services/' + lamongan, body, 'PATCH')).statusCode).toBe(200);
+    const fake = '00000000-0000-4000-8000-000000000000';
+    expect((await post(plain.token, '/api/v1/admin/partner-orders/' + fake, { action: 'CORRECT', parking_amount: 1000 }, 'PATCH')).json().error.code).toBe('ELEVATION_REQUIRED');
+    expect((await post(plain.token, '/api/v1/admin/partner-orders/' + fake, { action: 'CANCEL' }, 'PATCH')).json().error.code).toBe('NOT_FOUND');
   });
 
   it('order RSINU: tiap tempat wajib foto dan GPS, tunggu dan parkir dihitung, komisi 10% tanpa parkir', async () => {

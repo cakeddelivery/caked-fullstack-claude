@@ -100,7 +100,8 @@ export function createPartnerService(db: Database, storage: FileStorage) {
     },
 
     async saveService(principal: Principal, partnerId: string, serviceId: string | null, input: ServiceInput, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      // Tariff, commission and free-commission count are money rules: a fresh verification (PIN) is needed (audit 15 Nov, S4).
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage', true);
       const [partner] = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
       if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
       const values = { name: input.name.trim(), patientFee: input.patient_fee, driverFee: input.driver_fee, outOfHoursCharge: input.out_of_hours_charge, stops: input.stops && input.stops.length ? input.stops : null, stopMode: input.stop_mode, commissionPercent: String(input.commission_percent), commissionFreeMonthly: input.commission_free_monthly, oncePerDay: input.once_per_day, status: input.status };
@@ -170,7 +171,8 @@ export function createPartnerService(db: Database, storage: FileStorage) {
 
     /** Only an admin can cancel an order or correct its time, parkir or tunggu (the driver cannot backdate). */
     async adminUpdateOrder(principal: Principal, orderId: string, input: { action: 'CANCEL' | 'CORRECT'; note?: string | undefined; started_at?: string | undefined; parking_amount?: number | undefined; waiting_minutes?: number | undefined }, requestId: string) {
-      const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
+      // Correcting the time, parkir or waiting changes what is claimed and paid, so it needs a fresh verification; cancelling does not.
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.correct', input.action === 'CORRECT');
       return db.transaction(async (tx) => {
         const [order] = await tx.select().from(partnerOrders).where(and(eq(partnerOrders.id, orderId), isNull(partnerOrders.deletedAt))).for('update');
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
