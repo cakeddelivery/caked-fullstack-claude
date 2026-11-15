@@ -140,7 +140,17 @@ try {
   await adminUi.page.keyboard.press('Escape');
   await adminUi.page.goto(base + '/#/laporan');
   await settle(adminUi.page);
-  await adminUi.page.locator('.ce-sidebar-item', { hasText: 'Kepadatan Order' }).first().click();
+  const densityItem = adminUi.page.locator('.ce-sidebar-item', { hasText: 'Kepadatan Order' }).first();
+  // The item may sit in a closed section or group: open them from the inside out, as a person would.
+  await densityItem.evaluate((node) => {
+    for (let el = node.parentElement; el; el = el.parentElement) {
+      if (!el.classList.contains('ce-sidebar-collapse') || el.classList.contains('is-open')) continue;
+      const toggle = el.previousElementSibling;
+      if (toggle instanceof HTMLElement) toggle.click();
+    }
+  });
+  await adminUi.page.waitForTimeout(350);
+  await densityItem.click();
   await settle(adminUi.page);
   await adminUi.page.locator('.ce-heat-name', { hasText: 'Lamongan Kota' }).first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => fail(where + ': wilayah tidak tampil di kisi'));
   await shot(adminUi.page, 'alur7-kepadatan');
