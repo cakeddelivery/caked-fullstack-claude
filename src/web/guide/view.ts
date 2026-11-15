@@ -72,7 +72,7 @@ export function renderGuideChapter(host: HTMLElement, guide: Guide, chapterId: s
     chapter.faq.length ? h('section', { class: 'ce-guide-faqgroup' }, h('h2', null, 'Pertanyaan Yang Sering Muncul'), h('div', { class: 'ce-guide-faqlist' }, chapter.faq.map((item) => faqItem(item.q, item.a)))) : null,
     h('p', { class: 'ce-hint' }, 'Terakhir Dicek: ' + dateOnly(chapter.checked + 'T00:00:00+07:00')),
     h('div', { class: 'ce-guide-pager' },
-      previous ? h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', onClick: () => navigate('/panduan/' + previous.id) }, '‹ ' + previous.title) : h('span'),
-      next ? h('button', { type: 'button', class: 'ce-btn ce-btn-primary', onClick: () => navigate('/panduan/' + next.id) }, next.title + ' ›') : h('span'))));
+      previous ? h('button', { type: 'button', class: 'ce-btn ce-btn-secondary', title: previous.title, onClick: () => navigate('/panduan/' + previous.id) }, '‹ ' + previous.title) : null,
+      next ? h('button', { type: 'button', class: 'ce-btn ce-btn-primary ce-guide-next', title: next.title, onClick: () => navigate('/panduan/' + next.id) }, next.title + ' ›') : null)));
   window.scrollTo(0, 0);
 }
