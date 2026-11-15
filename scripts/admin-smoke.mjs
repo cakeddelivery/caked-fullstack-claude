@@ -21,6 +21,18 @@ import { operatingExpenses } from '../src/db/schema.js';
 
 const databaseUrl = requireTestDatabase();
 if (!databaseUrl) throw new Error('TEST_DATABASE_URL (a database whose name ends in _auth_test) is required.');
+// A menu inside a closed section or group: open the section, then the group, the way a person would.
+async function reveal(item) {
+  await item.evaluate((node) => {
+    for (let el = node.parentElement; el; el = el.parentElement) {
+      if (!el.classList.contains('ce-sidebar-collapse') || el.classList.contains('is-open')) continue;
+      const toggle = el.previousElementSibling;
+      if (toggle instanceof HTMLElement) toggle.click();
+    }
+  }).catch(() => {});
+  await item.page().waitForTimeout(350);
+}
+
 const port = Number(process.env.SMOKE_PORT ?? 3078);
 // 127.0.0.1 is not the configured customer host (localhost), so the server serves the portal app instead of the marketplace.
 const base = 'http://127.0.0.1:' + port;
@@ -104,14 +116,7 @@ try {
     desktop.at(label);
     // A group opens when its heading is pressed (the group of the current page is already open).
     const item = desktop.page.locator('.ce-sidebar-item').filter({ has: desktop.page.getByText(label, { exact: true }) }).first();
-    if (!(await item.isVisible())) {
-      await item.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ce-sidebar-section-items ")][1]/parent::div/parent::div/preceding-sibling::button[contains(@class,"ce-sidebar-section-toggle")][1]').click({ timeout: 2_000 }).catch(() => {});
-      await desktop.page.waitForTimeout(350);
-    }
-    if (!(await item.isVisible())) {
-      await item.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ce-sidebar-group ")][1]//button[contains(@class,"ce-sidebar-group-toggle")]').click({ timeout: 5_000 }).catch(() => fail(label, 'heading grup tidak bisa dibuka'));
-      await desktop.page.waitForTimeout(350);
-    }
+    await reveal(item);
     if (!(await item.isVisible())) fail(label, 'menu tersembunyi di sidebar');
     await item.click({ timeout: 5_000 }).catch((error) => fail(label, 'menu tidak bisa diklik: ' + String(error.message).split('\n')[0]));
     await checkPage(desktop.page, label, false);
@@ -123,6 +128,15 @@ try {
   await settle(desktop.page);
   const toggles = await desktop.page.$$eval('.ce-sidebar-group-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
   for (const name of ['Operasi', 'Order', 'Driver', 'Pelanggan', 'Merchant', 'Keuangan', 'Laporan', 'Akuntansi', 'Karyawan', 'Tarif Dan Layanan', 'Aturan Dan Program', 'Sistem Dan Tampilan', 'Akun Dan Keamanan']) if (!toggles.includes(name)) fail('Grup sidebar', 'grup "' + name + '" tidak ada (' + toggles.join(', ') + ')');
+  // Section headings (Harian, Mitra, ...) are an accordion: opening one closes the others.
+  const sectionNames = await desktop.page.$$eval('.ce-sidebar-section-toggle', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+  for (const name of ['Harian', 'Mitra', 'Finance', 'Tim', 'Pengaturan']) if (!sectionNames.includes(name)) fail('Grup sidebar', 'judul bagian "' + name + '" tidak ada (' + sectionNames.join(', ') + ')');
+  const mitraToggle = desktop.page.locator('.ce-sidebar-section-toggle', { hasText: 'Mitra' }).first();
+  const harianToggle = desktop.page.locator('.ce-sidebar-section-toggle', { hasText: 'Harian' }).first();
+  await mitraToggle.click();
+  await desktop.page.waitForTimeout(350);
+  if ((await mitraToggle.getAttribute('aria-expanded')) !== 'true') fail('Grup sidebar', 'bagian Mitra tidak terbuka saat ditekan');
+  if ((await harianToggle.getAttribute('aria-expanded')) !== 'false') fail('Grup sidebar', 'bagian Harian tidak menutup saat Mitra dibuka (accordion)');
   const driverToggle = desktop.page.locator('.ce-sidebar-group-toggle', { hasText: 'Driver' }).first();
   const wasOpen = (await driverToggle.getAttribute('aria-expanded')) === 'true';
   await driverToggle.click();
@@ -192,7 +206,9 @@ try {
   desktop.at('Laba Rugi');
   await desktop.page.goto(base + '/#/laporan');
   await settle(desktop.page);
-  await desktop.page.locator('.ce-sidebar-item', { hasText: /^\s*Laba Rugi\s*$/i }).first().click({ timeout: 5_000 }).catch(() => fail('Laba Rugi', 'tab Laba rugi tidak ditemukan'));
+  const labaRugi = desktop.page.locator('.ce-sidebar-item', { hasText: /^\s*Laba Rugi\s*$/i }).first();
+  await reveal(labaRugi);
+  await labaRugi.click({ timeout: 5_000 }).catch(() => fail('Laba Rugi', 'tab Laba rugi tidak ditemukan'));
   await settle(desktop.page);
   const detailButtons = desktop.page.getByRole('button', { name: 'Lihat transaksi' });
   const count = await detailButtons.count();
