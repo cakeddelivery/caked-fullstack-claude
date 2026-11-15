@@ -119,8 +119,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     { label: 'Laporan', section: 'Finance', hub: { path: reportPage, label: 'Laporan', hint: 'Omset, Performa, Dan Ringkasan Bisnis', icon: 'chart', permission: 'settlements.read.all' },
       items: reportTabs(['omset', 'performa', 'ringkasan', 'reward', 'bulanan', 'tahunan', 'kepadatan', 'setoran', 'topup-klaim', 'advisor']) },
     { label: 'Akuntansi', section: 'Finance', items: [...reportTabs(['laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak']), ...leftover(reportPage, reportLinks, 'settlements.read.all')] },
-    { label: 'Karyawan', section: 'Tim', items: [
-      ...tabs(staffPage, staffLinks, ['staff']),
+    { label: 'Karyawan', section: 'Karyawan', items: [
+      ...tabs(staffPage, staffLinks, ['staff'], undefined, { staff: 'Data Karyawan' }),
       { path: '/absensi', label: 'Absensi', hint: 'Absen Masuk Dan Pulang Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
       ...tabs(staffPage, staffLinks, ['shift-reports', 'recap', 'payroll']),
       ...leftover(staffPage, staffLinks),
@@ -243,6 +243,16 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       navNodes.push({ item: direct, node: directButton, size: 18 });
       sections.push({ heading: directButton, items: [{ item: direct, node: directButton }] });
       target.append(directButton);
+      continue;
+    }
+    // Owner, 15 Nov 2026: a section with one group (Karyawan) has no group heading of its own; its menus sit right under the section.
+    if (group.section && groups.filter((entry) => entry.section === group.section && entry.items.some((item) => can(item.permission))).length === 1) {
+      for (const item of visible) {
+        const flatButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: item.label, onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
+        navNodes.push({ item, node: flatButton, size: 18 });
+        sections.push({ heading: flatButton, items: [{ item, node: flatButton }] });
+        target.append(flatButton);
+      }
       continue;
     }
     const toggleButton = h('button', { type: 'button', class: 'ce-sidebar-label ce-sidebar-group-toggle', 'aria-expanded': 'false' }, h('span', null, group.label), icon('chevron', { size: 16 })) as HTMLButtonElement;
