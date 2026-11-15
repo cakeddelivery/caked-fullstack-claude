@@ -51,3 +51,34 @@ export function invoiceCode(prefix: string, at: Date, seq: number, driverName: s
   const [year, month, day] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta', year: '2-digit', month: '2-digit', day: '2-digit' }).format(at).split('-');
   return prefix + day + month + year + String(seq).padStart(4, '0') + '-' + driverName + '-' + serviceName;
 }
+
+/** A driver cannot report two places closer together than this (seconds, from the order start or the previous report). Cak Ed, 15 Nov 2026 audit T2. */
+export const minStopGapSeconds = (): number => Number(process.env.PARTNER_MIN_STOP_GAP_SECONDS ?? 120);
+/** Gaps shorter than this (minutes) between two reports look rushed and are flagged for the Admin. */
+export const RUSHED_GAP_MINUTES = 4;
+/** Places reported within this many metres of each other count as "the same spot". */
+export const SAME_SPOT_METERS = 50;
+
+export type StopPoint = { reportedAt: Date | null; latitude: number | null; longitude: number | null };
+const EARTH_RADIUS_M = 6_371_000;
+export function distanceMeters(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }): number {
+  const rad = (degrees: number) => degrees * Math.PI / 180;
+  const dLat = rad(b.latitude - a.latitude);
+  const dLon = rad(b.longitude - a.longitude);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLon / 2) ** 2;
+  return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(h));
+}
+
+export type ReviewFlag = { code: 'RUSHED' | 'SAME_SPOT'; label: string };
+/** Why an order deserves a second look by the Admin (never blocks anything): reports made minutes apart, or every place reported from one spot. */
+export function reviewFlags(startedAt: Date, stops: StopPoint[]): ReviewFlag[] {
+  const flags: ReviewFlag[] = [];
+  const reported = stops.filter((stop) => stop.reportedAt !== null);
+  let previous = startedAt.getTime();
+  let rushed = false;
+  for (const stop of reported) { if ((stop.reportedAt!.getTime() - previous) / 60_000 < RUSHED_GAP_MINUTES) rushed = true; previous = stop.reportedAt!.getTime(); }
+  if (rushed) flags.push({ code: 'RUSHED', label: 'Jeda antar tempat sangat singkat (kurang dari ' + RUSHED_GAP_MINUTES + ' menit)' });
+  const located = reported.filter((stop) => stop.latitude !== null && stop.longitude !== null) as (StopPoint & { latitude: number; longitude: number })[];
+  if (located.length >= 2 && located.every((stop) => located.every((other) => distanceMeters(stop, other) < SAME_SPOT_METERS))) flags.push({ code: 'SAME_SPOT', label: 'Semua tempat dilaporkan dari titik yang sama (kurang dari ' + SAME_SPOT_METERS + ' m)' });
+  return flags;
+}

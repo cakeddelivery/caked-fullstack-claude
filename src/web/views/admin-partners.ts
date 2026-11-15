@@ -12,7 +12,7 @@ type Master = { partners: PartnerRow[]; driver_roster: { id: string; name: strin
 type StopRow = { seq: number; label: string; result: 'ADA' | 'KOSONG' | null; reported_at: string | null; latitude: number | null; longitude: number | null; photo_file_id: string | null };
 type OrderRow = {
   id: string; invoice_code: string; service_name: string; status: string; business_date: string; started_at: string; completed_at: string | null; driver_name: string | null; patient_fee: number; patient_total: number; driver_fee: number;
-  out_of_hours_charge: number; waiting_charge: number; parking_amount: number; driver_total: number; commission_amount: number; driver_net: number; stops: StopRow[];
+  out_of_hours_charge: number; waiting_charge: number; parking_amount: number; driver_total: number; commission_amount: number; driver_net: number; review_flags: { code: string; label: string }[]; stops: StopRow[];
 };
 type Orders = { partner: { id: string; code: string; name: string; kind: string }; from: string; to: string; totals: { order_count: number; patient_total: number; driver_total: number; commission_total: number }; orders: OrderRow[] };
 
@@ -184,6 +184,7 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
       stop.photo_file_id ? authImage(stop.photo_file_id, 'Foto ' + stop.label) : null)));
     const lines = h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-hint' }, order.invoice_code + ' · ' + dateTime(order.started_at)),
+      order.review_flags.length ? h('div', { class: 'ce-inline-notice', role: 'status' }, h('strong', null, 'Perlu Dicek Admin'), h('ul', null, order.review_flags.map((flag) => h('li', null, flag.label)))) : null,
       h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir Pasien'), h('strong', null, rupiah(order.patient_fee))),
       h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Ongkir Driver'), h('strong', null, rupiah(order.driver_fee))),
       h('div', { class: 'ce-row ce-row-between' }, h('span', null, 'Luar Operasional · Tunggu · Parkir'), h('strong', null, rupiah(order.out_of_hours_charge) + ' · ' + rupiah(order.waiting_charge) + ' · ' + rupiah(order.parking_amount))),
@@ -223,7 +224,7 @@ export function renderAdminPartnerOrders(host: HTMLElement, app: AppContext, par
       const rows = data.orders.map((order) => {
         const status = STATUS[order.status] ?? { label: order.status, tone: 'info' as never };
         return [h('div', null, h('strong', null, order.invoice_code), h('small', { class: 'ce-hint ce-block' }, dateTime(order.started_at) + (order.driver_name ? ' · ' + order.driver_name : ''))), order.service_name,
-          rupiah(order.patient_total), rupiah(order.driver_total), rupiah(order.commission_amount), badge(status.label, status.tone), button('Detail', { size: 'sm', onClick: () => detail(order, () => { void load(); }) })];
+          rupiah(order.patient_total), rupiah(order.driver_total), rupiah(order.commission_amount), h('div', { class: 'ce-stack' }, badge(status.label, status.tone), order.review_flags.length ? badge('Perlu Dicek', 'warning') : null), button('Detail', { size: 'sm', onClick: () => detail(order, () => { void load(); }) })];
       });
       mount(content,
         h('div', { class: 'ce-stat-grid' }, stat('Order Selesai', String(data.totals.order_count)), stat('Total Klaim Ke Mitra', rupiah(data.totals.patient_total), 'Ongkir Pasien + Charge + Parkir'), stat('Total Uang Driver', rupiah(data.totals.driver_total), 'Sebelum Komisi'), stat('Komisi Cak Ed', rupiah(data.totals.commission_total), '10% Dari Ongkir Driver + Charge')),
