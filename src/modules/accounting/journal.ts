@@ -23,11 +23,11 @@ export type JournalEntry = { date: string; source: string; description: string; 
 const DRIVER_COUNTER: Record<string, AccountCode> = {
   DEPOSIT: '1-1100', BALANCE_REFUND: '1-1100',
   ORDER_COMMISSION: '4-1000', DAILY_DUES: '4-1100', DAILY_PENALTY: '4-1300', WEEKLY_ABSENCE_PENALTY: '4-1300',
-  DAILY_BPJSTK: '2-1400', DAILY_REWARD: '6-1400', COLLECTOR_FEE: '6-1500',
+  DAILY_BPJSTK: '2-1400', DAILY_REWARD: '6-1400', MONTHLY_REWARD: '6-1400', COLLECTOR_FEE: '6-1500',
 };
 const DRIVER_LABEL: Record<string, string> = {
   DEPOSIT: 'Top-up driver disetujui', BALANCE_REFUND: 'Refund saldo driver', ORDER_COMMISSION: 'Komisi order', DAILY_DUES: 'Iuran harian driver',
-  DAILY_PENALTY: 'Denda target harian', WEEKLY_ABSENCE_PENALTY: 'Denda bolos', DAILY_BPJSTK: 'Potongan BPJS driver', DAILY_REWARD: 'Reward driver',
+  DAILY_PENALTY: 'Denda target harian', WEEKLY_ABSENCE_PENALTY: 'Denda bolos', DAILY_BPJSTK: 'Potongan BPJS driver', DAILY_REWARD: 'Reward driver', MONTHLY_REWARD: 'Hadiah bulanan driver',
   COLLECTOR_FEE: 'Fee collector data', PENALTY: 'Denda manual driver', BONUS: 'Bonus / kompensasi driver', SALAH_CATAT: 'Penyesuaian salah catat saldo driver', CORRECTION: 'Koreksi potongan dikembalikan ke driver', WRITEOFF: 'Tunggakan driver dihapus (tidak ada kabar)', ADJUSTMENT: 'Penyesuaian saldo driver (belum berjenis)',
 };
 const INCOME_ACCOUNT: Record<string, AccountCode> = { MODAL: '3-1000', BUNGA_BANK: '7-1100', LAIN: '7-1900', IKLAN_BANNER: '4-1400' };

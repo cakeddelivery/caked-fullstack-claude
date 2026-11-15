@@ -666,6 +666,13 @@
       "when": 1794733295968,
       "tag": "0094_partner_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1794735040651,
+      "tag": "0095_monthly_driver_reward",
+      "breakpoints": true
     }
   ]
 }

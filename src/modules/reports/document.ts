@@ -75,7 +75,7 @@ export function composeReportDocument(type: ReportType, data: ReportData, meta: 
         ...(d.other_movement ? [{ cells: ['Mutasi lain (koreksi manual, pembatalan lintas periode)', d.other_movement] }] : []),
         ...(d.closing_cash !== undefined ? [{ cells: ['Kas akhir periode', d.closing_cash], strong: true }] : []),
         ...(d.reallocation ? [
-          { cells: ['Pindah ke saldo driver (uang tetap di rekening): reward harian', d.reallocation.reward_to_driver_balance] },
+          { cells: ['Pindah ke saldo driver (uang tetap di rekening): reward harian dan bulanan', d.reallocation.reward_to_driver_balance] },
           { cells: ['Pindah ke saldo driver (uang tetap di rekening): biaya collector', d.reallocation.collector_fee_to_driver_balance] },
         ] : []),
       ],
