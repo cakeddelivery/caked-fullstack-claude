@@ -197,21 +197,44 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   }
   menuSearch.addEventListener('input', filterSidebar);
   asideList.append(menuSearch);
+  // Owner, 15 Nov 2026: each section heading (Harian, Mitra, Finance, Tim, Pengaturan) opens and closes its groups, and only
+  // one section is open at a time (accordion). The section of the current page opens by itself.
+  const sectionPanels = new Map<string, { toggle: HTMLButtonElement; wrap: HTMLElement }>();
+  const setSectionOpen = (name: string, open: boolean): void => {
+    for (const [key, panel] of sectionPanels) {
+      const on = open && key === name;
+      if (!on && key !== name) { panel.wrap.classList.remove('is-open'); panel.toggle.classList.remove('is-open'); panel.toggle.setAttribute('aria-expanded', 'false'); continue; }
+      panel.wrap.classList.toggle('is-open', on);
+      panel.toggle.classList.toggle('is-open', on);
+      panel.toggle.setAttribute('aria-expanded', String(on));
+    }
+  };
   let lastSection: string | undefined;
+  let target: HTMLElement = asideList;
   for (const group of groups) {
     const visible = group.items.filter((item) => can(item.permission));
     if (!visible.length) continue;
-    // A section heading (Harian, Mitra, ...) is drawn only when one of its groups is visible to this account.
+    // A section is drawn only when one of its groups is visible to this account.
     if (group.section !== lastSection) {
       lastSection = group.section;
-      if (group.section) asideList.append(h('div', { class: 'ce-sidebar-section', 'aria-hidden': 'true' }, group.section));
+      target = asideList;
+      if (group.section) {
+        const name = group.section;
+        const sectionToggle = h('button', { type: 'button', class: 'ce-sidebar-section ce-sidebar-section-toggle', 'aria-expanded': 'false' }, h('span', null, name), icon('chevron', { size: 16 })) as HTMLButtonElement;
+        const sectionList = h('div', { class: 'ce-sidebar-section-items' });
+        const sectionWrap = h('div', { class: 'ce-sidebar-collapse' }, h('div', null, sectionList));
+        sectionPanels.set(name, { toggle: sectionToggle, wrap: sectionWrap });
+        sectionToggle.addEventListener('click', () => setSectionOpen(name, !sectionWrap.classList.contains('is-open')));
+        asideList.append(sectionToggle, sectionWrap);
+        target = sectionList;
+      }
     }
     if (isDirectLink(group)) {
       const direct = visible[0]!;
       const directButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: direct.label, onClick: () => router.navigate(direct.path) }, icon(direct.icon, { size: 18 }), h('span', null, direct.label));
       navNodes.push({ item: direct, node: directButton, size: 18 });
       sections.push({ heading: directButton, items: [{ item: direct, node: directButton }] });
-      asideList.append(directButton);
+      target.append(directButton);
       continue;
     }
     const toggleButton = h('button', { type: 'button', class: 'ce-sidebar-label ce-sidebar-group-toggle', 'aria-expanded': 'false' }, h('span', null, group.label), icon('chevron', { size: 16 })) as HTMLButtonElement;
@@ -221,7 +244,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     sections.push(section);
     groupPanels.set(group.label, { toggle: toggleButton, wrap });
     toggleButton.addEventListener('click', () => setGroupOpen(group.label, !wrap.classList.contains('is-open')));
-    asideList.append(section.heading);
+    target.append(section.heading);
     for (const item of visible) {
       const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: item.label, onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
       navNodes.push({ item, node: navButton, size: 18 });
@@ -230,6 +253,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     }
   }
   asideList.append(noMenu);
+  const firstSection = sectionPanels.keys().next().value;
+  if (firstSection) setSectionOpen(firstSection, true);
 
   const allItems = groups.flatMap((group) => (group.hub ? [group.hub, ...group.items] : group.items)).filter((item) => can(item.permission));
   // Owner decision, 4 Okt 2026 (revisi 11 Okt 2026): 4 bottom-nav priorities plus "Lainnya" — each role sees only
@@ -387,6 +412,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     const current = group?.items.find((item) => item.path === activePath) ?? group?.hub;
     activeGroup = group?.label ?? null;
     if (!group || !current) return;
+    if (group.section) setSectionOpen(group.section, true);
     setGroupOpen(group.label, true);
     const sep = () => h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/');
     crumb.append(h('span', null, 'Cak Ed'), sep(), ...(isDirectLink(group) ? [] : [h('span', null, group.label), sep()]), h('strong', { 'aria-current': 'page' }, current.label));
