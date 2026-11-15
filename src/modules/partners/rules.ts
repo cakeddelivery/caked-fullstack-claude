@@ -34,11 +34,11 @@ export const commissionBase = (o: OrderMoney): number => o.driverFee + o.outOfHo
 export const commissionFor = (o: OrderMoney, percent: number, ordinal: number, freeMonthly: number): number =>
   ordinal <= freeMonthly || percent <= 0 ? 0 : Math.round(commissionBase(o) * percent / 100);
 
-/** The places a driver reports, in order: the configured list, else "A - B - C" as three places, else Ambil + Tiba. */
+/** The places a driver reports, in order: the configured list, else "A - B - C" as three places, else Ambil Berkas + Tiba. */
 export function stopLabels(name: string, stops: string[] | null): string[] {
   if (stops && stops.length) return stops;
   const parts = name.split(' - ').map((part) => part.trim()).filter(Boolean);
-  return parts.length > 1 ? parts : ['Ambil', 'Tiba di ' + name];
+  return parts.length > 1 ? parts : ['Ambil Berkas Di RS Mitra', 'Tiba di ' + name];
 }
 
 /** RSINU0109250001-Regar-PMI LAMONGAN: partner prefix + ddmmyy + running number + driver + tujuan (Cak Ed, 15 Nov 2026). */

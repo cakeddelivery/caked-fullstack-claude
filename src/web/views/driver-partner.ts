@@ -52,7 +52,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
   function newOrderCard(form: Form): HTMLElement {
     let partner = form.partners[0]!;
     const partnerField = form.partners.length <= 3
-      ? field({ name: 'partner', label: 'Mitra', options: form.partners.map((entry) => ({ value: entry.id, label: entry.name })), buttons: true, value: partner.id })
+      ? field({ name: 'partner', label: 'Mitra', options: form.partners.map((entry) => ({ value: entry.id, label: entry.code })), buttons: true, value: partner.id })
       : field({ name: 'partner', label: 'Mitra', options: form.partners.map((entry) => ({ value: entry.id, label: entry.name })), value: partner.id });
     const tujuan = field({ name: 'service', label: 'Tujuan', options: [] });
     const info = h('div', { class: 'ce-stack' });
@@ -100,7 +100,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
       h('p', { class: 'ce-hint' }, order.invoice_code), list,
       adaKosong ? h('button', { type: 'button', class: 'ce-btn ce-btn-ghost ce-btn-full', onClick: () => { void copyText(whatsappText(order.stops)); } }, 'Salin Teks WhatsApp') : null,
     ];
-    if (order.allow_waiting) parts.push(waitingBlock(order));
+    if (order.allow_waiting) parts.push(h('small', { class: 'ce-hint' }, 'Charge Tunggu Rp5.000 Tiap 30 Menit, Maksimal Rp20.000. Waktu Tunggu Tercatat Dari Klik Tiba Di Tujuan.'));
     if (next) {
       const parking = last && order.allow_parking ? field({ name: 'parking', label: 'Parkir (Rp)', type: 'number', inputmode: 'numeric', min: '0', max: '50000', value: '0', hint: 'Isi Jika Ada Parkir. Tidak Dihitung Komisi.' }) : null;
       const photoField = (): CameraField => cameraField({ label: 'Foto Bukti ' + next.label, hint: 'Foto Langsung Dari Kamera Sebagai Bukti Di ' + next.label + '.' });
@@ -135,15 +135,6 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     return card(order.partner_name + ' · ' + order.service_name, h('div', { class: 'ce-stack' }, parts));
   }
 
-  function waitingBlock(order: OpenOrder): HTMLElement {
-    const started = order.waiting_started_at !== null && order.waiting_ended_at === null;
-    const act = button(started ? 'Selesai Tunggu' : order.waiting_ended_at ? 'Tunggu Selesai (' + rupiah(order.waiting_charge) + ')' : 'Mulai Tunggu', { variant: 'secondary', full: true });
-    act.disabled = order.waiting_ended_at !== null;
-    act.addEventListener('click', () => void withBusy(act, async () => {
-      try { await post('driver/partner-orders/' + order.id + '/waiting', { action: started ? 'END' : 'START' }); await load(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal.', 'error'); }
-    }));
-    return h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Charge Tunggu Rp5.000 Tiap 30 Menit, Maksimal Rp20.000.'), act);
-  }
 
   function historyCard(mine: Mine[]): HTMLElement {
     if (!mine.length) return card('Riwayat Order Mitra', h('p', { class: 'ce-muted' }, 'Belum Ada Order Mitra.'));
