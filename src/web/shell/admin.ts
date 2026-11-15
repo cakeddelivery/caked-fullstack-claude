@@ -1,7 +1,7 @@
 import { watchDispatchForAdmin } from '../ui/dispatch-admin.js';
 import { createOwnerAccess } from '../rbac.js';
 import type { AppContext } from '../session.js';
-import { credentials } from '../ui/api.js';
+import { credentials, get } from '../ui/api.js';
 import { emptyState } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { icon, type IconName } from '../ui/icons.js';
@@ -85,6 +85,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     { label: 'Driver', section: 'Mitra', items: [
       { path: '/driver', label: 'Data Driver', hint: 'Daftar, Saldo, Dan Status Driver', icon: 'users', permission: 'drivers.read.all' },
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran Driver Baru', icon: 'shield', permission: 'drivers.applications.review' },
+      { path: '/interview', label: 'Jadwal Interview', hint: 'Undangan Interview Pelamar Driver', icon: 'chat', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan Ubah Data Driver', icon: 'file', permission: 'drivers.changes.review' },
       { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver Yang Perlu Perhatian', icon: 'alert', permission: 'drivers.read.all' },
       { path: '/driver/anomali', label: 'Peringatan Anomali', hint: 'Bukti TF Dobel Dan Pola Janggal', icon: 'alert', permission: 'drivers.read.all' },
@@ -238,19 +239,47 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   // role actually has — without this, Admin Operasional (no `settlements.read.all`) and Admin Keuangan (no
   // `drivers.manage`) each lost a slot to a page they cannot open, leaving only 3 of 4 filled (Owner is unaffected:
   // it passes every primary gate, so its bar is unchanged from before this revision).
-  const PRIMARY_SLOTS: { path: string; gate?: string }[][] = [
+  type Slot = { path: string; gate?: string };
+  const OWNER_SLOTS: Slot[][] = [
     [{ path: '/dashboard' }],
     [{ path: '/order', gate: 'orders.read.all' }],
     [{ path: '/driver', gate: 'drivers.manage' }, { path: '/laporan', gate: 'settlements.read.all' }],
     [{ path: '/keuangan', gate: 'settlements.read.all' }, { path: '/live', gate: 'operations.read' }],
   ];
+  // Owner, 15 Nov 2026: the bottom bar differs per role. Admin Operasional: Dashboard, Order, Absensi (middle, highlighted),
+  // Live (STAY queue and each driver's stage). HRD: Dashboard, Driver (applicants, active, resigned), Order, Interview.
+  // Admin Keuangan: Dashboard, Keuangan, Laporan, Order. Owner keeps the bar above. A role without a page falls back to the next candidate.
+  const SLOTS_BY_LAYOUT: Record<string, Slot[][]> = {
+    owner: OWNER_SLOTS,
+    ops: [
+      [{ path: '/dashboard' }],
+      [{ path: '/order', gate: 'orders.read.all' }],
+      [{ path: '/absensi', gate: 'staff.attendance.submit.own' }, { path: '/driver', gate: 'drivers.read.all' }],
+      [{ path: '/live', gate: 'operations.read' }, { path: '/driver', gate: 'drivers.read.all' }],
+    ],
+    hrd: [
+      [{ path: '/dashboard' }],
+      [{ path: '/driver', gate: 'drivers.read.all' }],
+      [{ path: '/order', gate: 'orders.read.all' }],
+      [{ path: '/interview', gate: 'drivers.applications.review' }, { path: '/live', gate: 'operations.read' }],
+    ],
+    finance: [
+      [{ path: '/dashboard' }],
+      [{ path: '/keuangan', gate: 'settlements.read.all' }],
+      [{ path: '/laporan', gate: 'settlements.read.all' }],
+      [{ path: '/order', gate: 'orders.read.all' }, { path: '/driver', gate: 'drivers.read.all' }],
+    ],
+  };
+  const heldRoles = new Set(app.identity.roles.map((grant) => grant.role));
+  const barLayout = heldRoles.has('OWNER') ? 'owner' : heldRoles.has('HRD') ? 'hrd' : heldRoles.has('OPS_ADMIN') ? 'ops' : heldRoles.has('FINANCE_ADMIN') ? 'finance' : 'owner';
+  const PRIMARY_SLOTS = SLOTS_BY_LAYOUT[barLayout] ?? OWNER_SLOTS;
   const primaryItems = PRIMARY_SLOTS
     .map((candidates) => candidates.find((candidate) => !candidate.gate || can(candidate.gate)))
     .filter((candidate): candidate is { path: string; gate?: string } => Boolean(candidate))
     .map((candidate) => allItems.find((item) => item.path === candidate.path)).filter((item): item is NavItem => Boolean(item));
   // Owner, 22 Okt 2026 (desain Admin HP): the bottom bar carries short labels so none is cut off, and "Menu" is a full page
   // listing EVERY menu of every group (nothing is left out on a phone): one chip per group, one row per menu with a hint.
-  const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Keuangan', '/live': 'Live' };
+  const SHORT_LABELS: Record<string, string> = { '/dashboard': 'Dashboard', '/order': 'Order', '/driver': 'Driver', '/laporan': 'Laporan', '/keuangan': 'Keuangan', '/live': 'Live', '/absensi': 'Absensi', '/interview': 'Interview' };
   // Only Dashboard has its own bottom-bar tab; every other group (a single-item one such as Merchant included) is a chip here.
   const menuGroups = groups.filter((group) => !group.items.every((item) => item.path === '/dashboard'));
   let menuNode: HTMLButtonElement | null = null;
@@ -297,13 +326,43 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     paint();
     window.scrollTo(0, 0);
   };
+  const barNodes = new Map<string, HTMLButtonElement>();
   const mobileBar = h('nav', { class: 'ce-bottom-nav ce-bottom-nav-admin', 'aria-label': 'Navigasi Utama' },
     ...primaryItems.map((item) => {
-      const node = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
+      const node = h('button', { type: 'button', class: 'ce-nav-item' + (item.path === '/absensi' ? ' ce-nav-item-hot' : ''), onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 20 }), h('span', null, SHORT_LABELS[item.path] ?? item.short ?? item.label));
       navNodes.push({ item, node, size: 20 });
+      barNodes.set(item.path, node);
       return node;
     }),
     menuGroups.some((group) => group.items.some((item) => can(item.permission))) ? (menuNode = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate('/menu') }, icon('more', { size: 20 }), h('span', null, 'Menu'))) : null);
+
+  // Waiting counts on the bottom bar (applicants on Driver, top-ups, claims and refunds on Keuangan), a red dot on Absensi
+  // until today's check-in is done, and a red dot on Interview while an interview is planned today; one light request every minute, and a failed request just leaves the last value.
+  const setBarMark = (path: string, mark: { count?: number; dot?: boolean }): void => {
+    const node = barNodes.get(path);
+    if (!node) return;
+    node.querySelector('.ce-nav-mark')?.remove();
+    const text = mark.count ? (mark.count > 99 ? '99+' : String(mark.count)) : '';
+    if (text || mark.dot) node.append(h('i', { class: 'ce-nav-mark' + (text ? ' has-count' : ''), 'aria-label': text ? text + ' Menunggu' : 'Perlu Perhatian' }, text));
+  };
+  const refreshBarMarks = async (): Promise<void> => {
+    if (barNodes.has('/driver') || barNodes.has('/keuangan') || barNodes.has('/interview')) {
+      try {
+        const { data } = await get<{ queues?: Record<string, number> }>('admin/dashboard?days=1');
+        const queues = data.queues ?? {};
+        setBarMark('/driver', { count: queues.driver_applications ?? 0 });
+        setBarMark('/interview', { dot: (queues.interviews_today ?? 0) > 0 });
+        setBarMark('/keuangan', { count: (queues.deposits ?? 0) + (queues.claims ?? 0) + (queues.refunds ?? 0) });
+      } catch { /* keep the last marks */ }
+    }
+    if (barNodes.has('/absensi')) {
+      try { const { data } = await get<{ checked_in: unknown }>('staff/attendance/today'); setBarMark('/absensi', { dot: !data.checked_in }); } catch { /* keep the last mark */ }
+    }
+  };
+  void refreshBarMarks();
+  const markTimer = window.setInterval(() => { void refreshBarMarks(); }, 60_000);
+  const onRouteChange = (): void => { void refreshBarMarks(); };
+  window.addEventListener('hashchange', onRouteChange);
 
   // Active items use the filled icon, inactive ones the outline (DESIGN_SYSTEM.md).
   let activeGroup: string | null = null;
@@ -371,6 +430,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
       '/order': guarded('/order', 'orders.read.all', (host) => renderAdminOrders(host, app)),
       '/driver': guarded('/driver', 'drivers.read.all', (host) => renderDriverDirectory(host, app)),
       '/driver/verifikasi': guarded('/driver/verifikasi', 'drivers.applications.review', (host) => renderDriverApplications(host, app)),
+      '/interview': guarded('/interview', 'drivers.applications.review', (host) => renderDriverApplications(host, app, { initial: 'INTERVIEW', title: 'Jadwal Interview Pelamar Driver' })),
       '/driver/perubahan': guarded('/driver/perubahan', 'drivers.changes.review', (host) => renderDriverChanges(host, app)),
       '/driver/anomali': guarded('/driver/anomali', 'drivers.read.all', (host) => renderAdminAnomalies(host, app, (path) => router.navigate(path))),
       '/driver/risiko': guarded('/driver/risiko', 'drivers.read.all', (host) => renderAdminDriverRisk(host, app, (path) => router.navigate(path))),
@@ -440,5 +500,5 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
   window.addEventListener('ce-elevation-required', onElevation);
   router.start();
   if (app.identity.permissions.includes('orders.correct')) watchDispatchForAdmin(shell);
-  return () => { body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
+  return () => { window.clearInterval(markTimer); window.removeEventListener('hashchange', onRouteChange); body.removeEventListener('click', onBackLink); window.removeEventListener('ce-hub-tab', onHubTab); window.removeEventListener('ce-elevation-required', onElevation); router.stop(); tools.destroy(); ownerAccess.reset(); };
 }

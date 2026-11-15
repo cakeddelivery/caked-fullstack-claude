@@ -35,6 +35,7 @@ const resources = createDatabase(databaseUrl);
 await prepareDatabase(resources.db);
 await resources.db.insert(operatingExpenses).values({ category: 'Listrik & Air', amount: 30000, expenseDate: businessDate(), description: 'Data uji smoke' });
 const owner = await createActor(resources.db, 'OWNER', 'Owner Smoke');
+const roleActors = { ops: await createActor(resources.db, 'OPS_ADMIN', 'Ops Smoke'), hrd: await createActor(resources.db, 'HRD', 'HRD Smoke'), finance: await createActor(resources.db, 'FINANCE_ADMIN', 'Finance Smoke') };
 const app = await buildApp(testConfig(databaseUrl, storageDir, port));
 await app.listen({ host: '127.0.0.1', port });
 
@@ -42,13 +43,13 @@ const failures = [];
 const fail = (where, what) => { failures.push(where + ': ' + what); console.error('GAGAL ' + where + ' -> ' + what); };
 
 const browser = await chromium.launch();
-async function openPortal(viewport) {
+async function openPortal(viewport, actor = owner) {
   const context = await browser.newContext({ viewport });
   await context.addCookies([{ name: 'ce_s', value: '1', url: base }]);
   const page = await context.newPage();
   // The access token lives only in page memory and is renewed from an httpOnly cookie, so the harness answers that
   // renewal with a session it issued directly; every other request reaches the real server.
-  await page.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { session: { access_token: owner.token, expires_at: new Date(Date.now() + 50 * 60_000).toISOString() } }, meta: {} }) }));
+  await page.route('**/api/v1/auth/refresh', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: { session: { access_token: actor.token, expires_at: new Date(Date.now() + 50 * 60_000).toISOString() } }, meta: {} }) }));
   let where = 'awal';
   page.on('pageerror', (error) => fail(where, 'error script: ' + error.message));
   page.on('console', (message) => { if (message.type() === 'error' && !/favicon|Failed to load resource/.test(message.text())) fail(where, 'console error: ' + message.text()); });
@@ -266,6 +267,38 @@ try {
   await checkPage(phone.page, 'HP Live Tracking', true);
   if (!(await phone.page.locator('.ce-livemap-canvas:visible, svg.ce-map:visible').first().waitFor({ state: 'visible', timeout: 8_000 }).then(() => true).catch(() => false))) fail('HP Live Tracking', 'peta tidak tampil');
   await phone.context.close();
+
+  // Bottom bar per role (Owner, 15 Nov 2026): Ops has Absensi in the middle and Live; HRD has Driver, Order, and Interview;
+  // Finance has Keuangan, Laporan, and Order. Each tab opens without an error.
+  const expectedBars = {
+    ops: ['Dashboard', 'Order', 'Absensi', 'Live', 'Menu'],
+    hrd: ['Dashboard', 'Driver', 'Order', 'Interview', 'Menu'],
+    finance: ['Dashboard', 'Keuangan', 'Laporan', 'Order', 'Menu'],
+  };
+  for (const [role, expected] of Object.entries(expectedBars)) {
+    const view = await openPortal({ width: 390, height: 844 }, roleActors[role]);
+    view.at('HP bilah bawah ' + role);
+    await view.page.goto(base + '/#/dashboard');
+    await settle(view.page);
+    await view.page.waitForSelector('.ce-bottom-nav-admin .ce-nav-item', { timeout: 15_000 }).catch(() => fail('HP bilah bawah ' + role, 'bilah bawah tidak muncul'));
+    const names = await view.page.$$eval('.ce-bottom-nav-admin .ce-nav-item span:not(.ce-nav-mark)', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+    if (names.join('|') !== expected.join('|')) fail('HP bilah bawah ' + role, 'urutan tombol ' + names.join(', ') + ' (seharusnya ' + expected.join(', ') + ')');
+    for (const name of expected.filter((item) => item !== 'Dashboard' && item !== 'Menu')) {
+      view.at('HP ' + role + ' ' + name);
+      await view.page.locator('.ce-bottom-nav-admin .ce-nav-item', { hasText: name }).first().click();
+      await checkPage(view.page, 'HP ' + role + ' ' + name, true);
+    }
+    if (role === 'hrd') {
+      view.at('HP HRD Driver pelamar');
+      await view.page.locator('.ce-bottom-nav-admin .ce-nav-item', { hasText: 'Driver' }).first().click();
+      await settle(view.page);
+      const tabLabels = await view.page.$$eval('.ce-tabs button', (nodes) => nodes.map((node) => node.textContent?.trim() ?? ''));
+      if (!tabLabels.some((label) => label.startsWith('Pelamar'))) fail('HP HRD Driver pelamar', 'tab Pelamar tidak ada (' + tabLabels.join(', ') + ')');
+      if (!tabLabels.some((label) => label.startsWith('Aktif')) || !tabLabels.some((label) => label.startsWith('Nonaktif / Resign'))) fail('HP HRD Driver pelamar', 'tab Aktif atau Resign tidak ada (' + tabLabels.join(', ') + ')');
+      if (!((await view.page.locator('.ce-tab[aria-pressed="true"]').first().textContent()) ?? '').startsWith('Pelamar')) fail('HP HRD Driver pelamar', 'HRD tidak membuka tab Pelamar lebih dulu');
+    }
+    await view.context.close();
+  }
 } finally {
   await browser.close();
   await app.close();

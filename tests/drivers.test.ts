@@ -234,6 +234,20 @@ describe.skipIf(!databaseUrl)('Driver onboarding, review and profile', () => {
     expect(again.json().error.code).toBe('APPLICATION_INVALID_STATE');
   });
 
+  it('counts only today\'s interviews in the dashboard queues (red dot on the HRD Interview tab)', async () => {
+    const dashboard = async () => (await app.inject({ method: 'GET', url: '/api/v1/admin/dashboard?days=1', headers: authHeader(ops.token) })).json().data.queues.interviews_today as number;
+    const before = await dashboard();
+    const inviteAt = async (when: Date) => {
+      const id = (await submit(application())).json().data.id as string;
+      expect((await app.inject({ method: 'POST', url: '/api/v1/admin/driver-applications/' + id + '/interview', headers: { ...authHeader(ops.token), ...idem() }, payload: { scheduled_at: new Date(Date.now() + 20 * 3_600_000).toISOString(), location: 'Kantor Cak Ed' } })).statusCode).toBe(200);
+      await resources.db.update(driverApplications).set({ interviewAt: when }).where(eq(driverApplications.id, id));
+    };
+    await inviteAt(new Date());
+    expect(await dashboard()).toBe(before + 1);
+    await inviteAt(new Date(Date.now() + 3 * 86_400_000));
+    expect(await dashboard()).toBe(before + 1);
+  });
+
   it('lets the invited applicant confirm attendance by personal link, notifies staff, reminds at H-1 and lets HRD mark Datang', async () => {
     const body = application();
     const id = (await submit(body)).json().data.id as string;
