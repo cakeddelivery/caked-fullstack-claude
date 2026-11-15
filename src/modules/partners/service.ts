@@ -38,7 +38,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
   async function partnerWithServices(partnerId?: string) {
     const rows = await db.select().from(partners).where(and(isNull(partners.deletedAt), ...(partnerId ? [eq(partners.id, partnerId)] : []))).orderBy(asc(partners.sortOrder), asc(partners.name));
     const services = rows.length ? await db.select().from(partnerServices).where(and(inArray(partnerServices.partnerId, rows.map((row) => row.id)), isNull(partnerServices.deletedAt))).orderBy(asc(partnerServices.sortOrder), asc(partnerServices.name)) : [];
-    const members = rows.length ? await db.select({ partnerId: partnerDrivers.partnerId, driverId: partnerDrivers.driverId, isCoordinator: partnerDrivers.isCoordinator, name: users.displayName, username: drivers.username }).from(partnerDrivers).innerJoin(drivers, eq(drivers.id, partnerDrivers.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(inArray(partnerDrivers.partnerId, rows.map((row) => row.id))) : [];
+    const members = rows.length ? await db.select({ partnerId: partnerDrivers.partnerId, driverId: partnerDrivers.driverId, isCoordinator: partnerDrivers.isCoordinator, name: sql<string>`coalesce(${drivers.username}, ${users.displayName})`, username: drivers.username }).from(partnerDrivers).innerJoin(drivers, eq(drivers.id, partnerDrivers.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(inArray(partnerDrivers.partnerId, rows.map((row) => row.id))) : [];
     return { rows, services, members };
   }
 
@@ -53,7 +53,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
     async master(principal: Principal) {
       await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const { rows, services, members } = await partnerWithServices();
-      const roster = await db.select({ id: drivers.id, name: users.displayName, username: drivers.username }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(asc(users.displayName)).limit(500);
+      const roster = await db.select({ id: drivers.id, name: sql<string>`coalesce(${drivers.username}, ${users.displayName})`, username: drivers.username }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(asc(users.displayName)).limit(500);
       return {
         partners: rows.map((partner) => ({
           id: partner.id, code: partner.code, name: partner.name, kind: partner.kind, invoice_prefix: partner.invoicePrefix, allow_parking: partner.allowParking, allow_waiting: partner.allowWaiting, status: partner.status,
@@ -152,7 +152,7 @@ export function createPartnerService(db: Database, storage: FileStorage) {
       if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
       const from = range.from ?? businessDate(new Date(Date.now() - 14 * 86_400_000));
       const to = range.to ?? businessDate();
-      const rows = await db.select({ order: partnerOrders, driverName: users.displayName }).from(partnerOrders).innerJoin(drivers, eq(drivers.id, partnerOrders.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+      const rows = await db.select({ order: partnerOrders, driverName: sql<string>`coalesce(${drivers.username}, ${users.displayName})` }).from(partnerOrders).innerJoin(drivers, eq(drivers.id, partnerOrders.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(partnerOrders.partnerId, partnerId), gte(partnerOrders.businessDate, from), lte(partnerOrders.businessDate, to), isNull(partnerOrders.deletedAt))).orderBy(desc(partnerOrders.startedAt)).limit(1000);
       const stops = await stopsOf(rows.map((row) => row.order.id));
       const done = rows.filter((row) => row.order.status === 'COMPLETED');
@@ -254,7 +254,8 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         }
         const [{ seq }] = await tx.update(partners).set({ nextSeq: sql`${partners.nextSeq} + 1` }).where(eq(partners.id, partner.id)).returning({ seq: sql<number>`${partners.nextSeq} - 1` }) as [{ seq: number }];
         const [user] = await tx.select({ name: users.displayName }).from(users).where(eq(users.id, actor.user.id));
-        const firstName = (user?.name ?? driver.driverCode).trim().split(/\s+/)[0] ?? driver.driverCode;
+        // Nama Stay (Cak Ed, 15 Nov 2026), falling back to the first name when none is set.
+        const firstName = driver.username?.trim() || ((user?.name ?? driver.driverCode).trim().split(/\s+/)[0] ?? driver.driverCode);
         const code = invoiceCode(partner.invoicePrefix, now, seq, firstName, service.name);
         const [order] = await tx.insert(partnerOrders).values({
           partnerId: partner.id, serviceId: service.id, driverId: driver.id, invoiceCode: code, serviceName: service.name, stopMode: service.stopMode, patientFee: service.patientFee, driverFee: service.driverFee,

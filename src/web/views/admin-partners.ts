@@ -17,20 +17,20 @@ type OrderRow = {
 type Orders = { partner: { id: string; code: string; name: string; kind: string }; from: string; to: string; totals: { order_count: number; patient_total: number; driver_total: number; commission_total: number }; orders: OrderRow[] };
 
 const STATUS: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' }> = { COMPLETED: { label: 'Selesai', tone: 'success' }, ON_PROGRESS: { label: 'Berjalan', tone: 'warning' }, CANCELLED: { label: 'Dibatalkan', tone: 'danger' } };
+type Tab = 'list' | 'drivers' | 'settings';
 const KIND: Record<string, string> = { PER_TUJUAN: 'Ongkir Per Tujuan', KUNJUNGAN: 'Kunjungan Harian' };
 /** The sidebar lists the partners once when the admin shell opens; adding or removing one needs it rebuilt. */
 const refreshMenu = (): void => { window.setTimeout(() => window.location.reload(), 600); };
 
 const checkbox = (label: string, checked: boolean): { root: HTMLElement; checked: () => boolean } => {
   const input = h('input', { type: 'checkbox', checked }) as HTMLInputElement;
-  return { root: h('label', { class: 'ce-row' }, input, h('span', null, label)), checked: () => input.checked };
+  return { root: h('label', { class: 'ce-check' }, input, h('span', null, label)), checked: () => input.checked };
 };
 const wholeRupiah = (value: string): number => Math.max(0, Math.round(Number(value.replace(/\D/g, '')) || 0));
 
 /** Mitra > Rumah Sakit > Master: tujuan with ongkir pasien (ditagih ke mitra) and ongkir driver (dibayar ke driver), and the drivers chosen for each mitra. */
 export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): void {
   const canManage = app.identity.permissions.includes('catalog.manage');
-  const content = h('div', { class: 'ce-stack' });
   let data: Master | null = null;
 
   async function change(run: () => Promise<unknown>, success: string, menu = false): Promise<boolean> {
@@ -79,7 +79,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     if (!data) return;
     const chosen = new Map(partner.drivers.map((member) => [member.driver_id, member.is_coordinator]));
     const search = field({ name: 'q', label: 'Cari Driver', type: 'search', placeholder: 'Ketik Nama…' });
-    const list = h('div', { class: 'ce-stack' });
+    const list = h('div', { class: 'ce-check-list' });
     const draw = (): void => {
       const needle = search.value().toLowerCase();
       const rows = data!.driver_roster.filter((driver) => !needle || driver.name.toLowerCase().includes(needle) || (driver.username ?? '').toLowerCase().includes(needle)).slice(0, 60);
@@ -88,8 +88,9 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
         const coordinator = h('input', { type: 'checkbox', checked: chosen.get(driver.id) === true, disabled: !chosen.has(driver.id) }) as HTMLInputElement;
         pick.addEventListener('change', () => { if (pick.checked) chosen.set(driver.id, false); else chosen.delete(driver.id); coordinator.disabled = !pick.checked; if (!pick.checked) coordinator.checked = false; });
         coordinator.addEventListener('change', () => chosen.set(driver.id, coordinator.checked));
-        return h('div', { class: 'ce-row ce-row-between' }, h('label', { class: 'ce-row' }, pick, h('span', null, driver.name + (driver.username ? ' (' + driver.username + ')' : ''))), h('label', { class: 'ce-row' }, coordinator, h('small', null, 'Koordinator')));
+        return h('div', { class: 'ce-check-row' }, h('label', { class: 'ce-check' }, pick, h('span', null, driver.name)), h('label', { class: 'ce-check ce-check-end' }, coordinator, h('small', null, 'Koordinator')));
       }));
+      if (!rows.length) mount(list, h('p', { class: 'ce-muted' }, 'Tidak Ada Driver Yang Cocok.'));
     };
     search.input.addEventListener('input', draw);
     draw();
@@ -100,10 +101,16 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     }));
   }
 
-  function partnerCard(partner: PartnerRow): HTMLElement {
-    const actions = canManage ? h('div', { class: 'ce-row' }, button('Ubah', { size: 'sm', onClick: () => partnerDialog(partner) }), button('Hapus', { size: 'sm', onClick: () => { void (async () => {
-      if (await confirmDialog('Hapus ' + partner.name + '?', 'Mitra Dan Semua Tujuannya Disembunyikan. Transaksi Lama Tetap Tersimpan Untuk Laporan.', 'Hapus Mitra', true)) await change(() => del('admin/partners/' + partner.id), 'Mitra Dihapus.', true);
-    })(); } })) : undefined;
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Bagian Master Mitra' });
+  const body = h('div', { class: 'ce-stack' });
+  let tab = 'list' as Tab;
+  let openId: string | null = null;
+  const TABS: { value: Tab; label: string }[] = [{ value: 'list', label: 'Daftar Mitra' }, { value: 'drivers', label: 'Driver' }, { value: 'settings', label: 'Pengaturan' }];
+
+  const statusBadge = (partner: PartnerRow): HTMLElement => badge(partner.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', partner.status === 'ACTIVE' ? 'success' : 'warning');
+
+  /** One mitra in full: its tujuan and ongkir. Drivers and settings live in their own tabs. */
+  function partnerDetail(partner: PartnerRow): HTMLElement {
     const rows = partner.services.map((service) => [
       h('div', null, h('strong', null, service.name), service.stop_labels.length > 2 || service.stop_mode === 'ADA_KOSONG' ? h('small', { class: 'ce-hint ce-block' }, service.stop_labels.join(' → ') + (service.stop_mode === 'ADA_KOSONG' ? ' (Ada/Kosong)' : '')) : null),
       rupiah(service.patient_fee), rupiah(service.driver_fee), rupiah(service.margin), rupiah(service.out_of_hours_charge),
@@ -111,24 +118,52 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
         if (await confirmDialog('Hapus Tujuan?', service.name + ' Tidak Lagi Muncul Di Form Driver. Transaksi Lama Tetap Tersimpan.', 'Hapus Tujuan', true)) await change(() => del('admin/partners/' + partner.id + '/services/' + service.id), 'Tujuan Dihapus.');
       })(); } }))] : []),
     ]);
-    return card(h('span', null, partner.name + ' ', badge(KIND[partner.kind] ?? partner.kind, 'info'), ' ', badge(partner.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif', partner.status === 'ACTIVE' ? 'success' : 'warning')),
+    return h('div', { class: 'ce-stack' },
+      h('div', { class: 'ce-row ce-row-between' }, button('Kembali', { icon: 'back', size: 'sm', onClick: () => { openId = null; draw(); } }), canManage ? button('Tambah Tujuan', { icon: 'plus', size: 'sm', variant: 'primary', onClick: () => serviceDialog(partner, null) }) : null),
+      card(h('span', null, partner.name + ' ', badge(KIND[partner.kind] ?? partner.kind, 'info'), ' ', statusBadge(partner)),
+        h('div', { class: 'ce-stack' },
+          h('p', { class: 'ce-hint' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')),
+          partner.services.length ? dataTable([{ label: 'Tujuan', title: true }, { label: 'Ongkir Pasien', num: true }, { label: 'Ongkir Driver', num: true }, { label: 'Margin', num: true }, { label: 'Luar Operasional', num: true }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])], rows) : emptyState('package', 'Belum Ada Tujuan', canManage ? 'Tambahkan Tujuan Dan Ongkirnya.' : 'Admin Dapat Menambahkan Tujuan.'))));
+  }
+
+  function listTab(partners: PartnerRow[]): HTMLElement | HTMLElement[] {
+    const open = openId ? partners.find((partner) => partner.id === openId) : undefined;
+    if (open) return partnerDetail(open);
+    return partners.map((partner) => h('article', { class: 'ce-list-item ce-tappable-row', role: 'button', tabindex: '0', onClick: () => { openId = partner.id; draw(); }, onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openId = partner.id; draw(); } } },
+      h('div', null, h('strong', null, partner.name), h('small', { class: 'ce-hint ce-block' }, partner.services.length + ' Tujuan · ' + partner.drivers.length + ' Driver · ' + (KIND[partner.kind] ?? partner.kind))),
+      statusBadge(partner)));
+  }
+
+  function driversTab(partners: PartnerRow[]): HTMLElement[] {
+    return partners.map((partner) => card(partner.name,
       h('div', { class: 'ce-stack' },
-        h('p', { class: 'ce-hint' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')),
-        partner.services.length ? dataTable([{ label: 'Tujuan', title: true }, { label: 'Ongkir Pasien', num: true }, { label: 'Ongkir Driver', num: true }, { label: 'Margin', num: true }, { label: 'Luar Operasional', num: true }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])], rows) : emptyState('package', 'Belum Ada Tujuan', canManage ? 'Tambahkan Tujuan Dan Ongkirnya.' : 'Admin Dapat Menambahkan Tujuan.'),
-        h('div', { class: 'ce-row' }, canManage ? button('Tambah Tujuan', { icon: 'plus', size: 'sm', onClick: () => serviceDialog(partner, null) }) : null),
-        h('h3', null, 'Driver Terpilih'),
         partner.drivers.length ? h('div', { class: 'ce-badges' }, partner.drivers.map((member) => badge(member.name + (member.is_coordinator ? ' · Koordinator' : ''), 'info'))) : h('p', { class: 'ce-muted' }, 'Belum Ada Driver Yang Dipilih. Tanpa Driver Terpilih Tidak Ada Yang Bisa Input Order.'),
-        canManage ? button('Atur Driver', { icon: 'users', size: 'sm', onClick: () => driversDialog(partner) }) : null),
-      { ...(actions ? { action: actions } : {}) });
+        canManage ? button('Atur Driver', { icon: 'users', size: 'sm', onClick: () => driversDialog(partner) }) : null)));
+  }
+
+  function settingsTab(partners: PartnerRow[]): HTMLElement[] {
+    return partners.map((partner) => h('article', { class: 'ce-list-item' },
+      h('div', null, h('strong', null, partner.name + ' '), statusBadge(partner), h('small', { class: 'ce-hint ce-block' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu'))),
+      canManage ? h('div', { class: 'ce-row ce-row-fit' }, button('Ubah', { size: 'sm', onClick: () => partnerDialog(partner) }), button('Hapus', { size: 'sm', onClick: () => { void (async () => {
+        if (await confirmDialog('Hapus ' + partner.name + '?', 'Mitra Dan Semua Tujuannya Disembunyikan. Transaksi Lama Tetap Tersimpan Untuk Laporan.', 'Hapus Mitra', true)) await change(() => del('admin/partners/' + partner.id), 'Mitra Dihapus.', true);
+      })(); } })) : null));
+  }
+
+  function draw(): void {
+    mount(tabs, TABS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.value), onClick: () => { tab = item.value; openId = null; draw(); } }, item.label)));
+    if (!data) return;
+    if (!data.partners.length) { mount(body, emptyState('shop', 'Belum Ada Mitra', 'Tambahkan Mitra Rumah Sakit Atau Laboratorium.')); return; }
+    mount(body, tab === 'list' ? listTab(data.partners) : tab === 'drivers' ? driversTab(data.partners) : settingsTab(data.partners));
   }
 
   async function load(): Promise<void> {
-    if (!data) mount(content, skeleton(4));
-    try { data = (await get<Master>('admin/partners')).data; mount(content, data.partners.length ? data.partners.map(partnerCard) : emptyState('shop', 'Belum Ada Mitra', 'Tambahkan Mitra Rumah Sakit Atau Laboratorium.')); }
-    catch (error) { mount(content, errorState(error instanceof Error ? error.message : 'Master Mitra Tidak Dapat Dimuat.', () => { void load(); })); }
+    if (!data) mount(body, skeleton(4));
+    try { data = (await get<Master>('admin/partners')).data; draw(); }
+    catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Master Mitra Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Master Mitra Rumah Sakit', 'Tujuan, Ongkir Pasien, Ongkir Driver, Dan Driver Terpilih Tiap Mitra.', canManage ? button('Tambah Mitra', { icon: 'plus', variant: 'primary', onClick: () => partnerDialog(null) }) : undefined), content));
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Master Mitra Rumah Sakit', 'Tujuan Dan Ongkir, Driver Terpilih, Dan Pengaturan Tiap Mitra.', canManage ? button('Tambah Mitra', { icon: 'plus', variant: 'primary', onClick: () => partnerDialog(null) }) : undefined), tabs, body));
+  draw();
   void load();
 }
 

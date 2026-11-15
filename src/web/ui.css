@@ -2211,3 +2211,12 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-cancel-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto; align-items: center; gap: var(--space-3); }
 .ce-cancel-row input { min-height: var(--control-height); padding: var(--space-3); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); font: inherit; width: 100%; }
 @media (max-width: 479px) { .ce-dialog-report .ce-dialog-head { padding: var(--space-4) var(--space-5) 0; } .ce-dialog-report .ce-dialog-body { padding: var(--space-4) var(--space-5) var(--space-5); } }
+
+/* Master Mitra: compact checkboxes (the shared .ce-row grew every child to 140px, which blew the native checkbox up) and a tidy driver picker. */
+.ce-check { display: flex; align-items: center; gap: var(--space-2); min-height: 36px; cursor: pointer; }
+.ce-check input[type='checkbox'] { flex: 0 0 auto; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--brand-primary); }
+.ce-check-list { display: grid; max-height: 50vh; overflow-y: auto; border: 1px solid var(--border-default); border-radius: var(--radius-control); }
+.ce-check-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-1) var(--space-3); }
+.ce-check-row + .ce-check-row { border-top: 1px solid var(--border-default); }
+.ce-check-end { flex: 0 0 auto; color: var(--text-secondary); }
+.ce-row.ce-row-fit > * { flex: 0 0 auto; }
