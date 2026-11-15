@@ -336,21 +336,22 @@ export function mountAdminShell(root: HTMLElement, app: AppContext): () => void 
     }),
     menuGroups.some((group) => group.items.some((item) => can(item.permission))) ? (menuNode = h('button', { type: 'button', class: 'ce-nav-item', onClick: () => router.navigate('/menu') }, icon('more', { size: 20 }), h('span', null, 'Menu'))) : null);
 
-  // Waiting counts on the bottom bar (applicants on Driver, top-ups, claims and refunds on Keuangan) and a red dot on Absensi
-  // until today's check-in is done; one light request every minute, and a failed request just leaves the last value.
+  // Waiting counts on the bottom bar (applicants on Driver, top-ups, claims and refunds on Keuangan), a red dot on Absensi
+  // until today's check-in is done, and a red dot on Interview while an interview is planned today; one light request every minute, and a failed request just leaves the last value.
   const setBarMark = (path: string, mark: { count?: number; dot?: boolean }): void => {
     const node = barNodes.get(path);
     if (!node) return;
     node.querySelector('.ce-nav-mark')?.remove();
     const text = mark.count ? (mark.count > 99 ? '99+' : String(mark.count)) : '';
-    if (text || mark.dot) node.append(h('i', { class: 'ce-nav-mark' + (text ? ' has-count' : ''), 'aria-label': text ? text + ' Menunggu' : 'Belum Absen Masuk' }, text));
+    if (text || mark.dot) node.append(h('i', { class: 'ce-nav-mark' + (text ? ' has-count' : ''), 'aria-label': text ? text + ' Menunggu' : 'Perlu Perhatian' }, text));
   };
   const refreshBarMarks = async (): Promise<void> => {
-    if (barNodes.has('/driver') || barNodes.has('/keuangan')) {
+    if (barNodes.has('/driver') || barNodes.has('/keuangan') || barNodes.has('/interview')) {
       try {
         const { data } = await get<{ queues?: Record<string, number> }>('admin/dashboard?days=1');
         const queues = data.queues ?? {};
         setBarMark('/driver', { count: queues.driver_applications ?? 0 });
+        setBarMark('/interview', { dot: (queues.interviews_today ?? 0) > 0 });
         setBarMark('/keuangan', { count: (queues.deposits ?? 0) + (queues.claims ?? 0) + (queues.refunds ?? 0) });
       } catch { /* keep the last marks */ }
     }
