@@ -1,6 +1,8 @@
 import { emit, keys } from '../realtime/hub.js';
 import { PROGRESS_PHRASES } from '../../shared/sound-catalog.js';
 import { listRegionOptions } from '../pricing/regions.js';
+import { createCache } from '../../shared/cache.js';
+import { regionKey } from '../master/region.js';
 import { randomBytes } from 'node:crypto';
 import { and, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -77,6 +79,7 @@ export const BONCENGAN_MULTIPLIER = 2.5;
 export const BONCENGAN_MAIN_PERCENT = 60;
 
 export function createOrderService(db: Database, storage: FileStorage, config: Config) {
+  const requestableDriversCache = createCache<Awaited<ReturnType<typeof listRequestableDrivers>>>(config.nodeEnv === 'test' ? 1 : 20_000);
   /** Customer invoices always live on the customer host (app.), whichever portal the creator is signed in on — a link
    * built from window.location.origin came out as driver.caked.id/portal/… (Owner, 20 Okt 2026). */
   const portalLink = (token: string): string => config.allowedOrigin.replace(/\/+$/, '') + '/portal/' + token;
@@ -796,7 +799,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async marketplaceDrivers(input: MarketplaceDriversRequest) {
       const { merchant } = await loadMarketplaceBranch(db, input.merchant_branch_id);
       const quote = await marketplaceComputeQuote(db, merchant.areaId, merchant.merchantType, input.destination_region);
-      return listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender });
+      // The list is public and each build reads 60 days of orders, so one build per area, region and gender is shared for 20 seconds (audit 15 Nov, S6).
+      const key = [merchant.areaId, quote.commissionAmount, regionKey(input.destination_region), input.gender ?? ''].join('|');
+      return requestableDriversCache.getOrLoad(key, () => listRequestableDrivers(db, { areaId: merchant.areaId, commissionAmount: quote.commissionAmount, gender: input.gender }));
     },
 
     /** Customer portal orders start at WAITING_ADMIN (AGENTS.md §5.2) — no driver yet; an Admin assigns one

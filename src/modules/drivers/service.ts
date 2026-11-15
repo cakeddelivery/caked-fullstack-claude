@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, outletSubmissions, userPasswords } from '../../db/schema.js';
+import { areas, driverApplications, driverAttendance, driverDocuments, drivers, driverVehicles, fileAssets, merchants, orders, roles, userRoles, users, driverDeposits, driverChangeRequests, transferClaims, driverRefundRequests, payrollSlips, staffShiftReports, staffShiftComplaints, partnerOrders, outletSubmissions, userPasswords } from '../../db/schema.js';
 import { hashSecret } from '../../shared/security.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -306,7 +306,9 @@ export function createDriverService(db: Database, storage: FileStorage) {
       }
       else if (asset.ownerType === 'ORDER' && asset.ownerId) {
         const [owner] = await db.select({ userId: drivers.userId }).from(orders).innerJoin(drivers, eq(drivers.id, orders.assignedDriverId)).where(eq(orders.id, asset.ownerId));
-        allowed = has('orders.read.all') || owner?.userId === userId;
+        // Mitra RS stop photos are stored under the partner order's id, so the driver who reported them is found there.
+        const [partnerOwner] = owner ? [undefined] : await db.select({ userId: drivers.userId }).from(partnerOrders).innerJoin(drivers, eq(drivers.id, partnerOrders.driverId)).where(eq(partnerOrders.id, asset.ownerId));
+        allowed = has('orders.read.all') || (owner ?? partnerOwner)?.userId === userId;
       } else if (asset.ownerType === 'DRIVER_ATTENDANCE' && asset.ownerId) {
         const [owner] = await db.select({ userId: drivers.userId }).from(driverAttendance).innerJoin(drivers, eq(drivers.id, driverAttendance.driverId)).where(eq(driverAttendance.id, asset.ownerId));
         allowed = has('drivers.attendance.read.all') || owner?.userId === userId;

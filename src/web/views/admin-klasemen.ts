@@ -23,7 +23,9 @@ function months(): { value: string; label: string }[] {
 export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate: (path: string) => void, initialTab: Tab = 'ringkasan'): void {
   const canVerify = app.identity.permissions.includes('settlements.verify');
   const canConfigure = app.identity.permissions.includes('finance.rules.manage');
-  let tab: Tab = initialTab;
+  const canSeeMoney = app.identity.permissions.includes('settlements.read.all');
+  const visibleTabs = TABS.filter((item) => item.key === 'ringkasan' || canSeeMoney);
+  let tab: Tab = canSeeMoney ? initialTab : 'ringkasan';
   let month = months()[0]!.value;
   let pending = 0;
   const pills = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Bagian Klasemen' });
@@ -88,14 +90,14 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
   }
 
   async function draw(): Promise<void> {
-    mount(pills, TABS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.key), onClick: () => { tab = item.key; void draw(); } }, item.key === 'klaim' ? countLabel(item.label, pending) : item.label)));
+    mount(pills, visibleTabs.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.key), onClick: () => { tab = item.key; void draw(); } }, item.key === 'klaim' ? countLabel(item.label, pending) : item.label)));
     if (tab !== 'ringkasan' || !content.children.length) mount(content, skeleton(4));
     try { await (tab === 'ringkasan' ? drawRingkasan() : tab === 'klaim' ? drawKlaim() : drawPengaturan()); } catch (error) { mount(content, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void draw(); })); }
-    mount(pills, TABS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.key), onClick: () => { tab = item.key; void draw(); } }, item.key === 'klaim' ? countLabel(item.label, pending) : item.label)));
+    mount(pills, visibleTabs.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === item.key), onClick: () => { tab = item.key; void draw(); } }, item.key === 'klaim' ? countLabel(item.label, pending) : item.label)));
   }
 
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Klasemen Dan Hadiah Bulanan', 'Juara Order Terbanyak Dan Ongkir Terbanyak Tiap Bulan.'), h('div', { class: 'ce-toolbar' }, pills), content));
-  void get<{ items: RewardItem[] }>('admin/monthly-rewards').then(({ data }) => { pending = data.items.filter((item) => item.status === 'CLAIMED').length; }, () => undefined).then(() => draw());
+  void (canSeeMoney ? get<{ items: RewardItem[] }>('admin/monthly-rewards') : Promise.reject(new Error('skip'))).then(({ data }) => { pending = data.items.filter((item) => item.status === 'CLAIMED').length; }, () => undefined).then(() => draw());
 }
 
 /** Full standings of one month for both categories, with a PDF preview (admin detail page). */

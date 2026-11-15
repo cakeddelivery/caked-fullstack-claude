@@ -94,6 +94,9 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
   });
 
   it('hanya Finance/Owner yang mengatur hadiah, dan bulan berjalan tidak bisa ditutup', async () => {
+    // Bank accounts and prize money are for Finance and Owner only.
+    expect((await call('GET', '/admin/monthly-rewards', ops.token)).statusCode).toBe(403);
+    expect((await call('GET', '/admin/monthly-rewards', finance.token)).statusCode).toBe(200);
     expect((await call('PUT', '/admin/monthly-reward-config', ops.token, { orders_prize: 1, fee_prize: 1, mitra_prize: 1, claim_days: 7 })).statusCode).toBe(403);
     expect((await call('POST', '/admin/monthly-rewards/close', finance.token, { month: '2999-01' })).statusCode).toBe(422);
     expect((await call('PUT', '/admin/monthly-reward-config', finance.token, { orders_prize: 100_000, fee_prize: 200_000, mitra_prize: 25_000, claim_days: 7 })).statusCode).toBe(200);

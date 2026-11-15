@@ -12,6 +12,8 @@ import { createDispatchService, registerDispatchRoutes } from './dispatch.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
+/** Public price and driver lookups: counted per address (the Bearer header is not checked on these), audit 15 Nov, S6. */
+const publicQuoteLimit = { config: { rateLimit: { max: 60, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } };
 export function registerOrderRoutes(app: FastifyInstance, db: Database, storage: FileStorage, config: Config, authenticate: Authenticate): OrderService {
   const service = createOrderService(db, storage, config);
   const dispatch = createDispatchService(db, service.assignFromOffer);
@@ -101,15 +103,15 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const principal = await authenticate(request);
     return paged(request, await service.myOrders(principal, orderListQuery.parse(request.query)));
   });
-  app.post('/api/v1/marketplace/quote', async (request) => envelope(request, await service.marketplaceQuote(marketplaceQuoteSchema.parse(request.body))));
-  app.post('/api/v1/marketplace/drivers', async (request) => envelope(request, await service.marketplaceDrivers(marketplaceDriversSchema.parse(request.body))));
+  app.post('/api/v1/marketplace/quote', publicQuoteLimit, async (request) => envelope(request, await service.marketplaceQuote(marketplaceQuoteSchema.parse(request.body))));
+  app.post('/api/v1/marketplace/drivers', publicQuoteLimit, async (request) => envelope(request, await service.marketplaceDrivers(marketplaceDriversSchema.parse(request.body))));
   app.post('/api/v1/customer/orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
     const principal = await authenticate(request);
     const input = marketplaceOrderSchema.parse(request.body);
     return idempotent(request, reply, principal, '/customer/orders', input, 201, true, () => service.createMarketplaceOrder(principal, input, request.id));
   });
   app.get('/api/v1/marketplace/service-regions', async (request) => envelope(request, await service.serviceRegions(z.object({ detail: z.enum(['0', '1']).optional() }).parse(request.query).detail === '1')));
-  app.post('/api/v1/marketplace/service-quote', async (request) => envelope(request, await service.serviceQuote(serviceQuoteSchema.parse(request.body))));
+  app.post('/api/v1/marketplace/service-quote', publicQuoteLimit, async (request) => envelope(request, await service.serviceQuote(serviceQuoteSchema.parse(request.body))));
   app.post('/api/v1/customer/service-orders', { bodyLimit: 1_200_000 }, async (request, reply) => {
     const principal = await authenticate(request);
     const input = serviceOrderSchema.parse(request.body);

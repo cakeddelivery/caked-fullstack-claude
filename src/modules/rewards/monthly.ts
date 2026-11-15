@@ -135,20 +135,25 @@ export function createMonthlyRewardService(db: Database) {
     // Mitra RS is its own pool and does not count against the one-prize rule above.
     const mitraTop = rank(rows, 'MITRA')[0];
     if (mitraTop && prizeOf('MITRA') > 0) picks.push({ category: 'MITRA', row: mitraTop, prize: prizeOf('MITRA') });
+    // Winners and their WhatsApp notices are written in one transaction, so a crash can never leave a winner without a notice.
+    // A row that exists but was never notified (older crash) is notified now as well.
     const created: typeof driverMonthlyRewards.$inferSelect[] = [];
-    for (const pick of picks) {
-      const expires = new Date(Date.now() + config.claim_days * 86_400_000);
-      const [row] = await db.insert(driverMonthlyRewards).values({ month, category: pick.category, driverId: pick.row.driver_id, value: pick.category === 'ORDERS' ? pick.row.orders : pick.category === 'FEE' ? pick.row.fee : pick.row.mitra, prizeAmount: pick.prize, claimExpiresAt: expires }).onConflictDoNothing().returning();
-      if (row) created.push(row);
-    }
-    for (const row of created) {
-      const value = row.category === 'FEE' ? 'total ongkir ' + idr(row.value) : row.value + (row.category === 'MITRA' ? ' order Mitra RS selesai' : ' order selesai');
-      await queueDriverNotice(db, {
-        driverId: row.driverId, template: 'MONTHLY_REWARD_WON', dedupeKey: 'monthly-reward:' + row.id, entityType: 'driver_monthly_reward', entityId: row.id,
-        values: { kategori: CATEGORY_LABEL[row.category as RewardCategory], bulan: monthLabel(month), nilai: value, hadiah: idr(row.prizeAmount), batas: row.claimExpiresAt.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }), link: driverBase() + '/#/hadiah' },
-      });
-      await db.update(driverMonthlyRewards).set({ notifiedAt: new Date() }).where(eq(driverMonthlyRewards.id, row.id));
-    }
+    await db.transaction(async (tx) => {
+      for (const pick of picks) {
+        const expires = new Date(Date.now() + config.claim_days * 86_400_000);
+        const [row] = await tx.insert(driverMonthlyRewards).values({ month, category: pick.category, driverId: pick.row.driver_id, value: pick.category === 'ORDERS' ? pick.row.orders : pick.category === 'FEE' ? pick.row.fee : pick.row.mitra, prizeAmount: pick.prize, claimExpiresAt: expires }).onConflictDoNothing().returning();
+        if (row) created.push(row);
+      }
+      const unnotified = await tx.select().from(driverMonthlyRewards).where(and(eq(driverMonthlyRewards.month, month), isNull(driverMonthlyRewards.notifiedAt), eq(driverMonthlyRewards.status, 'PENDING_CLAIM')));
+      for (const row of unnotified) {
+        const value = row.category === 'FEE' ? 'total ongkir ' + idr(row.value) : row.value + (row.category === 'MITRA' ? ' order Mitra RS selesai' : ' order selesai');
+        await queueDriverNotice(tx, {
+          driverId: row.driverId, template: 'MONTHLY_REWARD_WON', dedupeKey: 'monthly-reward:' + row.id, entityType: 'driver_monthly_reward', entityId: row.id,
+          values: { kategori: CATEGORY_LABEL[row.category as RewardCategory], bulan: monthLabel(month), nilai: value, hadiah: idr(row.prizeAmount), batas: row.claimExpiresAt.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' }), link: driverBase() + '/#/hadiah' },
+        });
+        await tx.update(driverMonthlyRewards).set({ notifiedAt: new Date() }).where(eq(driverMonthlyRewards.id, row.id));
+      }
+    });
     await expireDue(db);
     if (created.length) await writeAudit(db, { correlationId: requestId, actorId, source: actorId ? 'human' : 'system', action: 'reward.monthly.closed', entityType: 'driver_monthly_reward', entityId: null, after: { month, winners: created.map((row) => ({ category: row.category, driver_id: row.driverId, prize: row.prizeAmount })) } });
     return { month, created: created.length, winners: created.map((row) => view(row)) };
@@ -197,7 +202,8 @@ export function createMonthlyRewardService(db: Database) {
       });
     },
     async adminList(principal: Principal, status?: string) {
-      await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
+      // Bank accounts and prize money belong to Finance and Owner, not to Ops/HRD (audit 15 Nov, S3).
+      await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
       await expireDue(db);
       const rows = await db.select({ r: driverMonthlyRewards, name: users.displayName, username: drivers.username, code: drivers.driverCode }).from(driverMonthlyRewards).innerJoin(drivers, eq(drivers.id, driverMonthlyRewards.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(status ? inArray(driverMonthlyRewards.status, status.split(',')) : undefined).orderBy(desc(driverMonthlyRewards.month), driverMonthlyRewards.category).limit(200);
@@ -222,7 +228,8 @@ export function createMonthlyRewardService(db: Database) {
           const [expense] = await tx.insert(operatingExpenses).values({ category: REWARD_EXPENSE_CATEGORY, amount: row.r.prizeAmount, expenseDate: today, description: 'Hadiah ' + label + ' untuk ' + row.name + ' (transfer, ref ' + reference + ')', createdBy: actor.user.id }).returning();
           expenseId = expense!.id;
           const saldo = await findActiveSaldoAccount(tx);
-          if (saldo) await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: row.r.prizeAmount, source: 'OPERATING_EXPENSE', referenceId: expenseId, businessDate: today, description: 'Hadiah bulanan ' + row.name, createdBy: actor.user.id });
+          if (!saldo) throw new AppError(422, 'SALDO_ACCOUNT_MISSING', 'Rekening Saldo aktif belum ada. Atur dulu di Keuangan, lalu verifikasi ulang.');
+          await postAccountEntry(tx, { accountId: saldo.id, direction: 'OUT', amount: row.r.prizeAmount, source: 'OPERATING_EXPENSE', referenceId: expenseId, businessDate: today, description: 'Hadiah bulanan ' + row.name, createdBy: actor.user.id });
         }
         const [updated] = await tx.update(driverMonthlyRewards).set({ status: 'PAID', verifiedBy: actor.user.id, verifiedAt: new Date(), transferReference: input.transfer_reference?.trim() ?? null, expenseId }).where(eq(driverMonthlyRewards.id, id)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reward.monthly.paid', entityType: 'driver_monthly_reward', entityId: id, after: { method: row.r.claimMethod, amount: row.r.prizeAmount } });
