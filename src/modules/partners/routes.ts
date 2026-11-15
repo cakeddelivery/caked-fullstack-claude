@@ -46,6 +46,5 @@ export function registerPartnerRoutes(app: FastifyInstance, db: Database, storag
   app.get('/api/v1/driver/partner-orders', async (request) => envelope(request, await service.driverOrders(await authenticate(request))));
   app.post('/api/v1/driver/partner-orders', async (request) => envelope(request, await service.createOrder(await authenticate(request), createSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/partner-orders/:order_id/stops', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.reportStop(await authenticate(request), param(request.params, 'order_id'), stopSchema.parse(request.body), request.id)));
-  app.post('/api/v1/driver/partner-orders/:order_id/waiting', async (request) => envelope(request, await service.waiting(await authenticate(request), param(request.params, 'order_id'), z.object({ action: z.enum(['START', 'END']) }).strict().parse(request.body).action, request.id)));
   return service;
 }

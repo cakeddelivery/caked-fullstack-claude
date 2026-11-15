@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, partnerOrders, partnerServices, partners } from '../src/db/schema.js';
+import { drivers, partnerOrderStops, partnerOrders, partnerServices, partners } from '../src/db/schema.js';
 import { isOutOfHours } from '../src/modules/partners/rules.js';
 import { authHeader, createActor, createArea, createDriver, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
@@ -98,11 +98,9 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     expect((await create(driver.token, 'RSINU', lamongan)).statusCode).toBe(409); // masih ada order berjalan
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps })).statusCode).toBe(422); // tanpa foto
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(1) })).statusCode).toBe(200);
-    // Tunggu 65 menit = Rp10.000.
-    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/waiting', { action: 'START' })).statusCode).toBe(200);
-    await db.update(partnerOrders).set({ waitingStartedAt: new Date(Date.now() - 65 * 60_000) }).where(eq(partnerOrders.id, id));
-    const ended = await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/waiting', { action: 'END' });
-    expect(ended.json().data.waiting_charge).toBe(10_000);
+    // Tiba di RS Mitra dilaporkan 65 menit lalu, lalu Ambil Berkas = tunggu Rp10.000.
+    await db.update(partnerOrderStops).set({ reportedAt: new Date(Date.now() - 65 * 60_000) }).where(and(eq(partnerOrderStops.orderId, id), eq(partnerOrderStops.seq, 1)));
+    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(5) })).statusCode).toBe(200);
     const finish = await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(2), parking_amount: 2_000 });
     expect(finish.statusCode).toBe(200);
     const out = isOutOfHours(new Date()) ? 3_000 : 0;
@@ -145,7 +143,6 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps })).statusCode).toBe(422); // Ada/Kosong wajib dipilih
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'ADA' })).statusCode).toBe(422); // Ada wajib foto
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'ADA', photo: tinyJpeg(3) })).statusCode).toBe(200);
-    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/waiting', { action: 'START' })).statusCode).toBe(422);
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'KOSONG' })).statusCode).toBe(200);
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'KOSONG', parking_amount: 2_000 })).statusCode).toBe(422);
     const done = await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, result: 'KOSONG' });
