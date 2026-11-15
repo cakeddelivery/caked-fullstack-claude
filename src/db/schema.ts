@@ -306,7 +306,7 @@ export const orderOffers = pgTable('order_offers', {
   uniqueIndex('order_offers_one_pending_per_driver').on(t.driverId).where(sql`${t.status} = 'PENDING'`),
   index('order_offers_order_index').on(t.orderId, t.offeredAt),
   check('order_offers_status_valid', sql`${t.status} in ('PENDING', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'CANCELLED')`),
-  check('order_offers_tier_valid', sql`${t.tier} in ('GACOR', 'STAY', 'RATING')`),
+  check('order_offers_tier_valid', sql`${t.tier} in ('GACOR', 'STAY', 'RATING', 'REQUEST')`),
 ]);
 
 export const driverLocations = pgTable('driver_locations', {
@@ -628,6 +628,10 @@ export const orders = pgTable('orders', {
    * SCHEDULED = waits for its jadwal jemput; SEARCHING = being offered driver by driver; NEEDS_ADMIN = nobody took it, Ops Admin assigns. */
   dispatchState: text('dispatch_state'),
   dispatchStartedAt: time('dispatch_started_at'),
+  /** Marketplace: the customer picked this ON BID driver at checkout (Cak Ed, 13 Nov 2026). The driver gets the offer first, even while busy; a decline or no answer moves on to the usual dispatch. */
+  requestedDriverId: uuid('requested_driver_id').references(() => drivers.id),
+  /** Marketplace: the customer asked for a Laki-Laki (L) or Perempuan (P) driver; offers and Ops Admin only consider drivers of that gender. */
+  requestedGender: text('requested_gender'),
   ...timestamps(),
 }, (t) => [
   index('orders_status_created_index').on(t.status, t.createdAt),
@@ -646,6 +650,7 @@ export const orders = pgTable('orders', {
   index('orders_boncengan_driver_index').on(t.boncenganDriverId).where(sql`${t.boncenganDriverId} is not null`),
   check('orders_boncengan_valid', sql`${t.boncenganDriverId} is null or (${t.boncenganMainPercent} between 1 and 99 and ${t.boncenganDriverId} <> ${t.assignedDriverId})`),
   check('orders_status_valid', sql`${t.status} in (${statusList})`),
+  check('orders_requested_gender_valid', sql`${t.requestedGender} is null or ${t.requestedGender} in ('L', 'P')`),
   check('orders_merchant_prep_status_valid', sql`${t.merchantPrepStatus} is null or ${t.merchantPrepStatus} in ('NEW', 'PREPARING', 'READY')`),
   check('orders_source_valid', sql`${t.source} in ('CUSTOMER_PORTAL', 'ADMIN_INPUT', 'DRIVER_SELF_INPUT', 'WHATSAPP_DRAFT')`),
   check('orders_payment_method_valid', sql`${t.paymentMethod} in ('CASH_COD', 'BANK_TRANSFER', 'QRIS')`),

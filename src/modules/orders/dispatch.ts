@@ -13,6 +13,7 @@ import { distanceMeters } from '../../shared/geo.js';
 import { businessDate } from '../../shared/time.js';
 import { GACOR_BIG_FEE, GACOR_MIN_RATING } from '../drivers/gacor.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
+import { eligibleDrivers, REQUEST_OFFER_SECONDS } from './driver-request.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { renderMessage } from '../notifications/templates.js';
 import { businessName, driverBase, idr, queueAdminNotice } from '../notifications/triggers.js';
@@ -45,6 +46,8 @@ const destinationOf = (order: OrderRow) => (order.destinationSnapshot ?? {}) as 
 
 /** Called right after an order is created at WAITING_ADMIN. Does nothing when the switch is off. */
 export async function startDispatch(tx: Transaction, order: OrderRow, now = new Date()): Promise<void> {
+  // A driver the customer picked gets the offer first, whether or not automatic dispatch is on (Cak Ed, 13 Nov 2026).
+  if (order.requestedDriverId && order.status === 'WAITING_ADMIN' && !order.assignedDriverId && await offerRequested(tx, order, now)) return;
   const settings = await dispatchSettings(tx);
   if (!settings.enabled || order.status !== 'WAITING_ADMIN' || order.assignedDriverId) return;
   if (order.scheduledPickupAt && order.scheduledPickupAt.getTime() - now.getTime() > SCHEDULED_DISPATCH_BEFORE_MS) {
@@ -53,6 +56,18 @@ export async function startDispatch(tx: Transaction, order: OrderRow, now = new 
   }
   await tx.update(orders).set({ dispatchState: 'SEARCHING', dispatchStartedAt: now }).where(eq(orders.id, order.id));
   await offerNext(tx, { ...order, dispatchState: 'SEARCHING' }, settings, now);
+}
+
+/** The driver the customer picked, even one still on the road. Returns false when that driver can no longer take it, and the usual dispatch takes over. */
+async function offerRequested(tx: Transaction, order: OrderRow, now: Date): Promise<boolean> {
+  const driver = (await eligibleDrivers(tx, order.areaId, order.commissionAmount)).find((row) => row.id === order.requestedDriverId);
+  if (!driver || (order.requestedGender && driver.gender !== order.requestedGender)) return false;
+  await tx.update(orders).set({ dispatchState: 'SEARCHING', dispatchStartedAt: now }).where(eq(orders.id, order.id));
+  const expiresAt = new Date(now.getTime() + REQUEST_OFFER_SECONDS * 1000 + DELIVERY_GRACE_MS);
+  const [offer] = await tx.insert(orderOffers).values({ orderId: order.id, driverId: driver.id, offeredAt: now, expiresAt, tier: 'REQUEST' }).returning({ id: orderOffers.id });
+  await notifyOffer(tx, order, { id: driver.id, userId: driver.userId }, offer!.id, true);
+  emit('orders', [keys.driver(driver.id), keys.order(order.id), keys.staff]);
+  return true;
 }
 
 type Tier = 'GACOR' | 'STAY' | 'RATING';
@@ -79,7 +94,7 @@ async function pickCandidate(tx: Transaction, order: OrderRow, tier: Tier, tried
     : tier === 'STAY' ? [asc(drivers.staySince), asc(drivers.id)]
       : [sql`(${drivers.currentActiveOrderCount} = 1) desc`, sql`coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) desc`, asc(drivers.currentActiveOrderCount), asc(drivers.id)];
   const [next] = await tx.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(and(
-    eq(drivers.areaId, order.areaId), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt), tierFilter,
+    eq(drivers.areaId, order.areaId), order.requestedGender ? eq(drivers.gender, order.requestedGender) : undefined, eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt), tierFilter,
     inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} >= ${order.commissionAmount}`,
     tried.length ? notInArray(drivers.id, tried) : undefined, notInArray(drivers.id, busy), reachable,
   )).orderBy(...order_by).limit(1).for('update', { skipLocked: true });
@@ -110,7 +125,7 @@ export async function offerNext(tx: Transaction, order: OrderRow, settings: Disp
   return 'NEEDS_ADMIN';
 }
 
-async function notifyOffer(tx: Transaction, order: OrderRow, driver: { id: string; userId: string }, offerId: string): Promise<void> {
+async function notifyOffer(tx: Transaction, order: OrderRow, driver: { id: string; userId: string }, offerId: string, requested = false): Promise<void> {
   const [user] = await tx.select({ phone: users.whatsappNumber, name: users.displayName }).from(users).where(eq(users.id, driver.userId));
   if (!user) return;
   const link = driverBase() + '/#/penawaran';
@@ -119,7 +134,7 @@ async function notifyOffer(tx: Transaction, order: OrderRow, driver: { id: strin
   const pickup = pickupOf(order);
   const line = (pickup.outlet_name ?? pickup.merchant_name ?? pickup.address ?? '-').slice(0, 60) + ' ke ' + (destinationOf(order).address ?? '-').slice(0, 60);
   if (push) {
-    await enqueueMessage(tx, { ...base, channel: 'PUSH', recipient: 'user:' + driver.userId, body: JSON.stringify({ title: 'Order Masuk! Ongkir ' + idr(order.deliveryFeeAmount), body: line + '. Ketuk untuk membuka penawaran.', url: link, tag: 'offer', urgent: true }) });
+    await enqueueMessage(tx, { ...base, channel: 'PUSH', recipient: 'user:' + driver.userId, body: JSON.stringify({ title: (requested ? 'Pelanggan Memilih Anda! Ongkir ' : 'Order Masuk! Ongkir ') + idr(order.deliveryFeeAmount), body: line + '. Ketuk untuk membuka penawaran.', url: link, tag: 'offer', urgent: true }) });
   } else {
     await enqueueMessage(tx, { ...base, channel: 'WHATSAPP', recipient: user.phone, body: await renderMessage(tx, 'DRIVER_ORDER_OFFER', { nama: user.name, kode_order: order.orderCode, rute: line, ongkir: idr(order.deliveryFeeAmount), link, usaha: await businessName(tx) }) });
   }
@@ -184,7 +199,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       item_description: order.itemDescription, notes: order.notes, scheduled_pickup_at: order.scheduledPickupAt?.toISOString() ?? null, distance_to_pickup_m: distance,
       // The screen counts down to the promised time; the few seconds of delivery grace stay on the server side.
       expires_at: new Date(offer.expiresAt.getTime() - DELIVERY_GRACE_MS).toISOString(), seconds_left: Math.max(0, Math.round((offer.expiresAt.getTime() - DELIVERY_GRACE_MS - now.getTime()) / 1000)),
-      miss_count: driver.offerMissDate === today ? driver.offerMissCount : 0, miss_limit: OFFER_MISS_LIMIT,
+      miss_count: driver.offerMissDate === today ? driver.offerMissCount : 0, miss_limit: OFFER_MISS_LIMIT, requested_by_customer: offer.tier === 'REQUEST',
     };
   }
 
@@ -204,8 +219,11 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
         return { status: 'ACCEPTED' as const, order_id: order.id, miss_count: 0, moved_to_back: false };
       }
       await tx.update(orderOffers).set({ status: 'DECLINED', respondedAt: now }).where(eq(orderOffers.id, offer.id));
-      const miss = await recordMiss(tx, driver.id, now);
-      await offerNext(tx, order, await dispatchSettings(tx), now);
+      // Turning down a driver-of-choice request carries no queue penalty, like a Gacor driver; it only moves the order on.
+      const miss = offer.tier === 'REQUEST' ? { miss_count: 0, moved_to_back: false } : await recordMiss(tx, driver.id, now);
+      const config = await dispatchSettings(tx);
+      if (config.enabled) await offerNext(tx, order, config, now);
+      else await tx.update(orders).set({ dispatchState: null }).where(eq(orders.id, order.id));
       return { status: 'DECLINED' as const, order_id: order.id, ...miss };
     });
   }
@@ -221,7 +239,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
         const [offer] = await tx.select().from(orderOffers).where(and(eq(orderOffers.id, row.id), eq(orderOffers.status, 'PENDING'))).for('update', { skipLocked: true });
         if (!offer) return;
         await tx.update(orderOffers).set({ status: 'EXPIRED', respondedAt: now }).where(eq(orderOffers.id, offer.id));
-        await recordMiss(tx, offer.driverId, now);
+        if (offer.tier !== 'REQUEST') await recordMiss(tx, offer.driverId, now);
         emit('orders', [keys.driver(offer.driverId)]);
         const [order] = await tx.select().from(orders).where(eq(orders.id, offer.orderId)).for('update');
         if (order && order.status === 'WAITING_ADMIN' && !order.assignedDriverId && order.dispatchState === 'SEARCHING') {
@@ -255,7 +273,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       .where(and(eq(orders.status, 'WAITING_ADMIN'), isNull(orders.assignedDriverId), isNull(orders.deletedAt), eq(orders.dispatchState, 'NEEDS_ADMIN'))).orderBy(asc(orders.createdAt)).limit(20);
     if (!waiting.length) return { items: [] };
     const areaIds = [...new Set(waiting.map((row) => row.order.areaId))];
-    const pool = await db.select({ id: drivers.id, code: drivers.driverCode, username: drivers.username, name: users.displayName, areaId: drivers.areaId, state: drivers.currentOperationalState, staySince: drivers.staySince, gacorSince: drivers.gacorSince,
+    const pool = await db.select({ id: drivers.id, code: drivers.driverCode, username: drivers.username, name: users.displayName, areaId: drivers.areaId, state: drivers.currentOperationalState, staySince: drivers.staySince, gacorSince: drivers.gacorSince, gender: drivers.gender,
       active: drivers.currentActiveOrderCount, balance: drivers.balanceAmount, lat: driverLocations.latitude, lng: driverLocations.longitude })
       .from(drivers).innerJoin(users, eq(users.id, drivers.userId)).leftJoin(driverLocations, eq(driverLocations.driverId, drivers.id))
       .where(and(inArray(drivers.areaId, areaIds), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES])));
@@ -272,7 +290,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
         const [branch] = await db.select({ lat: merchantBranches.latitude, lng: merchantBranches.longitude }).from(merchantBranches).where(eq(merchantBranches.id, pickup.merchant_branch_id));
         if (branch?.lat && branch.lng) branchPoint = { lat: Number(branch.lat), lng: Number(branch.lng) };
       }
-      const inArea = pool.filter((row) => row.areaId === order.areaId);
+      const inArea = pool.filter((row) => row.areaId === order.areaId && (!order.requestedGender || row.gender === order.requestedGender));
       const view = (row: typeof pool[number]) => ({ id: row.id, is_gacor: row.gacorSince !== null, driver_code: row.code, name: row.username ?? row.name, active_orders: row.active, enough_balance: row.balance >= order.commissionAmount,
         distance_m: branchPoint && row.lat && row.lng ? distanceMeters({ lat: Number(row.lat), lng: Number(row.lng) }, branchPoint) : null });
       const stay = inArea.filter((row) => row.state === 'STAY').sort((a, b) => (a.staySince?.getTime() ?? Infinity) - (b.staySince?.getTime() ?? Infinity) || a.code.localeCompare(b.code))
@@ -288,7 +306,7 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       const offered = await db.select({ status: orderOffers.status }).from(orderOffers).where(eq(orderOffers.orderId, order.id));
       items.push({ order_id: order.id, order_code: order.orderCode, service_name: service, customer_name: order.customerNameSnapshot, outlet_name: pickup.outlet_name ?? pickup.merchant_name ?? null,
         pickup_address: pickup.address ?? null, pickup_region: pickup.region_name ?? null, destination_address: destination.address ?? null, destination_region: destination.region_name ?? null,
-        delivery_fee: order.deliveryFeeAmount, total_amount: order.totalAmount, payment_method: order.paymentMethod, created_at: order.createdAt.toISOString(),
+        delivery_fee: order.deliveryFeeAmount, total_amount: order.totalAmount, payment_method: order.paymentMethod, created_at: order.createdAt.toISOString(), requested_gender: order.requestedGender,
         offered_count: offered.length, declined_count: offered.filter((row) => row.status === 'DECLINED').length, ignored_count: offered.filter((row) => row.status === 'EXPIRED').length, stay, recommended });
     }
     return { items };

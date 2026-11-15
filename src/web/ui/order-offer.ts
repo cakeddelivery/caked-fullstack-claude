@@ -9,7 +9,7 @@ type Offer = {
   id: string; order_id: string; order_code: string; service_name: string; outlet_name: string | null; pickup_address: string | null; pickup_region: string | null; pickup_notes: string | null;
   destination_address: string | null; destination_region: string | null; destination_notes: string | null; delivery_fee: number; commission_amount: number; net_income: number;
   payment_method: string; purchase_amount: number; total_amount: number; item_description: string | null; notes: string | null; scheduled_pickup_at: string | null; distance_to_pickup_m: number | null;
-  expires_at: string; seconds_left: number; miss_count: number; miss_limit: number;
+  expires_at: string; seconds_left: number; miss_count: number; miss_limit: number; requested_by_customer: boolean;
 };
 
 const PAYMENT: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer Bank' };
@@ -56,7 +56,7 @@ export function watchOrderOffers(host: HTMLElement, navigate: (path: string) => 
     const accept = button('Terima Order', { variant: 'primary', full: true, large: true });
     const decline = button('Tolak', { variant: 'ghost', full: true });
     const overlay = h('div', { class: 'ce-offer', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Penawaran Order Masuk' },
-      h('div', { class: 'ce-offer-head' }, h('span', { class: 'ce-offer-title' }, 'Order Masuk!'), h('span', { class: 'ce-offer-timer' }, seconds, ' detik')),
+      h('div', { class: 'ce-offer-head' }, h('span', { class: 'ce-offer-title' }, offer.requested_by_customer ? 'Pelanggan Memilih Anda!' : 'Order Masuk!'), h('span', { class: 'ce-offer-timer' }, seconds, ' detik')),
       h('div', { class: 'ce-offer-body' },
         h('div', { class: 'ce-offer-fee' }, h('span', null, 'Ongkir'), h('strong', null, rupiah(offer.delivery_fee)), h('small', null, 'Komisi ' + rupiah(offer.commission_amount) + ' · Bersih ' + rupiah(offer.net_income))),
         row('Layanan', offer.service_name, offer.order_code),
@@ -85,7 +85,9 @@ export function watchOrderOffers(host: HTMLElement, navigate: (path: string) => 
     });
     decline.addEventListener('click', () => {
       const last = offer.miss_count + 1 >= offer.miss_limit;
-      void confirmDialog('Tolak Order Ini?', last
+      void confirmDialog('Tolak Order Ini?', offer.requested_by_customer
+        ? 'Pelanggan memilih Anda langsung. Menolak tidak membuat Anda turun antrean; order akan dicarikan driver lain.'
+        : last
         ? 'Ini penolakan atau penawaran terlewat yang ke-' + offer.miss_limit + ' hari ini. Jika ditolak, Anda turun ke urutan paling bawah antrean STAY.'
         : 'Order akan ditawarkan ke driver berikutnya. Menolak atau mengabaikan ' + offer.miss_limit + ' kali membuat Anda turun ke urutan paling bawah antrean STAY.', 'Ya, Tolak', true).then((yes) => {
         if (!yes || shown !== offer.id || !close) return;
