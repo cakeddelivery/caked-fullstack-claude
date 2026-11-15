@@ -11,6 +11,7 @@ import { renderDriverOrderDetail } from '../views/driver-order-detail.js';
 import { LOCAL_ORDER_PREFIX, renderQueuedOrder } from '../views/queued-order.js';
 import { renderDriverOrderForm } from '../views/driver-order-form.js';
 import { renderDriverOrders } from '../views/driver-orders.js';
+import { renderDriverPartner } from '../views/driver-partner.js';
 import { renderDriverProfile } from '../views/driver-profile.js';
 import { renderDriverWallet } from '../views/driver-wallet.js';
 
@@ -58,6 +59,7 @@ export function mountDriverShell(root: HTMLElement, app: AppContext): () => void
       // The push of a dispatch offer opens this address; the offer itself is shown over any screen by watchOrderOffers.
       '/penawaran': (_route, host) => { setActive('/beranda'); renderDriverHome(host, app, router.navigate); },
       '/collect': (_route, host) => { setActive('/beranda'); renderDriverCollect(host, app, router.navigate); },
+      '/mitra': (_route, host) => { setActive('/beranda'); renderDriverPartner(host, app, router.navigate); },
       '/saldo': (_route, host) => { setActive('/saldo'); renderDriverWallet(host, app); },
       '/profil': (_route, host) => { setActive('/profil'); renderDriverProfile(host, app); },
     },

@@ -55,6 +55,9 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
   // (composite score) per call; polling it every 5s like the rest of the page multiplied that needlessly across
   // every ON BID driver with the app open (Owner audit 12 Okt 2026).
   let score: number | null = null;
+  // Order Mitra (Rumah Sakit): the card shows only for a driver the admin chose for at least one partner.
+  let hasPartner = false;
+  void get<{ partners: unknown[] }>('driver/partner-form').then(({ data }) => { hasPartner = data.partners.length > 0; redraw(); }, () => undefined);
   let latest: { data: Home; orders: OrderRow[]; announcements: Announcement[]; queue: StayQueue | null; wallet: Wallet | null } | null = null;
 
   function redraw(): void {
@@ -197,7 +200,10 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     const collect = driver.data_collector
       ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/collect') }, icon('pin', { size: 20 }), h('span', null, h('strong', null, 'Collect Data Outlet'), h('small', null, 'Catat Outlet Food Dan Shop Baru')), icon('chevron', { size: 18 }))
       : null;
-    mount(host, h('div', { class: 'ce-stack ce-dh' }, header, statusCard, lowBalanceWarning, orderCardNode, today, collect, stayQueueCard(queue)));
+    const partnerCard = hasPartner
+      ? h('button', { type: 'button', class: 'ce-dh-card ce-dh-rowbtn', onClick: () => navigate('/mitra') }, icon('shop', { size: 20 }), h('span', null, h('strong', null, 'Order Mitra'), h('small', null, 'Rumah Sakit Dan Laboratorium')))
+      : null;
+    mount(host, h('div', { class: 'ce-stack ce-dh' }, header, statusCard, lowBalanceWarning, orderCardNode, today, partnerCard, collect, stayQueueCard(queue)));
   }
 
   void load();

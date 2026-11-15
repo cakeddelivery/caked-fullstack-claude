@@ -1,7 +1,7 @@
 import { watchForNewVersion } from './ui/auto-update.js';
 import './ui/no-zoom.js';
 import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
-import { credentials, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
+import { credentials, get, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
 import { button, card, openDialog, toast } from './ui/components.js';
 import { h, mount } from './ui/dom.js';
 import { locationReporter } from './ui/location-reporter.js';
@@ -109,7 +109,7 @@ async function enter(remembered?: Identity): Promise<void> {
   // graphs (and every view they import) on every portal host, even though each host only ever uses one.
   teardown = kind === 'driver' ? (await import('./shell/driver.js')).mountDriverShell(root!, app)
     : kind === 'merchant' ? (await import('./shell/merchant.js')).mountMerchantShell(root!, app)
-    : (await import('./shell/admin.js')).mountAdminShell(root!, app);
+    : (await import('./shell/admin.js')).mountAdminShell(root!, app, await get<{ id: string; code: string; name: string }[]>('admin/partners/menu').then((result) => result.data, () => []));
   // Push notifications for the driver and the staff apps (the merchant portal has none yet); never while the app runs offline.
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/push-setup.js').then((module) => { module.setupPush(); });
   if ((kind === 'driver' || kind === 'admin') && !offlineStart) void import('./ui/sounds.js').then((module) => { stopSounds?.(); stopSounds = module.startSoundCues(identity.roles.map((grant) => grant.role)); });

@@ -1,0 +1,51 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { FileStorage } from '../../adapters/storage.js';
+import type { Database } from '../../db/client.js';
+import type { Principal } from '../auth/service.js';
+import { createPartnerService } from './service.js';
+
+const uuid = z.string().uuid();
+const partnerSchema = z.object({
+  code: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9]+$/), name: z.string().trim().min(2).max(120), kind: z.enum(['PER_TUJUAN', 'KUNJUNGAN']),
+  invoice_prefix: z.string().trim().min(2).max(12).regex(/^[A-Za-z0-9]+$/), allow_parking: z.boolean(), allow_waiting: z.boolean(), status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
+}).strict();
+const fee = z.number().int().min(0).max(10_000_000).refine((value) => value % 1000 === 0, 'Nominal kelipatan Rp1.000.');
+const serviceSchema = z.object({
+  name: z.string().trim().min(2).max(160), patient_fee: fee, driver_fee: fee, out_of_hours_charge: fee, stops: z.array(z.string().trim().min(1).max(60)).max(12).nullable().default(null),
+  stop_mode: z.enum(['ARRIVAL', 'ADA_KOSONG']).default('ARRIVAL'), commission_percent: z.number().min(0).max(100).default(10), commission_free_monthly: z.number().int().min(0).max(1000).default(0),
+  once_per_day: z.boolean().default(false), status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
+}).strict();
+const driversSchema = z.object({ drivers: z.array(z.object({ driver_id: uuid, is_coordinator: z.boolean().default(false) }).strict()).max(100) }).strict();
+const rangeQuery = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }).strict();
+const adminOrderSchema = z.object({ action: z.enum(['CANCEL', 'CORRECT']), note: z.string().trim().max(300).optional(), started_at: z.string().datetime().optional(), parking_amount: z.number().int().min(0).max(50_000).optional(), waiting_minutes: z.number().int().min(0).max(1440).optional() }).strict();
+const createSchema = z.object({ partner_id: uuid, service_id: uuid }).strict();
+const stopSchema = z.object({
+  result: z.enum(['ADA', 'KOSONG']).optional(), latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), accuracy_m: z.number().int().min(0).max(100_000).optional(),
+  photo: z.string().min(64).max(700_000).optional(), parking_amount: z.number().int().min(0).max(50_000).optional(), note: z.string().trim().max(300).optional(),
+}).strict();
+
+export function registerPartnerRoutes(app: FastifyInstance, db: Database, storage: FileStorage, authenticate: (request: FastifyRequest) => Promise<Principal>) {
+  const service = createPartnerService(db, storage);
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const param = (params: unknown, name: string): string => z.object({ [name]: uuid }).parse(params)[name]!;
+
+  app.get('/api/v1/admin/partners/menu', async (request) => envelope(request, await service.menu(await authenticate(request))));
+  app.get('/api/v1/admin/partners', async (request) => envelope(request, await service.master(await authenticate(request))));
+  app.post('/api/v1/admin/partners', async (request) => envelope(request, await service.savePartner(await authenticate(request), null, partnerSchema.parse(request.body), request.id)));
+  app.patch('/api/v1/admin/partners/:partner_id', async (request) => envelope(request, await service.savePartner(await authenticate(request), param(request.params, 'partner_id'), partnerSchema.parse(request.body), request.id)));
+  app.delete('/api/v1/admin/partners/:partner_id', async (request) => envelope(request, await service.deletePartner(await authenticate(request), param(request.params, 'partner_id'), request.id)));
+  app.post('/api/v1/admin/partners/:partner_id/services', async (request) => envelope(request, await service.saveService(await authenticate(request), param(request.params, 'partner_id'), null, serviceSchema.parse(request.body), request.id)));
+  app.patch('/api/v1/admin/partners/:partner_id/services/:service_id', async (request) => envelope(request, await service.saveService(await authenticate(request), param(request.params, 'partner_id'), param(request.params, 'service_id'), serviceSchema.parse(request.body), request.id)));
+  app.delete('/api/v1/admin/partners/:partner_id/services/:service_id', async (request) => envelope(request, await service.deleteService(await authenticate(request), param(request.params, 'partner_id'), param(request.params, 'service_id'), request.id)));
+  app.put('/api/v1/admin/partners/:partner_id/drivers', async (request) => envelope(request, await service.setDrivers(await authenticate(request), param(request.params, 'partner_id'), driversSchema.parse(request.body).drivers, request.id)));
+  app.get('/api/v1/admin/partners/:partner_id/orders', async (request) => envelope(request, await service.orders(await authenticate(request), param(request.params, 'partner_id'), rangeQuery.parse(request.query))));
+  app.patch('/api/v1/admin/partner-orders/:order_id', async (request) => envelope(request, await service.adminUpdateOrder(await authenticate(request), param(request.params, 'order_id'), adminOrderSchema.parse(request.body), request.id)));
+
+  app.get('/api/v1/driver/partner-form', async (request) => envelope(request, await service.driverForm(await authenticate(request))));
+  app.get('/api/v1/driver/partner-orders', async (request) => envelope(request, await service.driverOrders(await authenticate(request))));
+  app.post('/api/v1/driver/partner-orders', async (request) => envelope(request, await service.createOrder(await authenticate(request), createSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/partner-orders/:order_id/stops', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.reportStop(await authenticate(request), param(request.params, 'order_id'), stopSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/partner-orders/:order_id/waiting', async (request) => envelope(request, await service.waiting(await authenticate(request), param(request.params, 'order_id'), z.object({ action: z.enum(['START', 'END']) }).strict().parse(request.body).action, request.id)));
+  return service;
+}

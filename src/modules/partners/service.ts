@@ -1,0 +1,332 @@
+// Mitra Rumah Sakit dan laboratorium (Cak Ed, 15 Nov 2026), tahap 1: master mitra + tujuan + ongkir, driver terpilih, dan order driver
+// dengan laporan tiap tempat (waktu, GPS, foto). Not a regular order: it never touches saldo, target, reward, Gacor or ON BID.
+import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
+import type { Database } from '../../db/client.js';
+import { drivers, fileAssets, partnerDrivers, partnerOrderStops, partnerOrders, partnerServices, partners, users } from '../../db/schema.js';
+import type { FileStorage } from '../../adapters/storage.js';
+import { writeAudit } from '../../shared/audit.js';
+import { AppError } from '../../shared/errors.js';
+import { decodeImageDataUrl } from '../../shared/images.js';
+import { businessDate } from '../../shared/time.js';
+import type { Principal } from '../auth/service.js';
+import { requireOwnDriver } from '../drivers/access.js';
+import { authorize } from '../rbac/policy.js';
+import { commissionFor, driverTotal, invoiceCode, isOutOfHours, monthKey, patientTotal, stopLabels, waitingCharge } from './rules.js';
+
+export type PartnerInput = { code: string; name: string; kind: 'PER_TUJUAN' | 'KUNJUNGAN'; invoice_prefix: string; allow_parking: boolean; allow_waiting: boolean; status: 'ACTIVE' | 'INACTIVE' };
+export type ServiceInput = { name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; stops: string[] | null; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: 'ACTIVE' | 'INACTIVE' };
+export type StopReport = { result?: 'ADA' | 'KOSONG' | undefined; latitude: number; longitude: number; accuracy_m?: number | undefined; photo?: string | undefined; parking_amount?: number | undefined; note?: string | undefined };
+
+const money = (o: typeof partnerOrders.$inferSelect) => ({ patientFee: o.patientFee, driverFee: o.driverFee, outOfHoursCharge: o.outOfHoursCharge, waitingCharge: o.waitingCharge, parkingAmount: o.parkingAmount });
+
+export function createPartnerService(db: Database, storage: FileStorage) {
+  async function stopsOf(orderIds: string[]) {
+    if (!orderIds.length) return new Map<string, (typeof partnerOrderStops.$inferSelect)[]>();
+    const rows = await db.select().from(partnerOrderStops).where(inArray(partnerOrderStops.orderId, orderIds)).orderBy(asc(partnerOrderStops.seq));
+    const map = new Map<string, (typeof partnerOrderStops.$inferSelect)[]>();
+    for (const row of rows) map.set(row.orderId, [...(map.get(row.orderId) ?? []), row]);
+    return map;
+  }
+  const stopView = (row: typeof partnerOrderStops.$inferSelect) => ({ seq: row.seq, label: row.label, result: row.result, reported_at: row.reportedAt?.toISOString() ?? null, latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude), photo_file_id: row.photoAssetId });
+  const orderView = (o: typeof partnerOrders.$inferSelect, stops: (typeof partnerOrderStops.$inferSelect)[], driverName: string | null, includePatient: boolean) => ({
+    id: o.id, invoice_code: o.invoiceCode, service_id: o.serviceId, service_name: o.serviceName, stop_mode: o.stopMode, status: o.status, business_date: o.businessDate, started_at: o.startedAt.toISOString(), completed_at: o.completedAt?.toISOString() ?? null,
+    driver_name: driverName, driver_fee: o.driverFee, out_of_hours_charge: o.outOfHoursCharge, waiting_charge: o.waitingCharge, waiting_started_at: o.waitingStartedAt?.toISOString() ?? null, waiting_ended_at: o.waitingEndedAt?.toISOString() ?? null,
+    parking_amount: o.parkingAmount, driver_total: driverTotal(money(o)), commission_amount: o.commissionAmount, driver_net: driverTotal(money(o)) - o.commissionAmount,
+    ...(includePatient ? { patient_fee: o.patientFee, patient_total: patientTotal(money(o)) } : {}), stops: stops.map(stopView),
+  });
+
+  async function partnerWithServices(partnerId?: string) {
+    const rows = await db.select().from(partners).where(and(isNull(partners.deletedAt), ...(partnerId ? [eq(partners.id, partnerId)] : []))).orderBy(asc(partners.sortOrder), asc(partners.name));
+    const services = rows.length ? await db.select().from(partnerServices).where(and(inArray(partnerServices.partnerId, rows.map((row) => row.id)), isNull(partnerServices.deletedAt))).orderBy(asc(partnerServices.sortOrder), asc(partnerServices.name)) : [];
+    const members = rows.length ? await db.select({ partnerId: partnerDrivers.partnerId, driverId: partnerDrivers.driverId, isCoordinator: partnerDrivers.isCoordinator, name: users.displayName, username: drivers.username }).from(partnerDrivers).innerJoin(drivers, eq(drivers.id, partnerDrivers.driverId)).innerJoin(users, eq(users.id, drivers.userId)).where(inArray(partnerDrivers.partnerId, rows.map((row) => row.id))) : [];
+    return { rows, services, members };
+  }
+
+  return {
+    // ---- Admin: sidebar, master data ----------------------------------------------------------------------
+    async menu(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const rows = await db.select({ id: partners.id, code: partners.code, name: partners.name }).from(partners).where(and(isNull(partners.deletedAt), eq(partners.status, 'ACTIVE'))).orderBy(asc(partners.sortOrder), asc(partners.name));
+      return rows;
+    },
+
+    async master(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const { rows, services, members } = await partnerWithServices();
+      const roster = await db.select({ id: drivers.id, name: users.displayName, username: drivers.username }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(isNull(drivers.deletedAt)).orderBy(asc(users.displayName)).limit(500);
+      return {
+        partners: rows.map((partner) => ({
+          id: partner.id, code: partner.code, name: partner.name, kind: partner.kind, invoice_prefix: partner.invoicePrefix, allow_parking: partner.allowParking, allow_waiting: partner.allowWaiting, status: partner.status,
+          services: services.filter((service) => service.partnerId === partner.id).map((service) => ({
+            id: service.id, name: service.name, patient_fee: service.patientFee, driver_fee: service.driverFee, out_of_hours_charge: service.outOfHoursCharge, margin: service.patientFee - service.driverFee, stops: service.stops, stop_labels: stopLabels(service.name, service.stops),
+            stop_mode: service.stopMode, commission_percent: Number(service.commissionPercent), commission_free_monthly: service.commissionFreeMonthly, once_per_day: service.oncePerDay, status: service.status,
+          })),
+          drivers: members.filter((member) => member.partnerId === partner.id).map((member) => ({ driver_id: member.driverId, name: member.name, username: member.username, is_coordinator: member.isCoordinator })),
+        })),
+        driver_roster: roster,
+      };
+    },
+
+    async savePartner(principal: Principal, partnerId: string | null, input: PartnerInput, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const code = input.code.trim().toUpperCase();
+      const duplicate = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.code, code), isNull(partners.deletedAt)));
+      if (duplicate.some((row) => row.id !== partnerId)) throw new AppError(409, 'PARTNER_CODE_TAKEN', 'Kode mitra sudah dipakai.');
+      const values = { code, name: input.name.trim(), kind: input.kind, invoicePrefix: input.invoice_prefix.trim().toUpperCase(), allowParking: input.allow_parking, allowWaiting: input.allow_waiting, status: input.status };
+      if (!partnerId) {
+        const [{ next }] = await db.select({ next: sql<number>`coalesce(max(${partners.sortOrder}), 0) + 1` }).from(partners) as [{ next: number }];
+        const [created] = await db.insert(partners).values({ ...values, sortOrder: next }).returning({ id: partners.id });
+        await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.created', entityType: 'partner', entityId: created!.id, after: values });
+        return { id: created!.id };
+      }
+      const [before] = await db.select().from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
+      if (!before) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
+      await db.update(partners).set({ ...values, updatedAt: new Date() }).where(eq(partners.id, partnerId));
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.updated', entityType: 'partner', entityId: partnerId, before: { name: before.name, status: before.status }, after: values });
+      return { id: partnerId };
+    },
+
+    /** Deleting a partner hides it and its tujuan; the transactions stay for the reports. */
+    async deletePartner(principal: Principal, partnerId: string, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const now = new Date();
+      const open = await db.select({ id: partnerOrders.id }).from(partnerOrders).where(and(eq(partnerOrders.partnerId, partnerId), eq(partnerOrders.status, 'ON_PROGRESS'))).limit(1);
+      if (open.length) throw new AppError(409, 'PARTNER_HAS_OPEN_ORDERS', 'Masih ada order mitra yang berjalan. Selesaikan atau batalkan dulu.');
+      const [row] = await db.update(partners).set({ deletedAt: now, status: 'INACTIVE', updatedAt: now }).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt))).returning({ id: partners.id });
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
+      await db.update(partnerServices).set({ deletedAt: now, updatedAt: now }).where(and(eq(partnerServices.partnerId, partnerId), isNull(partnerServices.deletedAt)));
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.deleted', entityType: 'partner', entityId: partnerId });
+      return { id: partnerId };
+    },
+
+    async saveService(principal: Principal, partnerId: string, serviceId: string | null, input: ServiceInput, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const [partner] = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
+      if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
+      const values = { name: input.name.trim(), patientFee: input.patient_fee, driverFee: input.driver_fee, outOfHoursCharge: input.out_of_hours_charge, stops: input.stops && input.stops.length ? input.stops : null, stopMode: input.stop_mode, commissionPercent: String(input.commission_percent), commissionFreeMonthly: input.commission_free_monthly, oncePerDay: input.once_per_day, status: input.status };
+      if (!serviceId) {
+        const [{ next }] = await db.select({ next: sql<number>`coalesce(max(${partnerServices.sortOrder}), 0) + 1` }).from(partnerServices).where(eq(partnerServices.partnerId, partnerId)) as [{ next: number }];
+        const [created] = await db.insert(partnerServices).values({ partnerId, ...values, sortOrder: next }).returning({ id: partnerServices.id });
+        await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.service_created', entityType: 'partner_service', entityId: created!.id, after: values });
+        return { id: created!.id };
+      }
+      const [before] = await db.select().from(partnerServices).where(and(eq(partnerServices.id, serviceId), eq(partnerServices.partnerId, partnerId), isNull(partnerServices.deletedAt)));
+      if (!before) throw new AppError(404, 'NOT_FOUND', 'Tujuan tidak ditemukan.');
+      await db.update(partnerServices).set({ ...values, updatedAt: new Date() }).where(eq(partnerServices.id, serviceId));
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.service_updated', entityType: 'partner_service', entityId: serviceId, before: { patient_fee: before.patientFee, driver_fee: before.driverFee, out_of_hours_charge: before.outOfHoursCharge }, after: values });
+      return { id: serviceId };
+    },
+
+    async deleteService(principal: Principal, partnerId: string, serviceId: string, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const now = new Date();
+      const [row] = await db.update(partnerServices).set({ deletedAt: now, status: 'INACTIVE', updatedAt: now }).where(and(eq(partnerServices.id, serviceId), eq(partnerServices.partnerId, partnerId), isNull(partnerServices.deletedAt))).returning({ id: partnerServices.id });
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Tujuan tidak ditemukan.');
+      await writeAudit(db, { correlationId: requestId, actorId: actor.user.id, action: 'partner.service_deleted', entityType: 'partner_service', entityId: serviceId });
+      return { id: serviceId };
+    },
+
+    /** Replaces the list of drivers allowed to input orders for this partner. */
+    async setDrivers(principal: Principal, partnerId: string, list: { driver_id: string; is_coordinator: boolean }[], requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'catalog.manage');
+      const [partner] = await db.select({ id: partners.id }).from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
+      if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
+      const ids = [...new Set(list.map((entry) => entry.driver_id))];
+      if (ids.length) {
+        const found = await db.select({ id: drivers.id }).from(drivers).where(and(inArray(drivers.id, ids), isNull(drivers.deletedAt)));
+        if (found.length !== ids.length) throw new AppError(422, 'DRIVER_NOT_FOUND', 'Sebagian driver tidak ditemukan.');
+      }
+      await db.transaction(async (tx) => {
+        await tx.delete(partnerDrivers).where(eq(partnerDrivers.partnerId, partnerId));
+        const unique = new Map(list.map((entry) => [entry.driver_id, entry]));
+        if (unique.size) await tx.insert(partnerDrivers).values([...unique.values()].map((entry) => ({ partnerId, driverId: entry.driver_id, isCoordinator: entry.is_coordinator })));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner.drivers_set', entityType: 'partner', entityId: partnerId, after: { driver_ids: ids } });
+      });
+      return { driver_ids: ids };
+    },
+
+    // ---- Admin: transactions ------------------------------------------------------------------------------
+    async orders(principal: Principal, partnerId: string, range: { from?: string | undefined; to?: string | undefined }) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      const [partner] = await db.select().from(partners).where(and(eq(partners.id, partnerId), isNull(partners.deletedAt)));
+      if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan.');
+      const from = range.from ?? businessDate(new Date(Date.now() - 14 * 86_400_000));
+      const to = range.to ?? businessDate();
+      const rows = await db.select({ order: partnerOrders, driverName: users.displayName }).from(partnerOrders).innerJoin(drivers, eq(drivers.id, partnerOrders.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+        .where(and(eq(partnerOrders.partnerId, partnerId), gte(partnerOrders.businessDate, from), lte(partnerOrders.businessDate, to), isNull(partnerOrders.deletedAt))).orderBy(desc(partnerOrders.startedAt)).limit(1000);
+      const stops = await stopsOf(rows.map((row) => row.order.id));
+      const done = rows.filter((row) => row.order.status === 'COMPLETED');
+      return {
+        partner: { id: partner.id, code: partner.code, name: partner.name, kind: partner.kind }, from, to,
+        totals: {
+          order_count: done.length,
+          patient_total: done.reduce((sum, row) => sum + patientTotal(money(row.order)), 0),
+          driver_total: done.reduce((sum, row) => sum + driverTotal(money(row.order)), 0),
+          commission_total: done.reduce((sum, row) => sum + row.order.commissionAmount, 0),
+        },
+        orders: rows.map((row) => orderView(row.order, stops.get(row.order.id) ?? [], row.driverName, true)),
+      };
+    },
+
+    /** Only an admin can cancel an order or correct its time, parkir or tunggu (the driver cannot backdate). */
+    async adminUpdateOrder(principal: Principal, orderId: string, input: { action: 'CANCEL' | 'CORRECT'; note?: string | undefined; started_at?: string | undefined; parking_amount?: number | undefined; waiting_minutes?: number | undefined }, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.correct');
+      return db.transaction(async (tx) => {
+        const [order] = await tx.select().from(partnerOrders).where(and(eq(partnerOrders.id, orderId), isNull(partnerOrders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
+        const now = new Date();
+        if (input.action === 'CANCEL') {
+          if (order.status === 'CANCELLED') throw new AppError(409, 'ORDER_INVALID_STATE', 'Order sudah dibatalkan.');
+          await tx.update(partnerOrders).set({ status: 'CANCELLED', cancelledAt: now, cancelNote: input.note ?? null, updatedAt: now }).where(eq(partnerOrders.id, orderId));
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.cancelled', entityType: 'partner_order', entityId: orderId, before: { status: order.status }, after: { status: 'CANCELLED', note: input.note ?? null } });
+          return { id: orderId, status: 'CANCELLED' };
+        }
+        const patch: Partial<typeof partnerOrders.$inferInsert> = { updatedAt: now };
+        if (input.started_at) {
+          const at = new Date(input.started_at);
+          patch.startedAt = at;
+          patch.businessDate = businessDate(at);
+          const [service] = await tx.select({ out: partnerServices.outOfHoursCharge }).from(partnerServices).where(eq(partnerServices.id, order.serviceId));
+          patch.outOfHoursCharge = isOutOfHours(at) ? (service?.out ?? 0) : 0;
+        }
+        if (input.parking_amount !== undefined) patch.parkingAmount = input.parking_amount;
+        if (input.waiting_minutes !== undefined) patch.waitingCharge = waitingCharge(input.waiting_minutes);
+        const merged = { ...order, ...patch } as typeof partnerOrders.$inferSelect;
+        // A completed order that carried no commission (a free month order, or a 0% service) stays free; otherwise the commission follows the corrected amounts.
+        if (order.status === 'COMPLETED' && order.commissionAmount > 0) patch.commissionAmount = commissionFor(money(merged), Number(order.commissionPercent), 1, 0);
+        await tx.update(partnerOrders).set(patch).where(eq(partnerOrders.id, orderId));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.corrected', entityType: 'partner_order', entityId: orderId, before: { started_at: order.startedAt, parking_amount: order.parkingAmount, waiting_charge: order.waitingCharge }, after: input });
+        return { id: orderId, status: order.status };
+      });
+    },
+
+    // ---- Driver -----------------------------------------------------------------------------------------
+    /** The partners this driver may input for (with the ongkir driver only, never the patient price) and the order in progress. */
+    async driverForm(principal: Principal) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const links = await db.select({ partnerId: partnerDrivers.partnerId }).from(partnerDrivers).where(eq(partnerDrivers.driverId, driver.id));
+      const ids = links.map((link) => link.partnerId);
+      const { rows, services } = ids.length ? await (async () => {
+        const list = await db.select().from(partners).where(and(inArray(partners.id, ids), isNull(partners.deletedAt), eq(partners.status, 'ACTIVE'))).orderBy(asc(partners.sortOrder));
+        const svc = list.length ? await db.select().from(partnerServices).where(and(inArray(partnerServices.partnerId, list.map((row) => row.id)), isNull(partnerServices.deletedAt), eq(partnerServices.status, 'ACTIVE'))).orderBy(asc(partnerServices.sortOrder), asc(partnerServices.name)) : [];
+        return { rows: list, services: svc };
+      })() : { rows: [], services: [] };
+      const today = businessDate();
+      const doneToday = await db.select({ serviceId: partnerOrders.serviceId }).from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.businessDate, today), inArray(partnerOrders.status, ['ON_PROGRESS', 'COMPLETED'])));
+      const open = await db.select().from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.status, 'ON_PROGRESS'), isNull(partnerOrders.deletedAt))).orderBy(desc(partnerOrders.startedAt));
+      const stops = await stopsOf(open.map((order) => order.id));
+      const partnerOf = new Map(rows.map((row) => [row.id, row]));
+      return {
+        partners: rows.map((partner) => ({
+          id: partner.id, code: partner.code, name: partner.name, kind: partner.kind, allow_parking: partner.allowParking, allow_waiting: partner.allowWaiting,
+          services: services.filter((service) => service.partnerId === partner.id).map((service) => ({
+            id: service.id, name: service.name, driver_fee: service.driverFee, stop_labels: stopLabels(service.name, service.stops), stop_mode: service.stopMode, once_per_day: service.oncePerDay,
+            used_today: service.oncePerDay && doneToday.some((entry) => entry.serviceId === service.id),
+          })),
+        })),
+        open_orders: open.map((order) => ({ ...orderView(order, stops.get(order.id) ?? [], null, false), partner_name: partnerOf.get(order.partnerId)?.name ?? '', allow_parking: partnerOf.get(order.partnerId)?.allowParking ?? false, allow_waiting: partnerOf.get(order.partnerId)?.allowWaiting ?? false })),
+      };
+    },
+
+    async driverOrders(principal: Principal) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const rows = await db.select({ order: partnerOrders, partnerName: partners.name }).from(partnerOrders).innerJoin(partners, eq(partners.id, partnerOrders.partnerId)).where(and(eq(partnerOrders.driverId, driver.id), isNull(partnerOrders.deletedAt))).orderBy(desc(partnerOrders.startedAt)).limit(50);
+      const stops = await stopsOf(rows.map((row) => row.order.id));
+      return rows.map((row) => ({ ...orderView(row.order, stops.get(row.order.id) ?? [], null, false), partner_name: row.partnerName }));
+    },
+
+    async createOrder(principal: Principal, input: { partner_id: string; service_id: string }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const [link] = await tx.select({ driverId: partnerDrivers.driverId }).from(partnerDrivers).where(and(eq(partnerDrivers.partnerId, input.partner_id), eq(partnerDrivers.driverId, driver.id)));
+        if (!link) throw new AppError(403, 'FORBIDDEN', 'Anda belum terdaftar sebagai driver mitra ini.');
+        const [partner] = await tx.select().from(partners).where(and(eq(partners.id, input.partner_id), isNull(partners.deletedAt), eq(partners.status, 'ACTIVE'))).for('update');
+        if (!partner) throw new AppError(404, 'NOT_FOUND', 'Mitra tidak ditemukan atau nonaktif.');
+        const [service] = await tx.select().from(partnerServices).where(and(eq(partnerServices.id, input.service_id), eq(partnerServices.partnerId, partner.id), isNull(partnerServices.deletedAt), eq(partnerServices.status, 'ACTIVE')));
+        if (!service) throw new AppError(404, 'NOT_FOUND', 'Tujuan tidak ditemukan.');
+        const now = new Date();
+        const today = businessDate(now);
+        const [open] = await tx.select({ id: partnerOrders.id }).from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.status, 'ON_PROGRESS'), isNull(partnerOrders.deletedAt))).limit(1);
+        if (open) throw new AppError(409, 'PARTNER_ORDER_OPEN', 'Masih ada order mitra yang berjalan. Selesaikan dulu.');
+        if (service.oncePerDay) {
+          const [same] = await tx.select({ id: partnerOrders.id }).from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.serviceId, service.id), eq(partnerOrders.businessDate, today), inArray(partnerOrders.status, ['ON_PROGRESS', 'COMPLETED']), isNull(partnerOrders.deletedAt))).limit(1);
+          if (same) throw new AppError(409, 'PARTNER_VISIT_DONE', 'Kunjungan ini sudah dilaporkan hari ini.');
+        }
+        const [{ seq }] = await tx.update(partners).set({ nextSeq: sql`${partners.nextSeq} + 1` }).where(eq(partners.id, partner.id)).returning({ seq: sql<number>`${partners.nextSeq} - 1` }) as [{ seq: number }];
+        const [user] = await tx.select({ name: users.displayName }).from(users).where(eq(users.id, actor.user.id));
+        const firstName = (user?.name ?? driver.driverCode).trim().split(/\s+/)[0] ?? driver.driverCode;
+        const code = invoiceCode(partner.invoicePrefix, now, seq, firstName, service.name);
+        const [order] = await tx.insert(partnerOrders).values({
+          partnerId: partner.id, serviceId: service.id, driverId: driver.id, invoiceCode: code, serviceName: service.name, stopMode: service.stopMode, patientFee: service.patientFee, driverFee: service.driverFee,
+          outOfHoursCharge: isOutOfHours(now) ? service.outOfHoursCharge : 0, commissionPercent: service.commissionPercent, businessDate: today, startedAt: now,
+        }).returning();
+        await tx.insert(partnerOrderStops).values(stopLabels(service.name, service.stops).map((label, index) => ({ orderId: order!.id, seq: index + 1, label })));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.created', entityType: 'partner_order', entityId: order!.id, after: { invoice_code: code, service: service.name } });
+        return { id: order!.id, invoice_code: code };
+      });
+    },
+
+    /** The next place in order. Needs a GPS point; ARRIVAL stops and an "Ada" need a photo. The last place completes the order. */
+    async reportStop(principal: Principal, orderId: string, input: StopReport, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const [pre] = await db.select({ stopMode: partnerOrders.stopMode }).from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id)));
+      if (!pre) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
+      if (pre.stopMode === 'ADA_KOSONG' && !input.result) throw new AppError(422, 'VALIDATION_ERROR', 'Pilih Ada atau Kosong.');
+      const needsPhoto = pre.stopMode === 'ARRIVAL' || input.result === 'ADA';
+      if (needsPhoto && !input.photo) throw new AppError(422, 'VALIDATION_ERROR', 'Foto bukti wajib dilampirkan.');
+      const uploaded = input.photo ? await (async () => { const decoded = decodeImageDataUrl(input.photo!, 'photo'); const stored = await storage.put(decoded.bytes, decoded.extension, 'orders'); return { objectKey: stored.objectKey, mimeType: decoded.mimeType, sizeBytes: stored.sizeBytes, checksum: stored.checksum }; })() : null;
+      return db.transaction(async (tx) => {
+        const [order] = await tx.select().from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id), isNull(partnerOrders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
+        if (order.status !== 'ON_PROGRESS') throw new AppError(409, 'ORDER_INVALID_STATE', 'Order sudah berada pada status akhir.');
+        const stops = await tx.select().from(partnerOrderStops).where(eq(partnerOrderStops.orderId, order.id)).orderBy(asc(partnerOrderStops.seq));
+        const next = stops.find((stop) => stop.reportedAt === null);
+        if (!next) throw new AppError(409, 'ORDER_INVALID_STATE', 'Semua tempat sudah dilaporkan.');
+        const [partner] = await tx.select().from(partners).where(eq(partners.id, order.partnerId));
+        const now = new Date();
+        const isLast = next.seq === stops.length;
+        if (input.parking_amount && !(partner?.allowParking && isLast)) throw new AppError(422, 'VALIDATION_ERROR', 'Parkir hanya diisi di tempat terakhir dan hanya untuk mitra yang memakai parkir.');
+        let photoId: string | null = null;
+        if (uploaded) { const [asset] = await tx.insert(fileAssets).values({ ...uploaded, ownerType: 'ORDER', ownerId: order.id, uploadedBy: actor.user.id }).returning({ id: fileAssets.id }); photoId = asset!.id; }
+        await tx.update(partnerOrderStops).set({ result: input.result ?? null, reportedAt: now, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, photoAssetId: photoId, note: input.note ?? null }).where(eq(partnerOrderStops.id, next.id));
+        if (!isLast) { await tx.update(partnerOrders).set({ updatedAt: now }).where(eq(partnerOrders.id, order.id)); return { id: order.id, status: 'ON_PROGRESS', completed: false }; }
+        // Last place: close the waiting, add the parkir, take the commission and complete.
+        let waiting = order.waitingCharge;
+        let waitingEnded = order.waitingEndedAt;
+        if (order.waitingStartedAt && !order.waitingEndedAt) { waitingEnded = now; waiting = waitingCharge((now.getTime() - order.waitingStartedAt.getTime()) / 60_000); }
+        const parking = input.parking_amount ?? 0;
+        const final = { ...order, waitingCharge: waiting, parkingAmount: parking };
+        const done = await tx.select({ total: sql<number>`count(*)::int` }).from(partnerOrders).where(and(eq(partnerOrders.driverId, driver.id), eq(partnerOrders.serviceId, order.serviceId), eq(partnerOrders.status, 'COMPLETED'), sql`left(${partnerOrders.businessDate}, 7) = ${monthKey(order.startedAt)}`));
+        const [service] = await tx.select({ free: partnerServices.commissionFreeMonthly }).from(partnerServices).where(eq(partnerServices.id, order.serviceId));
+        const commission = commissionFor(money(final), Number(order.commissionPercent), (done[0]?.total ?? 0) + 1, service?.free ?? 0);
+        await tx.update(partnerOrders).set({ status: 'COMPLETED', completedAt: now, waitingCharge: waiting, waitingEndedAt: waitingEnded, parkingAmount: parking, commissionAmount: commission, updatedAt: now }).where(eq(partnerOrders.id, order.id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.completed', entityType: 'partner_order', entityId: order.id, after: { invoice_code: order.invoiceCode, driver_total: driverTotal(money(final)), commission } });
+        return { id: order.id, status: 'COMPLETED', completed: true, driver_total: driverTotal(money(final)), commission_amount: commission };
+      });
+    },
+
+    /** Mulai or selesai tunggu, for the partners that allow a charge tunggu. */
+    async waiting(principal: Principal, orderId: string, action: 'START' | 'END', requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const [order] = await tx.select().from(partnerOrders).where(and(eq(partnerOrders.id, orderId), eq(partnerOrders.driverId, driver.id), isNull(partnerOrders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
+        const [partner] = await tx.select({ allow: partners.allowWaiting }).from(partners).where(eq(partners.id, order.partnerId));
+        if (!partner?.allow) throw new AppError(422, 'VALIDATION_ERROR', 'Mitra ini tidak memakai charge tunggu.');
+        if (order.status !== 'ON_PROGRESS') throw new AppError(409, 'ORDER_INVALID_STATE', 'Order sudah berada pada status akhir.');
+        const now = new Date();
+        if (action === 'START') {
+          if (order.waitingStartedAt) throw new AppError(409, 'ORDER_INVALID_STATE', 'Tunggu sudah dimulai.');
+          await tx.update(partnerOrders).set({ waitingStartedAt: now, updatedAt: now }).where(eq(partnerOrders.id, order.id));
+          return { id: order.id, waiting: 'STARTED' };
+        }
+        if (!order.waitingStartedAt || order.waitingEndedAt) throw new AppError(409, 'ORDER_INVALID_STATE', 'Tunggu belum dimulai atau sudah selesai.');
+        const charge = waitingCharge((now.getTime() - order.waitingStartedAt.getTime()) / 60_000);
+        await tx.update(partnerOrders).set({ waitingEndedAt: now, waitingCharge: charge, updatedAt: now }).where(eq(partnerOrders.id, order.id));
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.waiting_ended', entityType: 'partner_order', entityId: order.id, after: { waiting_charge: charge } });
+        return { id: order.id, waiting: 'ENDED', waiting_charge: charge };
+      });
+    },
+  };
+}
+export type PartnerService = ReturnType<typeof createPartnerService>;
