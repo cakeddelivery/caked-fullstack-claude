@@ -17,6 +17,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/public ./public
 COPY migrations ./migrations
+# Static company profile: production serves it from the VPS checkout; the staging deploy adapter copies this folder out of the image (staging.caked.id).
+COPY company-site ./company-site
 RUN mkdir -p /app/storage /app/company-site-config && chown -R node:node /app
 USER node
 EXPOSE 3000
