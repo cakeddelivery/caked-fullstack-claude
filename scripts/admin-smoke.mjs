@@ -105,6 +105,10 @@ try {
     // A group opens when its heading is pressed (the group of the current page is already open).
     const item = desktop.page.locator('.ce-sidebar-item').filter({ has: desktop.page.getByText(label, { exact: true }) }).first();
     if (!(await item.isVisible())) {
+      await item.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ce-sidebar-section-items ")][1]/parent::div/parent::div/preceding-sibling::button[contains(@class,"ce-sidebar-section-toggle")][1]').click({ timeout: 2_000 }).catch(() => {});
+      await desktop.page.waitForTimeout(350);
+    }
+    if (!(await item.isVisible())) {
       await item.locator('xpath=ancestor::div[contains(concat(" ", normalize-space(@class), " "), " ce-sidebar-group ")][1]//button[contains(@class,"ce-sidebar-group-toggle")]').click({ timeout: 5_000 }).catch(() => fail(label, 'heading grup tidak bisa dibuka'));
       await desktop.page.waitForTimeout(350);
     }
