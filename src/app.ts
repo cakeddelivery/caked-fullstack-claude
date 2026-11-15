@@ -166,7 +166,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   });
   await app.register(rateLimit, {
     max: config.nodeEnv === 'test' ? 2000 : 100, timeWindow: '1 minute',
-    keyGenerator: (request) => sessionBucket(request) ?? request.ip,
+    // Public routes are counted per address: the Bearer header is not checked there, so a random token per request would otherwise get a fresh bucket each time.
+    keyGenerator: (request) => (request.url.startsWith('/api/v1/public/') ? null : sessionBucket(request)) ?? request.ip,
     allowList: (request) => { if (config.rateLimitAllowIps?.includes(request.ip)) return true; const path = request.url.split('?')[0] ?? ''; return STATIC_FILES.has(path) || STATIC_PREFIXES.some((prefix) => path.startsWith(prefix)); },
   });
   // `/` is routed by host below (marketplace on the customer host, the portal app on the portal hosts), so the static plugin must not claim it.
@@ -213,7 +214,8 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerRealtimeRoutes(app, resources.db, config, authenticate);
   configureCustomerPush({ tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin });
   const result = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
-  const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } };
+  // Sign-in routes also count per address, never per (unchecked) Bearer token.
+  const authLimit = { config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: (request: FastifyRequest) => request.ip } } };
   const allowedRolesFor = (request: FastifyRequest) => signInRoles(config, portalKindOf(config, request.headers.host));
   /** Roles of the dedicated portal host (admin/driver/merchant) a request came in on; null on the customer host or anywhere else. */
   const portalOnlyRolesFor = (request: FastifyRequest) => { const kind = portalKindOf(config, request.headers.host); return kind === 'admin' || kind === 'driver' || kind === 'merchant' ? signInRoles(config, kind) : null; };

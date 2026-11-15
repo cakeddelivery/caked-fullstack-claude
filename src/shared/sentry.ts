@@ -30,9 +30,12 @@ const NO_TRACE: RequestTrace = { finish() {} };
  * Fastify runs as ESM here, where Sentry's automatic HTTP instrumentation cannot hook in, so requests are traced by hand.
  * Health checks are skipped. A no-op unless Sentry is configured with a rate above 0.
  */
+/** The raw path is only a placeholder until the route is known; link tokens, ids and numbers in it must never reach Sentry. */
+export const safeTraceName = (url: string): string => (url.split('?')[0] ?? '').split('/').map((part) => (/^[A-Za-z0-9_-]{20,}$/.test(part) || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(part) || /^\d+$/.test(part) ? ':id' : part)).join('/');
+
 export function startRequestTrace(method: string, url: string): RequestTrace {
   if (!tracing || url.startsWith('/health') || url.startsWith('/api/v1/health')) return NO_TRACE;
-  const span = Sentry.startInactiveSpan({ name: `${method} ${url.split('?')[0]}`, op: 'http.server', forceTransaction: true, attributes: { 'http.request.method': method } });
+  const span = Sentry.startInactiveSpan({ name: `${method} ${safeTraceName(url)}`, op: 'http.server', forceTransaction: true, attributes: { 'http.request.method': method } });
   return {
     finish(statusCode, route) {
       if (route) span.updateName(`${method} ${route}`);
