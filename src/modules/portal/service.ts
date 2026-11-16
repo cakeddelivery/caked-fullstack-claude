@@ -10,6 +10,7 @@ import { hashToken } from '../../shared/security.js';
 import { TERMINAL } from '../orders/service.js';
 import type { Principal } from '../auth/service.js';
 import { claimReward, customerRewardSummary } from '../rewards/service.js';
+import { RATING_REASON_MAX_SCORE, refreshDriverQuality } from '../ratings/quality.js';
 
 /** Photo id the driver attached when the order reached PICKED_UP, or null when there is none. */
 async function pickupEvidenceId(db: Database, orderId: string): Promise<string | null> {
@@ -215,16 +216,16 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       return { shared: true };
     },
 
-    async rate(token: string, input: { score: number; review?: string | undefined }, requestId: string) {
+    async rate(token: string, input: { score: number; review?: string | undefined; reason?: string | undefined }, requestId: string) {
       const order = await resolve(token);
+      if (input.reason && input.score > RATING_REASON_MAX_SCORE) throw new AppError(422, 'RATING_REASON_NOT_ALLOWED', 'Alasan hanya untuk penilaian bintang 1 sampai 3.');
       if (order.status !== 'COMPLETED' || !order.assignedDriverId) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rating dapat diberikan setelah pesanan selesai.', { current_status: order.status });
       return db.transaction(async (tx) => {
-        const [created] = await tx.insert(ratings).values({ orderId: order.id, subjectType: 'DRIVER', subjectId: order.assignedDriverId!, raterType: 'CUSTOMER', raterId: order.customerId, score: input.score, review: input.review ?? null })
+        const [created] = await tx.insert(ratings).values({ orderId: order.id, subjectType: 'DRIVER', subjectId: order.assignedDriverId!, raterType: 'CUSTOMER', raterId: order.customerId, score: input.score, review: input.review ?? null, reasonCode: input.reason ?? null })
           .onConflictDoNothing().returning({ id: ratings.id });
         if (!created) throw new AppError(409, 'RATING_ALREADY_SUBMITTED', 'Anda sudah memberi rating untuk pesanan ini.');
-        const [stats] = await tx.select({ average: avg(ratings.score), total: count() }).from(ratings).where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.subjectId, order.assignedDriverId!), eq(ratings.visibility, 'VISIBLE')));
-        await tx.update(drivers).set({ ratingSummary: { average: Number(Number(stats?.average ?? 0).toFixed(2)), count: Number(stats?.total ?? 0) }, updatedAt: new Date() }).where(eq(drivers.id, order.assignedDriverId!));
-        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'rating.submitted', entityType: 'rating', entityId: created.id, after: { order_id: order.id, score: input.score } });
+        await refreshDriverQuality(tx, [order.assignedDriverId!]);
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'rating.submitted', entityType: 'rating', entityId: created.id, after: { order_id: order.id, score: input.score, reason: input.reason ?? null } });
         return { score: input.score };
       });
     },

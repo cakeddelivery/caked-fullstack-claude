@@ -87,7 +87,7 @@ export async function loadDurationTable(store: Store, areaId: string, fee: (regi
 /** ON BID drivers of the area who could take this order: verified, operational, enough balance for its commission and not already deciding on another offer. */
 export function eligibleDrivers(store: Store, areaId: string, commissionAmount: number) {
   const deciding = store.select({ id: orderOffers.driverId }).from(orderOffers).where(eq(orderOffers.status, 'PENDING'));
-  return store.select({ id: drivers.id, userId: drivers.userId, username: drivers.username, displayName: users.displayName, gender: drivers.gender, gacorSince: drivers.gacorSince, ratingSummary: drivers.ratingSummary,
+  return store.select({ id: drivers.id, userId: drivers.userId, username: drivers.username, displayName: users.displayName, gender: drivers.gender, gacorSince: drivers.gacorSince, ratingSummary: drivers.ratingSummary, quality: drivers.qualityScore,
     state: drivers.currentOperationalState, active: drivers.currentActiveOrderCount })
     .from(drivers).innerJoin(users, eq(users.id, drivers.userId))
     .where(and(eq(drivers.areaId, areaId), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt),
@@ -98,7 +98,7 @@ const nickname = (row: { username: string | null; displayName: string }): string
 const asGender = (value: string | null): GenderCode | null => (value === 'L' || value === 'P' ? value : null);
 
 export type RequestableDriver = {
-  id: string; name: string; gender: GenderCode | null; is_gacor: boolean; rating: { average: number; count: number } | null;
+  id: string; name: string; gender: GenderCode | null; is_gacor: boolean; rating: { average: number; count: number; is_new: boolean } | null; 
   status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null;
 };
 
@@ -114,8 +114,8 @@ export async function listRequestableDrivers(store: Store, input: { areaId: stri
     assignedAt: sql<number | null>`(select extract(epoch from oa.assigned_at)::float8 from order_assignments oa where oa.order_id = "orders"."id" and oa.status = 'ACTIVE')` })
     .from(orders).where(and(inArray(orders.assignedDriverId, busy.map((row) => row.id)), notInArray(orders.status, ['COMPLETED', 'CANCELLED', 'FAILED', 'WAITING_ADMIN']), isNull(orders.deletedAt))) : [];
   const list: RequestableDriver[] = shown.map((row) => {
-    const rating = (row.ratingSummary ?? null) as { average: number; count: number } | null;
-    const base = { id: row.id, name: nickname(row), gender: asGender(row.gender), is_gacor: row.gacorSince !== null, rating: rating && rating.count > 0 ? { average: rating.average, count: rating.count } : null, active_orders: row.active };
+    const rating = (row.ratingSummary ?? null) as { average: number; count: number; is_new?: boolean } | null;
+    const base = { id: row.id, name: nickname(row), gender: asGender(row.gender), is_gacor: row.gacorSince !== null, rating: rating && rating.count > 0 ? { average: rating.average, count: rating.count, is_new: rating.is_new ?? false } : null, active_orders: row.active };
     if (row.state === 'STAY' && row.active === 0) return { ...base, status: 'READY' as const, wait_minutes: 0, wait_region: null };
     // The driver finishes when the slowest of the running orders does; each one is judged by the usual time in its own region.
     let longest: { minutes: number; region: string | null } | null = null;
@@ -130,7 +130,8 @@ export async function listRequestableDrivers(store: Store, input: { areaId: stri
     }
     return { ...base, status: 'BUSY' as const, wait_minutes: unknown && !longest ? null : (longest?.minutes ?? WAIT_FLOOR_MINUTES), wait_region: longest?.region ?? null };
   });
+  const quality = new Map(shown.map((row) => [row.id, Number(row.quality ?? 0)]));
   const rank = (row: RequestableDriver) => (row.status === 'READY' ? 0 : 1);
-  list.sort((a, b) => rank(a) - rank(b) || Number(b.is_gacor) - Number(a.is_gacor) || (a.wait_minutes ?? 999) - (b.wait_minutes ?? 999) || (b.rating?.average ?? 0) - (a.rating?.average ?? 0) || a.name.localeCompare(b.name, 'id'));
+  list.sort((a, b) => rank(a) - rank(b) || Number(b.is_gacor) - Number(a.is_gacor) || (a.wait_minutes ?? 999) - (b.wait_minutes ?? 999) || (quality.get(b.id) ?? 0) - (quality.get(a.id) ?? 0) || (b.rating?.average ?? 0) - (a.rating?.average ?? 0) || a.name.localeCompare(b.name, 'id'));
   return { drivers: list, gender_counts: counts };
 }

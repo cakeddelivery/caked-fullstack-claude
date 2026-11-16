@@ -179,7 +179,11 @@ export const drivers = pgTable('drivers', {
   gacorSince: time('gacor_since'),
   /** An admin ignored the Gacor recommendation for this driver; it is not suggested again for 30 days. */
   gacorDismissedAt: time('gacor_dismissed_at'),
+  /** { average (smoothed), count (ratings that count), raw_average, is_new } recomputed by modules/ratings/quality.ts. */
   ratingSummary: jsonb('rating_summary'),
+  /** Quality score 0-100 (rating 50, punctuality and completion 30, complaints and declined offers 20); null for a driver in Training. */
+  qualityScore: numeric('quality_score', { precision: 5, scale: 1 }),
+  qualityUpdatedAt: time('quality_updated_at'),
   balanceAmount: integer('balance_amount').notNull().default(0),
   lastOnlineAt: time('last_online_at'),
   nik: text('nik'),
@@ -822,6 +826,8 @@ export const ratings = pgTable('ratings', {
   score: integer('score').notNull(),
   review: text('review'),
   visibility: text('visibility').notNull().default('VISIBLE'),
+  /** Why a customer gave 3 stars or fewer (modules/ratings/quality.ts RATING_REASONS); reasons outside the driver's control do not lower the driver's score. */
+  reasonCode: text('reason_code'),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('ratings_one_per_order_subject').on(t.orderId, t.subjectType, t.raterType),
@@ -830,6 +836,7 @@ export const ratings = pgTable('ratings', {
   check('ratings_subject_valid', sql`${t.subjectType} in ('DRIVER', 'MERCHANT', 'CUSTOMER')`),
   check('ratings_rater_valid', sql`${t.raterType} in ('CUSTOMER', 'DRIVER')`),
   check('ratings_visibility_valid', sql`${t.visibility} in ('VISIBLE', 'HIDDEN')`),
+  check('ratings_reason_valid', sql`${t.reasonCode} is null or ${t.reasonCode} in ('DRIVER_LAMBAT', 'DRIVER_KASAR', 'DRIVER_LAINNYA', 'MERCHANT_LAMA', 'CUACA', 'ALAMAT_SALAH', 'ONGKIR')`),
 ]);
 
 // ---- Module M6: driver balance ledger, deposits and daily close (DATABASE.md §9.6, §13.2) --------
