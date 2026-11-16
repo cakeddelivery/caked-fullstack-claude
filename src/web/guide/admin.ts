@@ -1,3 +1,4 @@
+import { adminFinanceChapters } from './admin-finance.js';
 import { adminOpsChapters } from './admin-ops.js';
 import type { Guide } from './types.js';
 
@@ -7,6 +8,6 @@ import type { Guide } from './types.js';
 export const adminGuide: Guide = {
   role: 'admin',
   title: 'Panduan Dan FAQ',
-  intro: 'Cara memakai Portal Admin Cak Ed langkah demi langkah: order, driver, pelanggan, merchant, mitra rumah sakit, dan absensi. Ketuk bab, atau cari kata kunci. Contoh bergambar bisa diputar ulang. Hanya bab untuk menu yang bisa Anda buka yang tampil.',
-  chapters: [...adminOpsChapters],
+  intro: 'Cara memakai Portal Admin Cak Ed langkah demi langkah: order, driver, pelanggan, merchant, mitra rumah sakit, keuangan, laporan, akuntansi, dan gaji. Ketuk bab, atau cari kata kunci. Contoh bergambar bisa diputar ulang. Hanya bab untuk menu yang bisa Anda buka yang tampil.',
+  chapters: [...adminOpsChapters, ...adminFinanceChapters],
 };
