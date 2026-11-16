@@ -1,0 +1,2 @@
+ALTER TABLE "partner_services" ADD COLUMN "tariff_type" text;--> statement-breakpoint
+ALTER TABLE "partner_services" ADD CONSTRAINT "partner_services_tariff_valid" CHECK ("partner_services"."tariff_type" is null or "partner_services"."tariff_type" in ('LAMKOT', 'NO_LAMKOT'));
