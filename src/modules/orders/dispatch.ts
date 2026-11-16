@@ -296,7 +296,8 @@ export function createDispatchService(db: Database, assign: AssignFromOffer) {
       const stay = inArea.filter((row) => row.state === 'STAY').sort((a, b) => (a.staySince?.getTime() ?? Infinity) - (b.staySince?.getTime() ?? Infinity) || a.code.localeCompare(b.code))
         .map((row, index) => ({ ...view(row), queue_position: index + 1, stay_minutes: row.staySince ? Math.max(0, Math.round((now.getTime() - row.staySince.getTime()) / 60_000)) : null }));
       const rank = { SAMA: 0, SEJALAN: 1, TERDEKAT: 2 } as const;
-      const recommended = stay.length ? [] : inArea.filter((row) => row.state !== 'STAY').map((row) => {
+      // ON BID drivers who are on the road are always offered, also when the STAY queue has drivers (Cak Ed, 16 Nov 2026).
+      const recommended = inArea.filter((row) => row.state !== 'STAY').map((row) => {
         const own = running.filter((item) => item.driverId === row.id).map((item) => ({ pickup: (item.pickup ?? {}) as { address?: string; region_name?: string | null }, destination: (item.destination ?? {}) as { address?: string; region_name?: string | null } }));
         const sameAddress = own.some((item) => same(item.destination.address, destination.address) || same(item.pickup.address, pickup.address) || same(item.destination.address, pickup.address));
         const sameRegion = own.some((item) => same(item.destination.region_name, destination.region_name) || same(item.destination.region_name, pickup.region_name) || same(item.pickup.region_name, pickup.region_name));

@@ -140,7 +140,8 @@ describe.skipIf(!databaseUrl)('Dispatch order ke driver', () => {
     const item = (pending.json().data.items as { order_id: string; offered_count: number; stay: { id: string; queue_position: number }[]; recommended: unknown[] }[]).find((row) => row.order_id === orderId)!;
     expect(item.offered_count).toBe(2);
     expect(item.stay.map((row) => row.id)).toContain(queue[0]!.driverId);
-    expect(item.recommended).toEqual([]);
+    // ON BID drivers who are on the road are listed too, even while the STAY queue has drivers (16 Nov 2026).
+    expect(item.recommended.length).toBeGreaterThanOrEqual(1);
     expect((await app.inject({ url: '/api/v1/admin/dispatch/pending', headers: authHeader(queue[0]!.token) })).statusCode).toBe(403);
 
     // Ops Admin assigns by hand, which closes the dispatch.

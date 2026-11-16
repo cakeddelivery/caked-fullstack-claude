@@ -37,8 +37,7 @@ export function watchDispatchForAdmin(host: HTMLElement): void {
 
   const show = (item: Pending): void => {
     openFor = item.order_id;
-    const fromStay = item.stay.length > 0;
-    const candidates = fromStay ? item.stay : item.recommended;
+    const candidates = [...item.stay, ...item.recommended];
     let picked: string | null = candidates.find((row) => row.enough_balance)?.id ?? null;
     const list = h('div', { class: 'ce-dispatch-list', role: 'radiogroup', 'aria-label': 'Pilih Driver' });
     const submit = button('Tugaskan Driver', { variant: 'primary', icon: 'user' });
@@ -46,8 +45,8 @@ export function watchDispatchForAdmin(host: HTMLElement): void {
       mount(list, candidates.map((row) => h('button', { type: 'button', class: 'ce-dispatch-driver' + (picked === row.id ? ' is-picked' : ''), role: 'radio', 'aria-checked': String(picked === row.id), disabled: !row.enough_balance, onClick: () => { picked = row.id; draw(); } },
         h('span', { class: 'ce-dispatch-name' }, h('strong', null, row.name), h('small', null, row.driver_code)),
         h('span', { class: 'ce-dispatch-meta' },
-          fromStay ? badge('Antrean ' + row.queue_position, 'info') : badge(row.match_label ?? 'Terdekat', row.match_label === 'Alamat Sama' ? 'success' : row.match_label === 'Sejalan' ? 'info' : 'neutral'),
-          fromStay ? (row.stay_minutes !== null && row.stay_minutes !== undefined ? h('small', null, 'Stay ' + row.stay_minutes + ' Menit') : null) : h('small', null, row.active_orders + ' Order Sedang Dikerjakan'),
+          row.queue_position !== undefined ? badge('Antrean ' + row.queue_position, 'info') : badge(row.match_label ?? 'Terdekat', row.match_label === 'Alamat Sama' ? 'success' : row.match_label === 'Sejalan' ? 'info' : 'neutral'),
+          row.queue_position !== undefined ? (row.stay_minutes !== null && row.stay_minutes !== undefined ? h('small', null, 'Stay ' + row.stay_minutes + ' Menit') : null) : h('small', null, row.active_orders + ' Order Sedang Dikerjakan'),
           row.distance_m !== null ? h('small', null, distance(row.distance_m) + ' Dari Titik Jemput') : null,
           row.enough_balance ? null : badge('Saldo Kurang', 'danger')))));
       submit.disabled = !picked;
@@ -60,7 +59,7 @@ export function watchDispatchForAdmin(host: HTMLElement): void {
         h('p', { class: 'ce-muted' }, 'Sudah Ditawarkan Ke ' + item.offered_count + ' Driver (' + item.declined_count + ' Menolak, ' + item.ignored_count + ' Tidak Menjawab). Mohon Pilih Driver.'),
         keyValues([['Layanan', item.service_name], ['Pelanggan', item.customer_name], ...(item.outlet_name ? [['Outlet / Toko', item.outlet_name] as const] : []),
           ['Alamat Jemput', [item.pickup_address, item.pickup_region].filter(Boolean).join(' · ') || '-'], ['Alamat Tujuan', [item.destination_address, item.destination_region].filter(Boolean).join(' · ') || '-'], ['Ongkir', rupiah(item.delivery_fee)]]),
-        h('strong', null, fromStay ? 'Driver Di Antrean Stay' : 'Antrean Stay Kosong. Rekomendasi Driver Yang Sedang Jalan'),
+        h('strong', null, item.stay.length ? 'Driver ON BID: Antrean Stay Dan Yang Sedang Jalan' : 'Antrean Stay Kosong. Rekomendasi Driver ON BID Yang Sedang Jalan'),
         candidates.length ? list : h('p', { class: 'ce-muted' }, 'Belum Ada Driver ON BID Di Area Ini. Order Tetap Menunggu Di Order Dan Invoice.')),
       footer: h('div', { class: 'ce-sticky-action-row' }, later, submit),
       onClose: () => { if (openFor === item.order_id) { snoozed.add(item.order_id); openFor = null; } },

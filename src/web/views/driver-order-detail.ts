@@ -29,6 +29,7 @@ import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STE
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
+  customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
@@ -686,6 +687,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           ? (order.boncengan ? button('Batalkan Boncengan', { variant: 'secondary', full: true, onClick: (_event, target) => { void removeBoncengan(order, target); } }) : button('Tandai Boncengan', { variant: 'secondary', icon: 'user', full: true, onClick: () => void openBoncenganDialog(order) }))
           : null,
       ]),
+      order.status === 'COMPLETED' && order.customer_rating !== undefined ? card('Rating Dari Pelanggan', order.customer_rating
+        ? [h('div', { class: 'ce-row-between' }, h('strong', null, '★'.repeat(order.customer_rating.score) + '☆'.repeat(5 - order.customer_rating.score)), h('small', { class: 'ce-muted' }, order.customer_rating.score + ' Dari 5')), order.customer_rating.review ? h('p', null, '“' + order.customer_rating.review + '”') : h('p', { class: 'ce-muted' }, 'Tanpa Ulasan Tertulis.')]
+        : [h('p', { class: 'ce-muted' }, 'Pelanggan Belum Memberi Rating.')]) : null,
       card('Pembayaran', [
         keyValues([['Metode', PAYMENT_LABEL[order.payment_method] ?? order.payment_method], ['Status', PAYMENT_STATUS_LABEL[order.payment_status] ?? order.payment_status], ...(order.delivery_fee_payer ? [['Pembayar Ongkir', order.delivery_fee_payer === 'SENDER' ? 'Pengirim' : 'Penerima'] as const] : []), ['Invoice', order.invoice ? order.invoice.number + ' (' + order.invoice.status + ')' : '—']]),
         order.payment?.proof_file_id ? authImage(order.payment.proof_file_id, 'Bukti Transfer') : null,
