@@ -21,7 +21,13 @@ export const isOutOfHours = (at: Date): boolean => {
 export const monthKey = (at: Date): string => jakartaMonth.format(at);
 
 /** Rp5.000 for every full 30 minutes of waiting, at most Rp20.000. 34 minutes = 5.000, 1 hour = 10.000, 2 hours or more = 20.000. */
-export const waitingCharge = (minutes: number): number => Math.min(WAITING_MAX_AMOUNT, Math.floor(Math.max(0, minutes) / WAITING_BLOCK_MINUTES) * WAITING_BLOCK_AMOUNT);
+export const waitingCharge = (minutes: number, capped = true): number => {
+  const raw = Math.floor(Math.max(0, minutes) / WAITING_BLOCK_MINUTES) * WAITING_BLOCK_AMOUNT;
+  return capped ? Math.min(WAITING_MAX_AMOUNT, raw) : raw;
+};
+/** Charge tunggu is capped at Rp20.000 for a LAMKOT tujuan, even past three hours, and follows the duration for NO LAMKOT (Cak Ed, 16 Nov 2026).
+ * A tujuan whose TIPE is not filled in yet is capped, the safe side for the partner. */
+export const waitingCapped = (tariffType: string | null | undefined): boolean => tariffType !== 'NO_LAMKOT';
 
 export type OrderMoney = { patientFee: number; driverFee: number; outOfHoursCharge: number; waitingCharge: number; parkingAmount: number };
 /** What is claimed from the partner: ongkir pasien + both charges + parkir. */
@@ -34,16 +40,20 @@ export const commissionBase = (o: OrderMoney): number => o.driverFee + o.outOfHo
 export const commissionFor = (o: OrderMoney, percent: number, ordinal: number, freeMonthly: number): number =>
   ordinal <= freeMonthly || percent <= 0 ? 0 : Math.round(commissionBase(o) * percent / 100);
 
-export const WAIT_ARRIVE_LABEL = 'Tiba di RS Mitra';
-export const WAIT_PICKUP_LABEL = 'Ambil Berkas';
+export const STOP_PICKUP_LABEL = 'Ambil Sampel Di Mitra';
+export const STOP_OTW_LABEL = 'OTW Mitra';
+export const STOP_FINISH_LABEL = 'Selesaikan Pesanan';
 
-/** The places a driver reports, in order: the configured list, else "A - B - C" as three places, else the single-destination default.
- * With a charge tunggu the default is Tiba di RS Mitra, Ambil Berkas, Tiba di tujuan: the wait runs from the first tap to the second (Cak Ed, 15 Nov 2026). */
-export function stopLabels(name: string, stops: string[] | null, withWaiting = false): string[] {
+/** An RSINU or RSIM order always runs the same four steps, whatever the tujuan says: the tujuan is only a label (Cak Ed, 16 Nov 2026).
+ * Ambil sampel di mitra, tiba di tujuan (the wait starts), OTW mitra (the wait ends), selesaikan pesanan. */
+export const hasFixedStops = (kind: string, stopMode: string): boolean => kind === 'PER_TUJUAN' && stopMode === 'ARRIVAL';
+
+/** The places a driver reports, in order: the four fixed steps for a per-tujuan partner, else the configured list, else "A - B - C" as three places. */
+export function stopLabels(name: string, stops: string[] | null, fixed = false): string[] {
+  if (fixed) return [STOP_PICKUP_LABEL, 'Tiba di ' + name, STOP_OTW_LABEL, STOP_FINISH_LABEL];
   if (stops && stops.length) return stops;
   const parts = name.split(' - ').map((part) => part.trim()).filter(Boolean);
-  if (parts.length > 1) return parts;
-  return withWaiting ? [WAIT_ARRIVE_LABEL, WAIT_PICKUP_LABEL, 'Tiba di ' + name] : ['Ambil Berkas Di RS Mitra', 'Tiba di ' + name];
+  return parts.length > 1 ? parts : ['Ambil', 'Tiba di ' + name];
 }
 
 /** RSINU0109250001-Regar-PMI LAMONGAN: partner prefix + ddmmyy + running number + driver + tujuan (Cak Ed, 15 Nov 2026). */

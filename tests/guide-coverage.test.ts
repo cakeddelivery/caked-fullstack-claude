@@ -4,19 +4,27 @@ import { driverDemos } from '../src/web/guide/driver-demos.js';
 import { driverGuide } from '../src/web/guide/driver.js';
 import { merchantDemos } from '../src/web/guide/merchant-demos.js';
 import { merchantGuide } from '../src/web/guide/merchant.js';
+import { adminDemos } from '../src/web/guide/admin-demos.js';
+import { adminGuide } from '../src/web/guide/admin.js';
 import type { Guide } from '../src/web/guide/types.js';
 
 /** Panduan dan FAQ (Cak Ed, 15 Nov 2026): a screen of a portal without a chapter, or a chapter that is empty, fails the build.
  * Each guide is paired with the shell file that declares the routes of its portal. */
+const ADMIN_LATER_STAGES = [
+  '/master', '/master/ongkir', '/master/katalog', '/master/banner', '/master/impor', '/pengaturan', '/absensi-gaji', '/keuangan', '/keuangan/biaya', '/keuangan/rekening', '/laporan',
+  '/akses-owner', '/monitoring', '/log-audit', '/akses-api', '/aksi-ai',
+];
 const guides: { guide: Guide; shell: string; ignore: readonly string[]; demos: Record<string, unknown> }[] = [
   { guide: driverGuide, shell: 'src/web/shell/driver.ts', ignore: ['/panduan', '/panduan/:bab'], demos: driverDemos },
   { guide: merchantGuide, shell: 'src/web/shell/merchant.ts', ignore: ['/panduan', '/panduan/:bab'], demos: merchantDemos },
+  // Tahap 1 (Admin OPS dan HRD). Rute Finance, Owner, dan Master Data belum punya bab: hapus dari daftar ini saat babnya ditulis.
+  { guide: adminGuide, shell: 'src/web/shell/admin.ts', ignore: ['/panduan', '/panduan/:bab', ...ADMIN_LATER_STAGES], demos: adminDemos },
 ];
 
 function shellRoutes(file: string): string[] {
   const source = readFileSync(file, 'utf8');
   const block = source.slice(source.indexOf('createRouter('));
-  return [...block.matchAll(/^\s*'(\/[^']*)':\s*\(/gm)].map((match) => match[1]!);
+  return [...block.matchAll(/^\s*'(\/[^']*)':\s*(?:\(|guarded\(|openMasterTab\()/gm)].map((match) => match[1]!);
 }
 
 describe.each(guides)('panduan $guide.role', ({ guide, shell, ignore, demos }) => {

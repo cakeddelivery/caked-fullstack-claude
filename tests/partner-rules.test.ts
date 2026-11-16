@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commissionFor, distanceMeters, driverTotal, invoiceCode, isOutOfHours, patientTotal, reviewFlags, stopLabels, waitingCharge } from '../src/modules/partners/rules.js';
+import { commissionFor, distanceMeters, driverTotal, hasFixedStops, invoiceCode, isOutOfHours, patientTotal, reviewFlags, stopLabels, waitingCapped, waitingCharge } from '../src/modules/partners/rules.js';
 
 describe('Aturan order mitra RS', () => {
   it('jam operasional 07.00-22.00 WIB, di luar itu kena charge luar operasional', () => {
@@ -11,7 +11,10 @@ describe('Aturan order mitra RS', () => {
   });
 
   it('charge tunggu Rp5.000 per 30 menit, maksimal Rp20.000', () => {
-    expect([0, 25, 29, 30, 34, 59, 60, 91, 120, 311].map(waitingCharge)).toEqual([0, 0, 0, 5000, 5000, 5000, 10000, 15000, 20000, 20000]);
+    expect([0, 25, 29, 30, 34, 59, 60, 91, 120, 311].map((minutes) => waitingCharge(minutes))).toEqual([0, 0, 0, 5000, 5000, 5000, 10000, 15000, 20000, 20000]);
+    // NO LAMKOT: tanpa batas, mengikuti durasi tunggu; LAMKOT dan TIPE kosong tetap dibatasi.
+    expect([120, 311, 400].map((minutes) => waitingCharge(minutes, false))).toEqual([20000, 50000, 65000]);
+    expect([waitingCapped('LAMKOT'), waitingCapped(null), waitingCapped('NO_LAMKOT')]).toEqual([true, true, false]);
   });
 
   it('komisi 10% dari ongkir driver + luar operasional + tunggu, tanpa parkir (contoh lembar RSIM dan RSINU)', () => {
@@ -31,8 +34,12 @@ describe('Aturan order mitra RS', () => {
 
   it('daftar tempat dan nomor invoice mengikuti format lama', () => {
     expect(stopLabels('RSIM - LAMKOT 1 - LAMKOT 2 - RSIM', null)).toEqual(['RSIM', 'LAMKOT 1', 'LAMKOT 2', 'RSIM']);
-    expect(stopLabels('PMI LAMONGAN', null)).toEqual(['Ambil Berkas Di RS Mitra', 'Tiba di PMI LAMONGAN']);
-    expect(stopLabels('PMI LAMONGAN', null, true)).toEqual(['Tiba di RS Mitra', 'Ambil Berkas', 'Tiba di PMI LAMONGAN']);
+    expect(stopLabels('PMI LAMONGAN', null)).toEqual(['Ambil', 'Tiba di PMI LAMONGAN']);
+    // RSINU dan RSIM: empat langkah tetap, nama tujuan hanya label.
+    expect(stopLabels('PMI LAMONGAN', null, true)).toEqual(['Ambil Sampel Di Mitra', 'Tiba di PMI LAMONGAN', 'OTW Mitra', 'Selesaikan Pesanan']);
+    expect(stopLabels('RSIM - LAMKOT 1 - RSIM', ['A', 'B'], true)).toEqual(['Ambil Sampel Di Mitra', 'Tiba di RSIM - LAMKOT 1 - RSIM', 'OTW Mitra', 'Selesaikan Pesanan']);
+    expect(hasFixedStops('PER_TUJUAN', 'ARRIVAL')).toBe(true);
+    expect(hasFixedStops('KUNJUNGAN', 'ADA_KOSONG')).toBe(false);
     expect(stopLabels('Kunjungan', ['ARSY', 'SUYUDI'])).toEqual(['ARSY', 'SUYUDI']);
     expect(invoiceCode('RSINU', new Date('2025-09-01T02:14:00Z'), 1, 'Regar', 'PMI LAMONGAN')).toBe('RSINU0109250001-Regar-PMI LAMONGAN');
   });

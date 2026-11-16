@@ -1,5 +1,5 @@
 {
-  "id": "d1d193fa-3d1e-42d7-b9c5-341ecff76b78",
+  "id": "12aa19da-fff6-4535-880c-a355ccbd56f1",
   "prevId": "f7cce514-b8ef-4dd1-9f5b-640423de6e23",
   "version": "7",
   "dialect": "postgresql",
@@ -4952,18 +4952,6 @@
         "rating_summary": {
           "name": "rating_summary",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quality_score": {
-          "name": "quality_score",
-          "type": "numeric(5, 1)",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "quality_updated_at": {
-          "name": "quality_updated_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -12124,6 +12112,12 @@
           "notNull": true,
           "default": "'ARRIVAL'"
         },
+        "tariff_type": {
+          "name": "tariff_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "commission_percent": {
           "name": "commission_percent",
           "type": "numeric(5, 2)",
@@ -12225,6 +12219,10 @@
         "partner_services_stop_mode_valid": {
           "name": "partner_services_stop_mode_valid",
           "value": "\"partner_services\".\"stop_mode\" in ('ARRIVAL', 'ADA_KOSONG')"
+        },
+        "partner_services_tariff_valid": {
+          "name": "partner_services_tariff_valid",
+          "value": "\"partner_services\".\"tariff_type\" is null or \"partner_services\".\"tariff_type\" in ('LAMKOT', 'NO_LAMKOT')"
         },
         "partner_services_status_valid": {
           "name": "partner_services_status_valid",
@@ -13295,12 +13293,6 @@
           "notNull": true,
           "default": "'VISIBLE'"
         },
-        "reason_code": {
-          "name": "reason_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -13399,10 +13391,6 @@
         "ratings_visibility_valid": {
           "name": "ratings_visibility_valid",
           "value": "\"ratings\".\"visibility\" in ('VISIBLE', 'HIDDEN')"
-        },
-        "ratings_reason_valid": {
-          "name": "ratings_reason_valid",
-          "value": "\"ratings\".\"reason_code\" is null or \"ratings\".\"reason_code\" in ('DRIVER_LAMBAT', 'DRIVER_KASAR', 'DRIVER_LAINNYA', 'MERCHANT_LAMA', 'CUACA', 'ALAMAT_SALAH', 'ONGKIR')"
         }
       },
       "isRLSEnabled": false

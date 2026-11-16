@@ -22,6 +22,8 @@ export type Chapter = {
   faq: readonly Faq[];
   /** YYYY-MM-DD the chapter was last compared with the screens. */
   checked: string;
+  /** Admin guide only: the chapter shows for accounts holding this permission (the permission that opens its menu item). */
+  permission?: string;
 };
 
-export type Guide = { role: 'driver' | 'merchant' | 'ops' | 'hrd' | 'finance' | 'owner'; title: string; intro: string; chapters: readonly Chapter[] };
+export type Guide = { role: 'driver' | 'merchant' | 'admin' | 'ops' | 'hrd' | 'finance' | 'owner'; title: string; intro: string; chapters: readonly Chapter[] };
