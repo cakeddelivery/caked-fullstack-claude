@@ -128,6 +128,8 @@ export const kit = {
   page: (...kids: Child[]): HTMLElement => el('div', 'ce-gm-page', null, ...kids),
   body: (...kids: Child[]): HTMLElement => el('div', 'ce-gm-bodyin', null, ...kids),
   card: (...kids: Child[]): HTMLElement => el('div', 'ce-gm-card', null, ...kids),
+  /** A card that the hand cursor can tap (a list row that opens a detail). */
+  tapCard: (target: string, ...kids: Child[]): HTMLElement => el('div', 'ce-gm-card', { 'data-t': target }, ...kids),
   row: (...kids: Child[]): HTMLElement => el('div', 'ce-gm-row', null, ...kids),
   small: (text: Child): HTMLElement => el('small', '', null, text),
   strong: (text: Child): HTMLElement => el('strong', '', null, text),

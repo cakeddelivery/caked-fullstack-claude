@@ -62,6 +62,8 @@ export function mountMerchantShell(root: HTMLElement, app: AppContext): () => vo
       '/cabang': (_route, host) => { renderMerchantBranches(page(host, '/saya', 'Cabang Dan Jadwal', true), app); },
       '/ringkasan': (_route, host) => { renderMerchantSales(page(host, '/saya', 'Ringkasan Penjualan', true)); },
       '/tagihan': (_route, host) => { renderMerchantBills(page(host, '/saya', 'Tagihan Mingguan', true)); },
+      '/panduan': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideList(host, router.navigate, route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
+      '/panduan/:bab': (route, host) => { page(host, '/saya', 'Panduan Dan FAQ', true); void import('../guide/merchant-view.js').then((module) => { module.renderMerchantGuideChapter(host, route.params.bab ?? '', router.navigate); }); },
     },
     '/beranda',
   );

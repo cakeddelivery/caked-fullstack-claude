@@ -129,6 +129,7 @@ function drawMe(host: HTMLElement, app: AppContext, profile: Profile, reload: ()
       menuRow('Foto Usaha', () => openPhotoDialog(profile, reload)),
       menuRow('Cabang Dan Jadwal', () => { window.location.hash = '/cabang'; }),
       menuRow('Banner Iklan', () => { window.location.hash = '/banner'; }),
+      menuRow('Panduan Dan FAQ', () => { window.location.hash = '/panduan'; }),
       ...(isInstalledApp() ? [] : [menuRow('Pasang Aplikasi Cak Ed Merchant', () => { void installApp(); })]),
     ]),
     button('Keluar', { variant: 'ghost', icon: 'logout', onClick: () => { void app.logout(); } }),
