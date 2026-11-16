@@ -267,14 +267,18 @@ export const adminOpsChapters: readonly Chapter[] = [
       ] },
       { kind: 'list', title: 'Rating Driver', items: [
         'Skor Driver: skor gabungan dari penilaian pelanggan, performa (hari ON BID, order selesai, hari reward), dan profesionalitas (absensi lengkap, order tidak dibatalkan driver).',
-        'Ulasan Pelanggan: ulasan dari halaman invoice beserta nilai, tanggal, dan order terkait.',
-        'Bobot dan periode penilaian diatur Owner di pengaturan rating.',
+        'Ulasan Pelanggan: ulasan dari halaman invoice beserta nilai, tanggal, dan order terkait. Ketuk Sembunyikan pada penilaian yang tidak wajar: rating driver dihitung ulang. Ketuk Tampilkan untuk mengembalikannya.',
+        'Perlu Dicek: pola bintang 5 yang janggal dalam 30 hari terakhir. Cek ulasan driver lalu sembunyikan bila perlu.',
+        'Alasan penilaian rendah di luar kendali driver (Merchant Lama, Cuaca Atau Jalan, Alamat Kurang Jelas, Ongkir Mahal) tidak dihitung. Yang dihitung: Driver Lambat, Driver Kurang Ramah, dan Masalah Lain Dari Driver.',
+        'Bobot dan periode skor gabungan diatur Owner di Master Data bagian Pengaturan Rating.',
       ] },
+      { kind: 'note', tone: 'info', title: 'Rating resmi dan label Baru', text: 'Rating dihaluskan: dimulai dari 4,5 dengan bobot 30, penilaian 90 hari terakhir lebih berat, dan satu pelanggan dihitung maksimal 3 penilaian terbaru per driver. Rating resmi baru tampil setelah 30 penilaian; sebelum itu driver berlabel Baru. Ronde rating dispatch hanya memilih driver ACTIVE dengan 30 penilaian atau lebih dan rating halus 4,5 atau lebih, diurutkan menurut skor mutu (50% rating, 30% ketepatan dan order selesai, 20% komplain dan penolakan penawaran). Driver Training tidak memiliki skor mutu.' },
     ],
     faq: [
       { q: 'Apa untungnya driver Gacor?', a: 'Driver Gacor ditawari order lebih dulu sehingga peluang mendapat order bernilai lebih besar.' },
       { q: 'Apakah driver otomatis turun dari Gacor bila performanya buruk?', a: 'Tidak. Penurunan selalu keputusan admin lewat tombol Turunkan dengan catatan.' },
-      { q: 'Skor rating driver baru kosong, kenapa?', a: 'Skor muncul setelah driver terverifikasi dan punya aktivitas pada periode penilaian.' },
+      { q: 'Skor rating driver baru kosong, kenapa?', a: 'Skor muncul setelah driver terverifikasi dan punya aktivitas pada periode penilaian. Di marketplace driver dengan kurang dari 30 penilaian berlabel Driver Baru.' },
+      { q: 'Kapan saya perlu menyembunyikan sebuah penilaian?', a: 'Bila penilaian jelas tidak wajar, misalnya pola bintang 5 yang janggal di tab Perlu Dicek. Penyembunyian bisa dibatalkan dengan Tampilkan.' },
     ],
   },
   {
