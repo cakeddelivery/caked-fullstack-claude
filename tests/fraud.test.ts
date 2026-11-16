@@ -104,7 +104,7 @@ describe.skipIf(!databaseUrl)('Fraud signals', () => {
       ids.push(id);
       for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + id + '/progress', driver.token, { progress_type: step })).statusCode).toBe(200);
     }
-    const flagged = (await flags('repeated_pair')).map((row) => row.entityId);
+    const flagged = (await flags('repeated_pair')).map((row) => row.entityId).filter((id) => ids.includes(id as string));
     expect(flagged).toEqual([ids[3]]);
   });
 });
