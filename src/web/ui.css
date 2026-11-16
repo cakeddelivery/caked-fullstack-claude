@@ -1463,7 +1463,8 @@ body.is-chat-open .ce-portal-head { display: none; }
 
 /* Orders and profile. */
 .ce-mp-order { display: grid; gap: var(--space-1); padding: 14px; border: 1px solid var(--border-default); border-radius: var(--radius-container); background: var(--surface-card); }
-.ce-mp-order .ce-btn { margin-top: var(--space-2); color: var(--status-danger); border-color: var(--status-danger); }
+.ce-mp-order .ce-btn { margin-top: var(--space-2); }
+.ce-mp-order .ce-btn-ghost { color: var(--status-danger); border-color: var(--status-danger); }
 .ce-mp-profile-head { display: flex; align-items: center; gap: 14px; }
 .ce-mp-profile-head > div { display: grid; }
 .ce-mp-avatar { display: grid; place-items: center; width: 56px; height: 56px; color: var(--text-secondary); border-radius: 50%; background: var(--surface-section); font-weight: 700; }

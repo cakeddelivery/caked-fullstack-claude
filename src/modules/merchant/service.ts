@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { fileAssets, merchantProductPhotos, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders, otherIncomes } from '../../db/schema.js';
+import { fileAssets, merchantProductPhotos, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders, otherIncomes, drivers, users } from '../../db/schema.js';
 import { findActiveSaldoAccount, postAccountEntry } from '../finance/accounts.js';
 import { normalizeName } from '../catalog/service.js';
 import { AppError } from '../../shared/errors.js';
@@ -13,6 +13,8 @@ import { dayRange } from '../finance/daily-close.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { cancelInTx, TERMINAL } from '../orders/service.js';
+import { businessName, notify } from '../notifications/triggers.js';
+import { emit, keys } from '../realtime/hub.js';
 import { requireOwnMerchant } from './access.js';
 import { insertMerchantProfile } from './profile.js';
 
@@ -228,6 +230,17 @@ export function createMerchantService(db: Database, storage: FileStorage) {
         if (!next) throw new AppError(422, 'PREP_STATUS_INVALID', 'Status persiapan sudah di tahap akhir atau tidak berlaku untuk order ini.', { current_status: current });
         const [updated] = await tx.update(orders).set({ merchantPrepStatus: next, updatedAt: new Date() }).where(eq(orders.id, orderId)).returning();
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'merchant.order.prep_status_advanced', entityType: 'order', entityId: orderId, before: { merchant_prep_status: current }, after: { merchant_prep_status: next } });
+        // The Merchant marked the order ready for pickup: the driver holding it is told at once, with a sound and a push (Cak Ed, 16 Nov 2026).
+        if (next === 'READY' && updated!.assignedDriverId) {
+          const [target] = await tx.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, updated!.assignedDriverId));
+          const outlet = ((updated!.pickupSnapshot ?? {}) as { outlet_name?: string | null }).outlet_name ?? merchant.name;
+          if (target) await notify(tx, { type: 'USER', id: target.id, phone: target.phone }, {
+            kind: 'MERCHANT_READY', dedupeKey: 'merchant-ready:' + orderId, whatsappBody: 'Pesanan ' + updated!.orderCode + ' di ' + outlet + ' sudah siap diambil. Buka aplikasi ' + await businessName(tx) + ' untuk melanjutkan.',
+            pushTitle: 'Pesanan Siap Diambil', pushBody: outlet + ' menandai pesanan ' + updated!.orderCode + ' siap diambil.', pushUrl: '/#/order/' + orderId, pushTag: 'merchant-ready:' + orderId, entityType: 'order', entityId: orderId, ttlHours: 6,
+          });
+          emit('cue_merchant_ready', [keys.driver(updated!.assignedDriverId)], { text: 'Pesanan ' + outlet + ' sudah siap diambil' });
+          emit('orders', [keys.order(orderId), keys.driver(updated!.assignedDriverId)]);
+        }
         const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, orderId));
         return shapeMerchantOrder(updated!, items);
       });
