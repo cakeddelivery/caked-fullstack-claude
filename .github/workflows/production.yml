@@ -98,6 +98,11 @@ jobs:
       # Runs only after the new version is healthy. Never fails the deploy: if cleanup cannot run, the deploy stays
       # green and the log says why. Keeps every image used by a container plus the newest KEEP app images
       # (current + rollback + spare); never uses `docker image prune -a`.
+      # Workspace dikosongkan dulu: folder kerja runner dipakai ulang, dan sparse checkout tidak boleh bertabrakan
+      # dengan sisa checkout penuh dari job CI.
+      - name: Clean workspace
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+
       - name: Check out cleanup script
         uses: actions/checkout@v4
         with:
