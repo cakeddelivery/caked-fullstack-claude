@@ -1968,6 +1968,8 @@ export const partnerServices = pgTable('partner_services', {
   stops: jsonb('stops').$type<string[] | null>(),
   /** ARRIVAL = each place is reported with time, GPS and photo; ADA_KOSONG = each place is reported as Ada (samples) or Kosong. */
   stopMode: text('stop_mode').notNull().default('ARRIVAL'),
+  /** LAMKOT caps the charge tunggu at Rp20.000; NO_LAMKOT follows the waiting time. Null until the owner fills it in (treated as LAMKOT). */
+  tariffType: text('tariff_type'),
   commissionPercent: numeric('commission_percent', { precision: 5, scale: 2 }).notNull().default('10'),
   /** The first N completed orders of a driver in a month carry no commission (Prodia Surabaya: 2). */
   commissionFreeMonthly: integer('commission_free_monthly').notNull().default(0),
@@ -1979,6 +1981,7 @@ export const partnerServices = pgTable('partner_services', {
 }, (t) => [
   index('partner_services_partner_index').on(t.partnerId, t.sortOrder),
   check('partner_services_stop_mode_valid', sql`${t.stopMode} in ('ARRIVAL', 'ADA_KOSONG')`),
+  check('partner_services_tariff_valid', sql`${t.tariffType} is null or ${t.tariffType} in ('LAMKOT', 'NO_LAMKOT')`),
   check('partner_services_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('partner_services_fees_valid', sql`${t.patientFee} >= 0 and ${t.driverFee} >= 0 and ${t.outOfHoursCharge} >= 0`),
 ]);
