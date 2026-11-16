@@ -142,7 +142,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
       const status = STATUS[row.status] ?? { label: row.status, tone: 'info' as never };
       return h('li', { class: 'ce-row ce-row-between' },
         h('span', null, h('strong', null, row.service_name), h('small', { class: 'ce-hint ce-block' }, row.partner_name + ' · ' + clock(row.started_at))),
-        h('span', { class: 'ce-stack' }, badge(status.label, status.tone), row.status === 'COMPLETED' ? h('small', null, 'Diterima ' + rupiah(row.driver_net)) : null));
+        h('span', { class: 'ce-stack' }, badge(status.label, status.tone), row.status === 'COMPLETED' ? h('small', null, 'Estimasi bersih ' + rupiah(row.driver_net)) : null));
     })));
   }
 

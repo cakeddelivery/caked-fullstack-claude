@@ -230,7 +230,8 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
         const name = group.section;
         const sectionToggle = h('button', { type: 'button', class: 'ce-sidebar-section ce-sidebar-section-toggle', 'aria-expanded': 'false' }, h('span', null, name), icon('chevron', { size: 16 })) as HTMLButtonElement;
         const sectionList = h('div', { class: 'ce-sidebar-section-items' });
-        const sectionWrap = h('div', { class: 'ce-sidebar-collapse' }, h('div', null, sectionList));
+        const sectionWrap = h('div', { class: 'ce-sidebar-collapse', id: 'ce-sec-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }, h('div', null, sectionList));
+        sectionToggle.setAttribute('aria-controls', sectionWrap.id);
         sectionPanels.set(name, { toggle: sectionToggle, wrap: sectionWrap });
         sectionToggle.addEventListener('click', () => setSectionOpen(name, !sectionWrap.classList.contains('is-open')));
         asideList.append(sectionToggle, sectionWrap);

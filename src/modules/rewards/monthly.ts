@@ -28,7 +28,7 @@ const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Ju
 
 export type RewardConfig = { orders_prize: number; fee_prize: number; mitra_prize: number; claim_days: number };
 export const DEFAULT_REWARD_CONFIG: RewardConfig = { orders_prize: 50_000, fee_prize: 50_000, mitra_prize: 25_000, claim_days: 7 };
-const configSchema = z.object({ orders_prize: z.number().int().min(0).max(100_000_000), fee_prize: z.number().int().min(0).max(100_000_000), mitra_prize: z.number().int().min(0).max(100_000_000).default(25_000), claim_days: z.number().int().min(1).max(90) }).strict();
+const configSchema = z.object({ orders_prize: z.number().int().min(0).max(1_000_000), fee_prize: z.number().int().min(0).max(1_000_000), mitra_prize: z.number().int().min(0).max(1_000_000).default(25_000), claim_days: z.number().int().min(1).max(90) }).strict();
 const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 
 export const monthOf = (date: string): string => date.slice(0, 7);
@@ -250,6 +250,18 @@ export function createMonthlyRewardService(db: Database) {
         return view(updated!);
       });
     },
+    /** Finance cancels a winner row that must not be paid (wrong month, error). The row stays so the month is not re-created, and the driver sees it as Ditolak. */
+    async cancelReward(principal: Principal, id: string, reason: string, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'settlements.verify', true);
+        const [row] = await tx.select().from(driverMonthlyRewards).where(eq(driverMonthlyRewards.id, id)).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Hadiah tidak ditemukan.');
+        if (row.status === 'PAID' || row.status === 'REJECTED') throw new AppError(409, 'NOT_CANCELLABLE', 'Hadiah ini sudah dibayar atau dibatalkan.', { status: row.status });
+        const [updated] = await tx.update(driverMonthlyRewards).set({ status: 'REJECTED', rejectReason: reason }).where(eq(driverMonthlyRewards.id, id)).returning();
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'reward.monthly.cancelled', entityType: 'driver_monthly_reward', entityId: id, before: { status: row.status }, after: { status: 'REJECTED', reason } });
+        return view(updated!);
+      });
+    },
     async saveConfig(principal: Principal, input: RewardConfig, requestId: string) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'finance.rules.manage');
       await db.insert(appSettings).values({ key: CONFIG_KEY, value: input, updatedBy: actor.user.id }).onConflictDoUpdate({ target: appSettings.key, set: { value: input, updatedBy: actor.user.id, updatedAt: new Date() } });
@@ -306,6 +318,7 @@ export function registerMonthlyRewardRoutes(app: FastifyInstance, db: Database, 
   app.get('/api/v1/admin/monthly-rewards', async (request) => envelope(request, await service.adminList(await authenticate(request), z.object({ status: z.string().max(80).optional() }).parse(request.query).status)));
   app.post('/api/v1/admin/monthly-rewards/:id/verify', async (request) => envelope(request, await service.verify(await authenticate(request), id(request.params), z.object({ transfer_reference: z.string().trim().max(120).optional() }).strict().parse(request.body ?? {}), request.id)));
   app.post('/api/v1/admin/monthly-rewards/:id/send-back', async (request) => envelope(request, await service.sendBack(await authenticate(request), id(request.params), z.object({ reason: z.string().trim().min(3).max(300) }).strict().parse(request.body).reason, request.id)));
+  app.post('/api/v1/admin/monthly-rewards/:id/cancel', async (request) => envelope(request, await service.cancelReward(await authenticate(request), id(request.params), z.object({ reason: z.string().trim().min(3).max(300) }).strict().parse(request.body).reason, request.id)));
   app.put('/api/v1/admin/monthly-reward-config', async (request) => envelope(request, await service.saveConfig(await authenticate(request), configSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/monthly-rewards/close', async (request) => {
     const principal = await authenticate(request);
