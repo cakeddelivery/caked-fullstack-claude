@@ -13,6 +13,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { customerRewardSummaries } from '../rewards/service.js';
+import { refreshDriverQuality, suspiciousRatings } from '../ratings/quality.js';
 
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -252,12 +253,33 @@ export function createInsightService(db: Database) {
     async reviews(principal: Principal, query: { driver_id?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
       const cursor = decodeCursor(query.cursor);
-      const rows = await db.select({ id: ratings.id, score: ratings.score, review: ratings.review, created_at: ratings.createdAt, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName })
+      const rows = await db.select({ id: ratings.id, score: ratings.score, review: ratings.review, visibility: ratings.visibility, reason_code: ratings.reasonCode, created_at: ratings.createdAt, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName })
         .from(ratings).innerJoin(orders, eq(orders.id, ratings.orderId)).innerJoin(drivers, eq(drivers.id, ratings.subjectId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(ratings.subjectType, 'DRIVER'), query.driver_id ? eq(ratings.subjectId, query.driver_id) : undefined,
           cursor ? or(lt(ratings.createdAt, new Date(cursor.t)), and(eq(ratings.createdAt, new Date(cursor.t)), lt(ratings.id, cursor.id))) : undefined))
         .orderBy(desc(ratings.createdAt), desc(ratings.id)).limit(query.limit + 1);
       return pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
+    },
+
+    /** Hide or show one customer rating (Cak Ed, 16 Nov 2026): the driver's rating and quality score are recomputed at once. */
+    async setRatingVisibility(principal: Principal, ratingId: string, visible: boolean, requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'drivers.manage');
+      return db.transaction(async (tx) => {
+        const [row] = await tx.select({ id: ratings.id, subjectId: ratings.subjectId, visibility: ratings.visibility }).from(ratings).where(and(eq(ratings.id, ratingId), eq(ratings.subjectType, 'DRIVER'))).for('update');
+        if (!row) throw new AppError(404, 'NOT_FOUND', 'Penilaian tidak ditemukan.');
+        const next = visible ? 'VISIBLE' : 'HIDDEN';
+        if (row.visibility !== next) {
+          await tx.update(ratings).set({ visibility: next }).where(eq(ratings.id, ratingId));
+          await refreshDriverQuality(tx, [row.subjectId]);
+          await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: visible ? 'rating.shown' : 'rating.hidden', entityType: 'rating', entityId: ratingId, before: { visibility: row.visibility }, after: { visibility: next } });
+        }
+        return { id: ratingId, visibility: next };
+      });
+    },
+
+    async ratingFlags(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
+      return suspiciousRatings(db);
     },
 
     // ---- Customers and loyalty program ------------------------------------------------------------
@@ -317,6 +339,12 @@ export function registerInsightRoutes(app: FastifyInstance, db: Database, authen
     return { data: result.data, meta: { request_id: request.id, page: result.page, rating_active: result.active } };
   });
   app.get('/api/v1/admin/ratings/reviews', async (request) => paged(request, await service.reviews(await authenticate(request), reviewsQuery.parse(request.query))));
+  app.post('/api/v1/admin/ratings/:rating_id/visibility', async (request) => {
+    const { rating_id } = z.object({ rating_id: z.string().uuid() }).parse(request.params);
+    const body = z.object({ visible: z.boolean() }).strict().parse(request.body);
+    return envelope(request, await service.setRatingVisibility(await authenticate(request), rating_id, body.visible, request.id));
+  });
+  app.get('/api/v1/admin/ratings/flags', async (request) => envelope(request, await service.ratingFlags(await authenticate(request))));
   app.get('/api/v1/admin/customers', async (request) => paged(request, await service.customers(await authenticate(request), customersQuery.parse(request.query))));
   app.get('/api/v1/admin/loyalty', async (request) => envelope(request, await service.getLoyalty(await authenticate(request))));
   app.put('/api/v1/admin/loyalty', async (request) => envelope(request, await service.setLoyalty(await authenticate(request), loyaltySchema.parse(request.body), request.id)));

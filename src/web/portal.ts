@@ -231,6 +231,9 @@ function rewardCard(view: View): HTMLElement | null {
     ));
 }
 
+/** Reasons offered for a low driver rating; the codes are the ones the server accepts (modules/ratings/quality.ts). */
+const RATING_REASONS: readonly (readonly [string, string])[] = [['DRIVER_LAMBAT', 'Driver Lambat'], ['DRIVER_KASAR', 'Driver Kurang Ramah'], ['DRIVER_LAINNYA', 'Masalah Lain Dari Driver'], ['MERCHANT_LAMA', 'Merchant Lama Menyiapkan'], ['CUACA', 'Cuaca Atau Jalan'], ['ALAMAT_SALAH', 'Alamat Kurang Jelas'], ['ONGKIR', 'Ongkir Terasa Mahal']];
+
 function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boolean; score: number | null; review: string | null }): HTMLElement | null {
   // Own rating, shown large and centred in gold, with the review text the customer wrote (other customers' reviews are never shown here).
   if (rating.score !== null) return card('Penilaian Anda', h('div', { class: 'ce-rating-own' }, h('span', { class: 'ce-rating-own-stars', 'aria-label': rating.score + ' Dari 5 Bintang' }, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score)), h('small', { class: 'ce-hint' }, 'Terima Kasih Atas Penilaiannya.'), rating.review ? h('blockquote', { class: 'ce-rating-own-review' }, rating.review) : null), { collapsible: true });
@@ -241,12 +244,21 @@ function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boo
   review.addEventListener('blur', () => { const capped = capitalizeWords(review.value); if (capped !== review.value) review.value = capped; });
   const submit = button('Kirim Penilaian', { variant: 'primary', full: true });
   submit.disabled = true;
-  const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); } }, icon('star', { size: 28, filled: value <= score }))));
+  // 1-3 stars on the driver rating ask what went wrong; reasons outside the driver's control (merchant, weather, address, price) do not lower the driver's score (Cak Ed, 16 Nov 2026).
+  let reason = '';
+  const reasons = h('div', { class: 'ce-rating-reasons', role: 'radiogroup', 'aria-label': 'Alasan Penilaian' });
+  const drawReasons = () => {
+    reasons.hidden = !(endpoint === '/rating' && score > 0 && score <= 3);
+    if (reasons.hidden) { reason = ''; mount(reasons, []); return; }
+    mount(reasons, h('small', { class: 'ce-hint' }, 'Apa Yang Kurang? (Opsional)'), h('div', { class: 'ce-rating-reason-list' }, RATING_REASONS.map(([code, label]) => h('button', { type: 'button', role: 'radio', class: 'ce-mp-pill', 'aria-checked': String(reason === code), 'aria-pressed': String(reason === code), onClick: () => { reason = reason === code ? '' : code; drawReasons(); } }, label))));
+  };
+  drawReasons();
+  const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); drawReasons(); } }, icon('star', { size: 28, filled: value <= score }))));
   draw();
   submit.addEventListener('click', () => {
-    void withBusy(submit, async () => { await post(api(endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}) }, { anonymous: true }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
+    void withBusy(submit, async () => { await post(api(endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}), ...(reason && score <= 3 ? { reason } : {}) }, { anonymous: true }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
   });
-  return card(title, [stars, review, submit], { collapsible: true, open: true });
+  return card(title, [stars, reasons, review, submit], { collapsible: true, open: true });
 }
 /** Who is being rated: photo, name, motor and plate above the rating form, so the customer knows which driver the stars are for. */
 function ratedDriverCard(view: View): HTMLElement | null {

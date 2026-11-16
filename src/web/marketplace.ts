@@ -651,7 +651,7 @@ async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
 
 type Gender = 'L' | 'P';
 const GENDER_LABEL: Record<Gender, string> = { L: 'Laki-Laki', P: 'Perempuan' };
-type DriverChoice = { id: string; name: string; gender: Gender | null; is_gacor: boolean; rating: { average: number; count: number } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
+type DriverChoice = { id: string; name: string; gender: Gender | null; is_gacor: boolean; rating: { average: number; count: number; is_new?: boolean } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
 type DriverList = { drivers: DriverChoice[]; gender_counts: { all: number; L: number; P: number } };
 type RequestResult = { name: string | null; offer: 'SENT' | 'FALLBACK' | null };
 
@@ -712,7 +712,7 @@ function driverChoiceCard(branchId: string, region: Field) {
       h('span', { class: 'ce-mp-driver-av', 'aria-hidden': 'true' }, driver.name.slice(0, 2).toUpperCase()),
       h('span', { class: 'ce-mp-driver-text' },
         h('strong', null, driver.name, driver.is_gacor ? h('span', { class: 'ce-mp-driver-gacor' }, gacorBadge(20)) : null),
-        h('small', null, [driver.gender ? GENDER_LABEL[driver.gender] : null, driver.rating ? 'Rating ' + driver.rating.average.toFixed(1).replace('.', ',') : null].filter(Boolean).join(' · ') || 'Driver')),
+        h('small', null, [driver.gender ? GENDER_LABEL[driver.gender] : null, driver.rating ? (driver.rating.is_new ? 'Driver Baru' : 'Rating ' + driver.rating.average.toFixed(1).replace('.', ',')) : null].filter(Boolean).join(' · ') || 'Driver')),
       h('span', { class: 'ce-mp-driver-state', 'data-state': driver.status }, waitText(driver)))));
     picked.hidden = !chosen;
     if (chosen) mount(picked, icon('check', { size: 16 }), h('div', null, h('strong', null, 'Driver Pilihan: ' + chosen.name), chosen.status === 'BUSY' ? h('small', null, chosen.wait_minutes === null ? 'Bersedia Menunggu' : 'Bersedia Menunggu ± ' + chosen.wait_minutes + ' Menit') : h('small', null, 'Siap Menerima Pesanan'))); else mount(picked, []);

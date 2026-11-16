@@ -160,7 +160,7 @@ describe.skipIf(!databaseUrl)('Menu Gacor dan urutan penawaran dispatch', () => 
 
   it('memilih driver ber-rating 4,5 ke atas yang sedang jalan 1 order bila antrean kosong, dan Gacor yang sedang jalan tetap ditawari', async () => {
     const [food] = await db.select().from(serviceTypes).where(eq(serviceTypes.code, 'ED_FOOD'));
-    const rated = (average: number) => ({ ratingSummary: { average, count: 8 } });
+    const rated = (average: number) => ({ ratingSummary: { average, count: 30, raw_average: average, is_new: false } });
     // Nobody waits in the queue any more: everyone is on the road.
     await db.update(drivers).set({ currentOperationalState: 'ON_PROGRESS', currentActiveOrderCount: 1, staySince: null, ...rated(4.2) }).where(eq(drivers.id, plainA.driverId));
     await db.update(drivers).set({ currentOperationalState: 'ON_PROGRESS', currentActiveOrderCount: 2, staySince: null, ...rated(4.8) }).where(eq(drivers.id, plainB.driverId));

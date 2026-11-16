@@ -100,26 +100,29 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
 // ---- Ratings ----------------------------------------------------------------------------------
 
 type Score = { id: string; driver_code: string; full_name: string; score: number | null; customer: number | null; performance: number | null; professional: number | null; period_days: number; counts: { rating_count: number; on_bid_days: number; completed_orders: number; reward_days: number; driver_cancelled: number } };
-type Review = { id: string; score: number; review: string | null; created_at: string; order_code: string; customer_name: string; driver_code: string; full_name: string };
+type Review = { id: string; score: number; review: string | null; visibility: 'VISIBLE' | 'HIDDEN'; reason_code: string | null; created_at: string; order_code: string; customer_name: string; driver_code: string; full_name: string };
+type Flag = { code: string; driver_id: string; driver_code: string; label: string; detail: string };
+const REASON_LABEL: Record<string, string> = { DRIVER_LAMBAT: 'Driver Lambat', DRIVER_KASAR: 'Driver Kurang Ramah', DRIVER_LAINNYA: 'Masalah Lain Dari Driver', MERCHANT_LAMA: 'Merchant Lama (Tidak Dihitung)', CUACA: 'Cuaca Atau Jalan (Tidak Dihitung)', ALAMAT_SALAH: 'Alamat Kurang Jelas (Tidak Dihitung)', ONGKIR: 'Ongkir Mahal (Tidak Dihitung)' };
 
 const stars = (value: number): string => '★'.repeat(Math.round(value)) + '☆'.repeat(5 - Math.round(value));
 
 export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
-  let tab: 'scores' | 'reviews' = 'scores';
+  let tab: 'scores' | 'reviews' | 'flags' = 'scores';
   let cursor: string | null = null;
   let scores: Score[] = [];
   let reviews: Review[] = [];
+  let flags: Flag[] = [];
   const search = field({ name: 'q', label: 'Cari Nama Atau Kode Driver', type: 'search', placeholder: 'Ketik Kata Kunci…' });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Rating Driver' });
   const list = h('div', { class: 'ce-stack' });
   const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
   more.hidden = true;
-  const drawTabs = () => mount(tabs, (['scores', 'reviews'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; search.root.hidden = tab === 'reviews'; drawTabs(); void load(false); } }, value === 'scores' ? 'Skor Driver' : 'Ulasan Pelanggan')));
+  const drawTabs = () => mount(tabs, (['scores', 'reviews', 'flags'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; search.root.hidden = tab !== 'scores'; drawTabs(); void load(false); } }, value === 'scores' ? 'Skor Driver' : value === 'reviews' ? 'Ulasan Pelanggan' : 'Perlu Dicek')));
   let timer = 0;
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
 
   async function load(append: boolean): Promise<void> {
-    if (!append) { scores = []; reviews = []; mount(list, skeleton(3)); }
+    if (!append) { scores = []; reviews = []; flags = []; mount(list, skeleton(3)); }
     try {
       const tail = '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
       let page: PageInfo | null;
@@ -140,19 +143,26 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
             ])));
         }
         page = result.page;
+      } else if (tab === 'flags') {
+        const result = await get<Flag[]>('admin/ratings/flags');
+        flags = result.data;
+        if (!flags.length) mount(list, emptyState('star', 'Tidak Ada Yang Mencurigakan', 'Pola Bintang 5 Yang Janggal Dalam 30 Hari Terakhir Tampil Di Sini. Cek Ulasan Driver Lalu Sembunyikan Bila Perlu.'));
+        else mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Pola' }, { label: 'Keterangan' }], flags.map((row) => [h('strong', null, row.driver_code), row.label, row.detail])));
+        page = null;
       } else {
         const result = await get<Review[]>('admin/ratings/reviews?' + tail.slice(1));
         reviews = append ? reviews.concat(result.data) : result.data;
         if (!reviews.length) { mount(list, emptyState('star', 'Belum Ada Ulasan', 'Ulasan Pelanggan Dari Halaman Invoice Tampil Di Sini.')); }
         else {
-          mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Order' }, { label: 'Pelanggan' }, { label: 'Nilai' }, { label: 'Ulasan' }, { label: 'Tanggal' }],
+          mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Order' }, { label: 'Pelanggan' }, { label: 'Nilai' }, { label: 'Ulasan' }, { label: 'Tanggal' }, { label: 'Aksi', action: true }],
             reviews.map((row) => [
               h('strong', null, row.full_name),
               row.order_code,
               row.customer_name,
               h('span', { 'aria-label': 'Nilai ' + row.score + ' Dari 5' }, stars(row.score)),
-              row.review ?? h('span', { class: 'ce-muted' }, 'Tanpa Komentar'),
+              h('span', null, row.review ?? h('span', { class: 'ce-muted' }, 'Tanpa Komentar'), row.reason_code ? h('small', { class: 'ce-hint' }, ' · ' + (REASON_LABEL[row.reason_code] ?? row.reason_code)) : null, row.visibility === 'HIDDEN' ? h('small', { class: 'ce-hint' }, ' · Disembunyikan') : null),
               dateTime(row.created_at),
+              button(row.visibility === 'HIDDEN' ? 'Tampilkan' : 'Sembunyikan', { onClick: (_event, target) => { void withBusy(target, async () => { await post('admin/ratings/' + row.id + '/visibility', { visible: row.visibility === 'HIDDEN' }); toast(row.visibility === 'HIDDEN' ? 'Penilaian Ditampilkan.' : 'Penilaian Disembunyikan, Rating Driver Dihitung Ulang.', 'success'); await load(false); }, (error) => toast(error.message, 'error')); } }),
             ])));
         }
         page = result.page;

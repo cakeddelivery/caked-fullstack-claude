@@ -183,7 +183,9 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
     for (const fee of [60_000, 60_000, 60_000]) await completed(d, fee, undefined, '2026-02-10T05:00:00Z');
     const pOrders = [await completed(p, 10_000, undefined, '2026-02-10T05:00:00Z'), await completed(p, 10_000, undefined, '2026-02-11T05:00:00Z')];
     const qOrder = await completed(q, 100_000, undefined, '2026-02-12T05:00:00Z');
-    await db.insert(ratings).values([{ orderId: pOrders[0]!, subjectType: 'DRIVER', subjectId: p.driverId, raterType: 'CUSTOMER', raterId: p.userId, score: 3 }, { orderId: qOrder, subjectType: 'DRIVER', subjectId: q.driverId, raterType: 'CUSTOMER', raterId: q.userId, score: 5 }]);
+    await db.insert(ratings).values([{ orderId: pOrders[0]!, subjectType: 'DRIVER', subjectId: p.driverId, raterType: 'CUSTOMER', raterId: p.userId, score: 3, createdAt: new Date('2026-02-14T05:00:00Z') }, { orderId: qOrder, subjectType: 'DRIVER', subjectId: q.driverId, raterType: 'CUSTOMER', raterId: q.userId, score: 5, createdAt: new Date('2026-02-14T05:00:00Z') },
+      // Only the reward month counts (Cak Ed, 16 Nov 2026): a bad rating from January must not hurt q.
+      { orderId: pOrders[1]!, subjectType: 'DRIVER', subjectId: q.driverId, raterType: 'CUSTOMER', raterId: p.userId, score: 1, createdAt: new Date('2026-01-20T05:00:00Z') }]);
     await db.update(drivers).set({ status: 'TRAINING' }).where(eq(drivers.id, a.driverId));
     await db.update(drivers).set({ status: 'TRAINING' }).where(eq(drivers.id, b.driverId));
     await db.update(drivers).set({ status: 'TRAINING' }).where(eq(drivers.id, c.driverId));

@@ -680,6 +680,13 @@
       "when": 1794736626093,
       "tag": "0096_monthly_reward_mitra",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1794809111550,
+      "tag": "0097_rating_quality",
+      "breakpoints": true
     }
   ]
 }
