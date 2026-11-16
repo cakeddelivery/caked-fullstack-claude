@@ -1,6 +1,9 @@
 name: CI
 
-# Hemat menit GitHub Actions (paket gratis):
+# Berjalan di self-hosted runner di VPS sendiri (label: self-hosted, linux, caked), bukan runner GitHub berbayar.
+# Syarat runner: Docker (untuk service postgres dan build image), Node via setup-node, dan library sistem Chromium
+# (dipasang sekali: npx playwright install-deps chromium sebagai root).
+#
 # - PR: hanya verify (lint, typecheck, tes, build). Perubahan yang hanya berkas dokumentasi dilewati.
 # - Push ke main (setelah merge): verify + tes browser + publish image. Staging otomatis menunggu CI ini sukses.
 # - Tes browser untuk sebuah branch PR bisa dijalankan manual: Actions > CI > Run workflow > pilih branch.
@@ -31,7 +34,7 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, caked]
     timeout-minutes: 30
     services:
       postgres:
@@ -40,8 +43,9 @@ jobs:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: cak_auth_test
+        # Port host diacak oleh Docker supaya tidak bentrok dengan Postgres lain di VPS.
         ports:
-          - 5432:5432
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U ci -d cak_auth_test"
           --health-interval 5s
@@ -56,6 +60,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
+
+      - name: Point tests at the throwaway database
+        run: echo "TEST_DATABASE_URL=postgresql://ci:ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/cak_auth_test" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: npm ci
@@ -67,22 +74,20 @@ jobs:
         run: npm run typecheck
 
       - name: Test
-        env:
-          TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/cak_auth_test
         run: npm test
 
       - name: Build application
         run: npm run build
 
-      # Build image Docker tidak lagi di sini: job "image" di bawah membangunnya saat push ke main
-      # (dengan cache layer), dan staging hanya jalan kalau job itu sukses.
+      # Build image Docker tidak di sini: job "image" di bawah membangunnya saat push ke main
+      # (cache layer disimpan lokal di VPS), dan staging hanya jalan kalau job itu sukses.
 
   # Browser tests (Chromium on a phone and a desktop screen) on a throwaway database: every Admin menu page, every Driver page, and the
   # main flows across roles (scripts/e2e-flows.mjs). Playwright is installed outside the project so package-lock.json stays untouched.
   # Hanya jalan setelah merge ke main atau manual (workflow_dispatch), tidak di setiap push PR.
   browser:
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, caked]
     timeout-minutes: 25
     services:
       postgres:
@@ -92,15 +97,14 @@ jobs:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: cak_auth_test
         ports:
-          - 5432:5432
+          - 5432/tcp
         options: >-
           --health-cmd "pg_isready -U ci -d cak_auth_test"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      TEST_DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/cak_auth_test
-      PLAYWRIGHT_MODULE: /home/runner/pw/node_modules/playwright
+      PLAYWRIGHT_MODULE: ${{ github.workspace }}/../pw/node_modules/playwright
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -111,19 +115,18 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Point tests at the throwaway database
+        run: echo "TEST_DATABASE_URL=postgresql://ci:ci@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/cak_auth_test" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-chromium-1.63.0-${{ runner.os }}
-
+      # Tanpa --with-deps: runner non-root tidak boleh apt. Library sistem Chromium dipasang sekali saat setup runner.
+      # Browser disimpan di ~/.cache/ms-playwright milik user runner, jadi run berikutnya tidak mengunduh ulang.
       - name: Install Chromium for Playwright
         run: |
-          mkdir -p /home/runner/pw && cd /home/runner/pw && npm init -y >/dev/null && npm install playwright@1.63.0
-          npx playwright install --with-deps chromium
+          mkdir -p "$PLAYWRIGHT_MODULE/../.." && cd "$PLAYWRIGHT_MODULE/../.." && npm init -y >/dev/null && npm install playwright@1.63.0
+          npx playwright install chromium
 
       - name: Build application
         run: npm run build
@@ -142,7 +145,7 @@ jobs:
 
       - name: Main flows across roles
         env:
-          SMOKE_SCREENSHOTS: /home/runner/screens
+          SMOKE_SCREENSHOTS: ${{ runner.temp }}/screens
         run: npx tsx scripts/e2e-flows.mjs
 
       - name: Keep screenshots when a browser test fails
@@ -150,23 +153,20 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: browser-screenshots
-          path: /home/runner/screens
+          path: ${{ runner.temp }}/screens
           if-no-files-found: ignore
           retention-days: 7
 
   image:
     if: github.event_name == 'push'
     needs: verify
-    runs-on: ubuntu-24.04
+    runs-on: [self-hosted, linux, caked]
     permissions:
       contents: read
       packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
 
       - name: Login to GHCR
         uses: docker/login-action@v3
@@ -175,11 +175,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # Driver Docker bawaan (tanpa buildx container): cache layer tersimpan di Docker lokal VPS.
       - name: Build and publish immutable image
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
