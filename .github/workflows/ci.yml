@@ -3,6 +3,8 @@ name: CI
 # Berjalan di self-hosted runner di VPS sendiri (label: self-hosted, linux, caked), bukan runner GitHub berbayar.
 # Syarat runner: Docker (untuk service postgres dan build image), Node via setup-node, dan library sistem Chromium
 # (dipasang sekali: npx playwright install-deps chromium sebagai root).
+# Folder kerja runner dipakai ulang antar job, jadi setiap job mengosongkan workspace sebelum checkout
+# (mencegah error checkout "not uptodate; will not remove from working tree" dari sisa branch lain).
 #
 # - PR: hanya verify (lint, typecheck, tes, build). Perubahan yang hanya berkas dokumentasi dilewati.
 # - Push ke main (setelah merge): verify + tes browser + publish image. Staging otomatis menunggu CI ini sukses.
@@ -52,6 +54,9 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
+      - name: Clean workspace
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -106,6 +111,9 @@ jobs:
     env:
       PLAYWRIGHT_MODULE: ${{ github.workspace }}/../pw/node_modules/playwright
     steps:
+      - name: Clean workspace
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -165,6 +173,9 @@ jobs:
       contents: read
       packages: write
     steps:
+      - name: Clean workspace
+        run: find "$GITHUB_WORKSPACE" -mindepth 1 -delete
+
       - name: Checkout
         uses: actions/checkout@v4
 
