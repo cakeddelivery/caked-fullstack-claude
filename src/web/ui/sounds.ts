@@ -109,6 +109,17 @@ const refresh = async (): Promise<void> => {
 };
 const KEY_OF = (topic: string): SoundCue | null => (topic.startsWith('cue_') ? (topic.slice(4) as SoundCue) : null);
 
+/** Plays one cue with the sound the Owner chose (and its spoken line when enabled), for screens that raise the cue themselves, like the driver's order-offer popup (Cak Ed, 16 Nov 2026).
+ * Returns false when the cue is off or sounds are muted, so the caller can stay silent too. */
+export function playConfiguredCue(cue: SoundCue, spokenText?: string): boolean {
+  const setting = settings.cues[cue];
+  if (!setting || !setting.enabled || soundsMuted()) return false;
+  playSound(setting.sound);
+  if (setting.voice && spokenText) speak(spokenText);
+  return true;
+}
+export const loadSoundSettings = refresh;
+
 /** Staff and driver apps: listen for cues from the server and play what the Owner chose for this person's role. Returns the function that stops listening (sign-out). */
 export function startSoundCues(roles: readonly string[]): () => void {
   const unlock = (): void => { const ctx = audio(); if (ctx?.state === 'suspended') void ctx.resume(); window.speechSynthesis?.getVoices(); };

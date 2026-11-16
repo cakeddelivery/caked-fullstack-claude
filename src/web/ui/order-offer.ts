@@ -3,6 +3,7 @@ import { button, confirmDialog, friendlyError, toast } from './components.js';
 import { h, mount } from './dom.js';
 import { rupiah } from './format.js';
 import { liveRefresh } from './realtime.js';
+import { playConfiguredCue } from './sounds.js';
 
 /** Dispatch offer (Cak Ed, 12 Nov 2026): an incoming order takes over the whole screen until the driver answers or the time runs out. */
 type Offer = {
@@ -15,31 +16,19 @@ type Offer = {
 const PAYMENT: Record<string, string> = { CASH_COD: 'Tunai (COD)', BANK_TRANSFER: 'Transfer Bank' };
 const distance = (meters: number): string => (meters < 1000 ? meters + ' m' : (meters / 1000).toFixed(1).replace('.', ',') + ' km');
 
-/** A short two-tone ring, repeated while the offer is open. Browsers allow sound only after the driver has touched the app once; if not, the phone's own notification sound has already rung. */
+/** The ring of the offer popup, repeated while it is open. The sound and the spoken line are the ones Admin chose in Pengaturan > Sound Notifikasi (cue "Order Baru Dari Dispatch", Cak Ed, 16 Nov 2026);
+ * a phone that refuses audio still vibrates, and the phone's own notification sound has already rung if the app was closed. */
 function ringer(): { start: () => void; stop: () => void } {
-  let context: AudioContext | null = null;
   let timer = 0;
+  let first = true;
   const beep = (): void => {
-    try {
-      context ??= new AudioContext();
-      if (context.state === 'suspended') void context.resume();
-      for (const [index, pitch] of [880, 1175].entries()) {
-        const oscillator = context.createOscillator();
-        const gain = context.createGain();
-        oscillator.frequency.value = pitch;
-        gain.gain.setValueAtTime(0.0001, context.currentTime + index * 0.22);
-        gain.gain.exponentialRampToValueAtTime(0.5, context.currentTime + index * 0.22 + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, context.currentTime + index * 0.22 + 0.2);
-        oscillator.connect(gain).connect(context.destination);
-        oscillator.start(context.currentTime + index * 0.22);
-        oscillator.stop(context.currentTime + index * 0.22 + 0.21);
-      }
-    } catch { /* no audio on this device: the vibration and the screen still show the offer */ }
+    try { playConfiguredCue('dispatch_offer', first ? 'Ada order baru untuk Anda, segera cek ya' : undefined); } catch { /* silent */ }
+    first = false;
     try { navigator.vibrate?.([300, 120, 300]); } catch { /* not supported */ }
   };
   return {
     start: () => { beep(); timer = window.setInterval(beep, 1600); },
-    stop: () => { window.clearInterval(timer); try { navigator.vibrate?.(0); } catch { /* not supported */ } void context?.close().catch(() => undefined); context = null; },
+    stop: () => { window.clearInterval(timer); try { navigator.vibrate?.(0); } catch { /* not supported */ } },
   };
 }
 

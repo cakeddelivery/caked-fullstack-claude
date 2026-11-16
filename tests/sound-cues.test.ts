@@ -75,6 +75,8 @@ describe.skipIf(!databaseUrl)('Sound cues', () => {
     const initial = (await call('GET', '/settings/sounds', driver.token)).json().data;
     expect(initial.cues.order_completed).toEqual({ enabled: true, sound: 'lonceng', voice: false, roles: ['OPS_ADMIN', 'DRIVER'] });
     expect(initial.cues.customer_chat).toMatchObject({ voice: true, roles: ['DRIVER'] });
+    expect(initial.cues.dispatch_offer).toMatchObject({ enabled: true, voice: true, roles: ['DRIVER'] });
+    expect(initial.cues.merchant_ready).toMatchObject({ enabled: true, roles: ['DRIVER'] });
     expect(initial.cues.finance_topup.roles).toEqual(['FINANCE_ADMIN']);
     expect(initial.progress_steps).toContain('GOING_TO_CUSTOMER');
 

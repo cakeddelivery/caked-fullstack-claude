@@ -3,7 +3,7 @@ export const SOUND_IDS = ['lonceng', 'ding', 'koin', 'kristal', 'pop', 'fanfare'
 export type SoundId = (typeof SOUND_IDS)[number];
 
 /** Cak Ed, 12 Nov 2026: every cue has its own switch, its own listeners (roles) and, for the spoken ones, a Indonesian voice line. */
-export const SOUND_CUES = ['order_completed', 'driver_reward', 'driver_progress', 'finance_topup', 'finance_claim', 'finance_resign', 'customer_chat'] as const;
+export const SOUND_CUES = ['order_completed', 'driver_reward', 'driver_progress', 'finance_topup', 'finance_claim', 'finance_resign', 'customer_chat', 'dispatch_offer', 'merchant_ready'] as const;
 export type SoundCue = (typeof SOUND_CUES)[number];
 export const SOUND_ROLES = ['OWNER', 'OPS_ADMIN', 'FINANCE_ADMIN', 'HRD', 'DRIVER'] as const;
 export type SoundRole = (typeof SOUND_ROLES)[number];
@@ -33,6 +33,8 @@ export const CUE_INFO: Record<SoundCue, { title: string; hint: string; spoken: b
   finance_claim: { title: 'Klaim TF Masuk', hint: 'Contoh: "Ada pengajuan klaim TF baru dari Driver Edy".', spoken: true },
   finance_resign: { title: 'Pengajuan Resign / Refund Saldo', hint: 'Contoh: "Driver Edy mengajukan resign dan refund saldo".', spoken: true },
   customer_chat: { title: 'Pelanggan Mengirim Pesan Ke Driver', hint: 'Contoh: "Kak Edy mengirimkan pesan, segera balas ya".', spoken: true },
+  dispatch_offer: { title: 'Order Baru Dari Dispatch Ke Driver', hint: 'Nada dan ucapan saat penawaran order dari dispatch masuk ke driver, diulang selama popup penawaran terbuka. Contoh: "Ada order baru untuk Anda".', spoken: true },
+  merchant_ready: { title: 'Merchant Menandai Pesanan Siap Diambil', hint: 'Nada saat merchant menandai pesanan siap diambil, untuk driver yang memegang order itu. Contoh: "Pesanan KFC sudah siap diambil".', spoken: true },
 };
 
 export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
@@ -44,6 +46,8 @@ export const DEFAULT_SOUND_SETTINGS: SoundSettings = {
     finance_claim: { enabled: true, sound: 'ding', voice: true, roles: ['FINANCE_ADMIN'] },
     finance_resign: { enabled: true, sound: 'ding', voice: true, roles: ['FINANCE_ADMIN'] },
     customer_chat: { enabled: true, sound: 'pop', voice: true, roles: ['DRIVER'] },
+    dispatch_offer: { enabled: true, sound: 'lonceng', voice: true, roles: ['DRIVER'] },
+    merchant_ready: { enabled: true, sound: 'ding', voice: true, roles: ['DRIVER'] },
   },
   progress_steps: ['GOING_TO_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'],
 };

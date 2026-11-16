@@ -16,7 +16,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
-import { hashToken, normalizeWhatsapp, phoneSearchDigits, sealValue } from '../../shared/security.js';
+import { hashToken, normalizeWhatsapp, openValue, phoneSearchDigits, sealValue } from '../../shared/security.js';
 import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -1083,6 +1083,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return db.transaction(async (tx) => {
         const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.customerId, customerId), isNull(orders.deletedAt)));
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        // Opening an order from Pesanan Saya keeps the link the customer already has (a link sent by WhatsApp must not die); a new one is issued only when none is usable (Cak Ed, 16 Nov 2026).
+        const [existing] = await tx.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
+        const reusable = existing && !existing.revokedAt && existing.expiresAt.getTime() > Date.now() + 60_000 && existing.tokenSealed ? openValue(existing.tokenSealed, config.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
+        if (reusable) return { portal_url: '/portal/' + reusable, portal_link: portalLink(reusable), portal_expires_at: existing!.expiresAt };
         const link = await issuePortalLink(tx, order.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.portal_link_rotated', entityType: 'order', entityId: order.id });
         return { portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };
