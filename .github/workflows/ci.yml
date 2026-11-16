@@ -5,6 +5,7 @@ name: CI
 # (dipasang sekali: npx playwright install-deps chromium sebagai root).
 # Folder kerja runner dipakai ulang antar job, jadi setiap job mengosongkan workspace sebelum checkout
 # (mencegah error checkout "not uptodate; will not remove from working tree" dari sisa branch lain).
+# Database uji Postgres berjalan di tmpfs (RAM), data sementara hilang saat job selesai, jadi tanpa tulis disk.
 #
 # - PR: hanya verify (lint, typecheck, tes, build). Perubahan yang hanya berkas dokumentasi dilewati.
 # - Push ke main (setelah merge): verify + tes browser + publish image. Staging otomatis menunggu CI ini sukses.
@@ -49,6 +50,7 @@ jobs:
         ports:
           - 5432/tcp
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw
           --health-cmd "pg_isready -U ci -d cak_auth_test"
           --health-interval 5s
           --health-timeout 5s
@@ -104,6 +106,7 @@ jobs:
         ports:
           - 5432/tcp
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw
           --health-cmd "pg_isready -U ci -d cak_auth_test"
           --health-interval 5s
           --health-timeout 5s
