@@ -138,6 +138,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci Akses API', icon: 'key', permission: 'owner.users.manage' },
       { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan Aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
       { path: '/profil', label: 'Profil Saya', hint: 'Akun Dan Verifikasi Tambahan', icon: 'user' },
+      { path: '/panduan', label: 'Panduan Dan FAQ', hint: 'Cara Memakai Portal Admin', icon: 'file' },
     ] },
   ];
 
@@ -512,6 +513,9 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
         mount(host, accountHost);
         renderAccount(accountHost, app);
       }),
+      // Panduan Dan FAQ (Cak Ed, 16 Nov 2026): loaded on demand; the chapters shown follow the account's permissions.
+      '/panduan': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideList(host, app, (path) => router.navigate(path), route.query.get('tab') === 'faq' ? 'faq' : 'panduan'); }); },
+      '/panduan/:bab': (route, host) => { setActive('/panduan'); void import('../guide/admin-view.js').then((module) => { module.renderAdminGuideChapter(host, app, route.params.bab ?? '', (path) => router.navigate(path)); }); },
       // Owner, 12 Okt 2026: was one long page (person list immediately followed by the whole Akses Owner panel) —
       // now the same one-row-per-section, tap-to-expand pattern as Keuangan/Laporan/Absensi & Gaji.
       '/akses-owner': guarded('/akses-owner', 'owner.users.manage', (host) => {

@@ -1,10 +1,10 @@
 // Driver Gacor (Cak Ed, 13 Nov 2026): a badge for chosen drivers with good, steady performance. Admins pick them (Driver > Gacor),
 // the system recommends regular drivers from last month's standings, and the dispatch offers Gacor drivers first (orders/dispatch.ts).
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { drivers, orders, ratings, users } from '../../db/schema.js';
+import { drivers, orders, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import type { Principal } from '../auth/service.js';
@@ -44,13 +44,13 @@ export async function gacorStats(db: Database, now = new Date()): Promise<Map<st
     .where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), isNull(orders.deletedAt))).groupBy(orders.assignedDriverId);
   const cancelled = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int` }).from(orders)
     .where(and(eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
-  const rated = await db.select({ driverId: ratings.subjectId, total: sql<number>`count(*)::int`, average: sql<number>`coalesce(avg(${ratings.score}), 0)::float` }).from(ratings)
-    .where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), gte(ratings.createdAt, since))).groupBy(ratings.subjectId);
+  // Rating = the smoothed summary kept on the driver row (modules/ratings/quality.ts), so Gacor, dispatch and the marketplace judge by the same number.
+  const rated = await db.select({ driverId: drivers.id, summary: drivers.ratingSummary }).from(drivers).where(and(isNull(drivers.deletedAt), isNotNull(drivers.ratingSummary)));
   const map = new Map<string, Stat>();
   const entry = (id: string): Stat => { const found = map.get(id); if (found) return found; const fresh = { completed: 0, fee: 0, cancelled: 0, ratingCount: 0, ratingAverage: 0 }; map.set(id, fresh); return fresh; };
   for (const row of done) if (row.driverId) { const stat = entry(row.driverId); stat.completed = row.total; stat.fee = row.fee; }
   for (const row of cancelled) if (row.driverId) entry(row.driverId).cancelled = row.total;
-  for (const row of rated) { const stat = entry(row.driverId); stat.ratingCount = row.total; stat.ratingAverage = Math.round(row.average * 10) / 10; }
+  for (const row of rated) { const summary = row.summary as { average: number; count: number }; if (!summary.count) continue; const stat = entry(row.driverId); stat.ratingCount = summary.count; stat.ratingAverage = Math.round(summary.average * 10) / 10; }
   return map;
 }
 

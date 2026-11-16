@@ -6,8 +6,10 @@ import type { Database } from '../../db/client.js';
 import type { Principal } from '../auth/service.js';
 import { AppError } from '../../shared/errors.js';
 import { createPortalService } from './service.js';
+import { RATING_REASON_CODES } from '../ratings/quality.js';
 
 const token = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
+const driverRatingSchema = z.object({ score: z.number().int().min(1).max(5), review: z.string().trim().min(1).max(500).optional(), reason: z.enum(RATING_REASON_CODES).optional() }).strict();
 const ratingSchema = z.object({ score: z.number().int().min(1).max(5), review: z.string().trim().min(1).max(500).optional() }).strict();
 const locationSchema = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
 // Public endpoints hold no session, so they get their own tight rate limit on top of the global one.
@@ -56,7 +58,7 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
     try { principal = await authenticate(request); } catch { throw new AppError(401, 'CUSTOMER_LOGIN_REQUIRED', 'Masuk dengan kode WhatsApp dulu untuk mengklaim gratis ongkir.'); }
     return envelope(request, await service.claim(token.parse(request.params).token, principal, request.id));
   });
-  app.post('/api/v1/public/orders/:token/rating', limit, async (request) => envelope(request, await service.rate(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));
+  app.post('/api/v1/public/orders/:token/rating', limit, async (request) => envelope(request, await service.rate(token.parse(request.params).token, driverRatingSchema.parse(request.body), request.id)));
   app.post('/api/v1/public/orders/:token/rating/merchant', limit, async (request) => envelope(request, await service.rateMerchant(token.parse(request.params).token, ratingSchema.parse(request.body), request.id)));
   app.post('/api/v1/public/orders/:token/location', limit, async (request) => envelope(request, await service.shareLocation(token.parse(request.params).token, locationSchema.parse(request.body), request.id)));
   return service;

@@ -4,7 +4,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database, Transaction } from '../../db/client.js';
-import { appSettings, driverMonthlyRewards, drivers, operatingExpenses, orders, partnerOrders, partners, ratings, users } from '../../db/schema.js';
+import { appSettings, driverMonthlyRewards, drivers, operatingExpenses, orders, partnerOrders, partners, users } from '../../db/schema.js';
+import { monthlyRatingAverages } from '../ratings/quality.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute } from '../../shared/time.js';
@@ -76,11 +77,10 @@ export function rank(rows: StandingRow[], category: RewardCategory): Ranked[] {
 
 type Store = Database | Transaction;
 
-/** Average visible customer rating per driver (all time), used only to break the double-winner case. */
-async function averageRatings(store: Database | Transaction, driverIds: string[]): Promise<Map<string, number>> {
-  if (!driverIds.length) return new Map();
-  const found = await store.select({ id: ratings.subjectId, average: sql<number>`avg(${ratings.score})::float` }).from(ratings).where(and(eq(ratings.subjectType, 'DRIVER'), eq(ratings.visibility, 'VISIBLE'), inArray(ratings.subjectId, driverIds))).groupBy(ratings.subjectId);
-  return new Map(found.map((row) => [row.id, row.average]));
+/** Rating of the reward month only (Cak Ed, 16 Nov 2026), smoothed and without the guarded ratings, used only to break the double-winner case. */
+async function averageRatings(store: Database | Transaction, driverIds: string[], month: string): Promise<Map<string, number>> {
+  const found = await monthlyRatingAverages(store, driverIds, monthStart(month), monthStart(nextMonth(month)));
+  return new Map([...found].map(([id, summary]) => [id, summary.average]));
 }
 
 export function createMonthlyRewardService(db: Database) {
@@ -127,7 +127,7 @@ export function createMonthlyRewardService(db: Database) {
       const top = ranked[category][0];
       if (category === 'FEE' && picks.some((pick) => pick.row.driver_id === top.driver_id)) {
         const runners = [ranked.ORDERS[1], ranked.FEE[1]].filter((row): row is Ranked => Boolean(row));
-        const average = await averageRatings(db, runners.map((row) => row.driver_id));
+        const average = await averageRatings(db, runners.map((row) => row.driver_id), month);
         const best = [...runners].sort((x, y) => (average.get(y.driver_id) ?? 0) - (average.get(x.driver_id) ?? 0) || x.rank - y.rank || x.code.localeCompare(y.code))[0];
         if (best) picks.push({ category, row: best, prize: prizeOf(category) });
       } else picks.push({ category, row: top, prize: prizeOf(category) });

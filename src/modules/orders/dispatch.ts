@@ -12,6 +12,7 @@ import { AppError } from '../../shared/errors.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { businessDate } from '../../shared/time.js';
 import { GACOR_BIG_FEE, GACOR_MIN_RATING } from '../drivers/gacor.js';
+import { RATING_OFFICIAL_MIN } from '../ratings/quality.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
 import { eligibleDrivers, REQUEST_OFFER_SECONDS } from './driver-request.js';
 import { enqueueMessage } from '../notifications/outbox.js';
@@ -87,12 +88,13 @@ async function pickCandidate(tx: Transaction, order: OrderRow, tier: Tier, tried
   const busy = tx.select({ id: orderOffers.driverId }).from(orderOffers).where(eq(orderOffers.status, 'PENDING'));
   const reachable = sql`(exists (select 1 from ${pushSubscriptions} where ${pushSubscriptions.ownerType} = 'USER' and ${pushSubscriptions.ownerId} = ${drivers.userId} and ${pushSubscriptions.revokedAt} is null)
     or exists (select 1 from ${driverLocations} where ${driverLocations.driverId} = ${drivers.id} and ${driverLocations.recordedAt} > ${new Date(now.getTime() - REACHABLE_LOCATION_MS).toISOString()}::timestamptz))`;
-  const rated = sql`coalesce((${drivers.ratingSummary}->>'count')::int, 0) >= 1 and coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) >= ${GACOR_MIN_RATING}`;
+  // Rating round (Cak Ed, 16 Nov 2026): only drivers with at least 30 counted ratings (not "Baru") whose smoothed rating is 4,5 or more, and not a driver in Training; the best quality score first.
+  const rated = sql`${drivers.status} = 'ACTIVE' and coalesce((${drivers.ratingSummary}->>'count')::int, 0) >= ${RATING_OFFICIAL_MIN} and coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) >= ${GACOR_MIN_RATING}`;
   const tierFilter = tier === 'GACOR' ? isNotNull(drivers.gacorSince) : tier === 'STAY' ? eq(drivers.currentOperationalState, 'STAY') : rated;
   // Gacor: the ones with the fewest running orders first (they may be on the road already); rating round: a driver with exactly one order first, then the better rated.
   const order_by = tier === 'GACOR' ? [asc(drivers.currentActiveOrderCount), asc(drivers.staySince), asc(drivers.id)]
     : tier === 'STAY' ? [asc(drivers.staySince), asc(drivers.id)]
-      : [sql`(${drivers.currentActiveOrderCount} = 1) desc`, sql`coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) desc`, asc(drivers.currentActiveOrderCount), asc(drivers.id)];
+      : [sql`(${drivers.currentActiveOrderCount} = 1) desc`, sql`coalesce(${drivers.qualityScore}, 0) desc`, sql`coalesce((${drivers.ratingSummary}->>'average')::numeric, 0) desc`, asc(drivers.currentActiveOrderCount), asc(drivers.id)];
   const [next] = await tx.select({ id: drivers.id, userId: drivers.userId }).from(drivers).where(and(
     eq(drivers.areaId, order.areaId), order.requestedGender ? eq(drivers.gender, order.requestedGender) : undefined, eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt), tierFilter,
     inArray(drivers.status, [...OPERATIONAL_DRIVER_STATUSES]), sql`${drivers.balanceAmount} >= ${order.commissionAmount}`,

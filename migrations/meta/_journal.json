@@ -680,6 +680,20 @@
       "when": 1794736626093,
       "tag": "0096_monthly_reward_mitra",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1794792742583,
+      "tag": "0097_partner_service_tariff_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1794831377252,
+      "tag": "0098_rating_quality",
+      "breakpoints": true
     }
   ]
 }

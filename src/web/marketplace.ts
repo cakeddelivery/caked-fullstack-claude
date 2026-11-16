@@ -650,7 +650,7 @@ async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
 // ---- Pilih driver (Cak Ed, 13 Nov 2026) --------------------------------------------------------
 
 type Gender = 'L' | 'P';
-type DriverChoice = { id: string; name: string; gender: Gender | null; photo_url: string | null; is_gacor: boolean; rating: { average: number; count: number } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
+type DriverChoice = { id: string; name: string; gender: Gender | null; photo_url: string | null; is_gacor: boolean; rating: { average: number; count: number; is_new?: boolean } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
 type DriverList = { drivers: DriverChoice[]; gender_counts: { all: number; L: number; P: number } };
 type RequestResult = { name: string | null; offer: 'SENT' | 'FALLBACK' | null };
 
@@ -701,7 +701,7 @@ function driverChoiceCard(branchId: string, region: Field) {
       h('span', { class: 'ce-mp-driver-av', 'aria-hidden': 'true' }, driver.photo_url ? h('img', { src: driver.photo_url, alt: '', loading: 'lazy' }) : driver.name.slice(0, 2).toUpperCase()),
       h('span', { class: 'ce-mp-driver-text' },
         h('strong', null, driver.name, driver.is_gacor ? h('span', { class: 'ce-mp-driver-gacor' }, gacorBadge(20)) : null),
-        h('small', { class: 'ce-mp-driver-rate' }, driver.rating ? [icon('star', { size: 12, filled: true }), ' ' + driver.rating.average.toFixed(1).replace('.', ',') + ' (' + driver.rating.count + ')'] : 'Driver Baru')),
+        h('small', { class: 'ce-mp-driver-rate' }, driver.rating && !driver.rating.is_new ? [icon('star', { size: 12, filled: true }), ' ' + driver.rating.average.toFixed(1).replace('.', ',') + ' (' + driver.rating.count + ')'] : 'Driver Baru')),
       h('span', { class: 'ce-mp-driver-state', 'data-state': driver.status }, waitText(driver)))));
     picked.hidden = !chosen;
     if (chosen) mount(picked, icon('check', { size: 16 }), h('div', null, h('strong', null, 'Driver Pilihan: ' + chosen.name), chosen.status === 'BUSY' ? h('small', null, chosen.wait_minutes === null ? 'Bersedia Menunggu' : 'Bersedia Menunggu ± ' + chosen.wait_minutes + ' Menit') : h('small', null, 'Siap Menerima Pesanan'))); else mount(picked, []);
