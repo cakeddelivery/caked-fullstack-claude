@@ -2274,6 +2274,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-gm-hero .ce-gm-chip { color: #fff; border-color: transparent; }
 .ce-gm-chip.is-sel, .ce-gm-chip.is-on { background: #6834a6; color: #fff; border-color: #6834a6; }
 .ce-gm-bodyin > .ce-gm-row .ce-gm-chip { background: #fff; }
+.ce-gm-bodyin > .ce-gm-row .ce-gm-chip.is-sel, .ce-gm-bodyin > .ce-gm-row .ce-gm-chip.is-on { background: #6834a6; }
 .ce-gm-btnx { background: #6834a6; color: #fff; border-radius: 9px; padding: 8px; text-align: center; font-weight: 700; font-size: 11.5px; }
 .ce-gm-btnx.accent { background: #f59b46; color: #633409; }
 .ce-gm-btnx.ghost { background: #ece6f7; color: #6834a6; }

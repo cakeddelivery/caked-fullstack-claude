@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { driverDemos } from '../src/web/guide/driver-demos.js';
 import { driverGuide } from '../src/web/guide/driver.js';
+import { merchantDemos } from '../src/web/guide/merchant-demos.js';
+import { merchantGuide } from '../src/web/guide/merchant.js';
 import type { Guide } from '../src/web/guide/types.js';
 
 /** Panduan dan FAQ (Cak Ed, 15 Nov 2026): a screen of a portal without a chapter, or a chapter that is empty, fails the build.
  * Each guide is paired with the shell file that declares the routes of its portal. */
 const guides: { guide: Guide; shell: string; ignore: readonly string[]; demos: Record<string, unknown> }[] = [
   { guide: driverGuide, shell: 'src/web/shell/driver.ts', ignore: ['/panduan', '/panduan/:bab'], demos: driverDemos },
+  { guide: merchantGuide, shell: 'src/web/shell/merchant.ts', ignore: ['/panduan', '/panduan/:bab'], demos: merchantDemos },
 ];
 
 function shellRoutes(file: string): string[] {
