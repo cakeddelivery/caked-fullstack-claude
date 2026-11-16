@@ -177,8 +177,9 @@ export function createPartnerService(db: Database, storage: FileStorage) {
         const [order] = await tx.select().from(partnerOrders).where(and(eq(partnerOrders.id, orderId), isNull(partnerOrders.deletedAt))).for('update');
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order mitra tidak ditemukan.');
         const now = new Date();
+        if (order.status === 'CANCELLED') throw new AppError(409, 'ORDER_INVALID_STATE', 'Order sudah dibatalkan.');
         if (input.action === 'CANCEL') {
-          if (order.status === 'CANCELLED') throw new AppError(409, 'ORDER_INVALID_STATE', 'Order sudah dibatalkan.');
+          if (order.status === 'COMPLETED' && !input.note?.trim()) throw new AppError(422, 'NOTE_REQUIRED', 'Membatalkan order yang sudah selesai wajib disertai alasan.');
           await tx.update(partnerOrders).set({ status: 'CANCELLED', cancelledAt: now, cancelNote: input.note ?? null, updatedAt: now }).where(eq(partnerOrders.id, orderId));
           await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'partner_order.cancelled', entityType: 'partner_order', entityId: orderId, before: { status: order.status }, after: { status: 'CANCELLED', note: input.note ?? null } });
           return { id: orderId, status: 'CANCELLED' };

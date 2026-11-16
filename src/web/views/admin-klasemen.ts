@@ -61,6 +61,11 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
     formDialog({ title: 'Kembalikan Klaim', intro: 'Driver Bisa Klaim Ulang Setelah Memperbaiki Data.', fields: [reason], submitLabel: 'Kembalikan', successMessage: 'Klaim Dikembalikan Ke Driver.', onSubmit: async () => { await post('admin/monthly-rewards/' + item.id + '/send-back', { reason: reason.value().trim() }); await draw(); } });
   }
 
+  function cancelDialog(item: RewardItem): void {
+    const reason = field({ name: 'reason', label: 'Alasan Pembatalan', multiline: true, maxlength: 300, required: true, placeholder: 'Contoh: Hadiah Bulan Percobaan, Tidak Dibayarkan.' });
+    formDialog({ title: 'Batalkan Hadiah', intro: 'Hadiah ' + rupiah(item.prize_amount) + ' ' + (item.driver_name ?? '') + ' Dibatalkan Dan Tidak Bisa Diklaim. Tindakan Ini Tidak Bisa Dibatalkan.', fields: [reason], submitLabel: 'Batalkan Hadiah', successMessage: 'Hadiah Dibatalkan.', onSubmit: async () => { await post('admin/monthly-rewards/' + item.id + '/cancel', { reason: reason.value().trim() }); await draw(); } });
+  }
+
   async function drawKlaim(): Promise<void> {
     const { data } = await get<{ items: RewardItem[] }>('admin/monthly-rewards');
     pending = data.items.filter((item) => item.status === 'CLAIMED').length;
@@ -71,14 +76,14 @@ export function renderAdminKlasemen(host: HTMLElement, app: AppContext, navigate
         return [h('div', null, h('strong', null, item.driver_name ?? ''), h('small', { class: 'ce-hint ce-block' }, (item.driver_code ?? '') + ' · ' + rewardValue(item))), item.category_label + ' ' + item.month_label, rupiah(item.prize_amount),
           item.claim_method ? (item.claim_method === 'SALDO' ? 'Saldo' : 'Transfer: ' + (item.bank_name ?? '') + ' ' + (item.bank_account_number ?? '')) : '—',
           h('div', null, badge(status.label, status.tone), item.status === 'PENDING_CLAIM' ? h('small', { class: 'ce-hint ce-block' }, 'Batas ' + dateTime(item.claim_expires_at)) : null),
-          item.status === 'CLAIMED' && canVerify ? h('div', { class: 'ce-row' }, button('Kembalikan', { size: 'sm', onClick: () => sendBackDialog(item) }), button('Verifikasi', { size: 'sm', variant: 'primary', icon: 'check', onClick: () => verifyDialog(item) })) : ''];
+          canVerify && item.status !== 'PAID' && item.status !== 'REJECTED' ? h('div', { class: 'ce-row' }, button('Batalkan', { size: 'sm', onClick: () => cancelDialog(item) }), item.status === 'CLAIMED' ? [button('Kembalikan', { size: 'sm', onClick: () => sendBackDialog(item) }), button('Verifikasi', { size: 'sm', variant: 'primary', icon: 'check', onClick: () => verifyDialog(item) })] : null) : ''];
       })));
   }
 
   async function drawPengaturan(): Promise<void> {
     const { data } = await get<{ config: Config }>('admin/monthly-rewards');
     const config = data.config;
-    const orders = field({ name: 'orders_prize', label: 'Hadiah Order Terbanyak (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(config.orders_prize), hint: 'Isi 0 Untuk Menonaktifkan Hadiah Kategori Ini.' });
+    const orders = field({ name: 'orders_prize', label: 'Hadiah Order Terbanyak (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(config.orders_prize), hint: 'Isi 0 Untuk Menonaktifkan Hadiah Kategori Ini. Maksimal Rp1.000.000.' });
     const fee = field({ name: 'fee_prize', label: 'Hadiah Ongkir Terbanyak (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(config.fee_prize) });
     const mitraPrize = field({ name: 'mitra_prize', label: 'Hadiah Order Mitra RS Terbanyak (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(config.mitra_prize), hint: 'Order RSIM Dan RSINU Digabung, Satu Driver Pemenang Tiap Bulan.' });
     const days = field({ name: 'claim_days', label: 'Batas Klaim (Hari)', type: 'number', inputmode: 'numeric', min: 1, max: 90, value: String(config.claim_days), hint: 'Lewat Batas Ini Hadiah Hangus.' });
