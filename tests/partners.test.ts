@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, partnerOrderStops, partnerOrders, partnerServices, partners } from '../src/db/schema.js';
+import { drivers, partnerOrders, partnerServices, partners } from '../src/db/schema.js';
 import { isOutOfHours } from '../src/modules/partners/rules.js';
 import { authHeader, createActor, createArea, createDriver, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
@@ -129,9 +129,14 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     expect((await create(driver.token, 'RSINU', lamongan)).statusCode).toBe(409); // masih ada order berjalan
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps })).statusCode).toBe(422); // tanpa foto
     expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(1) })).statusCode).toBe(200);
-    // Tiba di RS Mitra dilaporkan 65 menit lalu, lalu Ambil Berkas = tunggu Rp10.000.
-    await db.update(partnerOrderStops).set({ reportedAt: new Date(Date.now() - 65 * 60_000) }).where(and(eq(partnerOrderStops.orderId, id), eq(partnerOrderStops.seq, 1)));
-    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(5) })).statusCode).toBe(200);
+    // Empat langkah tetap: ambil sampel, tiba di PMI (tunggu mulai), OTW Mitra (tunggu berakhir), selesaikan pesanan.
+    const labels = (await app.inject({ url: '/api/v1/driver/partner-form', headers: authHeader(driver.token) })).json().data.open_orders.find((row: { id: string }) => row.id === id).stops.map((stop: { label: string }) => stop.label);
+    expect(labels).toEqual(['Ambil Sampel Di Mitra', 'Tiba di PMI LAMONGAN', 'OTW Mitra', 'Selesaikan Pesanan']);
+    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(5) })).statusCode).toBe(200); // Tiba di PMI: tunggu mulai
+    // Tiba di PMI tercatat 65 menit lalu: OTW Mitra mengakhiri tunggu = Rp10.000, dan OTW tidak perlu foto.
+    await db.update(partnerOrders).set({ waitingStartedAt: new Date(Date.now() - 65 * 60_000) }).where(eq(partnerOrders.id, id));
+    expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps })).statusCode).toBe(200);
+    expect((await db.select().from(partnerOrders).where(eq(partnerOrders.id, id)))[0]!.waitingCharge).toBe(10_000);
     const finish = await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(2), parking_amount: 2_000 });
     expect(finish.statusCode).toBe(200);
     const out = isOutOfHours(new Date()) ? 3_000 : 0;
@@ -140,11 +145,30 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     const orders = (await app.inject({ url: '/api/v1/admin/partners/' + ids.RSINU + '/orders', headers: authHeader(admin.token) })).json().data as { totals: { patient_total: number }; orders: { id: string; patient_total: number; stops: { photo_file_id: string | null }[] }[] };
     const row = orders.orders.find((entry) => entry.id === id)!;
     expect(row.patient_total).toBe(14_000 + out + 10_000 + 2_000);
-    expect(row.stops.every((stop) => stop.photo_file_id)).toBe(true);
+    expect(row.stops.filter((stop) => stop.photo_file_id)).toHaveLength(3); // OTW Mitra tanpa foto
     expect(orders.totals.patient_total).toBeGreaterThanOrEqual(row.patient_total);
     // Foto bukti bisa dibuka admin.
     const photo = await app.inject({ url: '/api/v1/files/' + row.stops[0]!.photo_file_id!, headers: authHeader(admin.token) });
     expect(photo.statusCode).toBe(200);
+  });
+
+  it('charge tunggu: LAMKOT dibatasi Rp20.000, NO LAMKOT mengikuti durasi tunggu tanpa batas', async () => {
+    const lamongan = await service('RSINU', 'PMI LAMONGAN');
+    await db.update(partnerOrders).set({ status: 'CANCELLED' }).where(and(eq(partnerOrders.driverId, driver.driverId), eq(partnerOrders.status, 'ON_PROGRESS')));
+    const run = async (tariff: 'LAMKOT' | 'NO_LAMKOT') => {
+      await db.update(partnerServices).set({ tariffType: tariff }).where(eq(partnerServices.id, lamongan));
+      const { id } = (await create(driver.token, 'RSINU', lamongan)).json().data as { id: string };
+      expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(1) })).statusCode).toBe(200);
+      expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps, photo: tinyJpeg(2) })).statusCode).toBe(200);
+      await db.update(partnerOrders).set({ waitingStartedAt: new Date(Date.now() - 200 * 60_000) }).where(eq(partnerOrders.id, id)); // 3 jam 20 menit
+      expect((await post(driver.token, '/api/v1/driver/partner-orders/' + id + '/stops', { ...gps })).statusCode).toBe(200);
+      const charge = (await db.select().from(partnerOrders).where(eq(partnerOrders.id, id)))[0]!.waitingCharge;
+      await db.update(partnerOrders).set({ status: 'CANCELLED' }).where(eq(partnerOrders.id, id));
+      return charge;
+    };
+    expect(await run('LAMKOT')).toBe(20_000);
+    expect(await run('NO_LAMKOT')).toBe(30_000);
+    await db.update(partnerServices).set({ tariffType: null }).where(eq(partnerServices.id, lamongan));
   });
 
   it('rute multi-tempat RSIM dilaporkan per tempat; admin membatalkan dan mengoreksi jam', async () => {
@@ -153,7 +177,8 @@ describe.skipIf(!databaseUrl)('Mitra Rumah Sakit: master, driver terpilih, dan o
     const made = await create(driver.token, 'RSIM', route);
     const id = made.json().data.id as string;
     const open = (await app.inject({ url: '/api/v1/driver/partner-form', headers: authHeader(driver.token) })).json().data as { open_orders: { id: string; stops: { label: string }[] }[] };
-    expect(open.open_orders.find((row) => row.id === id)!.stops.map((stop) => stop.label)).toEqual(['RSIM', 'LAMKOT 1', 'LAMKOT 2', 'RSIM']);
+    // Nama tujuan hanya label: progress RSIM tetap empat langkah yang sama.
+    expect(open.open_orders.find((row) => row.id === id)!.stops.map((stop) => stop.label)).toEqual(['Ambil Sampel Di Mitra', 'Tiba di RSIM - LAMKOT 1 - LAMKOT 2 - RSIM', 'OTW Mitra', 'Selesaikan Pesanan']);
     const last = await complete(driver.token, id, 4);
     expect(last.json().data.status).toBe('COMPLETED');
     // Admin mengoreksi jam menjadi 23.30 WIB: charge luar operasional RSIM Rp8.000 ikut.

@@ -13,7 +13,7 @@ const partnerSchema = z.object({
 const fee = z.number().int().min(0).max(10_000_000).refine((value) => value % 1000 === 0, 'Nominal kelipatan Rp1.000.');
 const serviceSchema = z.object({
   name: z.string().trim().min(2).max(160), patient_fee: fee, driver_fee: fee, out_of_hours_charge: fee, stops: z.array(z.string().trim().min(1).max(60)).max(12).nullable().default(null),
-  stop_mode: z.enum(['ARRIVAL', 'ADA_KOSONG']).default('ARRIVAL'), commission_percent: z.number().min(0).max(100).default(10), commission_free_monthly: z.number().int().min(0).max(1000).default(0),
+  stop_mode: z.enum(['ARRIVAL', 'ADA_KOSONG']).default('ARRIVAL'), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']).nullable().default(null), commission_percent: z.number().min(0).max(100).default(10), commission_free_monthly: z.number().int().min(0).max(1000).default(0),
   once_per_day: z.boolean().default(false), status: z.enum(['ACTIVE', 'INACTIVE']).default('ACTIVE'),
 }).strict();
 const driversSchema = z.object({ drivers: z.array(z.object({ driver_id: uuid, is_coordinator: z.boolean().default(false) }).strict()).max(100) }).strict();

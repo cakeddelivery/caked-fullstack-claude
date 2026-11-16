@@ -5,7 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { clock, dateTime, rupiah } from '../ui/format.js';
 
-type Service = { id: string; name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; margin: number; stops: string[] | null; stop_labels: string[]; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: string };
+type Service = { id: string; name: string; patient_fee: number; driver_fee: number; out_of_hours_charge: number; margin: number; stops: string[] | null; stop_labels: string[]; stop_mode: 'ARRIVAL' | 'ADA_KOSONG'; tariff_type: 'LAMKOT' | 'NO_LAMKOT' | null; commission_percent: number; commission_free_monthly: number; once_per_day: boolean; status: string };
 type Member = { driver_id: string; name: string; username: string | null; is_coordinator: boolean };
 type PartnerRow = { id: string; code: string; name: string; kind: 'PER_TUJUAN' | 'KUNJUNGAN'; invoice_prefix: string; allow_parking: boolean; allow_waiting: boolean; status: string; services: Service[]; drivers: Member[] };
 type Master = { partners: PartnerRow[]; driver_roster: { id: string; name: string; username: string | null }[] };
@@ -18,6 +18,7 @@ type Orders = { partner: { id: string; code: string; name: string; kind: string 
 
 const STATUS: Record<string, { label: string; tone: 'success' | 'warning' | 'danger' }> = { COMPLETED: { label: 'Selesai', tone: 'success' }, ON_PROGRESS: { label: 'Berjalan', tone: 'warning' }, CANCELLED: { label: 'Dibatalkan', tone: 'danger' } };
 type Tab = 'list' | 'drivers' | 'settings';
+const TIPE: Record<string, string> = { LAMKOT: 'Lamkot', NO_LAMKOT: 'No Lamkot' };
 const KIND: Record<string, string> = { PER_TUJUAN: 'Ongkir Per Tujuan', KUNJUNGAN: 'Kunjungan Harian' };
 /** The sidebar lists the partners once when the admin shell opens; adding or removing one needs it rebuilt. */
 const refreshMenu = (): void => { window.setTimeout(() => window.location.reload(), 600); };
@@ -59,6 +60,9 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     const patientFee = field({ name: 'patient', label: 'Ongkir Pasien (Ditagih Ke Mitra)', type: 'number', inputmode: 'numeric', value: String(existing?.patient_fee ?? 0), min: 0, hint: 'Kelipatan Rp1.000.' });
     const driverFee = field({ name: 'driver', label: 'Ongkir Driver (Dibayar Ke Driver)', type: 'number', inputmode: 'numeric', value: String(existing?.driver_fee ?? 0), min: 0, hint: 'Kelipatan Rp1.000.' });
     const outFee = field({ name: 'out', label: 'Charge Luar Operasional', type: 'number', inputmode: 'numeric', value: String(existing?.out_of_hours_charge ?? 0), min: 0, hint: 'Berlaku Di Luar Jam 07.00-22.00. Nominal Sama Untuk Ditagih Dan Dibayar.' });
+    // RSINU and RSIM always run the same four steps; the tujuan is only a label (Cak Ed, 16 Nov 2026), so the steps are not edited there.
+    const fixedSteps = partner.kind === 'PER_TUJUAN' && (existing?.stop_mode ?? 'ARRIVAL') === 'ARRIVAL';
+    const tipe = field({ name: 'tipe', label: 'Tipe', options: [{ value: '', label: 'Belum Diisi' }, { value: 'LAMKOT', label: 'Lamkot' }, { value: 'NO_LAMKOT', label: 'No Lamkot' }], buttons: true, value: existing?.tariff_type ?? '', hint: 'Lamkot: Charge Tunggu Maksimal Rp20.000. No Lamkot: Mengikuti Lama Tunggu Tanpa Batas. Kosong Dianggap Lamkot.' });
     const stops = field({ name: 'stops', label: 'Tempat Yang Dilaporkan (Satu Per Baris)', multiline: true, value: (existing?.stops ?? []).join('\n'), hint: 'Kosongkan Agar Mengikuti Nama Tujuan: "A - B - C" Menjadi Tiga Tempat, Selain Itu Ambil Dan Tiba.' });
     const mode = field({ name: 'mode', label: 'Cara Lapor', options: [{ value: 'ARRIVAL', label: 'Tiba + Foto' }, { value: 'ADA_KOSONG', label: 'Ada / Kosong' }], buttons: true, value: existing?.stop_mode ?? (visit ? 'ADA_KOSONG' : 'ARRIVAL') });
     const percent = field({ name: 'percent', label: 'Komisi Cak Ed (%)', type: 'number', inputmode: 'decimal', value: String(existing?.commission_percent ?? 10), min: 0, max: 100, hint: 'Dari Ongkir Driver + Luar Operasional + Tunggu, Tanpa Parkir.' });
@@ -66,10 +70,10 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
     const once = checkbox('Satu Kali Sehari (Kunjungan Harian)', existing?.once_per_day ?? false);
     const active = checkbox('Aktif', (existing?.status ?? 'ACTIVE') === 'ACTIVE');
     const save = button('Simpan', { variant: 'primary' });
-    const dialog = openDialog({ title: existing ? 'Ubah Tujuan' : 'Tambah Tujuan', body: h('div', { class: 'ce-stack' }, name.root, patientFee.root, driverFee.root, outFee.root, stops.root, mode.root, percent.root, free.root, once.root, active.root), footer: [button('Batal', { onClick: () => dialog.close() }), save] });
+    const dialog = openDialog({ title: existing ? 'Ubah Tujuan' : 'Tambah Tujuan', body: h('div', { class: 'ce-stack' }, name.root, patientFee.root, driverFee.root, outFee.root, partner.allow_waiting ? tipe.root : null, fixedSteps ? h('p', { class: 'ce-hint' }, 'Progress Tetap: Ambil Sampel Di Mitra, Tiba Di Tujuan (Tunggu Mulai), OTW Mitra (Tunggu Berakhir), Selesaikan Pesanan. Nama Tujuan Hanya Label.') : stops.root, fixedSteps ? null : mode.root, percent.root, free.root, once.root, active.root), footer: [button('Batal', { onClick: () => dialog.close() }), save] });
     save.addEventListener('click', () => void withBusy(save, async () => {
       const list = stops.input.value.split('\n').map((line) => line.trim()).filter(Boolean);
-      const body = { name: name.value(), patient_fee: wholeRupiah(patientFee.value()), driver_fee: wholeRupiah(driverFee.value()), out_of_hours_charge: wholeRupiah(outFee.value()), stops: list.length ? list : null, stop_mode: mode.value(), commission_percent: Number(percent.value()) || 0, commission_free_monthly: wholeRupiah(free.value()), once_per_day: once.checked(), status: active.checked() ? 'ACTIVE' : 'INACTIVE' };
+      const body = { name: name.value(), patient_fee: wholeRupiah(patientFee.value()), driver_fee: wholeRupiah(driverFee.value()), out_of_hours_charge: wholeRupiah(outFee.value()), stops: fixedSteps ? null : list.length ? list : null, stop_mode: fixedSteps ? 'ARRIVAL' : mode.value(), tariff_type: partner.allow_waiting && tipe.value() ? tipe.value() : null, commission_percent: Number(percent.value()) || 0, commission_free_monthly: wholeRupiah(free.value()), once_per_day: once.checked(), status: active.checked() ? 'ACTIVE' : 'INACTIVE' };
       const path = 'admin/partners/' + partner.id + '/services' + (existing ? '/' + existing.id : '');
       if (await change(() => (existing ? patch(path, body) : post(path, body)), existing ? 'Tujuan Diperbarui.' : 'Tujuan Ditambahkan.')) dialog.close();
     }));
@@ -112,8 +116,8 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
   /** One mitra in full: its tujuan and ongkir. Drivers and settings live in their own tabs. */
   function partnerDetail(partner: PartnerRow): HTMLElement {
     const rows = partner.services.map((service) => [
-      h('div', null, h('strong', null, service.name), service.stop_labels.length > 2 || service.stop_mode === 'ADA_KOSONG' ? h('small', { class: 'ce-hint ce-block' }, service.stop_labels.join(' → ') + (service.stop_mode === 'ADA_KOSONG' ? ' (Ada/Kosong)' : '')) : null),
-      rupiah(service.patient_fee), rupiah(service.driver_fee), rupiah(service.margin), rupiah(service.out_of_hours_charge),
+      h('div', null, h('strong', null, service.name), partner.kind !== 'PER_TUJUAN' && (service.stop_labels.length > 2 || service.stop_mode === 'ADA_KOSONG') ? h('small', { class: 'ce-hint ce-block' }, service.stop_labels.join(' → ') + (service.stop_mode === 'ADA_KOSONG' ? ' (Ada/Kosong)' : '')) : null),
+      rupiah(service.patient_fee), rupiah(service.driver_fee), rupiah(service.margin), rupiah(service.out_of_hours_charge), service.tariff_type ? TIPE[service.tariff_type] : '—',
       ...(canManage ? [h('div', { class: 'ce-row' }, button('Ubah', { size: 'sm', onClick: () => serviceDialog(partner, service) }), button('Hapus', { size: 'sm', onClick: () => { void (async () => {
         if (await confirmDialog('Hapus Tujuan?', service.name + ' Tidak Lagi Muncul Di Form Driver. Transaksi Lama Tetap Tersimpan.', 'Hapus Tujuan', true)) await change(() => del('admin/partners/' + partner.id + '/services/' + service.id), 'Tujuan Dihapus.');
       })(); } }))] : []),
@@ -123,7 +127,7 @@ export function renderAdminPartnerMaster(host: HTMLElement, app: AppContext): vo
       card(h('span', null, partner.name + ' ', badge(KIND[partner.kind] ?? partner.kind, 'info'), ' ', statusBadge(partner)),
         h('div', { class: 'ce-stack' },
           h('p', { class: 'ce-hint' }, 'Kode ' + partner.code + ' · Invoice ' + partner.invoice_prefix + ' · ' + (partner.allow_parking ? 'Parkir' : 'Tanpa Parkir') + ' · ' + (partner.allow_waiting ? 'Charge Tunggu' : 'Tanpa Charge Tunggu')),
-          partner.services.length ? dataTable([{ label: 'Tujuan', title: true }, { label: 'Ongkir Pasien', num: true }, { label: 'Ongkir Driver', num: true }, { label: 'Margin', num: true }, { label: 'Luar Operasional', num: true }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])], rows) : emptyState('package', 'Belum Ada Tujuan', canManage ? 'Tambahkan Tujuan Dan Ongkirnya.' : 'Admin Dapat Menambahkan Tujuan.'))));
+          partner.services.length ? dataTable([{ label: 'Tujuan', title: true }, { label: 'Ongkir Pasien', num: true }, { label: 'Ongkir Driver', num: true }, { label: 'Margin', num: true }, { label: 'Luar Operasional', num: true }, { label: 'Tipe' }, ...(canManage ? [{ label: 'Aksi', action: true }] : [])], rows) : emptyState('package', 'Belum Ada Tujuan', canManage ? 'Tambahkan Tujuan Dan Ongkirnya.' : 'Admin Dapat Menambahkan Tujuan.'))));
   }
 
   function listTab(partners: PartnerRow[]): HTMLElement | HTMLElement[] {
