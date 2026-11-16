@@ -11,8 +11,7 @@ import type { Guide } from '../src/web/guide/types.js';
 /** Panduan dan FAQ (Cak Ed, 15 Nov 2026): a screen of a portal without a chapter, or a chapter that is empty, fails the build.
  * Each guide is paired with the shell file that declares the routes of its portal. */
 const ADMIN_LATER_STAGES = [
-  '/master', '/master/ongkir', '/master/katalog', '/master/banner', '/master/impor', '/pengaturan', '/absensi-gaji', '/keuangan', '/keuangan/biaya', '/keuangan/rekening', '/laporan',
-  '/akses-owner', '/monitoring', '/log-audit', '/akses-api', '/aksi-ai',
+  '/master', '/master/ongkir', '/master/katalog', '/master/banner', '/master/impor', '/pengaturan',   '/akses-owner', '/monitoring', '/log-audit', '/akses-api', '/aksi-ai',
 ];
 const guides: { guide: Guide; shell: string; ignore: readonly string[]; demos: Record<string, unknown> }[] = [
   { guide: driverGuide, shell: 'src/web/shell/driver.ts', ignore: ['/panduan', '/panduan/:bab'], demos: driverDemos },
