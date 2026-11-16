@@ -96,7 +96,7 @@ try {
   await desk.goto(base + '/#/dashboard');
   await desk.waitForSelector('dialog[open] .ce-dispatch-list', { timeout: 20_000 }).catch(() => fail('popup Ops Admin tidak muncul'));
   const text = await desk.locator('dialog[open]').textContent().catch(() => '');
-  for (const expected of ['Belum Dapat Driver', 'Driver Di Antrean Stay', 'Antrean 1', 'Tugaskan Driver']) if (!text?.includes(expected)) fail('popup admin tidak memuat "' + expected + '"');
+  for (const expected of ['Belum Dapat Driver', 'Driver ON BID', 'Antrean Stay', 'Antrean 1', 'Tugaskan Driver']) if (!text?.includes(expected)) fail('popup admin tidak memuat "' + expected + '"');
   await shot(desk, '4-admin-popup-tugaskan');
   await desk.getByRole('button', { name: 'Tugaskan Driver' }).click();
   await desk.waitForSelector('dialog[open] .ce-dispatch-list', { state: 'detached', timeout: 10_000 }).catch(() => fail('popup admin tidak tertutup setelah menugaskan'));
