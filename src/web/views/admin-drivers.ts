@@ -6,6 +6,7 @@ import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
+import { hasRole } from '../session.js';
 
 type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string; interview_at?: string | null; interview_response?: string | null; interview_attendance?: string | null };
 type Area = { id: string; code: string; name: string; status: string };
@@ -224,7 +225,51 @@ function openManage(row: DriverDetail, onDone: () => void): void {
   });
 }
 
-function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): void {
+/** Owner and Admin OPS correct the data columns of an active driver; empty fields stay unchanged and a reason is always recorded (Cak Ed, 16 Nov 2026). */
+function openEditProfile(row: DriverDetail, onDone: () => void): void {
+  const f = (name: string, label: string, value = '', extra: Record<string, unknown> = {}) => field({ name, label, value, maxlength: 200, ...extra } as Parameters<typeof field>[0]);
+  const fullName = f('full_name', 'Nama Lengkap', row.full_name);
+  const wa = f('whatsapp_number', 'Nomor WhatsApp', row.whatsapp_number);
+  const email = f('email', 'Email', row.email ?? '');
+  const nik = f('nik', 'NIK (16 Digit, Kosongkan Bila Tidak Diubah)');
+  const gender = field({ name: 'gender', label: 'Gender', options: [{ value: '', label: 'Tidak Diubah' }, { value: 'L', label: 'Laki-Laki' }, { value: 'P', label: 'Perempuan' }] });
+  const birth = f('birth_date', 'Tanggal Lahir (YYYY-MM-DD)', row.birth_date ?? '');
+  const education = f('education', 'Pendidikan', row.education ?? '');
+  const address = f('address_text', 'Alamat', row.address_text ?? '', { multiline: true, maxlength: 500 });
+  const region = f('region_name', 'Wilayah', row.region_name ?? '');
+  const bankName = f('bank_name', 'Nama Bank', row.bank_name ?? '');
+  const bankNo = f('bank_account_number', 'Nomor Rekening (Kosongkan Bila Tidak Diubah)');
+  const vehicle = row.vehicles[0];
+  const brand = f('vehicle_brand_model', 'Merk Dan Tipe Motor', vehicle?.brand_model ?? '');
+  const plate = f('plate_number', 'Plat Nomor', vehicle?.plate_number ?? '');
+  const year = f('vehicle_year', 'Tahun Motor', vehicle?.manufacture_year ? String(vehicle.manufacture_year) : '');
+  const sim = f('sim_expires_on', 'Masa Berlaku SIM (YYYY-MM-DD, Kosongkan Bila Tidak Diubah)');
+  const stnk = f('stnk_expires_on', 'Masa Berlaku STNK (YYYY-MM-DD, Kosongkan Bila Tidak Diubah)');
+  const reason = field({ name: 'reason', label: 'Alasan Perubahan', required: true, multiline: true, maxlength: 300, minlength: 3, capitalize: true, hint: 'Tercatat Di Audit Log Beserta Data Sebelum Dan Sesudah.' });
+  formDialog({
+    title: 'Ubah Data ' + row.driver_code, fields: [fullName, wa, email, nik, gender, birth, education, address, region, bankName, bankNo, brand, plate, year, sim, stnk, reason], submitLabel: 'Simpan Perubahan', successMessage: 'Data Driver Diperbarui.',
+    intro: 'Hanya Kolom Yang Diubah Yang Disimpan. Saldo Dan Status Akun Tidak Diubah Di Sini.',
+    onSubmit: async () => {
+      const body: Record<string, string | number | null> = { reason: reason.value() };
+      const put = (key: string, value: string, original: string | null | undefined, asNumber = false) => {
+        const v = value.trim();
+        if (v === '' || v === (original ?? '')) return;
+        body[key] = asNumber ? Number(v) : v;
+      };
+      put('full_name', fullName.value(), row.full_name); put('whatsapp_number', wa.value(), row.whatsapp_number); put('email', email.value(), row.email);
+      put('nik', nik.value(), ''); put('gender', gender.value(), ''); put('birth_date', birth.value(), row.birth_date); put('education', education.value(), row.education);
+      put('address_text', address.value(), row.address_text); put('region_name', region.value(), row.region_name);
+      put('bank_name', bankName.value(), row.bank_name); put('bank_account_number', bankNo.value(), '');
+      put('vehicle_brand_model', brand.value(), vehicle?.brand_model); put('plate_number', plate.value(), vehicle?.plate_number);
+      put('vehicle_year', year.value(), vehicle?.manufacture_year ? String(vehicle.manufacture_year) : '', true);
+      put('sim_expires_on', sim.value(), ''); put('stnk_expires_on', stnk.value(), '');
+      await patch('admin/drivers/' + row.id + '/profile', body);
+      onDone();
+    },
+  });
+}
+
+function openDriver(row: DriverRow, canManage: boolean, canEdit: boolean, onChanged: () => void): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   const dialog = openDialog({ title: row.driver_code + ' · ' + row.full_name, body, variant: 'drawer' });
   void (async () => {
@@ -239,6 +284,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
         ])),
         card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const))),
         card('Dokumen', docGrid(data.documents)),
+        canEdit && data.status !== 'BLACKLISTED' ? card('Ubah Data Driver', button('Ubah Data Profil, Rekening, Dan Motor', { icon: 'edit', onClick: () => openEditProfile(data, () => { dialog.close(); onChanged(); }) })) : null,
         canManage ? card('Kelola Akun', h('div', { class: 'ce-stack' }, data.status === 'TRAINING' ? button('Aktifkan Driver (Training Selesai)', { variant: 'primary', icon: 'check', onClick: (_event, target) => {
           void (async () => {
             if (!(await confirmDialog('Aktifkan Driver', data.full_name + ' Sudah Selesai Training.', 'Aktifkan'))) return;
@@ -256,6 +302,7 @@ function openDriver(row: DriverRow, canManage: boolean, onChanged: () => void): 
 
 export function renderDriverDirectory(host: HTMLElement, app: AppContext): void {
   const canManage = app.identity.permissions.includes('drivers.manage');
+  const canEdit = canManage && (hasRole(app.identity, 'OWNER') || hasRole(app.identity, 'OPS_ADMIN'));
   let cursor: string | null = null;
   const search = field({ name: 'q', label: 'Cari Nama, Nama Stay, Atau Kode Driver', type: 'search', placeholder: 'Ketik Kata Kunci…', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-stack' });
@@ -307,7 +354,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
               row.area_name,
               badge((DRIVER_STATUS[row.status] ?? { label: row.status }).label, (DRIVER_STATUS[row.status] ?? { tone: 'warning' as Tone }).tone),
               badge(bid.label, bid.tone),
-              button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, () => { void load(false); }) }),
+              button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, canEdit, () => { void load(false); }) }),
             ];
           }),
         ));

@@ -10,7 +10,7 @@ import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
-import { hashSecret, safeHash } from '../../shared/security.js';
+import { hashSecret, normalizeWhatsapp, safeHash } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { queueDriverNotice } from '../notifications/triggers.js';
@@ -56,6 +56,32 @@ export type ChangeRequestInput = z.infer<typeof changeRequestSchema>;
 const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') });
 const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(500).optional() }).strict().refine((value) => value.decision === 'APPROVE' || (value.note?.length ?? 0) >= 3, { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
 const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), bpjstk_active: z.boolean().optional(), username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nama Stay 3-30 karakter: huruf, angka, titik, atau garis bawah.').nullable().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined || value.username !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
+
+/** Owner and Admin OPS may correct every data column of an active driver (Cak Ed, 16 Nov 2026). Saldo, status, ratings and documents' photos stay with their own flows. */
+export const driverEditSchema = z.object({
+  full_name: text(120, 2).optional(),
+  whatsapp_number: z.string().trim().regex(/^(\+?62|0)\d{8,13}$/, 'Nomor WhatsApp tidak valid.').optional(),
+  email: z.string().trim().email().max(160).nullable().optional(),
+  nik: z.string().regex(/^\d{16}$/, 'NIK terdiri dari 16 digit').optional(),
+  gender: z.enum(['L', 'P']).optional(),
+  birth_date: isoDate.optional(),
+  education: text(60).optional(),
+  address_text: text(500, 5).optional(),
+  region_name: text(120, 2).optional(),
+  bank_name: text(80, 2).nullable().optional(),
+  bank_account_number: z.string().trim().regex(/^\d{5,30}$/).nullable().optional(),
+  vehicle_brand_model: text(120, 2).optional(),
+  plate_number: z.string().trim().toUpperCase().regex(/^[A-Z0-9 ]{3,12}$/).optional(),
+  vehicle_year: z.number().int().min(1990).max(new Date().getUTCFullYear() + 1).optional(),
+  sim_expires_on: isoDate.optional(),
+  stnk_expires_on: isoDate.optional(),
+  reason: text(300, 3),
+}).strict().superRefine((value, context) => {
+  const { reason: _reason, ...rest } = value;
+  if (Object.keys(rest).length === 0) context.addIssue({ code: 'custom', path: ['full_name'], message: 'Tidak ada perubahan.' });
+  if ((value.bank_name === undefined) !== (value.bank_account_number === undefined) || (value.bank_name === null) !== (value.bank_account_number === null)) context.addIssue({ code: 'custom', path: ['bank_account_number'], message: 'Nama bank dan nomor rekening diisi bersamaan.' });
+});
+export type DriverEditInput = z.infer<typeof driverEditSchema>;
 
 type DocType = 'SELFIE' | 'SIM' | 'STNK' | 'VEHICLE_PHOTO';
 type StoredChanges = {
@@ -262,6 +288,68 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
         return { id: updated!.id, status: updated!.status, bpjstk_active: updated!.bpjstkActive, username: updated!.username };
       });
     },
+
+    /** Ubah Data Driver (Cak Ed, 16 Nov 2026): Owner and Admin OPS correct any data column of an active driver. Every change is logged with before and after (bank number masked). */
+    async editDriver(principal: Principal, driverId: string, input: DriverEditInput, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'drivers.manage');
+        if (!actor.roleCodes.some((code) => code === 'OWNER' || code === 'OPS_ADMIN')) throw new AppError(403, 'FORBIDDEN', 'Hanya Owner dan Admin Ops yang dapat mengubah data driver.');
+        const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
+        if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
+        if (!isOperationalDriver(driver.status)) throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Data hanya dapat diubah untuk driver yang aktif.');
+        const [user] = await tx.select().from(users).where(eq(users.id, driver.userId)).for('update');
+        const [vehicle] = await tx.select().from(driverVehicles).where(eq(driverVehicles.driverId, driverId)).limit(1);
+        const docs = await tx.select().from(driverDocuments).where(eq(driverDocuments.driverId, driverId));
+        const now = new Date();
+        const before: Record<string, unknown> = {};
+        const after: Record<string, unknown> = {};
+        const note = (key: string, was: unknown, next: unknown, mask = false) => { if (was === next) return; before[key] = mask && typeof was === 'string' ? '••••' + was.slice(-4) : was ?? null; after[key] = mask && typeof next === 'string' ? '••••' + next.slice(-4) : next; };
+        const patch: Partial<typeof drivers.$inferInsert> = { updatedAt: now };
+        const userPatch: Partial<typeof users.$inferInsert> = {};
+        if (input.full_name !== undefined) { userPatch.displayName = input.full_name; note('full_name', user!.displayName, input.full_name); }
+        if (input.whatsapp_number !== undefined) {
+          const number = normalizeWhatsapp(input.whatsapp_number);
+          if (number !== user!.whatsappNumber) {
+            const [taken] = await tx.select({ id: users.id }).from(users).where(and(eq(users.whatsappNumber, number), isNull(users.deletedAt), ne(users.id, user!.id)));
+            if (taken) throw new AppError(409, 'WHATSAPP_TAKEN', 'Nomor WhatsApp ini sudah dipakai akun lain.', [{ field: 'whatsapp_number', code: 'duplicate' }]);
+            userPatch.whatsappNumber = number; note('whatsapp_number', user!.whatsappNumber, number);
+          }
+        }
+        if (input.email !== undefined) { patch.email = input.email; userPatch.email = input.email; note('email', driver.email, input.email); }
+        if (input.nik !== undefined && input.nik !== driver.nik) {
+          const [taken] = await tx.select({ id: drivers.id }).from(drivers).where(and(eq(drivers.nik, input.nik), isNull(drivers.deletedAt), ne(drivers.id, driverId)));
+          if (taken) throw new AppError(409, 'NIK_TAKEN', 'NIK ini sudah terdaftar pada driver lain.', [{ field: 'nik', code: 'duplicate' }]);
+          patch.nik = input.nik; note('nik', driver.nik, input.nik, true);
+        }
+        if (input.gender !== undefined) { patch.gender = input.gender; note('gender', driver.gender, input.gender); }
+        if (input.birth_date !== undefined) { patch.birthDate = input.birth_date; note('birth_date', driver.birthDate, input.birth_date); }
+        if (input.education !== undefined) { patch.education = input.education; note('education', driver.education, input.education); }
+        if (input.address_text !== undefined) { patch.addressText = input.address_text; note('address_text', driver.addressText, input.address_text); }
+        if (input.region_name !== undefined) { patch.regionName = input.region_name; note('region_name', driver.regionName, input.region_name); }
+        if (input.bank_name !== undefined) { patch.bankName = input.bank_name; patch.bankAccountNumber = input.bank_account_number ?? null; note('bank_name', driver.bankName, input.bank_name); note('bank_account_number', driver.bankAccountNumber, input.bank_account_number ?? null, true); }
+        if (Object.keys(userPatch).length) await tx.update(users).set({ ...userPatch, updatedAt: now }).where(eq(users.id, user!.id));
+        await tx.update(drivers).set(patch).where(eq(drivers.id, driverId));
+        if (input.vehicle_brand_model !== undefined || input.plate_number !== undefined || input.vehicle_year !== undefined) {
+          if (vehicle) {
+            await tx.update(driverVehicles).set({ ...(input.vehicle_brand_model !== undefined ? { brandModel: input.vehicle_brand_model } : {}), ...(input.plate_number !== undefined ? { plateNumber: input.plate_number } : {}), ...(input.vehicle_year !== undefined ? { manufactureYear: input.vehicle_year } : {}), updatedAt: now }).where(eq(driverVehicles.id, vehicle.id));
+          } else if (input.vehicle_brand_model !== undefined && input.plate_number !== undefined) {
+            await tx.insert(driverVehicles).values({ driverId, brandModel: input.vehicle_brand_model, plateNumber: input.plate_number, manufactureYear: input.vehicle_year ?? null });
+          } else throw new AppError(422, 'VEHICLE_INCOMPLETE', 'Driver ini belum punya data kendaraan: isi merek/model dan plat sekaligus.', [{ field: 'plate_number', code: 'required' }]);
+          if (input.vehicle_brand_model !== undefined) note('vehicle_brand_model', vehicle?.brandModel ?? null, input.vehicle_brand_model);
+          if (input.plate_number !== undefined) note('plate_number', vehicle?.plateNumber ?? null, input.plate_number);
+          if (input.vehicle_year !== undefined) note('vehicle_year', vehicle?.manufactureYear ?? null, input.vehicle_year);
+        }
+        for (const [type, key, next] of [['SIM', 'sim_expires_on', input.sim_expires_on], ['STNK', 'stnk_expires_on', input.stnk_expires_on]] as const) {
+          if (next === undefined) continue;
+          const doc = docs.find((row) => row.docType === type);
+          if (!doc) throw new AppError(422, 'DOCUMENT_MISSING', 'Dokumen ' + type + ' belum ada: unggah lewat pengajuan perubahan driver.', [{ field: key, code: 'required' }]);
+          await tx.update(driverDocuments).set({ expiresOn: next }).where(eq(driverDocuments.id, doc.id));
+          note(key, doc.expiresOn, next);
+        }
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.profile_edited', entityType: 'driver', entityId: driverId, before, after: { ...after, reason: input.reason } });
+        return { id: driverId, changed: Object.keys(after) };
+      });
+    },
   };
 }
 
@@ -286,5 +374,6 @@ export function registerDriverChangeRoutes(app: FastifyInstance, db: Database, s
   app.get('/api/v1/admin/driver-changes', async (request) => paged(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
   app.get('/api/v1/admin/driver-changes/:change_id', async (request) => envelope(request, await service.detail(await authenticate(request), id(request.params, 'change_id'))));
   app.post('/api/v1/admin/driver-changes/:change_id/review', async (request) => envelope(request, await service.review(await authenticate(request), id(request.params, 'change_id'), reviewSchema.parse(request.body), request.id)));
+  app.patch('/api/v1/admin/drivers/:driver_id/profile', async (request) => envelope(request, await service.editDriver(await authenticate(request), id(request.params, 'driver_id'), driverEditSchema.parse(request.body), request.id)));
   app.patch('/api/v1/admin/drivers/:driver_id', async (request) => envelope(request, await service.manageDriver(await authenticate(request), id(request.params, 'driver_id'), driverPatchSchema.parse(request.body), request.id)));
 }
