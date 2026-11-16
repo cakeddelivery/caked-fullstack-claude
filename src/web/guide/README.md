@@ -1,6 +1,6 @@
 # Panduan dan FAQ di dalam aplikasi
 
-Satu berkas isi per role (`driver.ts`, nanti `merchant.ts`, `ops.ts`, dst.), dirender oleh `view.ts` di dalam portal masing-masing (Driver: Profil, Panduan Dan FAQ, rute `#/panduan`).
+Satu berkas isi per role (`driver.ts`, `merchant.ts`, dan `admin.ts` untuk portal Admin: bab OPS di `admin-ops.ts`, bab Finance dan Owner menyusul; tiap bab Admin punya `permission` dan hanya tampil untuk akun yang berizin), dirender oleh `view.ts` di dalam portal masing-masing (Driver: Profil, Panduan Dan FAQ, rute `#/panduan`).
 
 ## Aturan agar panduan tidak ketinggalan
 - Mengubah atau menambah layar, tombol, atau aturan sebuah portal berarti mengubah bab terkait di berkas isi role itu, dan memperbarui tanggal `checked`.
