@@ -463,17 +463,19 @@ const SUPPORT_CATEGORIES: [string, string][] = [['KETERLAMBATAN', 'Pesanan Terla
 const SUPPORT_STATUS = { OPEN: { label: 'Menunggu Balasan', tone: 'warning' }, IN_PROGRESS: { label: 'Sedang Ditangani', tone: 'info' }, RESOLVED: { label: 'Selesai', tone: 'success' } } as const;
 let supportLoaded = false;
 const supportCategory = h('select', { class: 'ce-review', 'aria-label': 'Jenis Masalah' }, SUPPORT_CATEGORIES.map(([value, label]) => h('option', { value }, label)));
+/** Who the complaint is about (Cak Ed, poin 18): only a complaint about the Driver counts toward the driver's rating. */
+const supportTarget = h('select', { class: 'ce-review', 'aria-label': 'Komplain Ditujukan Kepada' }, [['DRIVER', 'Komplain Untuk Driver'], ['ADMIN', 'Komplain Untuk Admin'], ['COMPANY', 'Komplain Untuk Cak Ed Delivery']].map(([value, label]) => h('option', { value }, label)));
 const supportText = h('textarea', { class: 'ce-review', rows: 4, maxlength: 1000, placeholder: 'Ceritakan Masalahnya (Minimal 5 Karakter)', 'aria-label': 'Isi Keluhan' });
 const supportSend = button('Kirim Ke Cak Ed', { variant: 'primary', full: true, icon: 'chat' });
 const supportList = h('div', { class: 'ce-stack' });
 const supportBody = h('div', { class: 'ce-stack', hidden: true },
-  h('div', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' }, h('strong', null, 'Tulis Keluhan Atau Pertanyaan'), supportCategory, supportText, supportSend)),
+  h('div', { class: 'ce-card' }, h('div', { class: 'ce-card-body ce-stack' }, h('strong', null, 'Tulis Keluhan Atau Pertanyaan'), supportCategory, supportTarget, supportText, supportSend)),
   supportList);
 supportSend.addEventListener('click', () => {
   const message = supportText.value.trim();
   if (message.length < 5) { toast('Tulis Keluhan Minimal 5 Karakter.', 'error'); return; }
   void withBusy(supportSend, async () => {
-    await post(api('/support'), { category: supportCategory.value, message }, { anonymous: true });
+    await post(api('/support'), { category: supportCategory.value, target: supportTarget.value, message }, { anonymous: true });
     supportText.value = '';
     toast('Keluhan Terkirim. Kami Akan Membalas Di Sini Dan Lewat WhatsApp.', 'success');
     await loadSupport();

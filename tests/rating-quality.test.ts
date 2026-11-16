@@ -7,6 +7,8 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { appSettings, drivers, ratings, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
+import { refreshDriverQuality } from '../src/modules/ratings/quality.js';
+import { judgeDuration } from '../src/modules/ratings/duration.js';
 import { qualityScore, RATING_CUSTOMER_CAP, RATING_OFFICIAL_MIN, summarize, type RatingRow } from '../src/modules/ratings/quality.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone, withDriverParties } from './helpers.js';
 
@@ -58,6 +60,29 @@ describe('Rating driver yang dihaluskan', () => {
     expect(good).toBeGreaterThan(90);
     expect(poor).toBeLessThan(good - 20);
     expect(good).toBeLessThanOrEqual(100);
+  });
+});
+
+describe('Durasi order dan komplain memengaruhi skor mutu', () => {
+  it('terlambat hanya bila jauh lebih lambat dari waktu biasa region dan selisihnya cukup besar', () => {
+    expect(judgeDuration(30, 25)).toBe('OK');
+    expect(judgeDuration(40, 25)).toBe('LATE'); // 1,6x dan selisih 15 menit pas
+    expect(judgeDuration(39, 25)).toBe('OK');
+    expect(judgeDuration(45, 25)).toBe('LATE');
+    expect(judgeDuration(12, 10)).toBe('OK'); // region dekat: 12 menit bukan terlambat meski lebih dari 1,2x
+    expect(judgeDuration(20, 10)).toBe('OK'); // 2x tetapi selisih hanya 10 menit
+    expect(judgeDuration(3, 30)).toBe('FAST');
+    expect(judgeDuration(3, 8)).toBe('OK');
+    expect(judgeDuration(500, null)).toBe('UNKNOWN');
+  });
+
+  it('komplain driver, order terlambat dan order terlalu cepat menurunkan skor mutu', () => {
+    const base = { summary: summarize([], NOW), completed: 50, cancelled: 0, lateRatings: 0, rudeRatings: 0, offers: 20, declined: 0 };
+    const clean = qualityScore(base);
+    expect(qualityScore({ ...base, complaints: 5 })).toBeLessThan(clean);
+    expect(qualityScore({ ...base, lateOrders: 10 })).toBeLessThan(clean);
+    expect(qualityScore({ ...base, fastOrders: 10 })).toBeLessThan(clean);
+    expect(qualityScore({ ...base, complaints: 500, lateOrders: 500 })).toBeGreaterThanOrEqual(0);
   });
 });
 
@@ -116,5 +141,23 @@ describe.skipIf(!databaseUrl)('Penilaian pelanggan: alasan, sembunyikan, dan hit
     expect((await call('POST', '/admin/ratings/' + target.id + '/visibility', ops.token, { visible: true })).statusCode).toBe(200);
     expect((await summary()).count).toBe(1);
     expect((await call('GET', '/admin/ratings/flags', ops.token)).statusCode).toBe(200);
+  });
+
+  it('komplain untuk driver menurunkan skor mutu, tidak terbukti memulihkannya, komplain untuk admin tidak berpengaruh', async () => {
+    const qualityOf = async () => { const [found] = await resources.db.select().from(drivers).where(eq(drivers.id, driver.driverId)); return Number(found!.qualityScore); };
+    const order = await create(uniquePhone());
+    await finish(order.id);
+    const token = order.portal_url.replace('/portal/', '');
+    await call('POST', '/public/orders/' + token + '/support', null, { category: 'LAINNYA', target: 'ADMIN', message: 'Admin lambat membalas pertanyaan saya.' });
+    await refreshDriverQuality(resources.db, [driver.driverId]);
+    const before = await qualityOf();
+    const created = await call('POST', '/public/orders/' + token + '/support', null, { category: 'DRIVER', target: 'DRIVER', message: 'Driver kurang sopan kepada saya.' });
+    expect(created.statusCode).toBe(200);
+    const id = created.json().data.id as string;
+    expect(await qualityOf()).toBeLessThan(before);
+    const detail = (await call('GET', '/admin/support-requests/' + id, ops.token)).json().data;
+    expect(detail).toMatchObject({ target: 'DRIVER', target_label: 'Driver' });
+    expect((await call('POST', '/admin/support-requests/' + id + '/status', ops.token, { status: 'RESOLVED', note: 'Sudah diperiksa, tidak terbukti.', driver_fault: false })).statusCode).toBe(200);
+    expect(await qualityOf()).toBe(before);
   });
 });
