@@ -4,7 +4,6 @@ import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession }
 import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
 import { icon } from './ui/icons.js';
-import { compressImage } from './ui/files.js';
 import { dateTime, rupiah } from './ui/format.js';
 import { attachRegionCombobox, type RegionOption } from './ui/region-combobox.js';
 import { attachRegionSuggestion } from './ui/region-suggest-ui.js';
@@ -751,23 +750,11 @@ async function showCheckout(): Promise<void> {
   attachRegionCombobox(region, () => regionOptions);
   attachRegionSuggestion(address, region, () => regionOptions.map((option) => option.name), { quietWhenNone: true });
   const notes = field({ name: 'notes', label: 'Catatan (Opsional)', maxlength: 1000, capitalize: true });
-  const payment = field({ name: 'payment', label: 'Metode Pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Bayar Di Tempat' }, { value: 'BANK_TRANSFER', label: 'Transfer Bank' }] });
-  let paymentProof = '';
-  const proofPreview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau Bukti Transfer', hidden: true });
-  const proofInput = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'marketplace-proof-input' });
-  const proofField = h('div', { class: 'ce-field', hidden: true }, h('label', { for: 'marketplace-proof-input' }, 'Bukti Transfer', h('span', { class: 'ce-required' }, ' *')), proofInput, proofPreview, h('small', { class: 'ce-hint' }, 'Foto Bukti Transfer (JPG/PNG).'));
-  proofInput.addEventListener('change', () => {
-    const file = proofInput.files?.[0];
-    paymentProof = ''; proofPreview.hidden = true;
-    if (!file) return;
-    void compressImage(file, 1280, 420_000).then((dataUrl) => { paymentProof = dataUrl; proofPreview.src = dataUrl; proofPreview.hidden = false; }, (error: unknown) => { proofInput.value = ''; toast(error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.', 'error'); });
-  });
-  payment.input.addEventListener('change', () => { proofField.hidden = payment.value() !== 'BANK_TRANSFER'; });
   const quoteBox = h('div', { class: 'ce-mp-quote', role: 'status' });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submitLabel = h('span', null, 'Buat Pesanan');
   const submit = button(submitLabel, { variant: 'primary', type: 'submit', icon: 'check', full: true });
-  const all: Field[] = [...(needsIdentity ? [name, phone] : []), address, region, notes, payment];
+  const all: Field[] = [...(needsIdentity ? [name, phone] : []), address, region, notes];
   let quoted = false;
   const driverCard = driverChoiceCard(branch.id, region);
 
@@ -822,7 +809,7 @@ async function showCheckout(): Promise<void> {
       h('div', { class: 'ce-row-between' }, h('h2', null, merchant.name), h('a', { href: '#', class: 'ce-mp-link', onClick: (event: Event) => { event.preventDefault(); void showMerchant(merchant, branch); } }, 'Tambah Menu')),
       h('small', { class: 'ce-hint' }, branch.name), lines),
     driverCard.root,
-    notes.root, payment.root, proofField,
+    notes.root,
     h('section', { class: 'ce-mp-card' }, h('h2', null, 'Ringkasan Pembayaran'), quoteBox),
     h('div', { class: 'ce-mp-submit' }, submit));
 
@@ -832,7 +819,6 @@ async function showCheckout(): Promise<void> {
     for (const part of all) part.setError(null);
     const missing = all.filter((part) => part.input.required && part.value() === '');
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
-    if (payment.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah Bukti Transfer Terlebih Dahulu.'; return; }
     const driverProblem = driverCard.problem();
     if (driverProblem) { summary.hidden = false; summary.textContent = driverProblem; return; }
     const wanted = driverCard.selection();
@@ -842,7 +828,7 @@ async function showCheckout(): Promise<void> {
       const { data } = await post<{ id: string; order_code: string; total_amount: number; delivery_fee: number; promo_discount: number; portal_url: string; request_offer: 'SENT' | 'FALLBACK' | null }>('customer/orders', {
         merchant_branch_id: branch.id, items: cartItemsPayload(),
         destination: { address: address.value(), region_name: region.value(), ...(notes.value() ? { notes: notes.value() } : {}) },
-        payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
+        payment_method: 'CASH_COD',
         ...(wanted.driverId ? { requested_driver_id: wanted.driverId } : {}), ...(wanted.gender ? { requested_gender: wanted.gender } : {}),
       }, { idempotent: true });
       showSuccess(data, null, { name: wantedName, offer: data.request_offer });
@@ -891,23 +877,11 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
   const passengers = field({ name: 'passenger_count', label: 'Jumlah Penumpang', required: true, options: [1, 2, 3, 4, 5, 6].map((count) => ({ value: String(count), label: count + ' orang' })) });
   const schedule = field({ name: 'scheduled_pickup_at', label: 'Jadwal Jemput (Opsional)', type: 'datetime-local', hint: 'Kosongkan Bila Ingin Dijemput Secepatnya. Admin Akan Menyesuaikan Penugasan Driver Dengan Jadwal Ini.' });
   const notes = field({ name: 'notes', label: 'Catatan (Opsional)', maxlength: 1000, capitalize: true });
-  const payment = field({ name: 'payment', label: 'Metode Pembayaran', required: true, buttons: true, options: [{ value: 'CASH_COD', label: 'Bayar Di Tempat' }, { value: 'BANK_TRANSFER', label: 'Transfer Bank' }] });
-  let paymentProof = '';
-  const proofPreview = h('img', { class: 'ce-photo-preview', alt: 'Pratinjau Bukti Transfer', hidden: true });
-  const proofInput = h('input', { type: 'file', accept: 'image/jpeg,image/png', id: 'service-proof-input' });
-  const proofField = h('div', { class: 'ce-field', hidden: true }, h('label', { for: 'service-proof-input' }, 'Bukti Transfer', h('span', { class: 'ce-required' }, ' *')), proofInput, proofPreview, h('small', { class: 'ce-hint' }, 'Foto Bukti Transfer (JPG/PNG).'));
-  proofInput.addEventListener('change', () => {
-    const file = proofInput.files?.[0];
-    paymentProof = ''; proofPreview.hidden = true;
-    if (!file) return;
-    void compressImage(file, 1280, 420_000).then((dataUrl) => { paymentProof = dataUrl; proofPreview.src = dataUrl; proofPreview.hidden = false; }, (error: unknown) => { proofInput.value = ''; toast(error instanceof Error ? error.message : 'Foto Tidak Dapat Diproses.', 'error'); });
-  });
-  payment.input.addEventListener('change', () => { proofField.hidden = payment.value() !== 'BANK_TRANSFER'; });
   const quoteBox = h('div', { class: 'ce-mp-quote', role: 'status' }, h('small', { class: 'ce-hint' }, 'Pilih Wilayah Tujuan Untuk Melihat Estimasi Ongkir.'));
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   const submit = button('Buat Pesanan', { variant: 'primary', type: 'submit', icon: 'check', full: true });
   const all: Field[] = [...(needsIdentity ? [name, phone] : []), pickupAddress, pickupRegion, destAddress, region,
-    ...(kind === 'SEND' ? [itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes, payment];
+    ...(kind === 'SEND' ? [itemDescription] : []), ...(kind === 'CAR' ? [passengers, schedule] : []), notes];
 
   async function refreshQuote(): Promise<void> {
     if (!region.value()) return;
@@ -947,7 +921,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
     routeHost,
     ...(kind === 'SEND' ? [itemDescription.root] : []),
     ...(kind === 'CAR' ? [passengers.root, schedule.root] : []),
-    notes.root, payment.root, proofField, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
+    notes.root, h('section', { class: 'ce-mp-card' }, h('h2', null, 'Estimasi'), quoteBox), submit);
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -957,7 +931,6 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
     if (missing.length) { for (const part of missing) part.setError('Wajib Diisi.'); summary.hidden = false; summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib.'; missing[0]!.input.focus(); return; }
     // Recipient is optional, but a half-filled recipient is not accepted by the server: both or neither.
     if (kind === 'SEND' && role === 'sender' && (recipientName.value() === '') !== (recipientPhone.value() === '')) { const empty = recipientName.value() === '' ? recipientName : recipientPhone; empty.setError('Isi Nama Dan WhatsApp Penerima, Atau Kosongkan Keduanya.'); empty.input.focus(); return; }
-    if (payment.value() === 'BANK_TRANSFER' && !paymentProof) { summary.hidden = false; summary.textContent = 'Unggah Bukti Transfer Terlebih Dahulu.'; return; }
     void withBusy(submit, async () => {
       if (needsIdentity) await ensureCustomerSession(name, phone);
       const { data } = await post<{ order_code: string; total_amount: number; delivery_fee: number; portal_url: string; scheduled_pickup_at: string | null }>('customer/service-orders', {
@@ -967,7 +940,7 @@ async function showServiceOrder(kind: keyof typeof SERVICE_ORDER): Promise<void>
         ...(kind === 'SEND' ? { ...(role === 'sender' && recipientName.value() ? { recipient: { name: recipientName.value(), whatsapp: recipientPhone.value() } } : {}), item_description: itemDescription.value() } : {}),
         ...(kind === 'CAR' ? { passenger_count: Number(passengers.value()) || undefined, ...(schedule.value() ? { scheduled_pickup_at: new Date(schedule.value()).toISOString() } : {}) } : {}),
         ...(notes.value() ? { notes: notes.value() } : {}),
-        payment_method: payment.value(), ...(payment.value() === 'BANK_TRANSFER' ? { payment_proof: paymentProof } : {}),
+        payment_method: 'CASH_COD',
       }, { idempotent: true });
       showSuccess({ ...data, promo_discount: 0 }, data.scheduled_pickup_at);
     }, (error) => { toast(error.message, 'error'); });
@@ -1057,11 +1030,20 @@ function openCancelDialog(order: PesananRow, onDone: () => void): void {
   })();
 }
 
-async function showPesanan(): Promise<void> {
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  WAITING_ADMIN: 'Mencari Driver', ASSIGNED: 'Driver Ditugaskan', ACCEPTED: 'Driver Menerima', GOING_TO_PICKUP: 'Menuju Lokasi Jemput', ARRIVED_PICKUP: 'Tiba Di Lokasi Jemput',
+  PICKED_UP: 'Pesanan Diambil', GOING_TO_CUSTOMER: 'Menuju Alamat Anda', ARRIVED_CUSTOMER: 'Tiba Di Alamat Anda', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan', FAILED: 'Gagal',
+};
+type PesananTab = 'ACTIVE' | 'DONE' | 'CANCELLED';
+
+/** Pesanan Saya (Cak Ed, 16 Nov 2026): tabs Aktif / Selesai / Batal, and every order opens its invoice-style detail, active or not. */
+async function showPesanan(tab: PesananTab = 'ACTIVE'): Promise<void> {
   const list = h('div', { class: 'ce-list' }, skeleton(3));
-  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, hero('Pesanan Saya', { accent: 'brand' }), padded(list), marketplaceBottomNav('pesanan')));
+  const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Filter Pesanan' });
+  mountPage(h('div', { class: 'ce-marketplace ce-mp ce-has-bottom-nav' }, hero('Pesanan Saya', { accent: 'brand' }), padded(tabs, list), marketplaceBottomNav('pesanan')));
   await restoreSession();
   if (!credentials.token) {
+    mount(tabs);
     mount(list,
       emptyState('history', 'Masuk Untuk Melihat Riwayat', 'Masuk Dengan WhatsApp Di Tab Profil Untuk Menyimpan Dan Melihat Riwayat Pesanan Anda Di Sini.'),
       button('Ke Profil', { variant: 'primary', icon: 'user', full: true, onClick: () => { void showProfil(); } }),
@@ -1069,17 +1051,28 @@ async function showPesanan(): Promise<void> {
     return;
   }
   try {
-    const [active, history] = await Promise.all([get<PesananRow[]>('customer/orders?scope=active&limit=10'), get<PesananRow[]>('customer/orders?scope=history&limit=10')]);
-    const rows = [...active.data, ...history.data];
-    mount(list);
-    if (!rows.length) { list.append(emptyState('package', 'Belum Ada Pesanan', 'Pesanan Anda Akan Muncul Di Sini.')); return; }
-    const activeIds = new Set(active.data.map((row) => row.id));
-    for (const row of rows) list.append(h('article', { class: 'ce-mp-order' },
-      h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(row.status, 'neutral')),
-      h('small', null, new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })),
-      h('strong', { class: 'ce-money' }, rupiah(row.total_amount)),
-      activeIds.has(row.id) ? button('Batalkan', { variant: 'ghost', icon: 'cross', full: true, onClick: () => { openCancelDialog(row, () => { void showPesanan(); }); } }) : null));
-  } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void showPesanan(); })); }
+    const [active, history] = await Promise.all([get<PesananRow[]>('customer/orders?scope=active&limit=30'), get<PesananRow[]>('customer/orders?scope=history&limit=50')]);
+    const groups: Record<PesananTab, PesananRow[]> = {
+      ACTIVE: active.data,
+      DONE: history.data.filter((row) => row.status === 'COMPLETED'),
+      CANCELLED: history.data.filter((row) => row.status !== 'COMPLETED'),
+    };
+    const labels: [PesananTab, string][] = [['ACTIVE', 'Aktif'], ['DONE', 'Selesai'], ['CANCELLED', 'Batal']];
+    const draw = (): void => {
+      mount(tabs, labels.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; draw(); } }, label + ' (' + groups[value].length + ')')));
+      const rows = groups[tab];
+      if (!rows.length) { mount(list, emptyState('package', tab === 'ACTIVE' ? 'Tidak Ada Pesanan Aktif' : tab === 'DONE' ? 'Belum Ada Pesanan Selesai' : 'Tidak Ada Pesanan Dibatalkan', 'Pesanan Anda Akan Muncul Di Sini.')); return; }
+      mount(list, rows.map((row) => h('article', { class: 'ce-mp-order' },
+        h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(ORDER_STATUS_LABEL[row.status] ?? row.status, row.status === 'COMPLETED' ? 'success' : row.status === 'CANCELLED' || row.status === 'FAILED' ? 'danger' : 'neutral')),
+        h('small', null, new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })),
+        h('strong', { class: 'ce-money' }, rupiah(row.total_amount)),
+        button('Lihat Detail', { variant: 'secondary', icon: 'file', full: true, onClick: (_event, target) => {
+          void withBusy(target, async () => { const { data } = await post<{ portal_url: string }>('customer/orders/' + row.id + '/portal-link', {}); window.location.assign(data.portal_url); }, (error) => toast(error.message, 'error'));
+        } }),
+        tab === 'ACTIVE' ? button('Batalkan', { variant: 'ghost', icon: 'cross', full: true, onClick: () => { openCancelDialog(row, () => { void showPesanan(tab); }); } }) : null)));
+    };
+    draw();
+  } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.', () => { void showPesanan(tab); })); }
 }
 
 // ---- Profil: WhatsApp sign-in, becoming-a-Customer benefits, and the signed-in profile ----------
