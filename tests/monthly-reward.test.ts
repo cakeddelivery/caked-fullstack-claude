@@ -102,10 +102,10 @@ describe.skipIf(!databaseUrl)('Reward bulanan driver: tutup bulan, WhatsApp peme
     expect((await call('PUT', '/admin/monthly-reward-config', finance.token, { orders_prize: 100_000, fee_prize: 200_000, mitra_prize: 25_000, claim_days: 7 })).statusCode).toBe(200);
     expect((await call('GET', '/admin/monthly-rewards', finance.token)).json().data.config).toMatchObject({ claim_days: 7 });
     // Prize ceiling is Rp1.000.000 (audit L3), and cancelling needs Finance plus a reason.
-    expect((await call('PUT', '/admin/monthly-reward-config', finance.token, { orders_prize: 1_000_001, fee_prize: 1, mitra_prize: 1, claim_days: 7 })).statusCode).toBe(422);
+    expect((await call('PUT', '/admin/monthly-reward-config', finance.token, { orders_prize: 1_000_001, fee_prize: 1, mitra_prize: 1, claim_days: 7 })).statusCode).toBe(400);
     const ghost = '00000000-0000-4000-8000-000000000000';
     expect((await call('POST', '/admin/monthly-rewards/' + ghost + '/cancel', ops.token, { reason: 'Tidak boleh.' })).statusCode).toBe(403);
-    expect((await call('POST', '/admin/monthly-rewards/' + ghost + '/cancel', finance.token, { reason: 'x' })).statusCode).toBe(422);
+    expect((await call('POST', '/admin/monthly-rewards/' + ghost + '/cancel', finance.token, { reason: 'x' })).statusCode).toBe(400);
     expect((await call('POST', '/admin/monthly-rewards/' + ghost + '/cancel', finance.token, { reason: 'Hadiah bulan percobaan.' })).statusCode).toBe(404);
   });
 
