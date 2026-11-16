@@ -77,8 +77,7 @@ export const driverEditSchema = z.object({
   stnk_expires_on: isoDate.optional(),
   reason: text(300, 3),
 }).strict().superRefine((value, context) => {
-  const { reason: _reason, ...rest } = value;
-  if (Object.keys(rest).length === 0) context.addIssue({ code: 'custom', path: ['full_name'], message: 'Tidak ada perubahan.' });
+  if (Object.keys(value).filter((key) => key !== 'reason').length === 0) context.addIssue({ code: 'custom', path: ['full_name'], message: 'Tidak ada perubahan.' });
   if ((value.bank_name === undefined) !== (value.bank_account_number === undefined) || (value.bank_name === null) !== (value.bank_account_number === null)) context.addIssue({ code: 'custom', path: ['bank_account_number'], message: 'Nama bank dan nomor rekening diisi bersamaan.' });
 });
 export type DriverEditInput = z.infer<typeof driverEditSchema>;
