@@ -20,7 +20,7 @@ export const MESSAGE_TEMPLATES = {
   ORDER_ASSIGNED: {
     label: 'Pesanan diproses driver (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'kode_order', 'driver', 'link', 'usaha'] as const,
-    body: 'Halo {nama}, pesanan {kode_order} sedang diproses oleh driver {driver}.\nLihat invoice dan pantau pesanan Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
+    body: 'Halo {nama}, pesanan {kode_order} sedang diproses oleh driver {driver}.\nDriver akan menghubungi Anda lewat fitur Pesan di invoice/aplikasi. Mohon dibalas ya. Jika belum ada balasan, driver akan menghubungi Anda lewat WhatsApp.\nLihat invoice dan pantau pesanan Anda di:\n{link}\nTerima kasih telah memakai {usaha}.',
   },
   DRIVER_INTERVIEW_INVITE: {
     label: 'Undangan interview (ke pendaftar driver)',

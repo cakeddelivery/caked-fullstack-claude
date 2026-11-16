@@ -223,6 +223,10 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     expect(twice.statusCode).toBe(409);
     expect(twice.json().error.code).toBe('RATING_ALREADY_SUBMITTED');
     expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: false, score: 4, review: 'Cepat dan ramah' });
+    // The driver sees the rating in the order detail, without the customer's name (Cak Ed, 16 Nov 2026).
+    expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.customer_rating).toEqual({ score: 4, review: 'Cepat dan ramah' });
+    // The public list photo only serves ON BID verified drivers that have a selfie; this one has none.
+    expect((await call('GET', '/public/drivers/' + driver.driverId + '/photo', null)).statusCode).toBe(404);
     const [row] = await resources.db.select().from(drivers).where(eq(drivers.id, driver.driverId));
     expect((row!.ratingSummary as { count: number }).count).toBeGreaterThanOrEqual(1);
     const home = (await call('GET', '/driver/home', driver.token)).json().data.driver;

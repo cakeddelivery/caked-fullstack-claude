@@ -46,7 +46,7 @@ function openCancel(orderId: string, code: string, onDone: () => void): void {
   }).root.querySelector('.ce-form')?.insertBefore(hint, note.root);
 }
 
-type DriverOption = { id: string; driver_code: string; full_name: string; bid_status: string };
+type DriverOption = { id: string; driver_code: string; full_name: string; bid_status: string; operational_state?: string };
 
 /** Manual dispatch (Owner decision, 27 Sep 2026): Admin picks one driver for an order still waiting at
  * WAITING_ADMIN. The automatic offer/broadcast dispatch from SITEMAP_FINAL.md stays deferred; this only
@@ -54,7 +54,8 @@ type DriverOption = { id: string; driver_code: string; full_name: string; bid_st
 function openAssignDriver(orderId: string, orderCode: string, onDone: () => void): void {
   const driverField = field({ name: 'driver_id', label: 'Pilih Driver', required: true, options: [] });
   void get<DriverOption[]>('admin/drivers?status=ACTIVE&limit=100').then(({ data }) => {
-    for (const item of data) driverField.input.append(h('option', { value: item.id }, item.driver_code + ' — ' + item.full_name + (item.bid_status !== 'ON_BID' ? ' (Tidak ON BID)' : '')));
+    // Only ON BID drivers, including those still on an order (Cak Ed, 16 Nov 2026).
+    for (const item of data.filter((driver) => driver.bid_status === 'ON_BID')) driverField.input.append(h('option', { value: item.id }, item.driver_code + ' — ' + item.full_name + (item.operational_state && item.operational_state !== 'STAY' ? ' (Sedang Jalan)' : ' (Siap)')));
   });
   formDialog({
     title: 'Tugaskan Driver Untuk ' + orderCode, fields: [driverField], submitLabel: 'Tugaskan', successMessage: 'Driver Berhasil Ditugaskan.',

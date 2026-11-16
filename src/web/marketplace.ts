@@ -650,19 +650,16 @@ async function ensureCustomerSession(name: Field, phone: Field): Promise<void> {
 // ---- Pilih driver (Cak Ed, 13 Nov 2026) --------------------------------------------------------
 
 type Gender = 'L' | 'P';
-const GENDER_LABEL: Record<Gender, string> = { L: 'Laki-Laki', P: 'Perempuan' };
-type DriverChoice = { id: string; name: string; gender: Gender | null; is_gacor: boolean; rating: { average: number; count: number; is_new?: boolean } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
+type DriverChoice = { id: string; name: string; gender: Gender | null; photo_url: string | null; is_gacor: boolean; rating: { average: number; count: number; is_new?: boolean } | null; status: 'READY' | 'BUSY'; active_orders: number; wait_minutes: number | null; wait_region: string | null };
 type DriverList = { drivers: DriverChoice[]; gender_counts: { all: number; L: number; P: number } };
 type RequestResult = { name: string | null; offer: 'SENT' | 'FALLBACK' | null };
 
-/** The customer may pick an ON BID driver and/or a gender. A driver still on the road needs an explicit "Bersedia Menunggu" first, showing the estimated minutes. */
+/** The customer may pick any ON BID driver (no gender filter since 16 Nov 2026). A driver still on the road needs an explicit "Bersedia Menunggu" first, showing the estimated minutes. */
 function driverChoiceCard(branchId: string, region: Field) {
-  let gender: Gender | '' = '';
   let chosen: DriverChoice | null = null;
   let data: DriverList | null = null;
   let failed = false;
   let ticket = 0;
-  const tabs = h('div', { class: 'ce-tabs ce-mp-gender', role: 'group', 'aria-label': 'Gender Driver' });
   const notice = h('div', { class: 'ce-inline-notice ce-mp-driver-note', role: 'status', hidden: true });
   const listHead = h('div', { class: 'ce-row-between', hidden: true });
   const list = h('div', { class: 'ce-mp-drivers' });
@@ -670,7 +667,7 @@ function driverChoiceCard(branchId: string, region: Field) {
   const root = h('section', { class: 'ce-mp-card', hidden: true },
     h('h2', null, 'Pilih Driver'),
     h('small', { class: 'ce-hint' }, 'Opsional. Tidak Memilih? Sistem Akan Mencarikan Driver Untuk Anda.'),
-    h('strong', { class: 'ce-mp-picker-label' }, 'Gender Driver'), tabs, notice, listHead, list, picked);
+    notice, listHead, list, picked);
 
   const waitText = (driver: DriverChoice): string => (driver.status === 'READY' ? 'Siap' : driver.wait_minutes === null ? 'Sibuk' : '± ' + driver.wait_minutes + ' Mnt');
 
@@ -692,27 +689,19 @@ function driverChoiceCard(branchId: string, region: Field) {
   }
 
   function draw(): void {
-    const counts = data?.gender_counts;
-    mount(tabs, ([['', 'Semua', counts?.all], ['L', 'Laki-Laki', counts?.L], ['P', 'Perempuan', counts?.P]] as const).map(([value, label, count]) =>
-      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(gender === value), onClick: () => { gender = value; chosen = null; draw(); void load(); } }, count === undefined ? label : label + ' (' + count + ')')));
     const shown = data?.drivers ?? [];
     let message = '';
     if (failed) message = 'Daftar Driver Belum Dapat Dimuat. Anda Tetap Bisa Membuat Pesanan Tanpa Memilih Driver.';
-    else if (data && gender && counts![gender] === 0) {
-      const other: Gender = gender === 'L' ? 'P' : 'L';
-      message = 'Driver ' + GENDER_LABEL[gender] + ' Belum Ada Yang ON BID.' + (counts![other] > 0 ? ' Saat Ini ' + counts![other] + ' Driver ' + GENDER_LABEL[other] + ' Tersedia.' : '');
-    } else if (data && gender && !chosen) message = counts![gender] + ' Driver ' + GENDER_LABEL[gender] + ' ON BID. Sistem Akan Mencarikan Driver ' + GENDER_LABEL[gender] + ' Untuk Pesanan Anda.';
-    else if (data && !gender && counts!.all === 0) message = 'Belum Ada Driver Yang ON BID Saat Ini. Pesanan Tetap Diteruskan Ke Admin.';
+    else if (data && !shown.length) message = 'Belum Ada Driver Yang ON BID Saat Ini. Pesanan Tetap Diteruskan Ke Admin.';
     notice.hidden = !message;
     notice.textContent = message;
-    notice.classList.toggle('ce-inline-notice-danger', Boolean(data && gender && counts![gender] === 0));
     listHead.hidden = !shown.length;
     mount(listHead, h('strong', { class: 'ce-mp-picker-label' }, 'Driver ON BID'), shown.some((driver) => driver.is_gacor) ? h('span', { class: 'ce-mp-gacor-legend' }, gacorBadge(22), gacorInfoButton()) : null);
     mount(list, shown.map((driver) => h('button', { type: 'button', class: 'ce-mp-driver', 'aria-pressed': String(chosen?.id === driver.id), onClick: () => pick(driver) },
-      h('span', { class: 'ce-mp-driver-av', 'aria-hidden': 'true' }, driver.name.slice(0, 2).toUpperCase()),
+      h('span', { class: 'ce-mp-driver-av', 'aria-hidden': 'true' }, driver.photo_url ? h('img', { src: driver.photo_url, alt: '', loading: 'lazy' }) : driver.name.slice(0, 2).toUpperCase()),
       h('span', { class: 'ce-mp-driver-text' },
         h('strong', null, driver.name, driver.is_gacor ? h('span', { class: 'ce-mp-driver-gacor' }, gacorBadge(20)) : null),
-        h('small', null, [driver.gender ? GENDER_LABEL[driver.gender] : null, driver.rating ? (driver.rating.is_new ? 'Driver Baru' : 'Rating ' + driver.rating.average.toFixed(1).replace('.', ',')) : null].filter(Boolean).join(' · ') || 'Driver')),
+        h('small', { class: 'ce-mp-driver-rate' }, driver.rating && !driver.rating.is_new ? [icon('star', { size: 12, filled: true }), ' ' + driver.rating.average.toFixed(1).replace('.', ',') + ' (' + driver.rating.count + ')'] : 'Driver Baru')),
       h('span', { class: 'ce-mp-driver-state', 'data-state': driver.status }, waitText(driver)))));
     picked.hidden = !chosen;
     if (chosen) mount(picked, icon('check', { size: 16 }), h('div', null, h('strong', null, 'Driver Pilihan: ' + chosen.name), chosen.status === 'BUSY' ? h('small', null, chosen.wait_minutes === null ? 'Bersedia Menunggu' : 'Bersedia Menunggu ± ' + chosen.wait_minutes + ' Menit') : h('small', null, 'Siap Menerima Pesanan'))); else mount(picked, []);
@@ -724,7 +713,7 @@ function driverChoiceCard(branchId: string, region: Field) {
     root.hidden = false;
     const mine = ++ticket;
     try {
-      const { data: next } = await post<DriverList>('marketplace/drivers', { merchant_branch_id: branchId, destination_region: value, ...(gender ? { gender } : {}) }, { anonymous: true });
+      const { data: next } = await post<DriverList>('marketplace/drivers', { merchant_branch_id: branchId, destination_region: value }, { anonymous: true });
       if (mine !== ticket) return;
       data = next; failed = false;
       if (chosen) {
@@ -739,9 +728,9 @@ function driverChoiceCard(branchId: string, region: Field) {
 
   return {
     root, load,
-    selection: (): { driverId?: string; gender?: Gender } => ({ ...(chosen ? { driverId: chosen.id } : {}), ...(gender ? { gender } : {}) }),
+    selection: (): { driverId?: string; gender?: Gender } => ({ ...(chosen ? { driverId: chosen.id } : {}) }),
     /** A reason the order cannot go out with the current choice, or null. */
-    problem: (): string | null => (data && gender && data.gender_counts[gender] === 0 ? 'Belum Ada Driver ' + GENDER_LABEL[gender] + ' Yang ON BID. Pilih Gender Lain Atau Semua.' : null),
+    problem: (): string | null => null,
     result: (): string | null => chosen?.name ?? null,
   };
 }

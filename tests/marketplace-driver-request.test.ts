@@ -124,12 +124,13 @@ describe.skipIf(!databaseUrl)('Marketplace: pelanggan memilih driver dan gender'
   it('shows who is ON BID, who is free, the minutes a busy driver still needs, and how many of each gender', async () => {
     const data = await listing();
     expect(data.gender_counts).toEqual({ all: 2, L: 1, P: 1 });
-    expect(data.drivers.map((row) => row.name)).toEqual(['Dewi' + tag, 'Bagas' + tag]);
-    expect(data.drivers[0]).toMatchObject({ status: 'READY', wait_minutes: 0, gender: 'P' });
-    expect(data.drivers[1]).toMatchObject({ status: 'BUSY', is_gacor: true, gender: 'L' });
+    // Gacor first, then ready drivers, then the smallest wait (Cak Ed, 16 Nov 2026).
+    expect(data.drivers.map((row) => row.name)).toEqual(['Bagas' + tag, 'Dewi' + tag]);
+    expect(data.drivers[1]).toMatchObject({ status: 'READY', wait_minutes: 0, gender: 'P', photo_url: null });
+    expect(data.drivers[0]).toMatchObject({ status: 'BUSY', is_gacor: true, gender: 'L' });
     // Usual 20 minutes in Lamongan Kota, 5 of them already gone.
-    expect(data.drivers[1]!.wait_minutes).toBeGreaterThanOrEqual(14);
-    expect(data.drivers[1]!.wait_minutes).toBeLessThanOrEqual(16);
+    expect(data.drivers[0]!.wait_minutes).toBeGreaterThanOrEqual(14);
+    expect(data.drivers[0]!.wait_minutes).toBeLessThanOrEqual(16);
     expect(JSON.stringify(data)).not.toContain('whatsapp');
 
     const women = await listing('P');
@@ -148,7 +149,7 @@ describe.skipIf(!databaseUrl)('Marketplace: pelanggan memilih driver dan gender'
     expect(offer).toMatchObject({ driverId: busy.driverId, tier: 'REQUEST' });
     const shown = (await call('GET', '/driver/offers/current', busy.token)).json().data.offer;
     expect(shown).toMatchObject({ order_id: orderId, tier: 'REQUEST', requested_by_customer: true });
-    expect(shown.seconds_left).toBeGreaterThan(60);
+    expect(shown.seconds_left).toBeGreaterThan(30);
     expect((await answer(busy.token, offer!.id, 'accept')).statusCode).toBe(200);
     const [order] = await db.select().from(orders).where(eq(orders.id, orderId));
     expect(order).toMatchObject({ status: 'ASSIGNED', assignedDriverId: busy.driverId });

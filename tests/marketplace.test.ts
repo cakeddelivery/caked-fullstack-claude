@@ -184,6 +184,13 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect((await call('GET', '/merchant/orders/' + orderId, stranger.token)).statusCode).toBe(404);
     expect((await call('POST', '/merchant/orders/' + orderId + '/advance', stranger.token)).statusCode).toBe(404);
 
+    // Hidden from the Merchant until a driver has the order (Cak Ed, 16 Nov 2026).
+    expect((await call('GET', '/merchant/orders', merchant.token)).json().data.find((row: { id: string }) => row.id === orderId)).toBeUndefined();
+    expect((await call('GET', '/merchant/orders/' + orderId, merchant.token)).statusCode).toBe(404);
+    expect((await call('POST', '/merchant/orders/' + orderId + '/advance', merchant.token)).statusCode).toBe(404);
+    const taker = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID' });
+    expect((await call('POST', '/admin/orders/' + orderId + '/assign-driver', ops.token, { driver_id: taker.driverId })).statusCode).toBe(200);
+
     const incoming = await call('GET', '/merchant/orders', merchant.token);
     expect(incoming.statusCode).toBe(200);
     expect(incoming.json().data.find((row: { id: string }) => row.id === orderId)).toMatchObject({ merchant_prep_status: 'NEW', customer_name: 'Pelanggan Marketplace', items: [{ name: 'Nasi Goreng Spesial', quantity: 2 }] });

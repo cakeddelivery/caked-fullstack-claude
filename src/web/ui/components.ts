@@ -280,7 +280,7 @@ export function showIssues(fields: readonly Field[], error: ApiError): boolean {
     match.setError(ISSUE_TEXT[issue.code] ?? 'Periksa Kembali Isian Ini.');
     first ??= match;
   }
-  first?.input.focus();
+  if (first) { first.input.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); first.input.focus({ preventScroll: true }); }
   return first !== null;
 }
 

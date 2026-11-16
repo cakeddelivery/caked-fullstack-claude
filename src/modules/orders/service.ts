@@ -10,7 +10,7 @@ import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
   areas, cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
-  orderItems, outlets, products, serviceUnits, users,
+  orderItems, outlets, products, ratings, serviceUnits, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -1037,7 +1037,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const base = { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0, my_role: isPartner ? 'BONCENGAN' as const : 'MAIN' as const };
       // What each driver gets of a Boncengan order (Owner, 1 Nov 2026): ongkir plus charges split main/boncengan, then each pays the commission of their own share.
       const split = order.boncenganDriverId ? boncenganSplit(order) : null;
-      const withSplit = { ...base, boncengan_split: split };
+      // The customer's rating of this order, shown to the driver without the customer's name (Cak Ed, 16 Nov 2026).
+      const [rated] = isPartner ? [] : await db.select({ score: ratings.score, review: ratings.review }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.subjectType, 'DRIVER'), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.visibility, 'VISIBLE')));
+      const withSplit = { ...base, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
       if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
       const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;

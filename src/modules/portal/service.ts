@@ -154,6 +154,16 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       };
     },
 
+    /** The selfie of a driver shown in the Marketplace driver list (Cak Ed, 16 Nov 2026): only for drivers who are ON BID and verified, i.e. those the list itself shows. */
+    async listedDriverPhoto(driverId: string) {
+      const [row] = await db.select({ fileId: driverDocuments.fileAssetId }).from(driverDocuments).innerJoin(drivers, eq(drivers.id, driverDocuments.driverId))
+        .where(and(eq(driverDocuments.driverId, driverId), eq(driverDocuments.docType, 'SELFIE'), eq(drivers.bidStatus, 'ON_BID'), eq(drivers.verificationStatus, 'VERIFIED'), isNull(drivers.deletedAt))).limit(1);
+      if (!row) throw new AppError(404, 'NOT_FOUND', 'Foto driver belum tersedia.');
+      const [asset] = await db.select().from(fileAssets).where(and(eq(fileAssets.id, row.fileId), isNull(fileAssets.deletedAt)));
+      if (!asset) throw new AppError(404, 'NOT_FOUND', 'Foto driver belum tersedia.');
+      return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType };
+    },
+
     /** The assigned driver's selfie for the chat header: only through this invoice's token, never a driver list. */
     async driverPhoto(token: string) {
       const order = await resolve(token);

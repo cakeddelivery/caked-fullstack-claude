@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, gte, ilike, inArray, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, isNotNull, isNull, lt, lte, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database, Transaction } from '../../db/client.js';
 import { fileAssets, merchantProductPhotos, merchantBannerPlacements, merchantBannerSubmissions, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProducts, merchants, merchantSettlements, orderItems, orders, otherIncomes } from '../../db/schema.js';
@@ -195,12 +195,13 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
-        .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
+        .where(and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), isNotNull(orders.assignedDriverId), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
       const orderIds = rows.map((row) => row.order.id);
       const items = orderIds.length ? await db.select().from(orderItems).where(inArray(orderItems.orderId, orderIds)) : [];
-      const mine = and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt));
+      // An order only appears for the Merchant once a driver has it (Cak Ed, 16 Nov 2026).
+      const mine = and(eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), isNotNull(orders.assignedDriverId));
       const countOf = async (done: boolean) => (await db.select({ total: sql<number>`count(*)::int` }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId)).where(and(mine, done ? inArray(orders.status, [...TERMINAL]) : notInArray(orders.status, [...TERMINAL]))))[0]?.total ?? 0;
       return withStats(pageOf(rows.map((row) => shapeMerchantOrder(row.order, items.filter((item) => item.orderId === row.order.id))), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: { active: await countOf(false), history: await countOf(true) } });
     },
@@ -208,7 +209,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
     async getOrder(principal: Principal, orderId: string) {
       const { merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       const [row] = await db.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
-        .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt)));
+        .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), isNotNull(orders.assignedDriverId)));
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
       const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orderId));
       return shapeMerchantOrder(row.order, items);
@@ -220,7 +221,7 @@ export function createMerchantService(db: Database, storage: FileStorage) {
       const { actor, merchant } = await requireOwnMerchant(db, principal, PERMISSION);
       return db.transaction(async (tx) => {
         const [row] = await tx.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
-          .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt))).for('update');
+          .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), isNotNull(orders.assignedDriverId))).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
         const current = row.order.merchantPrepStatus;
         const next = current ? NEXT_PREP_STATUS[current] : undefined;

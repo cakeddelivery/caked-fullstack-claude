@@ -152,6 +152,15 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     back.hidden = step === 0;
     window.scrollTo({ top: 0 });
   }
+  /** Opens the step that holds a field and brings it into view, so an error is never left on a hidden step (Cak Ed, 16 Nov 2026). */
+  function reveal(item: { input: HTMLElement }, notice: string): void {
+    const index = steps.findIndex((entry) => (entry.fields as { input: HTMLElement }[]).includes(item));
+    if (index >= 0 && index !== step) showStep(index);
+    summary.hidden = false;
+    summary.textContent = notice;
+    item.input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    item.input.focus({ preventScroll: true });
+  }
   /** Flags the required fields still empty in one step; true when the step is complete. */
   function stepComplete(index: number): boolean {
     const missing = steps[index]!.fields.filter((item) => item.input.required && item.value() === '');
@@ -204,9 +213,8 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
     const missing = all.filter((item) => item.input.required && item.value() === '');
     if (missing.length) {
       for (const item of missing) item.setError(item === consent ? 'Wajib Dicentang.' : 'Wajib Diisi.');
-      summary.hidden = false;
-      summary.textContent = 'Lengkapi ' + missing.length + ' Isian Wajib Yang Ditandai.';
-      missing[0]!.input.focus();
+      const firstMissing = steps.flatMap((entry) => entry.fields).find((item) => missing.includes(item)) ?? missing[0]!;
+      reveal(firstMissing, 'Lengkapi ' + missing.length + ' Isian Wajib Yang Ditandai.');
       return;
     }
     const typedRegion = text.region_name.value();
@@ -214,9 +222,7 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
       const known = findRegion(regionOptions, typedRegion);
       if (!known) {
         text.region_name.setError('Pilih Desa/Kelurahan Dari Daftar.');
-        summary.hidden = false;
-        summary.textContent = 'Desa/Kelurahan Harus Dipilih Dari Daftar.';
-        text.region_name.input.focus();
+        reveal(text.region_name, 'Desa/Kelurahan Harus Dipilih Dari Daftar.');
         return;
       }
       text.region_name.input.value = known.name;
@@ -232,7 +238,10 @@ export function renderRegister(root: HTMLElement, options: { onBack: () => void;
           card('Langkah Berikutnya', h('p', { class: 'ce-muted' }, 'Admin Memverifikasi Dokumen Anda. Setelah Disetujui, Masuk Ke Portal Driver Cak Ed Dengan Akun Google Yang Sama Dengan Email Yang Anda Daftarkan.')),
           portalLinkButton('driver'), button(options.backLabel ?? 'Kembali Ke Halaman Masuk', { variant: 'ghost', full: true, onClick: options.onBack })))));
     }, (error) => {
-      if (showIssues(all, error)) { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; }
+      if (showIssues(all, error)) {
+        const firstInvalid = steps.flatMap((entry) => entry.fields).find((item) => item.input.getAttribute('aria-invalid') === 'true');
+        if (firstInvalid) reveal(firstInvalid, 'Periksa Isian Yang Ditandai Merah.'); else { summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.'; }
+      }
       else toast(error.message, 'error');
     });
   });
