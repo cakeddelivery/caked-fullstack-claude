@@ -13,6 +13,7 @@ import { restoreRewardForOrder } from '../rewards/service.js';
 import { raiseFraudFlag, REPEATED_CANCEL_THRESHOLD } from '../fraud/service.js';
 import { TERMINAL } from './pickup-progress.js';
 import { closeDispatch } from './dispatch.js';
+import { cancelStage, isNoLamkotOrder, isPositionRegion, originRegionOf, positionFee } from './cancel-billing.js';
 /** Shared by driver, admin, and Merchant-reject cancellation so all three apply the same reasons, fee and side
  * effects. Merchant rejection always carries fee 0 (never the Customer's or Driver's fault) — enforced by only
  * ever calling this with the MERCHANT_REJECTED reason (feePercent 0), never by a special-case here. */
@@ -24,16 +25,29 @@ export function closedShopFee(places: number): number {
   return 7000 + (places - 3) * 2000;
 }
 
-export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined; place_count?: number | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
+export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSelect, input: { reason_code: string; note?: string | undefined; place_count?: number | undefined; position_region?: string | undefined; position_lat?: number | undefined; position_lng?: number | undefined }, by: { type: 'DRIVER' | 'ADMIN' | 'MERCHANT' | 'CUSTOMER'; actorId: string }, requestId: string) {
   if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', order.status === 'COMPLETED' ? 'Pesanan yang sudah selesai tidak dapat dibatalkan.' : 'Pesanan sudah berstatus akhir.', { current_status: order.status });
   const [reason] = await tx.select().from(cancelReasons).where(and(eq(cancelReasons.code, input.reason_code), eq(cancelReasons.status, 'ACTIVE')));
   if (!reason || !reason.allowedActors.split(',').includes(by.type)) throw new AppError(422, 'CANCEL_REASON_INVALID', 'Alasan pembatalan tidak valid.', [{ field: 'reason_code', code: 'invalid_enum_value' }]);
   if (reason.code === 'OTHER' && !input.note) throw new AppError(400, 'VALIDATION_ERROR', 'Jelaskan alasan pembatalan.', [{ field: 'note', code: 'too_small' }]);
-  // Driver found the shop closed: the trip is paid by the places visited and counts as the driver's order (Cak Ed, 8 Nov 2026).
-  const closedShop = reason.code === 'MERCHANT_CLOSED' && by.type === 'DRIVER';
-  // 1 place (the default) is a plain cancel: no ongkir, no commission, not the driver's order (Cak Ed, 8 Nov 2026).
-  const places = closedShop && (input.place_count ?? 1) >= 2 ? input.place_count! : null;
-  const fee = places !== null ? closedShopFee(places) : Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
+  // Driver found the shop closed, or every product empty (poin 17): the trip is paid by the places visited and counts as the driver's order (Cak Ed, 8 Nov 2026).
+  const closedShop = (reason.code === 'MERCHANT_CLOSED' || reason.code === 'PRODUCT_EMPTY') && by.type === 'DRIVER';
+  let places = closedShop && (input.place_count ?? 1) >= 2 ? input.place_count! : null;
+  let fee = places !== null ? closedShopFee(places) : Math.round(order.deliveryFeeAmount * (reason.feePercent / 100));
+  // 1 place on a NO LAMKOT order, or a cancellation the customer asked for: billed by where the driver was (poin 8, 17, 19). Such an order carries an ongkir and counts as the driver's order.
+  let positionRegion: string | null = null;
+  const stage = cancelStage(order.status);
+  const byPosition = places === null && isNoLamkotOrder(order) && ((closedShop && (input.place_count ?? 1) < 2) || (reason.code === 'CUSTOMER_CHANGED_MIND' && (by.type === 'DRIVER' || by.type === 'CUSTOMER')));
+  if (byPosition && (closedShop || stage !== 'FREE')) {
+    const origin = originRegionOf(order);
+    if (stage === 'TRANSIT' && by.type === 'DRIVER' && !closedShop && !input.position_region) throw new AppError(400, 'VALIDATION_ERROR', 'Pilih region posisi terakhir driver.', [{ field: 'position_region', code: 'too_small' }]);
+    const driverRegion = by.type === 'DRIVER' ? input.position_region : undefined;
+    const picked = stage === 'TRANSIT' || closedShop ? (driverRegion ?? origin) : origin;
+    if (picked && picked !== 'LAMKOT' && !(await isPositionRegion(tx, order, picked))) throw new AppError(422, 'REGION_NOT_PRICED', 'Region tidak memiliki tarif NO LAMKOT.', [{ field: 'position_region', code: 'invalid_enum_value' }]);
+    positionRegion = picked === 'LAMKOT' ? null : picked;
+    const billed = await positionFee(tx, order, positionRegion);
+    if (billed > 0) { fee = billed; places = 1; } else fee = 0;
+  }
   const closedCommission = places !== null ? Math.round(fee * Number(order.commissionPercent) / 100) : null;
   const now = new Date();
   const [updated] = await tx.update(orders).set({ status: 'CANCELLED', stateVersion: order.stateVersion + 1, cancelledAt: now, updatedAt: now, cancellationReasonCode: reason.code, cancellationNote: input.note ?? null, cancelledByType: by.type, cancellationFeeAmount: fee, ...(places !== null ? { closedShopPlaceCount: places, commissionAmount: closedCommission! } : {}) }).where(eq(orders.id, order.id)).returning();
@@ -48,7 +62,7 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
     } else await tx.update(invoices).set({ status: 'VOID', updatedAt: now }).where(eq(invoices.id, invoice.id));
   }
   await tx.update(orderAssignments).set({ status: 'ENDED', endedAt: now }).where(and(eq(orderAssignments.orderId, order.id), eq(orderAssignments.status, 'ACTIVE')));
-  await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee, ...(places !== null ? { place_count: places } : {}) } });
+  await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancelled', fromStatus: order.status, toStatus: 'CANCELLED', actorType: by.type, actorId: by.actorId, source: by.type, occurredAt: now, metadata: { reason_code: reason.code, note: input.note ?? null, fee_amount: fee, ...(places !== null ? { place_count: places } : {}), ...(positionRegion ? { position_region: positionRegion, ...(input.position_lat !== undefined && input.position_lng !== undefined ? { position_lat: input.position_lat, position_lng: input.position_lng } : {}) } : {}) } });
   await writeAudit(tx, { correlationId: requestId, actorId: by.actorId, action: 'order.cancelled', entityType: 'order', entityId: order.id, before: { status: order.status }, after: { status: 'CANCELLED', reason_code: reason.code, cancellation_fee: fee, by: by.type } });
   await restoreRewardForOrder(tx, order.id, requestId, by.actorId);
   await closeDispatch(tx, order.id, now);

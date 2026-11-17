@@ -68,6 +68,11 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const principal = await authenticate(request);
     return envelope(request, await service.updatePickupDetails(principal, id(request.params), pickupDetailsSchema.parse(request.body), request.id));
   });
+  app.post('/api/v1/driver/orders/:order_id/pickup-address', async (request) => {
+    const principal = await authenticate(request);
+    const input = z.object({ address: z.string().trim().min(5).max(500), place_index: z.number().int().min(0).max(20).optional() }).strict().parse(request.body);
+    return envelope(request, await service.updatePickupAddress(principal, id(request.params), input, request.id));
+  });
   app.get('/api/v1/driver/boncengan/candidates', async (request) => {
     const principal = await authenticate(request);
     const { q } = z.object({ q: z.string().max(40).default('') }).parse(request.query);
@@ -122,6 +127,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     return envelope(request, await service.myOrderPortalLink(await authenticate(request), id(request.params), request.id));
   });
   app.get('/api/v1/customer/order-cancel-reasons', async (request) => envelope(request, await service.myCancelReasons(await authenticate(request))));
+  app.get('/api/v1/customer/orders/:order_id/cancel-preview', async (request) => envelope(request, await service.myCancelPreview(await authenticate(request), id(request.params))));
   app.post('/api/v1/customer/orders/:order_id/cancel', async (request, reply) => {
     const principal = await authenticate(request);
     const orderId = id(request.params);

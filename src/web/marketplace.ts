@@ -1,7 +1,7 @@
 import { watchForNewVersion } from './ui/auto-update.js';
 import './ui/no-zoom.js';
 import { cachedGet, credentials, del, get, post, prefetch, put, restoreSession } from './ui/api.js';
-import { badge, button, card, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
+import { badge, button, card, confirmDialog, emptyState, errorState, field, keyValues, openDialog, skeleton, toast, withBusy, type Field } from './ui/components.js';
 import { h, mount, type Child } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { dateTime, rupiah } from './ui/format.js';
@@ -1021,8 +1021,12 @@ function openCancelDialog(order: PesananRow, onDone: () => void): void {
       choice.setError(null); note.setError(null);
       if (!choice.value()) { choice.setError('Pilih Alasan Pembatalan.'); return; }
       void withBusy(confirm, async () => {
-        await post('customer/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}) }, { idempotent: true });
-        toast('Pesanan Dibatalkan.', 'success');
+        // Poin 19: tell the customer what the cancellation costs, or that the driver has to confirm it, before it is sent.
+        const { data: preview } = await get<{ fee: number | null; needs_driver: boolean; message: string }>('customer/orders/' + order.id + '/cancel-preview');
+        const costs = preview.fee === null || preview.fee > 0;
+        if (costs && !(await confirmDialog('Konfirmasi Pembatalan', preview.message + (preview.fee ? ' Biaya ' + rupiah(preview.fee) + '.' : '') + ' Lanjutkan Pembatalan?', 'Ya, Batalkan'))) return;
+        const { data: result } = await post<{ cancel_pending?: boolean }>('customer/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}), ...(costs ? { accept_fee: true } : {}) }, { idempotent: true });
+        toast(result?.cancel_pending ? 'Permintaan Pembatalan Dikirim. Menunggu Konfirmasi Driver.' : 'Pesanan Dibatalkan.', 'success');
         dialog.close();
         onDone();
       }, (error) => { if (error.issues.some((issue) => issue.field === 'note')) note.setError(error.message); else toast(error.message, 'error'); });

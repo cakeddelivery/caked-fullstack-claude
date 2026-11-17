@@ -146,7 +146,7 @@ export const progressSchema = z
     if ((value.latitude === undefined) !== (value.longitude === undefined)) context.addIssue({ code: 'custom', path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' });
   });
 
-export const cancelSchema = z.object({ reason_code: z.string().regex(/^[A-Z_]{3,40}$/), note: text(500).optional(), place_count: z.number().int().min(1).max(10).optional() }).strict();
+export const cancelSchema = z.object({ reason_code: z.string().regex(/^[A-Z_]{3,40}$/), note: text(500).optional(), place_count: z.number().int().min(1).max(10).optional(), position_region: z.string().trim().min(2).max(120).optional(), position_lat: z.number().min(-90).max(90).optional(), position_lng: z.number().min(-180).max(180).optional(), accept_fee: z.boolean().optional() }).strict();
 export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).strict();
 
 /** sku_key: the variant combination picked (option names in group order, e.g. "Goreng|Pedas"). Required for a product that has variants. */
