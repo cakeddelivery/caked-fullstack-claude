@@ -90,4 +90,21 @@ describe.skipIf(!databaseUrl)('Fraud signals', () => {
     expect(flagged).toContain(selfOrder!.id);
     expect(flagged).not.toContain(normalOrder!.id);
   });
+  it('flags a customer who keeps landing on the same driver, without blocking anything (poin 23)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const phone = uniquePhone();
+    const ids: string[] = [];
+    for (let i = 0; i < 4; i += 1) {
+      const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
+        service_code: 'ED_SEND', customer_name: 'Pelanggan', customer_whatsapp: phone, pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
+        destination: { address: 'Perumahan Deltasari Blok C7', region_name: 'Lamongan Kota' }, tariff_type: 'LAMKOT', route: 'BEDA_ARAH', order_count: 1, payment_method: 'CASH_COD',
+      }), idem());
+      expect(created.statusCode).toBe(201);
+      const id = created.json().data.id as string;
+      ids.push(id);
+      for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await call('POST', '/driver/orders/' + id + '/progress', driver.token, { progress_type: step })).statusCode).toBe(200);
+    }
+    const flagged = (await flags('repeated_pair')).map((row) => row.entityId).filter((id) => ids.includes(id as string));
+    expect(flagged).toEqual([ids[3]]);
+  });
 });

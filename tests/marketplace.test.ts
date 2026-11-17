@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { merchantCategories, merchants, orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
+import { merchantCategories, merchants, notificationOutbox, orders, rewardRules, rewards, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { LOYALTY_CODE } from '../src/modules/rewards/service.js';
 import { jakartaDayOfWeek } from '../src/shared/time.js';
@@ -200,6 +200,9 @@ describe.skipIf(!databaseUrl)('Marketplace: discovery, quote and Customer checko
     expect(toPreparing.json().data.merchant_prep_status).toBe('PREPARING');
     const toReady = await call('POST', '/merchant/orders/' + orderId + '/advance', merchant.token);
     expect(toReady.json().data.merchant_prep_status).toBe('READY');
+    // The driver holding the order is told by push/outbox that the order is ready for pickup (Cak Ed, 16 Nov 2026).
+    const readyNotice = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.dedupeKey, 'merchant-ready:' + orderId));
+    expect(readyNotice.length).toBeGreaterThanOrEqual(1);
     expect((await call('POST', '/merchant/orders/' + orderId + '/advance', merchant.token)).statusCode).toBe(422);
   });
 

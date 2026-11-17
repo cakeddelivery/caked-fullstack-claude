@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { driverDocuments, drivers, driverVehicles, fileAssets } from '../src/db/schema.js';
@@ -114,6 +114,19 @@ describe.skipIf(!databaseUrl)('Driver profile changes and account management', (
     // Reactivating to ACTIVE and a bare BPJSTK toggle stay non-elevated — only actually suspending/deactivating is gated.
     const reactivate = await call('PATCH', '/admin/drivers/' + driver.driverId, opsNotElevated.token, { status: 'ACTIVE', reason: 'Tidak ada perubahan' });
     expect(reactivate.statusCode).toBe(200);
+  });
+
+  it('Owner and Admin OPS correct an active driver\'s data columns with a reason; Finance cannot (poin 22)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const path = '/admin/drivers/' + driver.driverId + '/profile';
+    expect((await call('PATCH', path, finance.token, { full_name: 'Nama Baru', reason: 'Salah ketik' })).statusCode).toBe(403);
+    expect((await call('PATCH', path, ops.token, { full_name: 'Nama Baru' })).statusCode).toBe(400);
+    expect((await call('PATCH', path, ops.token, { reason: 'Salah ketik' })).statusCode).toBe(400);
+    expect((await call('PATCH', path, ops.token, { bank_name: 'BCA', reason: 'Salah ketik' })).statusCode).toBe(400);
+    const done = await call('PATCH', path, ops.token, { full_name: 'Nama Baru Driver', address_text: 'Jl. Contoh No 1 Lamongan', reason: 'Salah ketik' });
+    expect(done.statusCode).toBe(200);
+    const audit = await resources.db.execute(sql`select count(*)::int as n from audit_logs where action = 'driver.profile_edited'`);
+    expect(JSON.stringify(audit)).toMatch(/"n":[1-9]/);
   });
 
   it('suspends and reactivates accounts, ending the shift and blocking work while suspended', async () => {

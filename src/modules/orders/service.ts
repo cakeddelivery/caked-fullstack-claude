@@ -4,7 +4,7 @@ import { listRegionOptions } from '../pricing/regions.js';
 import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -16,7 +16,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
 import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
-import { hashToken, normalizeWhatsapp, phoneSearchDigits, sealValue } from '../../shared/security.js';
+import { hashToken, normalizeWhatsapp, openValue, phoneSearchDigits, sealValue } from '../../shared/security.js';
 import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -32,7 +32,7 @@ import { businessName, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssign
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { isSelfOrder } from '../rewards/service.js';
-import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS } from '../fraud/service.js';
+import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAIR_THRESHOLD } from '../fraud/service.js';
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
@@ -66,6 +66,12 @@ export type OrderService = ReturnType<typeof createOrderService>;
 /** Completion signals: the driver ordering for their own number, and a completion far from where the customer shared their position. Recorded, never blocked. */
 async function flagCompletion(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, actorId: string, input: { latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined }, requestId: string): Promise<void> {
   if (await isSelfOrder(tx, order.id)) await raiseFraudFlag(tx, { kind: 'SELF_ORDER', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { order_code: order.orderCode } });
+  // Poin 23 (Cak Ed, 16 Nov 2026): no hard limit, only a "Dicurigai" marker when the same customer keeps landing on the same driver. Recorded once per further order, payout never blocked.
+  if (order.customerWhatsappSnapshot) {
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const [pair] = await tx.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.assignedDriverId, driverId), eq(orders.customerWhatsappSnapshot, order.customerWhatsappSnapshot), eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since)));
+    if ((pair?.total ?? 0) >= REPEATED_PAIR_THRESHOLD) await raiseFraudFlag(tx, { kind: 'REPEATED_PAIR', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { order_code: order.orderCode, orders_with_same_customer_30_days: pair!.total } });
+  }
   if (input.accuracy_m !== undefined && input.accuracy_m === 0) await raiseFraudFlag(tx, { kind: 'GPS_ACCURACY_ZERO', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { context: 'order-completed', accuracy_m: 0 } });
   if (input.latitude !== undefined && input.longitude !== undefined && order.customerSharedLat !== null && order.customerSharedLng !== null) {
     const distance = distanceMeters({ lat: input.latitude, lng: input.longitude }, { lat: Number(order.customerSharedLat), lng: Number(order.customerSharedLng) });
@@ -220,12 +226,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   /** What the customer asked for at checkout: a specific ON BID driver and/or a gender. Checked again here because the list they saw may be minutes old. */
-  async function resolveDriverRequest(store: Store, areaId: string, commissionAmount: number, driverId: string | undefined, gender: GenderCode | undefined): Promise<{ driverId: string | null; gender: GenderCode | null }> {
+  async function resolveDriverRequest(store: Store, areaId: string, commissionAmount: number, driverId: string | undefined, gender: GenderCode | undefined, customerWhatsapp?: string): Promise<{ driverId: string | null; gender: GenderCode | null }> {
     if (!driverId && !gender) return { driverId: null, gender: null };
     const available = await eligibleDrivers(store, areaId, commissionAmount);
     if (driverId) {
       const driver = available.find((row) => row.id === driverId);
       if (!driver) throw new AppError(422, 'REQUESTED_DRIVER_UNAVAILABLE', 'Driver yang Anda pilih sedang tidak tersedia. Silakan pilih driver lain.');
+      // Poin 23: a driver cannot be picked by their own WhatsApp number (the order would count for their own reward).
+      if (customerWhatsapp) {
+        const [own] = await store.select({ phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, driverId));
+        if (own?.phone === customerWhatsapp) throw new AppError(422, 'REQUESTED_DRIVER_UNAVAILABLE', 'Driver yang Anda pilih sedang tidak tersedia. Silakan pilih driver lain.');
+      }
       if (gender && driver.gender !== gender) throw new AppError(422, 'REQUESTED_DRIVER_GENDER', 'Driver yang Anda pilih bukan driver ' + genderLabel(gender) + '.');
     } else if (gender && !available.some((row) => row.gender === gender)) {
       throw new AppError(422, 'NO_DRIVER_FOR_GENDER', 'Belum ada driver ' + genderLabel(gender) + ' yang ON BID. Pilih gender lain atau biarkan sistem yang memilihkan.');
@@ -820,9 +831,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const quote = await marketplaceComputeQuote(tx, merchant.areaId, merchant.merchantType, input.destination.region_name);
         const best = await findBestPromo(tx, branch.id, productLines, quote.deliveryFee);
         const promoDiscount = best?.discount ?? 0;
-        const requested = await resolveDriverRequest(tx, merchant.areaId, quote.commissionAmount, input.requested_driver_id, input.requested_gender);
         const [customer] = await tx.select().from(customers).where(and(eq(customers.id, customerId), isNull(customers.deletedAt)));
         if (!customer) throw new AppError(404, 'NOT_FOUND', 'Data pelanggan tidak ditemukan.');
+        const requested = await resolveDriverRequest(tx, merchant.areaId, quote.commissionAmount, input.requested_driver_id, input.requested_gender, customer.whatsappNumber);
         // Owner decision, 4 Okt 2026: the "10 orders in 90 days" free-shipping reward now also applies to Marketplace
         // checkout (previously Driver self-input only). Capped by whatever ongkir the Merchant promo hasn't already
         // covered, so the two discounts can never together exceed the actual ongkir amount.
@@ -1072,6 +1083,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       return db.transaction(async (tx) => {
         const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.customerId, customerId), isNull(orders.deletedAt)));
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        // Opening an order from Pesanan Saya keeps the link the customer already has (a link sent by WhatsApp must not die); a new one is issued only when none is usable (Cak Ed, 16 Nov 2026).
+        const [existing] = await tx.select().from(orderPortalLinks).where(eq(orderPortalLinks.orderId, order.id));
+        const reusable = existing && !existing.revokedAt && existing.expiresAt.getTime() > Date.now() + 60_000 && existing.tokenSealed ? openValue(existing.tokenSealed, config.tokenSecret, PORTAL_TOKEN_PURPOSE) : null;
+        if (reusable) return { portal_url: '/portal/' + reusable, portal_link: portalLink(reusable), portal_expires_at: existing!.expiresAt };
         const link = await issuePortalLink(tx, order.id);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.portal_link_rotated', entityType: 'order', entityId: order.id });
         return { portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_expires_at: link.expiresAt };

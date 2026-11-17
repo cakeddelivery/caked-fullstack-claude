@@ -14,6 +14,7 @@ import { locationRequested } from './views/chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './views/chat-ui.js';
 import { extraDestinationRows, itemCheckCards, type ExtraDestination, type ItemCheckView } from './views/order-extras.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, STEPS, statusTone } from './views/order-meta.js';
+import { celebrate } from './ui/motion.js';
 
 type Line = { kind: string; label: string; amount: number };
 type View = {
@@ -537,8 +538,13 @@ function renderCompleted(view: View): void {
   window.clearInterval(timer);
 }
 
+/** Status seen on the previous draw: a customer who was waiting for a driver gets a confetti burst when one accepts (Cak Ed, 16 Nov 2026). */
+let lastStatus: string | null = null;
+
 function render(view: View): void {
   document.body.classList.remove('is-chat-open');
+  if (lastStatus === 'WAITING_ADMIN' && view.status !== 'WAITING_ADMIN' && view.status !== 'CANCELLED' && view.status !== 'FAILED') celebrate();
+  lastStatus = view.status;
   if (view.status === 'COMPLETED') { renderCompleted(view); return; }
   const invoice = view.invoice;
   const cancelled = view.status === 'CANCELLED';

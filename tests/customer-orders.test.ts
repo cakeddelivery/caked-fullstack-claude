@@ -68,6 +68,14 @@ describe.skipIf(!databaseUrl)('Customer order history (self-service, WhatsApp-OT
     expect((await call('GET', '/public/orders/' + token, null)).statusCode).toBe(200);
   });
 
+  it('keeps the invoice link the customer already has when opening an order from Pesanan Saya', async () => {
+    const order = await create(customer.whatsappNumber);
+    const first = (await call('POST', '/customer/orders/' + order.id + '/portal-link', customer.token, {})).json().data.portal_url as string;
+    const second = (await call('POST', '/customer/orders/' + order.id + '/portal-link', customer.token, {})).json().data.portal_url as string;
+    expect(second).toBe(first);
+    expect((await call('GET', '/public/orders/' + first.replace('/portal/', ''), null)).statusCode).toBe(200);
+  });
+
   it('never lets a customer see or open an order that belongs to someone else', async () => {
     const order = await create(otherCustomer.whatsappNumber);
     const listed = (await call('GET', '/customer/orders?limit=50', customer.token)).json().data as { id: string }[];

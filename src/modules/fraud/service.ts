@@ -23,10 +23,12 @@ export const GPS_JUMP_WINDOW_MS = 15 * 60_000;
 export const FAR_FROM_CUSTOMER_METERS = 2_000;
 /** A driver who cancels this many orders in 7 days is flagged once a day. */
 export const REPEATED_CANCEL_THRESHOLD = 5;
+/** The same customer completing this many orders with the same driver in 30 days is flagged "Dicurigai" (poin 23). */
+export const REPEATED_PAIR_THRESHOLD = 4;
 
 export type FraudKind =
   | 'PROOF_IMAGE_REUSED' | 'PHOTO_REUSED' | 'GPS_COORDINATES_REPEATED' | 'GPS_ACCURACY_ZERO' | 'GPS_JUMP'
-  | 'COMPLETED_FAR_FROM_CUSTOMER' | 'SELF_ORDER' | 'REPEATED_CANCELLATIONS';
+  | 'COMPLETED_FAR_FROM_CUSTOMER' | 'SELF_ORDER' | 'REPEATED_CANCELLATIONS' | 'REPEATED_PAIR';
 
 /** Records one fraud signal in Log Audit. Never throws on the caller's account: a failed flag must not cancel a real action. */
 export async function raiseFraudFlag(store: Store, input: { kind: FraudKind; requestId: string; actorId: string | null; entityType: string; entityId: string; driverId?: string | null; details: Record<string, unknown> }): Promise<void> {
