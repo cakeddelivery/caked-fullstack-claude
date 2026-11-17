@@ -24,6 +24,18 @@ export function registerChatRoutes(app: FastifyInstance, db: Database, config: C
     return envelope(request, await service.driverSend(principal, orderId(request.params), input.body));
   });
 
+  app.get('/api/v1/driver/orders/:order_id/merchant-messages', async (request) => envelope(request, await service.driverMerchantList(await authenticate(request), orderId(request.params))));
+  app.post('/api/v1/driver/orders/:order_id/merchant-messages', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.driverMerchantSend(principal, orderId(request.params), messageSchema.parse(request.body).body));
+  });
+  app.get('/api/v1/merchant/orders/:order_id/messages', async (request) => envelope(request, await service.merchantList(await authenticate(request), orderId(request.params))));
+  app.post('/api/v1/merchant/orders/:order_id/messages', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await service.merchantSend(principal, orderId(request.params), messageSchema.parse(request.body).body));
+  });
+  app.get('/api/v1/admin/orders/:order_id/merchant-messages', async (request) => envelope(request, await service.adminMerchantList(await authenticate(request), orderId(request.params))));
+
   app.get('/api/v1/public/orders/:token/messages', publicLimit, async (request) => envelope(request, await service.portalList(token.parse(request.params).token)));
   app.post('/api/v1/public/orders/:token/messages', publicLimit, async (request) => {
     const input = messageSchema.parse(request.body);

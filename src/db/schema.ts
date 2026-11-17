@@ -761,12 +761,15 @@ export const orderMessages = pgTable('order_messages', {
   id: uuid('id').primaryKey().defaultRandom(),
   orderId: uuid('order_id').notNull().references(() => orders.id),
   senderType: text('sender_type').notNull(),
+  /** CUSTOMER: driver and customer. MERCHANT: driver and the merchant of a Food/Shop order (Cak Ed, 16 Nov 2026, poin 11). */
+  channel: text('channel').notNull().default('CUSTOMER'),
   body: text('body').notNull(),
   readAt: time('read_at'),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   index('order_messages_order_created_index').on(t.orderId, t.createdAt),
-  check('order_messages_sender_type_valid', sql`${t.senderType} in ('DRIVER', 'CUSTOMER')`),
+  check('order_messages_sender_type_valid', sql`${t.senderType} in ('DRIVER', 'CUSTOMER', 'MERCHANT')`),
+  check('order_messages_channel_valid', sql`${t.channel} in ('CUSTOMER', 'MERCHANT')`),
 ]);
 
 // ---- Module M5: rewards and ratings (DATABASE.md §12.3, §12.4) ----------------------------------

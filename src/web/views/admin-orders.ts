@@ -6,6 +6,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
@@ -63,6 +64,17 @@ function openAssignDriver(orderId: string, orderCode: string, onDone: () => void
     intro: 'Order Akan Berpindah Ke Status "Order Diterima" Atas Nama Driver Yang Dipilih.',
     onSubmit: async () => { await post('admin/orders/' + orderId + '/assign-driver', { driver_id: driverField.value() }); onDone(); },
   });
+}
+
+/** Admin watches the driver-merchant chat of Food/Shop orders (read only; Cak Ed, 16 Nov 2026, poin 11). Hidden when there are no messages. */
+function merchantChatCard(orderId: string): HTMLElement {
+  const host = h('div', { hidden: true });
+  void get<ChatMessage[]>('admin/orders/' + orderId + '/merchant-messages').then(({ data }) => {
+    if (!data.length) return;
+    mount(host, card('Chat Driver Dan Merchant', h('div', { class: 'ce-list ce-chat-list' }, chatDayGroups(data, () => false))));
+    host.hidden = false;
+  }, () => undefined);
+  return host;
 }
 
 /** Poin 16: a driver's manual rain charge (photo and position) waits here for Ops Admin or HRD. */
@@ -144,6 +156,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
           ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
         ...itemCheckCards(data.item_checks, data.item_check),
+        merchantChatCard(data.id),
         rainRequestCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Ops Admin checks the driver's order of places and Rute, and can change it, finished or not.
         data.route_plan && data.route_plan.stops.length > 2

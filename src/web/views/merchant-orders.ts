@@ -4,6 +4,8 @@ import { badge, button, card, countLabel, emptyState, errorState, field, keyValu
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { chatDayGroups, type ChatMessage } from './chat-ui.js';
+import { MERCHANT_QUICK_REPLIES } from './chat-rules.js';
 import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 
 type OrderItem = { name: string; quantity: number; unit_price: number; subtotal: number };
@@ -35,6 +37,27 @@ function openReject(order: Order, onChanged: () => void): void {
   });
 }
 
+/** Chat with the driver who holds the order (Cak Ed, 16 Nov 2026, poin 11). Admin can read it; no phone number is shown. */
+function openDriverChat(order: Order): void {
+  const list = h('div', { class: 'ce-list ce-chat-list' });
+  const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis Pesan Untuk Driver…' });
+  const send = button('Kirim', { variant: 'primary', icon: 'check', full: true });
+  const load = async (): Promise<void> => {
+    try {
+      const { data } = await get<ChatMessage[]>('merchant/orders/' + order.id + '/messages');
+      mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'MERCHANT') : h('p', { class: 'ce-muted' }, 'Belum Ada Pesan.'));
+      list.scrollTop = list.scrollHeight;
+    } catch { /* keep the last render on a transient failure */ }
+  };
+  const submit = async (body: string, target: HTMLButtonElement): Promise<void> => { await withBusy(target, async () => { await post('merchant/orders/' + order.id + '/messages', { body }); await load(); }); };
+  send.addEventListener('click', () => { const body = input.value.trim(); if (body) void submit(body, send).then(() => { input.value = ''; }); });
+  const quick = h('div', { class: 'ce-chat-suggestions ce-quick-replies', role: 'group', 'aria-label': 'Balasan Cepat' },
+    MERCHANT_QUICK_REPLIES.map((text) => button(text, { variant: 'secondary', size: 'sm', onClick: (_event, target) => { void submit(text, target); } })));
+  const timer = window.setInterval(() => { void load(); }, 6000);
+  openDialog({ title: 'Chat Driver · ' + order.order_code, body: [list, quick, input], footer: send, onClose: () => window.clearInterval(timer) });
+  void load();
+}
+
 function openOrder(order: Order, onChanged: () => void): void {
   const body = h('div', { class: 'ce-stack' });
   const dialog = openDialog({ title: order.order_code, body });
@@ -55,6 +78,7 @@ function openOrder(order: Order, onChanged: () => void): void {
     card('Item', h('div', { class: 'ce-list' }, order.items.map((item) => h('article', { class: 'ce-list-item' },
       h('div', null, h('strong', null, item.name), h('small', null, item.quantity + ' × ' + rupiah(item.unit_price))),
       h('strong', { class: 'ce-money' }, rupiah(item.subtotal)))))),
+    terminal ? null : button('Chat Driver', { variant: 'secondary', icon: 'chat', full: true, onClick: () => openDriverChat(order) }),
     advanceBtn, rejectBtn);
 }
 
