@@ -1912,8 +1912,13 @@ export const supportRequests = pgTable('support_requests', {
   resolvedBy: uuid('resolved_by').references(() => users.id),
   /** Set by the customer's latest message and cleared by the next admin reply: "waiting for us". */
   awaitingAdminSince: time('awaiting_admin_since'),
+  /** Who the complaint is about, chosen by the customer (Cak Ed, 16 Nov 2026, poin 18): DRIVER, ADMIN or COMPANY (Cak Ed Delivery). Only DRIVER complaints affect the driver's quality score. Null = not chosen. */
+  complaintTarget: text('complaint_target'),
+  /** The admin's verdict when closing a DRIVER complaint: false = not proven, so it no longer counts against the driver. Null = undecided (still counts while open). */
+  driverFault: boolean('driver_fault'),
   ...timestamps(),
 }, (t) => [
+  check('support_requests_target_valid', sql`${t.complaintTarget} is null or ${t.complaintTarget} in ('DRIVER', 'ADMIN', 'COMPANY')`),
   index('support_requests_status_created_index').on(t.status, t.createdAt),
   index('support_requests_order_index').on(t.orderId),
   index('support_requests_driver_index').on(t.driverId, t.createdAt),

@@ -4,7 +4,8 @@
 //  Stage 3  reasons for 1-3 stars (reasons outside the driver's control do not count) and a 0-100 quality score: rating 50, punctuality + completion 30, complaints + declined offers 20.
 import { and, eq, gte, inArray, isNull, lt, sql, type SQL } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { drivers, orderOffers, orders, ratings } from '../../db/schema.js';
+import { drivers, orderOffers, orders, ratings, supportRequests } from '../../db/schema.js';
+import { driverDurationStats } from './duration.js';
 
 type Store = Database | Transaction;
 
@@ -68,15 +69,21 @@ export function summarize(rows: RatingRow[], now = new Date(), options: { recenc
   return { average: round2((RATING_PRIOR * RATING_OFFICIAL_MIN + total) / (RATING_OFFICIAL_MIN + weight)), count: counted.length, raw_average: round2(raw), is_new: counted.length < RATING_OFFICIAL_MIN };
 }
 
-export type QualityInput = { summary: RatingSummary; completed: number; cancelled: number; lateRatings: number; rudeRatings: number; offers: number; declined: number };
+export type QualityInput = {
+  summary: RatingSummary; completed: number; cancelled: number; lateRatings: number; rudeRatings: number; offers: number; declined: number;
+  /** Complaints about the driver that still count, and orders judged late or suspiciously fast by modules/ratings/duration.ts. */
+  complaints?: number; lateOrders?: number; fastOrders?: number;
+};
 
 /** 0-100. Every share is smoothed with a small prior so a driver with little data is not swung by one event. */
 export function qualityScore(input: QualityInput): number {
   const ratingPart = Math.min(5, Math.max(1, input.summary.average)) / 5;
   const completion = (input.completed + 9) / (input.completed + input.cancelled + 10);
-  const timeliness = 1 - input.lateRatings / (input.summary.count + 10);
+  const base = Math.max(input.summary.count, input.completed) + 10;
+  const timeliness = Math.max(0, 1 - (input.lateRatings + (input.lateOrders ?? 0) + (input.fastOrders ?? 0)) / base);
   const reliability = 0.5 * completion + 0.5 * timeliness;
-  const politeness = 1 - input.rudeRatings / (input.summary.count + 10);
+  // A complaint about the driver weighs double a low-star reason (Cak Ed, poin 18).
+  const politeness = Math.max(0, 1 - (input.rudeRatings + 2 * (input.complaints ?? 0)) / base);
   const acceptance = 1 - input.declined / (input.offers + 10);
   const discipline = 0.5 * politeness + 0.5 * acceptance;
   const score = QUALITY_WEIGHTS.rating * ratingPart + QUALITY_WEIGHTS.reliability * reliability + QUALITY_WEIGHTS.discipline * discipline;
@@ -97,6 +104,12 @@ export async function refreshDriverQuality(store: Store, driverIds?: string[], n
     .where(and(inArray(orders.assignedDriverId, ids), eq(orders.status, 'CANCELLED'), eq(orders.cancelledByType, 'DRIVER'), gte(orders.cancelledAt, since))).groupBy(orders.assignedDriverId);
   const offered = await store.select({ driverId: orderOffers.driverId, total: sql<number>`count(*)::int`, declined: sql<number>`count(*) filter (where ${orderOffers.status} in ('DECLINED', 'EXPIRED'))::int` }).from(orderOffers)
     .where(and(inArray(orderOffers.driverId, ids), gte(orderOffers.offeredAt, since), sql`${orderOffers.status} <> 'PENDING'`, sql`${orderOffers.status} <> 'CANCELLED'`)).groupBy(orderOffers.driverId);
+  const complaintSince = new Date(now.getTime() - RATING_RECENT_DAYS * 86_400_000);
+  const complained = await store.select({ driverId: supportRequests.driverId, total: sql<number>`count(*)::int` }).from(supportRequests)
+    .where(and(eq(supportRequests.complaintTarget, 'DRIVER'), inArray(supportRequests.driverId, ids), isNull(supportRequests.deletedAt), gte(supportRequests.createdAt, complaintSince),
+      sql`(${supportRequests.status} <> 'RESOLVED' or ${supportRequests.driverFault} is distinct from false)`)).groupBy(supportRequests.driverId);
+  const complaintsBy = new Map(complained.map((row) => [row.driverId as string, row.total]));
+  const durations = await driverDurationStats(store, now);
   const byDriver = new Map<string, RatingRow[]>();
   for (const row of ratingRows) (byDriver.get(row.driverId) ?? byDriver.set(row.driverId, []).get(row.driverId)!).push(row);
   const doneBy = new Map(done.map((row) => [row.driverId as string, row.total]));
@@ -110,7 +123,7 @@ export async function refreshDriverQuality(store: Store, driverIds?: string[], n
     const score = person.status === 'TRAINING' ? null : qualityScore({
       summary, completed: doneBy.get(person.id) ?? 0, cancelled: cancelledBy.get(person.id) ?? 0,
       lateRatings: counted.filter((row) => reasonOf(row.reason)?.late).length, rudeRatings: counted.filter((row) => reasonOf(row.reason)?.rude).length,
-      offers: offers?.total ?? 0, declined: offers?.declined ?? 0,
+      offers: offers?.total ?? 0, declined: offers?.declined ?? 0, complaints: complaintsBy.get(person.id) ?? 0, lateOrders: durations.get(person.id)?.late ?? 0, fastOrders: durations.get(person.id)?.fast ?? 0,
     });
     await store.update(drivers).set({ ratingSummary: summary, qualityScore: score === null ? null : score.toFixed(1), qualityUpdatedAt: now }).where(eq(drivers.id, person.id));
   }
@@ -131,7 +144,7 @@ export async function monthlyRatingAverages(store: Store, driverIds: string[], f
 
 const rowsOf = async <T>(db: Database, query: SQL): Promise<T[]> => (await db.execute(query)) as unknown as T[];
 
-export type RatingFlag = { code: 'REPEAT_FIVE' | 'NEW_ACCOUNT_FIVE' | 'SPIKE'; driver_id: string; driver_code: string; label: string; detail: string };
+export type RatingFlag = { code: 'REPEAT_FIVE' | 'NEW_ACCOUNT_FIVE' | 'SPIKE' | 'SLOW_ORDERS' | 'FAST_ORDERS'; driver_id: string; driver_code: string; label: string; detail: string };
 
 /** Patterns an admin should look at, from the last 30 days. They only flag; hiding a rating is the admin's decision. */
 export async function suspiciousRatings(db: Database, now = new Date()): Promise<RatingFlag[]> {
@@ -163,6 +176,16 @@ export async function suspiciousRatings(db: Database, now = new Date()): Promise
     having count(*) filter (where r.created_at >= ${week}::timestamptz) >= 5
       and count(*) filter (where r.created_at >= ${week}::timestamptz) > 3 * greatest(1, count(*) filter (where r.created_at < ${week}::timestamptz) / 3.0)`);
   for (const row of spike) flags.push({ code: 'SPIKE', driver_id: row.driver_id, driver_code: row.driver_code, label: 'Lonjakan Bintang 5 Mendadak', detail: row.recent + ' bintang 5 dalam 7 hari terakhir, biasanya sekitar ' + Math.round(row.before / 3) + ' per minggu.' });
+  // Order duration (poin 20): several orders slower than usual because of the driver, or finished suspiciously fast.
+  const durations = await driverDurationStats(db, now);
+  const noteworthy = [...durations].filter(([, stat]) => stat.late >= 3 || stat.fast >= 2);
+  if (noteworthy.length) {
+    const codes = new Map((await db.select({ id: drivers.id, code: drivers.driverCode }).from(drivers).where(inArray(drivers.id, noteworthy.map(([id]) => id)))).map((row) => [row.id, row.code]));
+    for (const [id, stat] of noteworthy) {
+      if (stat.late >= 3) flags.push({ code: 'SLOW_ORDERS', driver_id: id, driver_code: codes.get(id) ?? '', label: 'Order Sering Lebih Lambat Dari Biasanya', detail: stat.late + ' dari ' + stat.considered + ' order 30 hari terakhir jauh lebih lambat dari waktu biasa di regionnya (waktu tunggu di toko tidak dihitung).' });
+      if (stat.fast >= 2) flags.push({ code: 'FAST_ORDERS', driver_id: id, driver_code: codes.get(id) ?? '', label: 'Order Selesai Terlalu Cepat', detail: stat.fast + ' order 30 hari terakhir selesai jauh lebih cepat dari waktu biasa, periksa progresnya.' });
+    }
+  }
   return flags;
 }
 

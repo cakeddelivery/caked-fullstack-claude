@@ -694,6 +694,13 @@
       "when": 1794831377252,
       "tag": "0098_rating_quality",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1794840519551,
+      "tag": "0099_support_complaint_target",
+      "breakpoints": true
     }
   ]
 }
