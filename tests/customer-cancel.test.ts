@@ -184,4 +184,13 @@ describe.skipIf(!databaseUrl)('Customer self-cancel (AGENTS.md §5.5 — previou
     await resources.db.update(orders).set({ status: 'PICKED_UP' }).where(eq(orders.id, orderId));
     expect((await call('POST', '/driver/orders/' + orderId + '/pickup-address', driver.token, { address: 'Warung Lain, Jl. Pasar No. 9' })).statusCode).toBe(422);
   });
+  it('shows the customer\'s Marketplace items as fixed to the driver, who only adds to them (poin 13)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'ON_PROGRESS', currentActiveOrderCount: 1 });
+    const customer = await createCustomer(resources.db);
+    const orderId = await placeOrder(customer.token, 'Item Tetap');
+    await resources.db.update(orders).set({ status: 'ARRIVED_PICKUP', assignedDriverId: driver.driverId }).where(eq(orders.id, orderId));
+    const before = (await call('GET', '/driver/orders/' + orderId, driver.token)).json().data;
+    expect(before.fixed_items).toEqual([{ name: 'Produk Cancel', quantity: 1, amount: 25000 }]);
+    expect(before.purchases).toEqual([]);
+  });
 });

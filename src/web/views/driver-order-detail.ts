@@ -29,6 +29,7 @@ import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STE
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
+  correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
   cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[];
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
@@ -42,7 +43,7 @@ type Detail = {
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
   route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
-  purchases?: StoredPurchase[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
+  purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car' };
@@ -181,7 +182,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const context = await getCached<{ item_size_tiers: SizeTier[]; units: { service_family: Family; name: string }[] }>('driver/order-form').then(({ data }) => data).catch(() => ({ item_size_tiers: [] as SizeTier[], units: [] as { service_family: Family; name: string }[] }));
     // Every satuan goes to the popup; each place lists only its own service's satuan (Owner, 2 Nov 2026). Filtering by the order's
     // family here left Food/Shop orders with no satuan at all, so new satuan never showed on an active order.
-    openPickupDialog({ order: { ...order, units: context.units, purchases: order.purchases ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
+    openPickupDialog({ order: { ...order, units: context.units, purchases: order.purchases ?? [], fixed_items: order.fixed_items ?? [], picked: order.pickup_stops?.picked ?? 0 }, tiers: context.item_size_tiers, mode,
       onConfirm: (details, photo) => (mode === 'edit' ? saveCharges(order, details) : submitProgress(order, 'PICKED_UP', photo, details)) });
   }
 
@@ -208,6 +209,42 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     ]);
   }
 
+  /** Poin 16: the rain charge is checked against weather data at the driver's position; without rain data the driver asks with a photo and Admin decides. */
+  function rainBlock(order: Detail): HTMLElement {
+    const pending = order.rain_request?.status === 'PENDING';
+    const note = h('small', { class: 'ce-hint' }, pending ? 'Pengajuan Charge Hujan Menunggu Keputusan Admin.' : 'Hujan Terdeteksi Otomatis Dari Data Cuaca Di Posisi Anda (Mulai 0,5 mm Per Jam).');
+    const manual = button('Ajukan Dengan Foto', { variant: 'secondary', icon: 'camera', onClick: () => void openRainRequest(order) });
+    manual.hidden = true;
+    const auto = button('Cek Hujan Otomatis', { variant: 'secondary', icon: 'radar', onClick: () => {
+      void withBusy(auto, async () => {
+        const position = await readPosition().catch(() => null);
+        if (!position) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi.'; return; }
+        const { data } = await post<{ available: boolean; raining: boolean; mm: number | null; applied: boolean }>('driver/orders/' + order.id + '/rain-check', { latitude: position.latitude, longitude: position.longitude });
+        if (data.applied) { toast('Hujan Terdeteksi. Charge Hujan Diaktifkan.', 'success'); await load(); return; }
+        note.textContent = data.available ? 'Data Cuaca Mencatat ' + String(data.mm).replace('.', ',') + ' mm Per Jam, Belum Cukup Untuk Charge Hujan. Jika Memang Hujan, Ajukan Dengan Foto.' : 'Data Cuaca Sedang Tidak Tersedia. Ajukan Dengan Foto Agar Admin Memutuskan.';
+        manual.hidden = false;
+      });
+    } });
+    auto.hidden = pending;
+    manual.hidden = true;
+    return h('div', { class: 'ce-stack' }, h('div', { class: 'ce-actions-row' }, auto, manual), note);
+  }
+
+  async function openRainRequest(order: Detail): Promise<void> {
+    const photo = cameraField({ label: 'Foto Hujan', hint: 'Ambil Foto Kondisi Hujan Langsung Dari Kamera.', shutterOutside: true });
+    const send = button('Kirim Pengajuan', { variant: 'primary', icon: 'check', full: true });
+    const position = await readPosition().catch(() => null);
+    const dialog = openDialog({ title: 'Ajukan Charge Hujan', variant: 'sheet', onClose: photo.stop, body: [h('p', { class: 'ce-muted' }, 'Admin OPS Atau HRD Akan Mengecek Foto Dan Titik Lokasi Anda.'), photo.root], footer: [photo.shutter ?? null, send] });
+    send.addEventListener('click', () => {
+      void withBusy(send, async () => {
+        const value = photo.value();
+        if (!value) { toast('Ambil Foto Dulu.', 'error'); return; }
+        await post('driver/orders/' + order.id + '/rain-request', { photo: value, ...(position ? { latitude: position.latitude, longitude: position.longitude } : {}) });
+        photo.stop(); dialog.close(); toast('Pengajuan Terkirim Ke Admin.', 'success'); await load();
+      }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Pengajuan Gagal.', 'error'));
+    });
+  }
+
   /** Rincian Charge: the charge lines, and the two switches the driver can change here (charge hujan, PP). */
   function chargeCard(order: Detail): HTMLElement {
     const flags = order.charge_flags ?? { rain: false, round_trip: false, parking_amount: 0 };
@@ -219,9 +256,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     roundTrip.button.disabled = !editable;
     rain.button.addEventListener('click', () => save({ rain: rain.on() }));
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
+    const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
       keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
+      rainTools,
       editable ? null : h('small', { class: 'ce-hint' }, 'Charge Hujan Dan PP Bisa Diubah Setelah Pesanan Diambil.'),
     ]);
   }
@@ -693,6 +732,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya Pembatalan', rupiah(order.cancellation_fee)]])) : null,
       shownFromCache ? h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Ini Data Order Terakhir Yang Tersimpan Di HP; Perubahan Anda Disimpan Dan Terkirim Otomatis.') : null,
       waitingAll.length ? card('Menunggu Sinkron', h('div', { class: 'ce-list' }, waitingAll.map((item) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, item.label), h('br', null), h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal Disinkronkan.' : 'Disimpan ' + dateTime(new Date(item.queuedAt).toISOString()) + ' · Menunggu Koneksi')))))) : null,
+      order.correction && !order.correction.confirmed_at ? card('Order Dikoreksi Admin', h('div', { class: 'ce-stack' },
+        h('p', null, 'Total Pelanggan Berubah Dari ' + rupiah(order.correction.before?.total_amount ?? 0) + ' Menjadi ' + rupiah(order.correction.after?.total_amount ?? 0) + (order.correction.reason ? ' (' + order.correction.reason + ')' : '') + '. Selisihnya Diselesaikan Langsung Dengan Pelanggan; Komisi Di Saldo Anda Sudah Disesuaikan.'),
+        button('Konfirmasi Koreksi', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => { void withBusy(target, async () => { await post('driver/orders/' + order.id + '/correction-confirm', {}); toast('Koreksi Dikonfirmasi.', 'success'); await load(); }); } }))) : null,
       order.cancel_requested_at && !terminal ? card('Pelanggan Minta Batal', h('div', { class: 'ce-stack' }, h('p', null, 'Pelanggan Meminta Pembatalan. Konfirmasi Dengan Memilih Posisi Terakhir Anda; Pelanggan Ditagih Menurut Region Itu.'), button('Konfirmasi Pembatalan', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(order, 'CUSTOMER_CHANGED_MIND') }))) : null,
       progressCard(order),
       card('Pelanggan', [

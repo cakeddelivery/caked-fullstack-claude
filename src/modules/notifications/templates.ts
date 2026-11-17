@@ -152,6 +152,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'jumlah', 'link', 'usaha'] as const,
     body: 'Order {kode_order} punya {jumlah} region NO LAMKOT. Mohon cek urutan dan Rute yang ditetapkan {nama}.\nBuka order: {link}\n— {usaha}',
   },
+  ADMIN_RAIN_REQUEST: {
+    label: 'Driver mengajukan charge hujan manual dengan foto (ke Ops Admin, untuk disetujui)',
+    placeholders: ['nama', 'kode_order', 'link', 'usaha'] as const,
+    body: '{nama} mengajukan charge hujan untuk order {kode_order} karena data cuaca tidak mendeteksi hujan. Mohon cek foto dan titik koordinatnya.\nBuka order: {link}\n— {usaha}',
+  },
   SUPPORT_REPLY: {
     label: 'Balasan keluhan (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'nomor', 'kode_order', 'link', 'usaha'] as const,

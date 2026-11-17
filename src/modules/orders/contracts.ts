@@ -147,6 +147,15 @@ export const progressSchema = z
   });
 
 export const cancelSchema = z.object({ reason_code: z.string().regex(/^[A-Z_]{3,40}$/), note: text(500).optional(), place_count: z.number().int().min(1).max(10).optional(), position_region: z.string().trim().min(2).max(120).optional(), position_lat: z.number().min(-90).max(90).optional(), position_lng: z.number().min(-180).max(180).optional(), accept_fee: z.boolean().optional() }).strict();
+export const completedCorrectionSchema = z.object({
+  delivery_fee: z.number().int().min(0).max(10_000_000).refine((value) => value % 1000 === 0, { message: 'Ongkir kelipatan Rp1.000.' }).optional(),
+  rain: z.boolean().optional(), round_trip: z.boolean().optional(),
+  parking_amount: z.number().int().min(0).max(500_000).optional(),
+  reason: text(300, 3),
+}).strict().refine((value) => Object.keys(value).some((key) => key !== 'reason'), { message: 'Tidak ada perubahan.', path: ['delivery_fee'] });
+export const rainCheckSchema = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
+export const rainRequestSchema = z.object({ photo, latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), note: text(300).optional() }).strict();
+export const rainReviewSchema = z.object({ approve: z.boolean(), note: text(300).optional() }).strict();
 export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).strict();
 
 /** sku_key: the variant combination picked (option names in group order, e.g. "Goreng|Pedas"). Required for a product that has variants. */

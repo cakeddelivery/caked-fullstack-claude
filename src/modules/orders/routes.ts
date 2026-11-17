@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, completedCorrectionSchema, rainCheckSchema, rainRequestSchema, rainReviewSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 import { createDispatchService, registerDispatchRoutes } from './dispatch.js';
 
@@ -148,6 +148,14 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   });
   app.get('/api/v1/admin/order-cancel-reasons', async (request) => envelope(request, await service.adminCancelReasons(await authenticate(request))));
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
+  app.post('/api/v1/admin/orders/:order_id/correct-completed', async (request) => envelope(request, await service.correctCompleted(await authenticate(request), id(request.params), completedCorrectionSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/orders/:order_id/rain-check', async (request) => envelope(request, await service.checkRain(await authenticate(request), id(request.params), rainCheckSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/orders/:order_id/rain-request', async (request) => envelope(request, await service.requestRain(await authenticate(request), id(request.params), rainRequestSchema.parse(request.body), request.id)));
+  app.post('/api/v1/admin/orders/:order_id/rain-review', async (request) => envelope(request, await service.reviewRain(await authenticate(request), id(request.params), rainReviewSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/orders/:order_id/correction-confirm', async (request) => {
+    z.object({}).strict().parse(request.body ?? {});
+    return envelope(request, await service.confirmCorrection(await authenticate(request), id(request.params), request.id));
+  });
   app.patch('/api/v1/admin/orders/:order_id', async (request) => envelope(request, await service.adminCorrect(await authenticate(request), id(request.params), correctionSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/assign-driver', async (request) => envelope(request, await service.adminAssignDriver(await authenticate(request), id(request.params), assignDriverSchema.parse(request.body).driver_id, request.id)));
   app.post('/api/v1/admin/orders/:order_id/route-plan', async (request) => envelope(request, await service.adminRoutePlan(await authenticate(request), id(request.params), routePlanSchema.parse(request.body), request.id)));
