@@ -12,6 +12,7 @@ import type { Principal } from '../auth/service.js';
 import { renderMessage } from '../notifications/templates.js';
 import { businessName, notify, portalUrlFor, queueAdminNotice } from '../notifications/triggers.js';
 import { resolvePortalOrder } from '../portal/service.js';
+import { refreshDriverQuality } from '../ratings/quality.js';
 import { authorize } from '../rbac/policy.js';
 
 /**
@@ -26,9 +27,10 @@ const MAX_OPEN_PER_ORDER = 3;
 const REOPEN_WINDOW_DAYS = 7;
 
 const message = z.string().trim().min(5, 'Tulis keluhan minimal 5 karakter.').max(1000, 'Pesan maksimal 1000 karakter.');
-export const createSchema = z.object({ category: z.enum(['KETERLAMBATAN', 'BARANG', 'DRIVER', 'PEMBAYARAN', 'LAINNYA']), message }).strict();
+export const COMPLAINT_TARGET_LABEL: Record<string, string> = { DRIVER: 'Driver', ADMIN: 'Admin', COMPANY: 'Cak Ed Delivery' };
+export const createSchema = z.object({ category: z.enum(['KETERLAMBATAN', 'BARANG', 'DRIVER', 'PEMBAYARAN', 'LAINNYA']), target: z.enum(['DRIVER', 'ADMIN', 'COMPANY']).optional(), message }).strict();
 export const replySchema = z.object({ body: message }).strict();
-const statusSchema = z.object({ status: z.enum(['IN_PROGRESS', 'RESOLVED']), note: z.string().trim().min(3, 'Catatan penyelesaian wajib diisi.').max(500).optional() }).strict()
+const statusSchema = z.object({ status: z.enum(['IN_PROGRESS', 'RESOLVED']), driver_fault: z.boolean().optional(), note: z.string().trim().min(3, 'Catatan penyelesaian wajib diisi.').max(500).optional() }).strict()
   .refine((value) => value.status !== 'RESOLVED' || value.note, { path: ['note'], message: 'Catatan penyelesaian wajib diisi.' });
 const listQuery = pageQuery.extend({ status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED', 'ACTIVE']).default('ACTIVE'), q: z.string().trim().max(80).optional() });
 const like = (value: string) => '%' + value.replace(/[%_\\]/g, '') + '%';
@@ -81,14 +83,15 @@ export function createSupportService(db: Database, config: Config) {
         const [open] = await tx.select({ total: sql<number>`count(*)::int` }).from(supportRequests).where(and(eq(supportRequests.orderId, order.id), sql`${supportRequests.status} <> 'RESOLVED'`));
         if ((open?.total ?? 0) >= MAX_OPEN_PER_ORDER) throw new AppError(429, 'SUPPORT_LIMIT', 'Masih ada ' + MAX_OPEN_PER_ORDER + ' keluhan yang belum selesai untuk pesanan ini. Tunggu balasan tim kami.');
         const code = await nextCode(tx);
-        const [row] = await tx.insert(supportRequests).values({ requestCode: code, orderId: order.id, customerId: order.customerId, driverId: order.assignedDriverId, category: input.category, awaitingAdminSince: new Date() }).returning();
+        const [row] = await tx.insert(supportRequests).values({ requestCode: code, orderId: order.id, customerId: order.customerId, driverId: order.assignedDriverId, category: input.category, complaintTarget: input.target ?? (input.category === 'DRIVER' ? 'DRIVER' : null), awaitingAdminSince: new Date() }).returning();
+        if (row!.complaintTarget === 'DRIVER' && order.assignedDriverId) await refreshDriverQuality(tx, [order.assignedDriverId]);
         await tx.insert(supportMessages).values({ requestId: row!.id, senderType: 'CUSTOMER', body: input.message });
         await logStatus(tx, row!.id, null, 'OPEN', { type: 'CUSTOMER' });
         await queueAdminNotice(tx, {
           permission: 'orders.correct', template: 'ADMIN_NEW_SUPPORT', pushTitle: 'Keluhan Pelanggan', pushBody: 'Keluhan ' + code + ' untuk order ' + order.orderCode + ' menunggu dibalas.', path: '/bantuan',
           values: { nama: order.customerNameSnapshot, nomor: code, kode_order: order.orderCode, kategori: CATEGORY_LABEL[input.category] ?? input.category }, dedupeKey: 'support-new:' + row!.id, entityType: 'support_request', entityId: row!.id,
         });
-        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'support.created', entityType: 'support_request', entityId: row!.id, after: { request_code: code, order_id: order.id, category: input.category } });
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'support.created', entityType: 'support_request', entityId: row!.id, after: { request_code: code, order_id: order.id, category: input.category, target: row!.complaintTarget } });
         return customerView(row!, [{ sender: 'CUSTOMER', body: input.message, at: new Date() }]);
       });
     },
@@ -115,7 +118,7 @@ export function createSupportService(db: Database, config: Config) {
       const cursor = decodeCursor(query.cursor);
       const statusFilter = query.status === 'ACTIVE' ? sql`${supportRequests.status} <> 'RESOLVED'` : eq(supportRequests.status, query.status);
       const rows = await db.select({
-        id: supportRequests.id, code: supportRequests.requestCode, category: supportRequests.category, status: supportRequests.status, createdAt: supportRequests.createdAt, awaiting: supportRequests.awaitingAdminSince,
+        id: supportRequests.id, code: supportRequests.requestCode, category: supportRequests.category, target: supportRequests.complaintTarget, status: supportRequests.status, createdAt: supportRequests.createdAt, awaiting: supportRequests.awaitingAdminSince,
         orderCode: orders.orderCode, customer: orders.customerNameSnapshot, driverName: users.displayName, driverCode: drivers.driverCode,
       }).from(supportRequests).innerJoin(orders, eq(orders.id, supportRequests.orderId)).leftJoin(drivers, eq(drivers.id, supportRequests.driverId)).leftJoin(users, eq(users.id, drivers.userId))
         .where(and(isNull(supportRequests.deletedAt), statusFilter,
@@ -132,7 +135,7 @@ export function createSupportService(db: Database, config: Config) {
       const now = Date.now();
       return {
         data: page.data.map((row) => ({
-          id: row.id, request_code: row.code, category: row.category, category_label: CATEGORY_LABEL[row.category] ?? row.category, status: row.status, created_at: row.createdAt,
+          id: row.id, request_code: row.code, category: row.category, category_label: CATEGORY_LABEL[row.category] ?? row.category, target: row.target, target_label: row.target ? COMPLAINT_TARGET_LABEL[row.target] ?? row.target : null, status: row.status, created_at: row.createdAt,
           order_code: row.orderCode, customer_name: row.customer, driver_name: row.driverName, driver_code: row.driverCode,
           awaiting_reply: Boolean(row.awaiting) && row.status !== 'RESOLVED', waiting_minutes: row.awaiting && row.status !== 'RESOLVED' ? Math.max(0, Math.floor((now - row.awaiting.getTime()) / 60_000)) : null,
           last_message: last.get(row.id)?.at(-1)?.body ?? null,
@@ -150,7 +153,7 @@ export function createSupportService(db: Database, config: Config) {
       const messages = (await thread(db, [id])).get(id) ?? [];
       const events = await db.select({ from: supportStatusEvents.fromStatus, to: supportStatusEvents.toStatus, actor: supportStatusEvents.actorType, note: supportStatusEvents.note, at: supportStatusEvents.occurredAt }).from(supportStatusEvents).where(eq(supportStatusEvents.requestId, id)).orderBy(asc(supportStatusEvents.occurredAt));
       return {
-        id, request_code: row.request.requestCode, category: row.request.category, category_label: CATEGORY_LABEL[row.request.category] ?? row.request.category, status: row.request.status, created_at: row.request.createdAt,
+        id, request_code: row.request.requestCode, category: row.request.category, category_label: CATEGORY_LABEL[row.request.category] ?? row.request.category, target: row.request.complaintTarget, target_label: row.request.complaintTarget ? COMPLAINT_TARGET_LABEL[row.request.complaintTarget] ?? row.request.complaintTarget : null, driver_fault: row.request.driverFault, status: row.request.status, created_at: row.request.createdAt,
         resolution_note: row.request.resolutionNote, resolved_at: row.request.resolvedAt, awaiting_reply: Boolean(row.request.awaitingAdminSince) && row.request.status !== 'RESOLVED',
         order: { id: row.request.orderId, order_code: row.orderCode, status: row.orderStatus }, customer: { name: row.customer, whatsapp_number: row.whatsapp },
         driver: row.driverName ? { name: row.driverName, driver_code: row.driverCode } : null,
@@ -192,10 +195,11 @@ export function createSupportService(db: Database, config: Config) {
         const resolved = input.status === 'RESOLVED';
         await tx.update(supportRequests).set({
           status: input.status, updatedAt: now, assignedTo: row.assignedTo ?? actor.user.id,
-          ...(resolved ? { resolvedAt: now, resolvedBy: actor.user.id, resolutionNote: input.note ?? null, awaitingAdminSince: null } : { resolvedAt: null, resolvedBy: null }),
+          ...(resolved ? { resolvedAt: now, resolvedBy: actor.user.id, resolutionNote: input.note ?? null, awaitingAdminSince: null, ...(row.complaintTarget === 'DRIVER' && input.driver_fault !== undefined ? { driverFault: input.driver_fault } : {}) } : { resolvedAt: null, resolvedBy: null }),
         }).where(eq(supportRequests.id, id));
+        if (row.complaintTarget === 'DRIVER' && row.driverId) await refreshDriverQuality(tx, [row.driverId]);
         await logStatus(tx, id, row.status, input.status, { type: 'ADMIN', userId: actor.user.id }, input.note);
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'support.status_changed', entityType: 'support_request', entityId: id, before: { status: row.status }, after: { status: input.status } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'support.status_changed', entityType: 'support_request', entityId: id, before: { status: row.status }, after: { status: input.status, ...(input.driver_fault !== undefined ? { driver_fault: input.driver_fault } : {}) } });
         return { ok: true, status: input.status };
       });
     },

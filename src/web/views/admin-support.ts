@@ -10,7 +10,7 @@ type Row = {
   driver_name: string | null; driver_code: string | null; awaiting_reply: boolean; waiting_minutes: number | null; last_message: string | null;
 };
 type Detail = {
-  id: string; request_code: string; category_label: string; status: Row['status']; created_at: string; resolution_note: string | null; awaiting_reply: boolean;
+  id: string; request_code: string; category_label: string; target: 'DRIVER' | 'ADMIN' | 'COMPANY' | null; target_label: string | null; driver_fault: boolean | null; status: Row['status']; created_at: string; resolution_note: string | null; awaiting_reply: boolean;
   order: { order_code: string; status: string }; customer: { name: string; whatsapp_number: string }; driver: { name: string; driver_code: string } | null;
   messages: { from: 'CUSTOMER' | 'ADMIN'; body: string; at: string }[]; events: { from: string | null; to: string; actor: string; note: string | null; at: string }[];
 };
@@ -49,22 +49,24 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
           });
         } });
         const resolveNote = field({ name: 'note', label: 'Catatan Penyelesaian', multiline: true, required: true, maxlength: 500, hint: 'Ringkas Apa Yang Sudah Dilakukan. Pelanggan Ikut Membaca Catatan Ini.' });
+        // A complaint about the driver counts toward the driver's rating until the admin finds it not proven (Cak Ed, poin 18).
+        const verdict = h('select', { class: 'ce-review', 'aria-label': 'Hasil Pemeriksaan Komplain Driver' }, [['yes', 'Terbukti, Tetap Dihitung Ke Rating Driver'], ['no', 'Tidak Terbukti, Tidak Dihitung Ke Rating Driver']].map(([value, label]) => h('option', { value }, label)));
         const finish = button('Tandai Selesai', { icon: 'check', full: true, onClick: (_event, target) => {
           if (resolveNote.value().trim().length < 3) { resolveNote.setError('Catatan Penyelesaian Wajib Diisi.'); return; }
           void withBusy(target, async () => {
-            try { await post('admin/support-requests/' + row.id + '/status', { status: 'RESOLVED', note: resolveNote.value().trim() }); toast('Keluhan Ditandai Selesai.', 'success'); refresh(); void load(false); } catch (error) { toast(error instanceof Error ? error.message : 'Status Belum Berubah.', 'error'); }
+            try { await post('admin/support-requests/' + row.id + '/status', { status: 'RESOLVED', note: resolveNote.value().trim(), ...(data.target === 'DRIVER' ? { driver_fault: (verdict as HTMLSelectElement).value === 'yes' } : {}) }); toast('Keluhan Ditandai Selesai.', 'success'); refresh(); void load(false); } catch (error) { toast(error instanceof Error ? error.message : 'Status Belum Berubah.', 'error'); }
           });
         } });
         mount(body,
-          h('div', { class: 'ce-badges' }, badge(STATUS[data.status].label, STATUS[data.status].tone), badge(data.category_label, 'neutral'), data.awaiting_reply ? badge('Menunggu Balasan', 'danger') : null),
+          h('div', { class: 'ce-badges' }, badge(STATUS[data.status].label, STATUS[data.status].tone), badge(data.category_label, 'neutral'), data.target_label ? badge('Untuk ' + data.target_label, data.target === 'DRIVER' ? 'warning' : 'neutral') : null, data.awaiting_reply ? badge('Menunggu Balasan', 'danger') : null),
           keyValues([['Pelanggan', data.customer.name + ' · ' + data.customer.whatsapp_number], ['Order', data.order.order_code], ['Driver', data.driver ? data.driver.name + ' (' + data.driver.driver_code + ')' : 'Belum Ada Driver'], ['Dibuat', dateTime(data.created_at)]]),
           h('div', { class: 'ce-row' }, button('Buka Order', { size: 'sm', icon: 'package', onClick: () => { dialog.close(); navigate('/order?q=' + encodeURIComponent(data.order.order_code)); } }),
             data.driver ? button('Buka Driver', { size: 'sm', icon: 'users', onClick: () => { dialog.close(); navigate('/driver?q=' + encodeURIComponent(data.driver!.driver_code)); } }) : null),
           h('div', { class: 'ce-stack' }, data.messages.map((entry) => h('div', { class: 'ce-list-item' },
             h('div', null, h('strong', null, entry.from === 'CUSTOMER' ? data.customer.name : 'Tim Cak Ed'), h('small', { class: 'ce-hint ce-block' }, dateTime(entry.at)), h('p', null, entry.body))))),
           data.status === 'RESOLVED'
-            ? h('p', { class: 'ce-muted' }, 'Selesai. ' + (data.resolution_note ?? ''))
-            : canAnswer ? h('div', { class: 'ce-stack' }, reply.root, send, resolveNote.root, finish) : h('p', { class: 'ce-muted' }, 'Hanya Owner Dan Admin Operasional Yang Dapat Membalas Keluhan.'),
+            ? h('p', { class: 'ce-muted' }, 'Selesai. ' + (data.resolution_note ?? '') + (data.target === 'DRIVER' && data.driver_fault !== null ? (data.driver_fault ? ' (Terbukti, Dihitung Ke Rating Driver)' : ' (Tidak Terbukti, Tidak Dihitung Ke Rating Driver)') : ''))
+            : canAnswer ? h('div', { class: 'ce-stack' }, reply.root, send, resolveNote.root, data.target === 'DRIVER' ? verdict : null, finish) : h('p', { class: 'ce-muted' }, 'Hanya Owner Dan Admin Operasional Yang Dapat Membalas Keluhan.'),
           data.events.length ? h('details', null, h('summary', null, 'Riwayat Status'), h('ul', null, data.events.map((event) => h('li', null, dateTime(event.at) + ' · ' + (event.from ? event.from + ' → ' : '') + event.to + (event.note ? ' · ' + event.note : ''))))) : null);
       } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Keluhan Tidak Dapat Dimuat.', refresh)); }
     }
