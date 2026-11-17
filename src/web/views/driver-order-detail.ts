@@ -29,6 +29,7 @@ import { type Family, canAddPlace, PAYMENT_LABEL, PAYMENT_STATUS_LABEL, RIDE_STE
 import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
+  cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[];
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
@@ -459,8 +460,34 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     } finally { if (proofUrl) URL.revokeObjectURL(proofUrl); }
   }
 
-  function openCancel(order: Detail): void {
+  /** Food and Shop (poin 17): the driver may correct where the goods are bought until the order is picked up. */
+  const canEditAddress = (order: Detail): boolean => (order.service_code === 'ED_FOOD' || order.service_code === 'ED_SHOP' || order.service_family === 'MARKETPLACE') && ['ASSIGNED', 'ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status);
+  function openEditAddress(order: Detail): void {
+    const address = field({ name: 'address', label: 'Alamat Pembelian', required: true, multiline: true, maxlength: 500, minlength: 5, value: order.pickup.address, capitalize: true });
+    const save = button('Simpan Alamat', { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({ title: 'Ubah Alamat Pembelian', variant: 'sheet', body: [address.root], footer: save });
+    save.addEventListener('click', () => {
+      address.setError(null);
+      if (address.value().trim().length < 5) { address.setError('Alamat Minimal 5 Karakter.'); return; }
+      void withBusy(save, async () => {
+        await post('driver/orders/' + order.id + '/pickup-address', { address: address.value().trim() });
+        toast('Alamat Pembelian Diperbarui.', 'success');
+        dialog.close();
+        await load();
+      }, (error) => { if (error.issues.some((issue) => issue.field === 'address')) address.setError(error.message); else toast(error.message, 'error'); });
+    });
+  }
+
+  function openCancel(order: Detail, preset?: string): void {
     const choice = field({ name: 'reason_code', label: 'Alasan Pembatalan', required: true, options: reasons.map((reason) => ({ value: reason.code, label: reason.label })) });
+    if (preset) choice.input.value = preset;
+    // Poin 8, 17, 19: on a NO LAMKOT order the bill follows the driver's last region; the phone's position is recorded with it.
+    const regionOptions = [{ value: '', label: 'Pilih Posisi Terakhir' }, { value: 'LAMKOT', label: 'Masih Di Lamkot (Tanpa Biaya)' }, ...(order.cancel_regions ?? []).map((name) => ({ value: name, label: name }))];
+    const position = field({ name: 'position_region', label: 'Posisi Terakhir Driver (Region)', options: regionOptions, hint: 'Pelanggan Ditagih Menurut Region Ini. Titik Koordinat HP Anda Ikut Tercatat.' });
+    if (order.cancel_stage !== 'TRANSIT' && order.pickup.region_name) position.input.value = order.pickup.region_name;
+    const coords: { lat?: number; lng?: number } = {};
+    navigator.geolocation?.getCurrentPosition((place) => { coords.lat = place.coords.latitude; coords.lng = place.coords.longitude; }, () => undefined, { enableHighAccuracy: true, timeout: 5000, maximumAge: 30_000 });
+    const positionBox = h('div', { hidden: true }, position.root);
     const note = field({ name: 'note', label: 'Penjelasan', multiline: true, maxlength: 500, hint: 'Wajib Diisi Bila Memilih "Alasan Lain".', capitalize: true });
     const warning = h('div', { class: 'ce-inline-notice', role: 'status', hidden: true });
     const confirm = button('Batalkan Order', { variant: 'danger', icon: 'cross', full: true });
@@ -469,20 +496,30 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const ongkir = field({ name: 'closed_shop_fee', label: 'Ongkir', value: rupiah(0), hint: 'Terisi Otomatis Sesuai Jumlah Tempat. Jumlah 1 = Batal Tanpa Biaya.' });
     (ongkir.input as HTMLInputElement).readOnly = true;
     const closedShop = h('div', { hidden: true }, places.root, ongkir.root);
-    const refreshFee = () => { const count = Number(places.value()); ongkir.input.value = rupiah(count < 2 ? 0 : count < 3 ? 3000 : 7000 + (count - 3) * 2000); };
+    const isClosedReason = () => choice.value() === 'MERCHANT_CLOSED' || choice.value() === 'PRODUCT_EMPTY';
+    const refreshFee = () => {
+      const count = Number(places.value());
+      ongkir.input.value = count < 2 ? (order.cancel_no_lamkot ? 'Ditentukan Dari Posisi' : rupiah(0)) : rupiah(count < 3 ? 3000 : 7000 + (count - 3) * 2000);
+      positionBox.hidden = !(order.cancel_no_lamkot && ((isClosedReason() && count < 2) || (choice.value() === 'CUSTOMER_CHANGED_MIND' && order.cancel_stage === 'TRANSIT')));
+    };
     places.input.addEventListener('change', refreshFee);
     choice.input.addEventListener('change', () => {
-      closedShop.hidden = choice.value() !== 'MERCHANT_CLOSED';
+      closedShop.hidden = !isClosedReason();
+      refreshFee();
       const reason = reasons.find((item) => item.code === choice.value());
       warning.hidden = !reason || reason.fee_percent === 0;
       if (reason && reason.fee_percent > 0) warning.textContent = 'Alasan Ini Dikenakan Biaya ' + reason.fee_percent + '% Dari Ongkos Kirim (' + rupiah(Math.round(order.delivery_fee * reason.fee_percent / 100)) + ') Kepada Pelanggan.';
     });
-    const dialog = openDialog({ title: 'Batalkan Order ' + order.order_code, variant: 'sheet', body: [choice.root, closedShop, warning, note.root], footer: confirm });
+    const dialog = openDialog({ title: 'Batalkan Order ' + order.order_code, variant: 'sheet', body: [choice.root, closedShop, positionBox, warning, note.root], footer: confirm });
+    refreshFee();
+    closedShop.hidden = !isClosedReason();
     confirm.addEventListener('click', () => {
       choice.setError(null); note.setError(null);
       if (!choice.value()) { choice.setError('Pilih Alasan Pembatalan.'); return; }
+      position.setError(null);
+      if (!positionBox.hidden && !position.value() && choice.value() === 'CUSTOMER_CHANGED_MIND') { position.setError('Pilih Posisi Terakhir Driver.'); return; }
       void withBusy(confirm, async () => {
-        const result = await sendOrKeep(order, 'driver-order-cancel', 'driver/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}), ...(choice.value() === 'MERCHANT_CLOSED' ? { place_count: Number(places.value()) } : {}) }, order.order_code + ' — Batalkan Order');
+        const result = await sendOrKeep(order, 'driver-order-cancel', 'driver/orders/' + order.id + '/cancel', { reason_code: choice.value(), ...(note.value() ? { note: note.value() } : {}), ...(isClosedReason() ? { place_count: Number(places.value()) } : {}), ...(!positionBox.hidden && position.value() ? { position_region: position.value(), ...(coords.lat !== undefined && coords.lng !== undefined ? { position_lat: coords.lat, position_lng: coords.lng } : {}) } : {}) }, order.order_code + ' — Batalkan Order');
         if (result === 'failed') return;
         dialog.close();
         if (result !== 'sent') return;
@@ -611,7 +648,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('small', { class: 'ce-hint' }, 'Anda Ikut Membonceng. Driver Utama Yang Memperbarui Progress Dan Menyelesaikan Order; Pembagian Tunai Dilakukan Antar Driver.')]),
       boncenganSplitCard(order),
       progressCard(order),
-      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), ['Barang', goodsText(order)]])),
+      card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), ['Barang', goodsText(order)]]), canEditAddress(order) ? button('Ubah Alamat Pembelian', { icon: 'edit', onClick: () => openEditAddress(order) }) : null]),
       card('Pelanggan', keyValues([['Nama', order.customer_name]]))));
   }
 
@@ -656,6 +693,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       order.status === 'CANCELLED' ? card('Dibatalkan', keyValues([['Alasan', reasons.find((item) => item.code === order.cancellation_reason)?.label ?? order.cancellation_reason ?? '—'], ['Biaya Pembatalan', rupiah(order.cancellation_fee)]])) : null,
       shownFromCache ? h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Ini Data Order Terakhir Yang Tersimpan Di HP; Perubahan Anda Disimpan Dan Terkirim Otomatis.') : null,
       waitingAll.length ? card('Menunggu Sinkron', h('div', { class: 'ce-list' }, waitingAll.map((item) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, item.label), h('br', null), h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal Disinkronkan.' : 'Disimpan ' + dateTime(new Date(item.queuedAt).toISOString()) + ' · Menunggu Koneksi')))))) : null,
+      order.cancel_requested_at && !terminal ? card('Pelanggan Minta Batal', h('div', { class: 'ce-stack' }, h('p', null, 'Pelanggan Meminta Pembatalan. Konfirmasi Dengan Memilih Posisi Terakhir Anda; Pelanggan Ditagih Menurut Region Itu.'), button('Konfirmasi Pembatalan', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(order, 'CUSTOMER_CHANGED_MIND') }))) : null,
       progressCard(order),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),

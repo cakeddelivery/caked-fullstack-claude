@@ -28,7 +28,7 @@ import { serviceWindow } from '../pricing/window.js';
 import { loadActiveMerchantFee } from '../master/service.js';
 import { boncenganSplit, commissionShares, postEntry } from '../finance/ledger.js';
 import { pushOrderProgress } from '../notifications/customer-push.js';
-import { businessName, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned } from '../notifications/triggers.js';
+import { businessName, notify, PORTAL_TOKEN_PURPOSE, queueAdminNotice, queueDriverAssigned } from '../notifications/triggers.js';
 import { renderMessage } from '../notifications/templates.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { isSelfOrder } from '../rewards/service.js';
@@ -50,6 +50,7 @@ export * from './pickup-progress.js';
 export * from './cancel.js';
 import { TERMINAL, pickupNames, pickupLabels, pickupStops, pickedStops, nextProgressFor, chargesOpen, placeServiceAllowed, type PickupSnapshot, type PickupPlace, type PickupDetails } from './pickup-progress.js';
 import { cancelInTx } from './cancel.js';
+import { cancelPreview, cancelStage, isNoLamkotOrder, positionRegions } from './cancel-billing.js';
 import { closeDispatch, hasLiveOffer, startDispatch } from './dispatch.js';
 import { eligibleDrivers, genderLabel, listRequestableDrivers, type GenderCode } from './driver-request.js';
 
@@ -1050,7 +1051,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const split = order.boncenganDriverId ? boncenganSplit(order) : null;
       // The customer's rating of this order, shown to the driver without the customer's name (Cak Ed, 16 Nov 2026).
       const [rated] = isPartner ? [] : await db.select({ score: ratings.score, review: ratings.review }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.subjectType, 'DRIVER'), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.visibility, 'VISIBLE')));
-      const withSplit = { ...base, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
+      const [cancelAsked] = await db.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.cancel_requested'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+      const cancelInfo = { cancel_requested_at: cancelAsked?.at ?? null, cancel_stage: cancelStage(order.status), cancel_no_lamkot: isNoLamkotOrder(order), cancel_regions: await positionRegions(db, order) };
+      const withSplit = { ...base, ...cancelInfo, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
       if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
       const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;
@@ -1105,12 +1108,40 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     /** Customer cancelling their own order (AGENTS.md §5.5) — Guest or verified, same as checkout itself
      * (requireCustomerIdentity, not requireOwnCustomer: a Guest session has no users row for RBAC to check).
      * Reasons/fee are the same shared cancelInTx used by Driver and Admin cancellation. */
-    async myCancel(principal: Principal, orderId: string, input: { reason_code: string; note?: string | undefined }, requestId: string) {
+    /** What the customer is told before confirming a cancellation: free, a fee, or a fee that waits for the driver (poin 19). */
+    async myCancelPreview(principal: Principal, orderId: string) {
+      const customerId = requireCustomerIdentity(principal);
+      const [order] = await db.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.customerId, customerId), isNull(orders.deletedAt)));
+      if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+      const [request] = await db.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.cancel_requested'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+      return { ...(await cancelPreview(db, order)), requested_at: request?.at ?? null };
+    },
+
+    async myCancel(principal: Principal, orderId: string, input: { reason_code: string; note?: string | undefined; accept_fee?: boolean | undefined }, requestId: string) {
       const customerId = requireCustomerIdentity(principal);
       return db.transaction(async (tx) => {
         const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.customerId, customerId), isNull(orders.deletedAt))).for('update');
         if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
-        return summary(await cancelInTx(tx, order, input, { type: 'CUSTOMER', actorId: customerId }, requestId), null);
+        const preview = await cancelPreview(tx, order);
+        const { accept_fee: accepted, ...rest } = input;
+        // Poin 19: a cancellation that costs something, or waits for the driver, needs the customer's explicit confirmation first.
+        if ((preview.fee === null || preview.fee > 0) && !accepted) throw new AppError(409, 'CANCEL_CONFIRMATION_REQUIRED', preview.message, { stage: preview.stage, fee: preview.fee, needs_driver: preview.needs_driver });
+        if (preview.needs_driver && !(TERMINAL as readonly string[]).includes(order.status)) {
+          // The driver is on the way: the bill follows the driver's last region, so the driver confirms it with a region (poin 19).
+          const now = new Date();
+          await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.cancel_requested', fromStatus: order.status, toStatus: order.status, actorType: 'CUSTOMER', actorId: customerId, source: 'CUSTOMER', occurredAt: now, metadata: { reason_code: rest.reason_code, note: rest.note ?? null } });
+          await writeAudit(tx, { correlationId: requestId, actorId: customerId, action: 'order.cancel_requested', entityType: 'order', entityId: order.id });
+          if (order.assignedDriverId) {
+            const [target] = await tx.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+            if (target) await notify(tx, { type: 'USER', id: target.id, phone: target.phone }, {
+              kind: 'CANCEL_REQUESTED', dedupeKey: 'cancel-requested:' + order.id, whatsappBody: 'Pelanggan meminta membatalkan pesanan ' + order.orderCode + '. Buka aplikasi ' + await businessName(tx) + ' untuk mengonfirmasi dan memilih posisi terakhir Anda.',
+              pushTitle: 'Pelanggan Minta Batal', pushBody: 'Konfirmasi pembatalan ' + order.orderCode + ' dan pilih posisi terakhir Anda.', pushUrl: '/#/order/' + order.id, pushTag: 'cancel-requested:' + order.id, entityType: 'order', entityId: order.id, ttlHours: 6,
+            });
+          }
+          emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
+          return { ...summary(order, null), cancel_pending: true };
+        }
+        return summary(await cancelInTx(tx, order, rest, { type: 'CUSTOMER', actorId: customerId }, requestId), null);
       });
     },
 
@@ -1284,6 +1315,29 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
         await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, item_count: details.item_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
         return { order_id: order.id };
+      });
+    },
+
+    /** Food and Shop: the driver corrects where the goods are bought, e.g. another branch or stall (Cak Ed, 16 Nov 2026, poin 17). The ongkir is not re-priced here; a change of region goes through Rute & Ongkir Tempat. */
+    async updatePickupAddress(principal: Principal, orderId: string, input: { address: string; place_index?: number | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        const code = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? '';
+        if (code !== 'ED_FOOD' && code !== 'ED_SHOP' && order.source !== 'CUSTOMER_PORTAL' && !(order.pickupSnapshot as { additional?: unknown[] } | null)?.additional?.length) throw new AppError(422, 'ORDER_NOT_PURCHASE', 'Alamat pembelian hanya untuk order Food atau Shop.');
+        if (!['ASSIGNED', 'ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Alamat pembelian hanya bisa diubah sebelum pesanan diambil.', { current_status: order.status });
+        const pickup = { ...(order.pickupSnapshot as { address?: string; additional?: { address?: string }[] }) };
+        const index = input.place_index ?? 0;
+        const before = index === 0 ? pickup.address ?? null : pickup.additional?.[index - 1]?.address ?? null;
+        if (index === 0) pickup.address = input.address;
+        else if (pickup.additional?.[index - 1]) pickup.additional = pickup.additional.map((place, at) => (at === index - 1 ? { ...place, address: input.address } : place));
+        else throw new AppError(422, 'PLACE_NOT_FOUND', 'Tempat tidak ditemukan.');
+        const now = new Date();
+        await tx.update(orders).set({ pickupSnapshot: pickup, updatedAt: now }).where(eq(orders.id, order.id));
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_address_changed', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { place_index: index, before, after: input.address } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.pickup_address_changed', entityType: 'order', entityId: order.id, before: { address: before }, after: { address: input.address, place_index: index } });
+        emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
+        return { order_id: order.id, address: input.address };
       });
     },
 

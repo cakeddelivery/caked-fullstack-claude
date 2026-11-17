@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
+import { invalidatePricingCache } from '../src/modules/pricing/context.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { setupCharges } from '../src/db/schema.js';
-import { authHeader, createActor, createArea, createCustomer, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
+import { eq, sql } from 'drizzle-orm';
+import { orders, setupCharges } from '../src/db/schema.js';
+import { authHeader, createActor, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, uniquePhone } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
 
@@ -125,5 +127,61 @@ describe.skipIf(!databaseUrl)('Customer self-cancel (AGENTS.md §5.5 — previou
     expect(first.statusCode).toBe(200);
     expect(second.statusCode).toBe(200);
     expect(second.headers['idempotent-replayed']).toBe('true');
+  });
+  it('bills a NO LAMKOT cancellation by where the driver is: confirmation first, then the driver picks the region (poin 19)', async () => {
+    await resources.db.insert(setupCharges).values({ areaId, regionName: 'Paciran', regionKey: regionKey('Paciran'), tariffType: 'NO_LAMKOT', amount: 20000 });
+    invalidatePricingCache();
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'ON_PROGRESS', currentActiveOrderCount: 1 });
+    const customer = await createCustomer(resources.db);
+    const orderId = await placeOrder(customer.token, 'Batal Posisi');
+    expect((await call('GET', '/customer/orders/' + orderId + '/cancel-preview', customer.token)).json().data).toMatchObject({ stage: 'FREE', fee: 0, needs_driver: false });
+    await resources.db.update(orders).set({ status: 'GOING_TO_PICKUP', assignedDriverId: driver.driverId, pickupSnapshot: sql`jsonb_set(${orders.pickupSnapshot}, '{region_name}', '"Paciran"')`, pricingSnapshot: sql`jsonb_set(${orders.pricingSnapshot}, '{inputs,tariff_type}', '"NO_LAMKOT"')` }).where(eq(orders.id, orderId));
+    const preview = (await call('GET', '/customer/orders/' + orderId + '/cancel-preview', customer.token)).json().data;
+    expect(preview).toMatchObject({ stage: 'TRANSIT', fee: null, needs_driver: true });
+    const refused = await call('POST', '/customer/orders/' + orderId + '/cancel', customer.token, { reason_code: 'CUSTOMER_CHANGED_MIND' });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.code).toBe('CANCEL_CONFIRMATION_REQUIRED');
+    const asked = await call('POST', '/customer/orders/' + orderId + '/cancel', customer.token, { reason_code: 'CUSTOMER_CHANGED_MIND', accept_fee: true });
+    expect(asked.statusCode).toBe(200);
+    expect(asked.json().data.cancel_pending).toBe(true);
+    const [still] = await resources.db.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId));
+    expect(still!.status).toBe('GOING_TO_PICKUP');
+    const detail = (await call('GET', '/driver/orders/' + orderId, driver.token)).json().data;
+    expect(detail.cancel_requested_at).not.toBeNull();
+    expect(detail.cancel_regions).toContain('Paciran');
+    expect((await call('POST', '/driver/orders/' + orderId + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND' })).statusCode).toBe(400);
+    expect((await call('POST', '/driver/orders/' + orderId + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND', position_region: 'Atlantis' })).statusCode).toBe(422);
+    const done = await call('POST', '/driver/orders/' + orderId + '/cancel', driver.token, { reason_code: 'CUSTOMER_CHANGED_MIND', position_region: 'Paciran', position_lat: -6.9, position_lng: 112.3 });
+    expect(done.statusCode).toBe(200);
+    const [row] = await resources.db.select().from(orders).where(eq(orders.id, orderId));
+    expect(row!.cancellationFeeAmount).toBeGreaterThan(0);
+    expect(row!.closedShopPlaceCount).toBe(1);
+  });
+
+  it('a driver still in a LAMKOT region bills nothing, and an empty-products cancel is billed like a closed shop (poin 8, 17)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'ON_PROGRESS', currentActiveOrderCount: 1 });
+    const customer = await createCustomer(resources.db);
+    const asLamkot = await placeOrder(customer.token, 'Posisi Lamkot');
+    const empty = await placeOrder(customer.token, 'Produk Kosong');
+    for (const id of [asLamkot, empty]) await resources.db.update(orders).set({ status: 'ARRIVED_PICKUP', assignedDriverId: driver.driverId, pickupSnapshot: sql`jsonb_set(${orders.pickupSnapshot}, '{region_name}', '"Paciran"')`, pricingSnapshot: sql`jsonb_set(${orders.pricingSnapshot}, '{inputs,tariff_type}', '"NO_LAMKOT"')` }).where(eq(orders.id, id));
+    const free = await call('POST', '/driver/orders/' + asLamkot + '/cancel', driver.token, { reason_code: 'MERCHANT_CLOSED', place_count: 1, position_region: 'LAMKOT' });
+    expect(free.json().data).toMatchObject({ status: 'CANCELLED', cancellation_fee: 0 });
+    const billed = await call('POST', '/driver/orders/' + empty + '/cancel', driver.token, { reason_code: 'PRODUCT_EMPTY', place_count: 1 });
+    expect(billed.statusCode).toBe(200);
+    expect(billed.json().data.cancellation_fee).toBeGreaterThan(0);
+    const [row] = await resources.db.select().from(orders).where(eq(orders.id, empty));
+    expect(row!.closedShopPlaceCount).toBe(1);
+  });
+  it('lets the driver correct the purchase address of a Food order until it is picked up, and records it (poin 17)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'ON_PROGRESS', currentActiveOrderCount: 1 });
+    const customer = await createCustomer(resources.db);
+    const orderId = await placeOrder(customer.token, 'Alamat Beli');
+    await resources.db.update(orders).set({ status: 'GOING_TO_PICKUP', assignedDriverId: driver.driverId }).where(eq(orders.id, orderId));
+    expect((await call('POST', '/driver/orders/' + orderId + '/pickup-address', driver.token, { address: 'x' })).statusCode).toBe(400);
+    const changed = await call('POST', '/driver/orders/' + orderId + '/pickup-address', driver.token, { address: 'Warung Baru, Jl. Pasar No. 5' });
+    expect(changed.statusCode).toBe(200);
+    expect((await call('GET', '/driver/orders/' + orderId, driver.token)).json().data.pickup.address).toBe('Warung Baru, Jl. Pasar No. 5');
+    await resources.db.update(orders).set({ status: 'PICKED_UP' }).where(eq(orders.id, orderId));
+    expect((await call('POST', '/driver/orders/' + orderId + '/pickup-address', driver.token, { address: 'Warung Lain, Jl. Pasar No. 9' })).statusCode).toBe(422);
   });
 });

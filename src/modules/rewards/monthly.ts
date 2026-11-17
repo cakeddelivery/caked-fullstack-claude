@@ -56,8 +56,11 @@ export async function monthlyFigures(db: Database | Transaction, month: string):
   const inMonth = and(eq(orders.status, 'COMPLETED'), isNull(orders.deletedAt), sql`${orders.completedAt} >= ${from.toISOString()}::timestamptz`, sql`${orders.completedAt} < ${to.toISOString()}::timestamptz`);
   const main = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, fee: sql<number>`coalesce(sum(${mainOmsetSql}), 0)::bigint` }).from(orders).where(and(inMonth, sql`${orders.assignedDriverId} is not null`)).groupBy(orders.assignedDriverId);
   const partner = await db.select({ driverId: orders.boncenganDriverId, total: sql<number>`count(*)::int`, fee: sql<number>`coalesce(sum(${partnerOmsetSql}), 0)::bigint` }).from(orders).where(and(inMonth, sql`${orders.boncenganDriverId} is not null`)).groupBy(orders.boncenganDriverId);
+  // A cancelled order whose ongkir was paid (shop closed, products empty, or cancelled by position) counts as the driver's order (Cak Ed, 16 Nov 2026).
+  const paidCancel = await db.select({ driverId: orders.assignedDriverId, total: sql<number>`count(*)::int`, fee: sql<number>`coalesce(sum(${orders.cancellationFeeAmount}), 0)::bigint` }).from(orders)
+    .where(and(eq(orders.status, 'CANCELLED'), isNull(orders.deletedAt), sql`${orders.closedShopPlaceCount} is not null`, sql`${orders.assignedDriverId} is not null`, sql`${orders.cancelledAt} >= ${from.toISOString()}::timestamptz`, sql`${orders.cancelledAt} < ${to.toISOString()}::timestamptz`)).groupBy(orders.assignedDriverId);
   const totals = new Map<string, { orders: number; fee: number }>();
-  for (const row of [...main, ...partner]) {
+  for (const row of [...main, ...partner, ...paidCancel]) {
     if (!row.driverId) continue;
     const current = totals.get(row.driverId) ?? { orders: 0, fee: 0 };
     current.orders += row.total; current.fee += Number(row.fee);
