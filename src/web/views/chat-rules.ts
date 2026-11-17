@@ -1,6 +1,6 @@
 /** Pure chat rules shared by the invoice chat and the driver chat (no DOM, so they are unit-tested directly). */
 
-type RuleMessage = { sender_type: 'DRIVER' | 'CUSTOMER'; body: string };
+type RuleMessage = { sender_type: 'DRIVER' | 'CUSTOMER' | 'MERCHANT'; body: string };
 
 /** Marker the server writes when the customer shares a position (modules/portal/service.ts shareLocation). */
 const LOCATION_SHARED = /^Lokasi saya saat ini:/;
@@ -22,3 +22,7 @@ export function locationRequested(messages: RuleMessage[]): boolean {
 
 /** One-tap replies above the driver's composer (Owner, 20 Okt 2026). */
 export const DRIVER_QUICK_REPLIES: readonly string[] = ['Terima kasih ya Kak', 'Mohon ditunggu', 'Sesuai pesanan ya Kak'];
+
+/** One-tap messages for the merchant of a Food/Shop order (Cak Ed, 16 Nov 2026, poin 11). */
+export const DRIVER_MERCHANT_QUICK_REPLIES: readonly string[] = ['Saya sudah di lokasi', 'Pesanan sudah siap?', 'Berapa lama lagi?'];
+export const MERCHANT_QUICK_REPLIES: readonly string[] = ['Pesanan sedang diproses', 'Pesanan sudah siap', 'Mohon ditunggu sebentar'];

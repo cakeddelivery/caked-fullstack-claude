@@ -1068,10 +1068,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan dalam penugasan Anda.');
       const order = row;
       const isPartner = order.boncenganDriverId === driver.id;
-      const [unread] = await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
+      const [unread] = await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'CUSTOMER'), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
+      const [unreadMerchant] = order.merchantBranchId ? await db.select({ total: sql<number>`count(*)::int` }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'MERCHANT'), eq(orderMessages.senderType, 'MERCHANT'), isNull(orderMessages.readAt))) : [];
       const otherDriverId = isPartner ? order.assignedDriverId : order.boncenganDriverId;
       const [partner] = otherDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, otherDriverId)) : [];
-      const base = { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0, my_role: isPartner ? 'BONCENGAN' as const : 'MAIN' as const };
+      const base = { ...(await orderDetail(db, order, true)), boncengan_driver: partner ? { name: partner.name, code: partner.code } : null, parties: order.partiesSnapshot ?? null, delivery_fee_payer: order.partiesSnapshot?.delivery_fee_payer ?? null, unread_messages: unread?.total ?? 0, has_merchant: Boolean(order.merchantBranchId), unread_merchant_messages: unreadMerchant?.total ?? 0, my_role: isPartner ? 'BONCENGAN' as const : 'MAIN' as const };
       // What each driver gets of a Boncengan order (Owner, 1 Nov 2026): ongkir plus charges split main/boncengan, then each pays the commission of their own share.
       const split = order.boncenganDriverId ? boncenganSplit(order) : null;
       // The customer's rating of this order, shown to the driver without the customer's name (Cak Ed, 16 Nov 2026).
@@ -1085,7 +1086,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
       const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;
-      return { ...withSplit, customer_whatsapp: '', unread_messages: 0, commission_amount: myCommission, partner_share: { percent: 100 - (order.boncenganMainPercent ?? 60), delivery_fee: split!.partner.gross, commission_amount: myCommission } };
+      return { ...withSplit, customer_whatsapp: '', unread_messages: 0, has_merchant: false, unread_merchant_messages: 0, commission_amount: myCommission, partner_share: { percent: 100 - (order.boncenganMainPercent ?? 60), delivery_fee: split!.partner.gross, commission_amount: myCommission } };
     },
 
     async rotatePortalLink(principal: Principal, orderId: string, requestId: string) {

@@ -2,7 +2,7 @@ import { h, linkify } from '../ui/dom.js';
 import { clock, dateOnly, dayKey } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 
-export type ChatMessage = { id: string; sender_type: 'DRIVER' | 'CUSTOMER'; body: string; read_at: string | null; created_at: string };
+export type ChatMessage = { id: string; sender_type: 'DRIVER' | 'CUSTOMER' | 'MERCHANT'; body: string; read_at: string | null; created_at: string };
 
 /** WhatsApp-style ticks, only on bubbles the current viewer sent themselves. Same double-check either way; the
  * colour alone says whether the other side has read it (Owner, 20 Okt 2026), with a text label for screen readers. */

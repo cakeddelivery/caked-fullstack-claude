@@ -116,7 +116,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
           ? db.select({ id: merchants.id, name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId))
           : Promise.resolve([]),
         customerRewardSummary(db, order.customerId),
-        db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt))),
+        db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'CUSTOMER'), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt))),
       ]);
       // These two depend on results above (invoice's id, merchant's existence), so they run in a second,
       // still-parallel wave rather than appended one-by-one.

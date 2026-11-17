@@ -1,11 +1,13 @@
 import { hasActivePush } from '../push/service.js';
 import { pushDriverChat } from '../notifications/customer-push.js';
 import { emit, keys } from '../realtime/hub.js';
-import { and, asc, count, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, count, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { drivers, orderMessages, orderPortalLinks, orders, users } from '../../db/schema.js';
+import { drivers, merchantBranches, merchants, orderMessages, orderPortalLinks, orders, users } from '../../db/schema.js';
 import { requireOwnDriver } from '../drivers/access.js';
+import { requireOwnMerchant } from '../merchant/access.js';
+import { authorize } from '../rbac/policy.js';
 import { notify } from '../notifications/triggers.js';
 import { AppError } from '../../shared/errors.js';
 import { hashToken } from '../../shared/security.js';
@@ -59,14 +61,42 @@ export function createChatService(db: Database, config: Config) {
     });
   }
 
+  /** Poin 11: the merchant of a Food/Shop order and the driver who holds it. Admin can read the thread; phone numbers are never shown. */
+  async function driverMerchantOrder(store: Store, orderId: string, driverId: string): Promise<Order> {
+    const order = await ownOrder(store, orderId, driverId);
+    if (!order.merchantBranchId) throw new AppError(422, 'NO_MERCHANT', 'Order ini tidak memiliki merchant.');
+    return order;
+  }
+
+  async function merchantSideOrder(store: Store, principal: Principal, orderId: string) {
+    const { merchant } = await requireOwnMerchant(store, principal, 'merchant.manage.own');
+    const [row] = await store.select({ order: orders }).from(orders).innerJoin(merchantBranches, eq(merchantBranches.id, orders.merchantBranchId))
+      .where(and(eq(orders.id, orderId), eq(merchantBranches.merchantId, merchant.id), isNull(orders.deletedAt), isNotNull(orders.assignedDriverId)));
+    if (!row) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+    return { order: row.order, merchant };
+  }
+
+  async function merchantThread(store: Store, orderId: string) {
+    const rows = await store.select().from(orderMessages).where(and(eq(orderMessages.orderId, orderId), eq(orderMessages.channel, 'MERCHANT'))).orderBy(asc(orderMessages.createdAt)).limit(200);
+    return rows.map(shape);
+  }
+
+  async function nudge(to: { userId: string; phone: string }, order: Order, messageId: string, text: string, title: string, url: string): Promise<void> {
+    const dedupeKey = (await hasActivePush(db, 'USER', to.userId)) ? 'chat:merchant:' + messageId : 'chat:merchant:' + order.id + ':' + to.userId + ':' + businessDate();
+    await notify(db, { type: 'USER', id: to.userId, phone: to.phone }, {
+      kind: 'CHAT_MESSAGE', dedupeKey, whatsappBody: 'Ada pesan baru untuk order ' + order.orderCode + '. Buka aplikasi Cak Ed untuk membalas.',
+      pushTitle: title, pushBody: text.length > 90 ? text.slice(0, 87) + '…' : text, pushTag: 'chat-merchant:' + order.id, pushUrl: url, entityType: 'order', entityId: order.id, ttlHours: 24,
+    });
+  }
+
   return {
     async driverList(principal: Principal, orderId: string) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       await ownOrder(db, orderId, driver.id);
       // Opening the thread is what "read" means here (no per-message ack from the UI) — mark every unread message
       // from the other side as read now, same convention on both ends of the conversation.
-      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, orderId), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
-      const rows = await db.select().from(orderMessages).where(eq(orderMessages.orderId, orderId)).orderBy(asc(orderMessages.createdAt)).limit(200);
+      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, orderId), eq(orderMessages.channel, 'CUSTOMER'), eq(orderMessages.senderType, 'CUSTOMER'), isNull(orderMessages.readAt)));
+      const rows = await db.select().from(orderMessages).where(and(eq(orderMessages.orderId, orderId), eq(orderMessages.channel, 'CUSTOMER'))).orderBy(asc(orderMessages.createdAt)).limit(200);
       return rows.map(shape);
     },
 
@@ -80,17 +110,60 @@ export function createChatService(db: Database, config: Config) {
       return shape(row!);
     },
 
+    async driverMerchantList(principal: Principal, orderId: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      await driverMerchantOrder(db, orderId, driver.id);
+      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, orderId), eq(orderMessages.channel, 'MERCHANT'), eq(orderMessages.senderType, 'MERCHANT'), isNull(orderMessages.readAt)));
+      return merchantThread(db, orderId);
+    },
+
+    async driverMerchantSend(principal: Principal, orderId: string, body: string) {
+      const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      const order = await driverMerchantOrder(db, orderId, driver.id);
+      if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
+      const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'DRIVER', channel: 'MERCHANT', body }).returning();
+      const [owner] = await db.select({ id: users.id, phone: users.whatsappNumber }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).innerJoin(users, eq(users.id, merchants.ownerId)).where(eq(merchantBranches.id, order.merchantBranchId!));
+      if (owner) await nudge({ userId: owner.id, phone: owner.phone }, order, row!.id, body, 'Pesan Baru Dari Driver', (config.merchantOrigin ?? config.allowedOrigin).replace(/\/+$/, '') + '/#/orders');
+      emit('chat', [keys.staff]);
+      return shape(row!);
+    },
+
+    async merchantList(principal: Principal, orderId: string) {
+      const { order } = await merchantSideOrder(db, principal, orderId);
+      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'MERCHANT'), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt)));
+      return merchantThread(db, order.id);
+    },
+
+    async merchantSend(principal: Principal, orderId: string, body: string) {
+      const { order } = await merchantSideOrder(db, principal, orderId);
+      if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
+      const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'MERCHANT', channel: 'MERCHANT', body }).returning();
+      emit('chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null, keys.staff]);
+      emit('cue_customer_chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null], { text: 'Merchant mengirimkan pesan untuk order ' + order.orderCode });
+      if (order.assignedDriverId) {
+        const [target] = await db.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+        if (target) await nudge({ userId: target.id, phone: target.phone }, order, row!.id, body, 'Pesan Baru Dari Merchant', (config.driverBaseUrl ?? config.allowedOrigin).replace(/\/+$/, '') + '/#/order/' + order.id + '?chat=merchant');
+      }
+      return shape(row!);
+    },
+
+    /** Admin watches the driver-merchant thread of an order (read only). */
+    async adminMerchantList(principal: Principal, orderId: string) {
+      await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
+      return merchantThread(db, orderId);
+    },
+
     async portalList(token: string) {
       const order = await resolvePortal(token);
-      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt)));
-      const rows = await db.select().from(orderMessages).where(eq(orderMessages.orderId, order.id)).orderBy(asc(orderMessages.createdAt)).limit(200);
+      await db.update(orderMessages).set({ readAt: new Date() }).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'CUSTOMER'), eq(orderMessages.senderType, 'DRIVER'), isNull(orderMessages.readAt)));
+      const rows = await db.select().from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'CUSTOMER'))).orderBy(asc(orderMessages.createdAt)).limit(200);
       return rows.map(shape);
     },
 
     async portalSend(token: string, body: string) {
       const order = await resolvePortal(token);
       if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
-      const [recent] = await db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.senderType, 'CUSTOMER'), gt(orderMessages.createdAt, new Date(Date.now() - 60 * 60_000))));
+      const [recent] = await db.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, order.id), eq(orderMessages.channel, 'CUSTOMER'), eq(orderMessages.senderType, 'CUSTOMER'), gt(orderMessages.createdAt, new Date(Date.now() - 60 * 60_000))));
       if ((recent?.total ?? 0) >= CUSTOMER_MESSAGES_PER_HOUR) throw new AppError(429, 'RATE_LIMITED', 'Terlalu banyak pesan untuk order ini. Coba lagi dalam beberapa menit.');
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'CUSTOMER', body }).returning();
       emit('chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null]);

@@ -14,7 +14,7 @@ import { icon } from '../ui/icons.js';
 import { downloadInvoiceImage } from '../ui/invoice-image.js';
 import { enqueue, forOrder, StorageUnavailableError, subscribe as subscribeOfflineQueue, type QueuedKind } from '../ui/offline-queue.js';
 import { readPosition, type Position } from './attendance-dialog.js';
-import { DRIVER_QUICK_REPLIES } from './chat-rules.js';
+import { DRIVER_MERCHANT_QUICK_REPLIES, DRIVER_QUICK_REPLIES } from './chat-rules.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopLabel, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
@@ -38,7 +38,7 @@ type Detail = {
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
-  payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number;
+  payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number; has_merchant?: boolean; unread_merchant_messages?: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
   route_plan?: RoutePlanView | null;
@@ -98,6 +98,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       shownFromCache = fromCache;
       // A tapped "customer message" notification arrives on #/order/<id>?chat=1: go straight to the conversation (once).
       if (!chatDeepLinkDone && routeQuery('chat') === '1') { chatDeepLinkDone = true; renderChatPage(data); return; }
+      if (!chatDeepLinkDone && routeQuery('chat') === 'merchant' && data.has_merchant) { chatDeepLinkDone = true; renderChatPage(data, 'MERCHANT'); return; }
       draw(data);
     } catch (error) { mount(host, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => renderDriverOrderDetail(host, app, orderId, navigate)), button('Kembali', { onClick: () => navigate('/riwayat') })); }
   }
@@ -434,24 +435,33 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return node;
   }
 
+  /** Chat with the merchant of a Food/Shop order (poin 11); admin can read it, phone numbers are never shown. */
+  function merchantChatButton(order: Detail): HTMLButtonElement {
+    const node = button('Chat Merchant', { icon: 'chat', size: 'sm', onClick: () => renderChatPage(order, 'MERCHANT') });
+    if ((order.unread_merchant_messages ?? 0) > 0) { node.classList.add('ce-chat-badge', 'has-unread'); node.setAttribute('data-count', String(order.unread_merchant_messages)); }
+    return node;
+  }
+
   let stopChatLive: () => void = () => undefined;
   let chatDeepLinkDone = false;
   /** Full page, not a dialog — reads like a normal messaging app (own back button, ticks for read receipts).
    * Polling, same as everywhere else in this app — there is no websocket/SSE transport anywhere in the codebase. */
-  function renderChatPage(order: Detail): void {
+  function renderChatPage(order: Detail, channel: 'CUSTOMER' | 'MERCHANT' = 'CUSTOMER'): void {
+    const merchant = channel === 'MERCHANT';
+    const endpoint = 'driver/orders/' + order.id + (merchant ? '/merchant-messages' : '/messages');
     const list = h('div', { class: 'ce-list ce-chat-list ce-chat-list-full' });
-    const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: 'Tulis Pesan Untuk Pelanggan…' });
+    const input = h('textarea', { class: 'ce-review', rows: 2, maxlength: 1000, placeholder: merchant ? 'Tulis Pesan Untuk Merchant…' : 'Tulis Pesan Untuk Pelanggan…' });
     input.addEventListener('blur', () => { const capped = capitalizeWords(input.value); if (capped !== input.value) input.value = capped; });
     const send = button('Kirim', { variant: 'primary', icon: 'check', full: true });
     async function loadMessages(): Promise<void> {
       try {
-        const { data } = await get<Message[]>('driver/orders/' + order.id + '/messages');
+        const { data } = await get<Message[]>(endpoint);
         mount(list, data.length ? chatDayGroups(data, (item) => item.sender_type === 'DRIVER') : h('p', { class: 'ce-muted' }, 'Belum Ada Pesan.'));
         list.scrollTop = list.scrollHeight;
       } catch { /* keep the last successful render on a transient poll failure */ }
     }
     async function sendMessage(body: string, target: HTMLButtonElement): Promise<void> {
-      await withBusy(target, async () => { await post('driver/orders/' + order.id + '/messages', { body }); await loadMessages(); });
+      await withBusy(target, async () => { await post(endpoint, { body }); await loadMessages(); });
     }
     send.addEventListener('click', () => {
       const body = input.value.trim();
@@ -461,15 +471,15 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const terminal = order.status === 'COMPLETED' || order.status === 'CANCELLED';
     // Moved here from a standalone page button: requesting the customer's location is now part of the conversation
     // itself, visible to both sides as a chat message. Hidden once the customer has already shared it once.
-    const suggestions = terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
+    const suggestions = merchant || terminal || order.customer_location ? null : h('div', { class: 'ce-chat-suggestions' },
       button('Minta Share Location', { variant: 'secondary', full: true, icon: 'pin', onClick: (_event, target) => { void sendMessage('Bisa bagikan lokasi Anda saat ini? Ini akan memudahkan saya menemukan Anda.', target); } }));
     // One-tap replies above the composer (Owner, 20 Okt 2026); each sends immediately like a typed message.
     const quickReplies = h('div', { class: 'ce-chat-suggestions ce-quick-replies', role: 'group', 'aria-label': 'Balasan Cepat' },
-      DRIVER_QUICK_REPLIES.map((text) => button(text, { variant: 'secondary', size: 'sm', onClick: (_event, target) => { void sendMessage(text, target); } })));
+      (merchant ? DRIVER_MERCHANT_QUICK_REPLIES : DRIVER_QUICK_REPLIES).map((text) => button(text, { variant: 'secondary', size: 'sm', onClick: (_event, target) => { void sendMessage(text, target); } })));
     mount(host, h('div', { class: 'ce-stack ce-chat-page ce-has-sticky' },
       h('div', { class: 'ce-chat-head' }, button('', { variant: 'ghost', icon: 'back', label: 'Kembali', onClick: () => { stopChatLive(); draw(order); } }),
-        h('div', { class: 'ce-chat-head-info' }, h('strong', null, order.customer_name)),
-        h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp Dengan Pelanggan' },
+        h('div', { class: 'ce-chat-head-info' }, h('strong', null, merchant ? 'Merchant · ' + order.order_code : order.customer_name)),
+        merchant ? null : h('a', { class: 'ce-icon-action', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Chat WhatsApp Dengan Pelanggan' },
           h('span', { class: 'ce-icon-action-icon is-whatsapp' }, icon('whatsapp', { size: 20, filled: true })))),
       list, suggestions,
       h('div', { class: 'ce-sticky-action' }, quickReplies, input, send)));
@@ -741,6 +751,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
         h('div', { class: 'ce-actions ce-actions-row' },
           chatButton(order),
+          order.has_merchant ? merchantChatButton(order) : null,
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute Ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi Dibagikan Pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
