@@ -36,6 +36,7 @@ import { flagReusedPhoto, raiseFraudFlag, FAR_FROM_CUSTOMER_METERS, REPEATED_PAI
 import { evaluateAfterCompletion, expireDue, pickClaimedReward, redeemReward } from '../rewards/service.js';
 import { computeItemSize, loadItemSizeTiers, type ItemSizeResult } from '../pricing/item-size.js';
 import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type QuoteInput, type QuotePart } from '../pricing/quote.js';
+import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
 import type { RoutePlanInput } from './contracts.js';
@@ -485,11 +486,41 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     });
   }
 
+  /** The newest manual rain request of an order and whether an admin has answered it yet. */
+  async function latestRainRequest(store: Store, orderId: string): Promise<{ status: 'PENDING' | 'REVIEWED'; assetId: string | null; at: Date } | null> {
+    const [asked] = await store.select({ at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.rain_requested'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+    if (!asked) return null;
+    const [answered] = await store.select({ id: orderEvents.id }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.rain_reviewed'), gte(orderEvents.occurredAt, asked.at))).limit(1);
+    return { status: answered ? 'REVIEWED' : 'PENDING', assetId: (asked.metadata as { asset_id?: string } | null)?.asset_id ?? null, at: asked.at };
+  }
+
+  /** Completed orders may be corrected for 7 days only; the company does not carry the difference (Cak Ed, 16 Nov 2026, poin 9). */
+  const CORRECTION_WINDOW_DAYS = 7;
+  function assertCorrectionWindow(order: typeof orders.$inferSelect, now: Date): void {
+    if (order.status !== 'COMPLETED') return;
+    const done = new Date(order.completedAt ?? order.updatedAt).getTime();
+    if (now.getTime() - done > CORRECTION_WINDOW_DAYS * 86_400_000) throw new AppError(422, 'CORRECTION_WINDOW_CLOSED', 'Order selesai hanya dapat dikoreksi sampai ' + CORRECTION_WINDOW_DAYS + ' hari setelah selesai.');
+  }
+
+  /** A completed order already paid its commission: what changed is debited or credited on each driver's saldo. */
+  async function postCommissionDifference(tx: Transaction, before: typeof orders.$inferSelect, after: typeof orders.$inferSelect, by: { userId: string }, now: Date, reason: string, label: string): Promise<number> {
+    let moved = 0;
+    const old = new Map(commissionShares(before).map((share) => [share.driverId, share.amount]));
+    for (const share of commissionShares(after)) {
+      const difference = share.amount - (old.get(share.driverId) ?? 0);
+      if (difference === 0) continue;
+      moved += difference;
+      await postEntry(tx, { driverId: share.driverId, type: 'ADJUSTMENT', amount: -difference, businessDate: businessDate(now), orderId: before.id, description: 'Koreksi komisi order ' + before.orderCode + ' (' + label + ')', createdBy: by.userId, metadata: { reason, commission_before: old.get(share.driverId) ?? 0, commission_after: share.amount } });
+    }
+    return moved;
+  }
+
   /**
    * Saves the order of the places, their regions and the Rute of each NO LAMKOT link, then re-prices the order. The driver may do it
    * until the order ends; Ops Admin also after it is completed, when the commission difference is settled on the driver's saldo.
    */
   async function saveRoutePlan(tx: Transaction, order: typeof orders.$inferSelect, input: RoutePlanInput, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date) {
+    if (by.type === 'ADMIN') assertCorrectionWindow(order, now);
     const keys = stopKeys(order.pickupSnapshot as PlanPickup, order.destinationSnapshot as PlanDestination);
     if (input.order.length !== keys.length || input.order[0] !== 'P0' || new Set(input.order).size !== keys.length || input.order.some((key) => !keys.includes(key))) {
       throw new AppError(422, 'VALIDATION_ERROR', 'Urutan tempat tidak sesuai dengan tempat di order. Muat ulang halaman lalu coba lagi.');
@@ -511,13 +542,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     await settleOrderCharges(tx, { ...order, pickupSnapshot: pickup, destinationSnapshot: destination, pricingSnapshot }, requestId, now, { actorId: by.userId, keep_window: by.type === 'ADMIN' || completed }, null);
     const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
     // A completed order already paid its commission: the difference is debited or credited on each driver's saldo.
-    if (completed && after && after.commissionAmount !== order.commissionAmount) {
-      const old = new Map(commissionShares(order).map((share) => [share.driverId, share.amount]));
-      for (const share of commissionShares(after)) {
-        const difference = share.amount - (old.get(share.driverId) ?? 0);
-        if (difference !== 0) await postEntry(tx, { driverId: share.driverId, type: 'ADJUSTMENT', amount: -difference, businessDate: businessDate(now), orderId: order.id, description: 'Koreksi komisi order ' + order.orderCode + ' (rute diubah admin)', createdBy: by.userId, metadata: { reason: 'ROUTE_PLAN', commission_before: old.get(share.driverId) ?? 0, commission_after: share.amount } });
-      }
-    }
+    if (completed && after && after.commissionAmount !== order.commissionAmount) await postCommissionDifference(tx, order, after, { userId: by.userId }, now, 'ROUTE_PLAN', 'rute diubah admin');
     await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.route_plan', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { order: next.plan.order, links: next.view.links.map((link) => link.from + '>' + link.to + ':' + link.route), regions, total_before: before.view.total, total_after: next.view.total } });
     await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: 'order.route_plan_saved', entityType: 'order', entityId: order.id, before: { plan: before.plan, total: before.view.total, total_amount: order.totalAmount }, after: { plan: next.plan, total: next.view.total, total_amount: after?.totalAmount ?? null } });
     return { view: next.view, saved: true };
@@ -1052,8 +1077,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       // The customer's rating of this order, shown to the driver without the customer's name (Cak Ed, 16 Nov 2026).
       const [rated] = isPartner ? [] : await db.select({ score: ratings.score, review: ratings.review }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.subjectType, 'DRIVER'), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.visibility, 'VISIBLE')));
       const [cancelAsked] = await db.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.cancel_requested'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+      const [corrected] = await db.select({ at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.corrected_completed'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+      const [confirmedAt] = corrected ? await db.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.correction_confirmed'), gte(orderEvents.occurredAt, corrected.at))).limit(1) : [];
+      const correction = corrected ? { at: corrected.at, ...(corrected.metadata as Record<string, unknown>), confirmed_at: confirmedAt?.at ?? null } : null;
       const cancelInfo = { cancel_requested_at: cancelAsked?.at ?? null, cancel_stage: cancelStage(order.status), cancel_no_lamkot: isNoLamkotOrder(order), cancel_regions: await positionRegions(db, order) };
-      const withSplit = { ...base, ...cancelInfo, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
+      const withSplit = { ...base, ...cancelInfo, correction, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
       if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
       const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;
@@ -1450,6 +1478,146 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       });
     },
 
+    /**
+     * Charge hujan from weather data (Cak Ed, 16 Nov 2026, poin 16): Open-Meteo reports at least 0,5 mm in the last hour at the driver's position,
+     * the rain charge is switched on by itself. When it says dry or is unreachable nothing changes and the driver may ask with a photo.
+     */
+    async checkRain(principal: Principal, orderId: string, input: { latitude: number; longitude: number }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const reading = await readRain(input.latitude, input.longitude);
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Charge hujan bisa diajukan setelah pesanan diambil.', { current_status: order.status });
+        const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
+        if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
+        if (!reading.available) return { order_id: order.id, available: false, raining: false, mm: null, applied: false };
+        const now = new Date();
+        const already = Boolean(((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain);
+        if (reading.raining && !already) {
+          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, rain: true }, null);
+          await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_auto', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'SYSTEM', occurredAt: now, metadata: { mm: reading.mm, latitude: input.latitude, longitude: input.longitude } });
+          emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
+        }
+        return { order_id: order.id, available: true, raining: reading.raining, mm: reading.mm, applied: reading.raining && !already };
+      });
+    },
+
+    /** Fallback: the driver asks for the rain charge with a photo and the position; Ops Admin and HRD decide. */
+    async requestRain(principal: Principal, orderId: string, input: { photo: string; latitude?: number | undefined; longitude?: number | undefined; note?: string | undefined }, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const uploaded = await uploadOrderImage(input.photo, 'rain_photo');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Charge hujan bisa diajukan setelah pesanan diambil.', { current_status: order.status });
+        if (((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain) throw new AppError(422, 'RAIN_ALREADY', 'Charge hujan sudah aktif di order ini.');
+        const pending = await latestRainRequest(tx, order.id);
+        if (pending?.status === 'PENDING') throw new AppError(409, 'RAIN_PENDING', 'Pengajuan charge hujan masih menunggu admin.');
+        const now = new Date();
+        const assetId = await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId);
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_requested', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { asset_id: assetId, latitude: input.latitude ?? null, longitude: input.longitude ?? null, note: input.note ?? null } });
+        await queueAdminNotice(tx, {
+          permission: 'orders.correct', template: 'ADMIN_RAIN_REQUEST', pushTitle: 'Pengajuan Charge Hujan', pushBody: 'Order ' + order.orderCode + ' menunggu keputusan charge hujan.',
+          path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'rain-request:' + order.id + ':' + now.getTime(), entityType: 'order', entityId: order.id,
+          values: { nama: driver.username ?? driver.driverCode, kode_order: order.orderCode },
+        });
+        emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
+        return { order_id: order.id, status: 'PENDING' };
+      });
+    },
+
+    /** Ops Admin and HRD approve or reject the manual rain charge; approval switches the charge on and re-prices the order. */
+    async reviewRain(principal: Principal, orderId: string, input: { approve: boolean; note?: string | undefined }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        const request = await latestRainRequest(tx, order.id);
+        if (request?.status !== 'PENDING') throw new AppError(422, 'NO_RAIN_REQUEST', 'Tidak ada pengajuan charge hujan yang menunggu.');
+        const now = new Date();
+        if (input.approve) {
+          if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)) assertCorrectionWindow(order, now);
+          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, rain: true, keep_window: true }, null);
+        }
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_reviewed', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { approved: input.approve, note: input.note ?? null } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.rain_reviewed', entityType: 'order', entityId: order.id, before: null, after: { approved: input.approve, note: input.note ?? null } });
+        if (order.assignedDriverId) {
+          const [target] = await tx.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+          if (target) await notify(tx, { type: 'USER', id: target.id, phone: target.phone }, {
+            kind: 'RAIN_REVIEWED', dedupeKey: 'rain-reviewed:' + order.id + ':' + now.getTime(), whatsappBody: 'Pengajuan charge hujan order ' + order.orderCode + (input.approve ? ' disetujui.' : ' ditolak.') + (input.note ? ' Catatan: ' + input.note : ''),
+            pushTitle: input.approve ? 'Charge Hujan Disetujui' : 'Charge Hujan Ditolak', pushBody: 'Order ' + order.orderCode, pushUrl: '/#/order/' + order.id, pushTag: 'rain-reviewed:' + order.id, entityType: 'order', entityId: order.id, ttlHours: 72,
+          });
+        }
+        emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
+        return { order_id: order.id, approved: input.approve };
+      });
+    },
+
+    /**
+     * Ops Admin and HRD correct a completed order's ongkir, charges and parkir within 7 days (Cak Ed, 16 Nov 2026, poin 9). The driver's saldo follows the new
+     * commission; the difference with the customer is settled by the driver directly, who confirms it in the app. The company bears nothing.
+     */
+    async correctCompleted(principal: Principal, orderId: string, input: { delivery_fee?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; reason: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        if (order.status !== 'COMPLETED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Koreksi ini hanya untuk order yang sudah selesai.', { current_status: order.status });
+        const now = new Date();
+        assertCorrectionWindow(order, now);
+        const pickup = order.pickupSnapshot as { parking_amount?: number; additional?: { parking_amount?: number }[] };
+        // Parkir is entered as the order's total; the first place takes what the other places do not.
+        const others = (pickup.additional ?? []).reduce((sum, place) => sum + (place.parking_amount ?? 0), 0);
+        const parkingByPlace = input.parking_amount === undefined ? undefined : [Math.max(0, input.parking_amount - others), ...(pickup.additional ?? []).map((place) => place.parking_amount ?? 0)];
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, keep_window: true, rain: input.rain, round_trip: input.round_trip, parking_by_place: parkingByPlace }, null);
+        let [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
+        if (input.delivery_fee !== undefined && after) {
+          const parking = (after.pricingSnapshot as { inputs?: { parking_amount?: number } } | null)?.inputs?.parking_amount ?? 0;
+          const total = input.delivery_fee + after.additionalChargeAmount + after.subtotalAmount - after.promoDiscountAmount - after.rewardDiscountAmount;
+          const commission = Math.round((input.delivery_fee + after.additionalChargeAmount - parking) * Number(after.commissionPercent) / 100);
+          if (total < 0) throw new AppError(422, 'VALIDATION_ERROR', 'Total order tidak boleh negatif.', [{ field: 'delivery_fee', code: 'too_small' }]);
+          [after] = await tx.update(orders).set({ deliveryFeeAmount: input.delivery_fee, totalAmount: total, commissionAmount: commission, updatedAt: now }).where(eq(orders.id, order.id)).returning();
+          const [invoice] = await tx.select().from(invoices).where(eq(invoices.orderId, order.id));
+          if (invoice) {
+            await tx.update(invoiceItems).set({ amount: input.delivery_fee }).where(and(eq(invoiceItems.invoiceId, invoice.id), eq(invoiceItems.kind, 'DELIVERY_FEE')));
+            await tx.update(invoices).set({ totalAmount: total, updatedAt: now }).where(eq(invoices.id, invoice.id));
+          }
+          await tx.update(payments).set({ amount: total, updatedAt: now }).where(and(eq(payments.orderId, order.id), sql`${payments.status} <> 'VERIFIED'`));
+        }
+        if (!after) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        const commissionDifference = await postCommissionDifference(tx, order, after, { userId: actor.user.id }, now, 'COMPLETED_CORRECTION', 'koreksi order selesai');
+        const totalDifference = after.totalAmount - order.totalAmount;
+        const figures = (row: typeof order) => ({ delivery_fee: row.deliveryFeeAmount, additional_charge: row.additionalChargeAmount, total_amount: row.totalAmount, commission_amount: row.commissionAmount });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.corrected_completed', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { reason: input.reason, before: figures(order), after: figures(after), total_difference: totalDifference, commission_difference: commissionDifference } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.corrected_completed', entityType: 'order', entityId: order.id, before: figures(order), after: { ...figures(after), reason: input.reason } });
+        if (order.assignedDriverId && totalDifference !== 0) {
+          const [target] = await tx.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+          if (target) await notify(tx, { type: 'USER', id: target.id, phone: target.phone }, {
+            kind: 'ORDER_CORRECTED', dedupeKey: 'order-corrected:' + order.id + ':' + now.getTime(), whatsappBody: 'Order ' + order.orderCode + ' dikoreksi admin. Total pelanggan berubah dari Rp' + order.totalAmount.toLocaleString('id-ID') + ' menjadi Rp' + after.totalAmount.toLocaleString('id-ID') + '. Selisihnya diselesaikan langsung dengan pelanggan. Buka aplikasi ' + await businessName(tx) + ' untuk konfirmasi.',
+            pushTitle: 'Order Dikoreksi Admin', pushBody: 'Order ' + order.orderCode + ' dikoreksi. Konfirmasi selisih dengan pelanggan di aplikasi.', pushUrl: '/#/order/' + order.id, pushTag: 'order-corrected:' + order.id, entityType: 'order', entityId: order.id, ttlHours: 72,
+          });
+        }
+        emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
+        return summary(after, null);
+      });
+    },
+
+    /** The driver confirms the correction and that the difference was settled with the customer; Ops Admin and HRD see it in the order history. */
+    async confirmCorrection(principal: Principal, orderId: string, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.read.own');
+      return db.transaction(async (tx) => {
+        const order = await ownOrder(tx, orderId, driver.id, true);
+        const [asked] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.corrected_completed'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+        if (!asked) throw new AppError(422, 'NO_CORRECTION', 'Order ini tidak punya koreksi untuk dikonfirmasi.');
+        const [done] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.correction_confirmed'), gte(orderEvents.occurredAt, asked.at))).limit(1);
+        if (done) return { order_id: order.id, confirmed: true };
+        const now = new Date();
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.correction_confirmed', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: {} });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.correction_confirmed', entityType: 'order', entityId: order.id });
+        emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
+        return { order_id: order.id, confirmed: true };
+      });
+    },
+
     /** Minimal manual dispatch (Owner decision, 27 Sep 2026): Admin picks one driver for an order that has none yet
      * (today, only WAITING_ADMIN orders from the Customer portal). The automatic offer/broadcast/FIFO dispatch from
      * AGENTS.md §5.3 stays deferred; this only covers the "Admin Operasional may... Change Driver" capability. */
@@ -1516,6 +1684,10 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [invoice] = await store.select().from(invoices).where(eq(invoices.orderId, order.id));
     const items = invoice ? await store.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
     const purchases = await store.select({ name: orderItems.nameSnapshot, quantity: orderItems.quantity, unit: orderItems.unit, service_code: orderItems.serviceCode, amount: orderItems.subtotal }).from(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
+    // Poin 13: what the customer ordered from the Marketplace is fixed; the driver only adds to it. These rows are shown read-only at pickup.
+    const fixedItems = order.merchantBranchId
+      ? await store.select({ name: orderItems.nameSnapshot, quantity: orderItems.quantity, amount: orderItems.subtotal }).from(orderItems).where(and(eq(orderItems.orderId, order.id), ne(orderItems.productType, 'PURCHASE')))
+      : [];
     const events = await store.select({ id: orderEvents.id, event_type: orderEvents.eventType, from_status: orderEvents.fromStatus, to_status: orderEvents.toStatus, actor_type: orderEvents.actorType, occurred_at: orderEvents.occurredAt, metadata: orderEvents.metadata })
       .from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
     const [payment] = await store.select({ status: payments.status, method: payments.method, proof_file_id: payments.proofAssetId, claim_status: payments.claimStatus }).from(payments).where(eq(payments.orderId, order.id));
@@ -1536,6 +1708,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Food, Shop and Send orders; Bike and Car have no added places.
     const planCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
     const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
-    return { ...shaped, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    const rainRequest = await latestRainRequest(store, order.id);
+    return { ...shaped, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

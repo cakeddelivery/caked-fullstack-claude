@@ -21,6 +21,7 @@ type Detail = Row & {
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
   route_plan?: RoutePlanView | null;
+  completed_at?: string | null; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; photo_file_id: string | null; requested_at: string } | null;
 };
 
 type Reason = { code: string; label: string; fee_percent: number };
@@ -64,6 +65,47 @@ function openAssignDriver(orderId: string, orderCode: string, onDone: () => void
   });
 }
 
+/** Poin 16: a driver's manual rain charge (photo and position) waits here for Ops Admin or HRD. */
+function rainRequestCard(detail: Detail, canDecide: boolean, onDone: () => void): HTMLElement | null {
+  const request = detail.rain_request;
+  if (!request || request.status !== 'PENDING') return null;
+  const decide = (approve: boolean): void => {
+    const note = field({ name: 'note', label: 'Catatan Untuk Driver (Opsional)', multiline: true, maxlength: 300, capitalize: true });
+    formDialog({
+      title: approve ? 'Setujui Charge Hujan' : 'Tolak Charge Hujan', fields: [note], submitLabel: approve ? 'Setujui' : 'Tolak', successMessage: approve ? 'Charge Hujan Disetujui.' : 'Pengajuan Ditolak.',
+      onSubmit: async () => { await post('admin/orders/' + detail.id + '/rain-review', { approve, ...(note.value() ? { note: note.value() } : {}) }); onDone(); },
+    });
+  };
+  return card('Pengajuan Charge Hujan', h('div', { class: 'ce-stack' },
+    h('small', { class: 'ce-hint' }, 'Diajukan Driver ' + dateTime(request.requested_at) + ' Karena Data Cuaca Tidak Mendeteksi Hujan. Cek Foto Berikut.'),
+    request.photo_file_id ? authImage(request.photo_file_id, 'Foto Hujan Dari Driver') : null,
+    canDecide ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => decide(true) }), button('Tolak', { variant: 'secondary', icon: 'x', onClick: () => decide(false) })) : null));
+}
+
+/** Completed orders: Ops Admin and HRD correct ongkir, charge hujan, pulang pergi and parkir within 7 days; the driver's saldo follows (Cak Ed, 16 Nov 2026, poin 9). */
+function openCompletedCorrection(detail: Detail, onDone: () => void): void {
+  const flags = detail.charge_flags ?? { rain: false, round_trip: false, parking_amount: 0 };
+  const yesNo = [{ value: 'false', label: 'Tidak' }, { value: 'true', label: 'Ya' }];
+  const fee = field({ name: 'delivery_fee', label: 'Ongkir (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(detail.delivery_fee), hint: 'Kelipatan Rp1.000.' });
+  const rain = field({ name: 'rain', label: 'Charge Hujan', options: yesNo, value: String(flags.rain) });
+  const trip = field({ name: 'round_trip', label: 'Pulang Pergi', options: yesNo, value: String(flags.round_trip) });
+  const parking = field({ name: 'parking_amount', label: 'Parkir Total (Rp)', type: 'number', inputmode: 'numeric', min: 0, value: String(flags.parking_amount) });
+  const reason = field({ name: 'reason', label: 'Alasan Koreksi', required: true, multiline: true, maxlength: 300, minlength: 3, capitalize: true, hint: 'Tercatat Di Riwayat Order Dan Log Audit.' });
+  formDialog({
+    title: 'Koreksi Order Selesai ' + detail.order_code, fields: [fee, rain, trip, parking, reason], submitLabel: 'Simpan Koreksi', successMessage: 'Koreksi Tersimpan. Saldo Driver Disesuaikan.',
+    intro: 'Hanya Bisa Sampai 7 Hari Setelah Order Selesai. Komisi Driver Dihitung Ulang Dan Selisihnya Masuk Saldo Driver. Selisih Dengan Pelanggan Diselesaikan Driver Sendiri, Perusahaan Tidak Menanggung.',
+    onSubmit: async () => {
+      const body: Record<string, string | number | boolean> = { reason: reason.value() };
+      if (Number(fee.value()) !== detail.delivery_fee) body.delivery_fee = Number(fee.value());
+      if ((rain.value() === 'true') !== flags.rain) body.rain = rain.value() === 'true';
+      if ((trip.value() === 'true') !== flags.round_trip) body.round_trip = trip.value() === 'true';
+      if (Number(parking.value()) !== flags.parking_amount) body.parking_amount = Number(parking.value());
+      await post('admin/orders/' + detail.id + '/correct-completed', body);
+      onDone();
+    },
+  });
+}
+
 /** Corrects text fields only; prices, driver and status stay untouched. */
 function openCorrection(detail: { id: string; order_code: string; customer_name: string; pickup: { address: string }; destination: { address: string }; item_description: string | null; notes: string | null }, onDone: () => void): void {
   const name = field({ name: 'customer_name', label: 'Nama Pelanggan', maxlength: 120, value: detail.customer_name, capitalize: true });
@@ -102,6 +144,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
           ['Barang', data.item_description ?? '—'], ['Catatan', data.notes ?? '—'], ...(data.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(data.scheduled_pickup_at)] as const] : []), ['Dibuat', dateTime(data.created_at)],
         ])),
         ...itemCheckCards(data.item_checks, data.item_check),
+        rainRequestCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Ops Admin checks the driver's order of places and Rute, and can change it, finished or not.
         data.route_plan && data.route_plan.stops.length > 2
           ? routePlanCard({ view: data.route_plan, endpoint: 'admin/orders/' + data.id + '/route-plan', editable: app.identity.permissions.includes('orders.correct') && !['CANCELLED', 'FAILED'].includes(data.status), onSaved: () => { dialog.close(); onChanged(); },
@@ -117,6 +160,9 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
             data.status === 'WAITING_ADMIN' && app.identity.permissions.includes('orders.correct') ? button('Tugaskan Driver', { icon: 'user', onClick: () => openAssignDriver(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null,
             app.identity.permissions.includes('orders.correct') ? button('Koreksi Data Order', { icon: 'sliders', onClick: () => openCorrection(data, () => { dialog.close(); onChanged(); }) }) : null,
             app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan Order', { variant: 'danger', icon: 'cross', onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
+          : null,
+        data.status === 'COMPLETED' && app.identity.permissions.includes('orders.correct') && data.completed_at && Date.now() - new Date(data.completed_at).getTime() <= 7 * 86_400_000
+          ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) })))
           : null,
         card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), event.metadata.note ? h('small', null, event.metadata.note) : null))))));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.')); }
