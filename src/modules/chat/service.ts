@@ -20,6 +20,15 @@ type Order = typeof orders.$inferSelect;
 
 /** Audit 27 Okt 2026 (#10): whoever holds an invoice link can write to the driver, so one order accepts only this many customer messages per hour. */
 export const CUSTOMER_MESSAGES_PER_HOUR = 20;
+/** N14 (audit 21 Nov): driver and merchant may each send this many messages per order per hour, and phone numbers typed in the text are hidden (numbers are never shown in chat). */
+const MERCHANT_CHANNEL_MESSAGES_PER_HOUR = 60;
+const PHONE_IN_TEXT = /(?:\+?62|0)[\s.-]?8[\d\s.-]{7,}\d/g;
+export const hidePhoneNumbers = (text: string): string => text.replace(PHONE_IN_TEXT, '[nomor disembunyikan]');
+
+async function assertMerchantChannelRate(store: Store, orderId: string, sender: 'DRIVER' | 'MERCHANT'): Promise<void> {
+  const [recent] = await store.select({ total: count() }).from(orderMessages).where(and(eq(orderMessages.orderId, orderId), eq(orderMessages.channel, 'MERCHANT'), eq(orderMessages.senderType, sender), gt(orderMessages.createdAt, new Date(Date.now() - 60 * 60_000))));
+  if ((recent?.total ?? 0) >= MERCHANT_CHANNEL_MESSAGES_PER_HOUR) throw new AppError(429, 'RATE_LIMITED', 'Terlalu banyak pesan untuk order ini. Coba lagi dalam beberapa menit.');
+}
 
 const shape = (row: typeof orderMessages.$inferSelect) => ({ id: row.id, sender_type: row.senderType, body: row.body, read_at: row.readAt, created_at: row.createdAt });
 
@@ -121,6 +130,8 @@ export function createChatService(db: Database, config: Config) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const order = await driverMerchantOrder(db, orderId, driver.id);
       if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
+      body = hidePhoneNumbers(body);
+      await assertMerchantChannelRate(db, order.id, 'DRIVER');
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'DRIVER', channel: 'MERCHANT', body }).returning();
       const [owner] = await db.select({ id: users.id, phone: users.whatsappNumber }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).innerJoin(users, eq(users.id, merchants.ownerId)).where(eq(merchantBranches.id, order.merchantBranchId!));
       if (owner) await nudge({ userId: owner.id, phone: owner.phone }, order, row!.id, body, 'Pesan Baru Dari Driver', (config.merchantOrigin ?? config.allowedOrigin).replace(/\/+$/, '') + '/#/orders');
@@ -137,6 +148,8 @@ export function createChatService(db: Database, config: Config) {
     async merchantSend(principal: Principal, orderId: string, body: string) {
       const { order } = await merchantSideOrder(db, principal, orderId);
       if ((TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Pesanan sudah berstatus akhir, chat ditutup.', { current_status: order.status });
+      body = hidePhoneNumbers(body);
+      await assertMerchantChannelRate(db, order.id, 'MERCHANT');
       const [row] = await db.insert(orderMessages).values({ orderId: order.id, senderType: 'MERCHANT', channel: 'MERCHANT', body }).returning();
       emit('chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null, keys.staff]);
       emit('cue_customer_chat', [order.assignedDriverId ? keys.driver(order.assignedDriverId) : null], { text: 'Merchant mengirimkan pesan untuk order ' + order.orderCode });

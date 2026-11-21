@@ -28,7 +28,7 @@ export const REPEATED_PAIR_THRESHOLD = 4;
 
 export type FraudKind =
   | 'PROOF_IMAGE_REUSED' | 'PHOTO_REUSED' | 'GPS_COORDINATES_REPEATED' | 'GPS_ACCURACY_ZERO' | 'GPS_JUMP'
-  | 'COMPLETED_FAR_FROM_CUSTOMER' | 'SELF_ORDER' | 'REPEATED_CANCELLATIONS' | 'REPEATED_PAIR';
+  | 'COMPLETED_FAR_FROM_CUSTOMER' | 'SELF_ORDER' | 'REPEATED_CANCELLATIONS' | 'REPEATED_PAIR' | 'CANCEL_REGION_MISMATCH' | 'PICKUP_REGION_CHANGED';
 
 /** Records one fraud signal in Log Audit. Never throws on the caller's account: a failed flag must not cancel a real action. */
 export async function raiseFraudFlag(store: Store, input: { kind: FraudKind; requestId: string; actorId: string | null; entityType: string; entityId: string; driverId?: string | null; details: Record<string, unknown> }): Promise<void> {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { auditLogs, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, orderEvents, orders, payments, setupCharges } from '../src/db/schema.js';
+import { auditLogs, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, orderEvents, orders, payments, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
@@ -425,8 +425,11 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     const made = (await create(solo.token)).json().data;
     const check = '/driver/orders/' + made.id + '/rain-check';
     const position = { latitude: -7.1167, longitude: 112.4167 };
+    // N11: the position must match the driver's last GPS ping on the server.
+    await resources.db.insert(driverLocations).values({ driverId: solo.driverId, latitude: '-7.116700', longitude: '112.416700' });
     const weather = (precipitation: number | null, ok = true) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok, json: async () => ({ current: precipitation === null ? {} : { precipitation } }) })));
     weather(2);
+    expect((await call('POST', check, solo.token, { latitude: -7.3, longitude: 112.9 })).json().error.code).toBe('POSITION_MISMATCH');
     expect((await call('POST', check, solo.token, position)).statusCode).toBe(422);
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) expect((await progress(solo.token, made.id, step)).statusCode).toBe(200);
     weather(0.2);
@@ -444,6 +447,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect(approved.statusCode, JSON.stringify(approved.json())).toBe(200);
     expect((await call('GET', '/driver/orders/' + made.id, solo.token)).json().data.charge_flags.rain).toBe(true);
     const wet = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    await resources.db.insert(driverLocations).values({ driverId: wet.driverId, latitude: '-7.116700', longitude: '112.416700' });
     const wetOrder = (await create(wet.token)).json().data;
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) expect((await progress(wet.token, wetOrder.id, step)).statusCode).toBe(200);
     weather(1.5);
