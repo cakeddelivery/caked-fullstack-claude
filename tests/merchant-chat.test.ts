@@ -65,5 +65,9 @@ describe.skipIf(!databaseUrl)('Chat driver dan merchant (poin 11)', () => {
     expect((await call('GET', '/admin/orders/' + order.id + '/merchant-messages', ops.token)).json().data).toHaveLength(2);
     expect((await call('GET', '/admin/orders/' + order.id + '/merchant-messages', finance.token)).statusCode).toBe(200);
     expect((await call('GET', '/admin/orders/' + order.id + '/merchant-messages', merchant.token)).statusCode).toBe(403);
+    // N14: phone numbers typed in the text are hidden, and a flood is stopped (60 per sender per order per hour).
+    expect((await call('POST', path, driver.token, { body: 'Telepon 0812-3456-7890 ya' })).json().data.body).toBe('Telepon [nomor disembunyikan] ya');
+    for (let sent = 0; sent < 58; sent += 1) expect((await call('POST', path, driver.token, { body: 'Tes ' + sent })).statusCode).toBe(200);
+    expect((await call('POST', path, driver.token, { body: 'Kelebihan' })).statusCode).toBe(429);
   });
 });

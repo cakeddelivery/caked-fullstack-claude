@@ -1,7 +1,7 @@
 // Cancellation shared by driver, admin, Merchant and customer, split out of service.ts (12 Nov 2026), unchanged.
 import { and, eq, gte, sql } from 'drizzle-orm';
 import type { Transaction } from '../../db/client.js';
-import { cancelReasons, invoiceItems, invoices, orderAssignments, orderEvents, orders, payments } from '../../db/schema.js';
+import { cancelReasons, driverLocations, invoiceItems, merchantBranches, invoices, orderAssignments, orderEvents, orders, payments } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
@@ -11,6 +11,7 @@ import { pushOrderProgress } from '../notifications/customer-push.js';
 import { emit, keys } from '../realtime/hub.js';
 import { restoreRewardForOrder } from '../rewards/service.js';
 import { raiseFraudFlag, REPEATED_CANCEL_THRESHOLD } from '../fraud/service.js';
+import { distanceMeters } from '../../shared/geo.js';
 import { TERMINAL } from './pickup-progress.js';
 import { closeDispatch } from './dispatch.js';
 import { cancelStage, isNoLamkotOrder, isPositionRegion, originRegionOf, positionFee } from './cancel-billing.js';
@@ -45,6 +46,15 @@ export async function cancelInTx(tx: Transaction, order: typeof orders.$inferSel
     const picked = stage === 'TRANSIT' || closedShop ? (driverRegion ?? origin) : origin;
     if (picked && picked !== 'LAMKOT' && !(await isPositionRegion(tx, order, picked))) throw new AppError(422, 'REGION_NOT_PRICED', 'Region tidak memiliki tarif NO LAMKOT.', [{ field: 'position_region', code: 'invalid_enum_value' }]);
     positionRegion = picked === 'LAMKOT' ? null : picked;
+    // N13 (audit 21 Nov): the region a driver names is not verified against GPS, so a doubtful one is only marked "Dicurigai" (never blocked, Cak Ed's rule).
+    if (by.type === 'DRIVER' && stage === 'TRANSIT' && positionRegion && positionRegion !== origin && order.assignedDriverId) {
+      const [ping] = await tx.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, order.assignedDriverId));
+      const branchId = (order.pickupSnapshot as { merchant_branch_id?: string } | null)?.merchant_branch_id;
+      const [branch] = branchId ? await tx.select({ lat: merchantBranches.latitude, lng: merchantBranches.longitude }).from(merchantBranches).where(eq(merchantBranches.id, branchId)) : [];
+      const stale = !ping || Date.now() - new Date(ping.at).getTime() > 20 * 60_000;
+      const nearPickup = !stale && branch?.lat && branch.lng ? distanceMeters({ lat: Number(ping!.lat), lng: Number(ping!.lng) }, { lat: Number(branch.lat), lng: Number(branch.lng) }) : null;
+      if (stale || (nearPickup !== null && nearPickup < 1_500)) await raiseFraudFlag(tx, { kind: 'CANCEL_REGION_MISMATCH', requestId, actorId: by.actorId, entityType: 'order', entityId: order.id, driverId: order.assignedDriverId, details: { order_code: order.orderCode, declared_region: positionRegion, origin_region: origin, reason: stale ? 'GPS_MISSING_OR_STALE' : 'NEAR_PICKUP', distance_to_pickup_m: nearPickup } });
+    }
     const billed = await positionFee(tx, order, positionRegion);
     if (billed > 0) { fee = billed; places = 1; } else fee = 0;
   }

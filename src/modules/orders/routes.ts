@@ -149,7 +149,7 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
   app.get('/api/v1/admin/order-cancel-reasons', async (request) => envelope(request, await service.adminCancelReasons(await authenticate(request))));
   app.post('/api/v1/admin/orders/:order_id/cancel', async (request) => envelope(request, await service.adminCancel(await authenticate(request), id(request.params), cancelSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/correct-completed', async (request) => envelope(request, await service.correctCompleted(await authenticate(request), id(request.params), completedCorrectionSchema.parse(request.body), request.id)));
-  app.post('/api/v1/driver/orders/:order_id/rain-check', async (request) => envelope(request, await service.checkRain(await authenticate(request), id(request.params), rainCheckSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/orders/:order_id/rain-check', { config: { rateLimit: { max: 10, timeWindow: '10 minutes' } } }, async (request) => envelope(request, await service.checkRain(await authenticate(request), id(request.params), rainCheckSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/rain-request', async (request) => envelope(request, await service.requestRain(await authenticate(request), id(request.params), rainRequestSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/orders/:order_id/rain-review', async (request) => envelope(request, await service.reviewRain(await authenticate(request), id(request.params), rainReviewSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/correction-confirm', async (request) => {

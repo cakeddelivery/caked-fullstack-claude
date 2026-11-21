@@ -9,7 +9,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
 import {
-  areas, cancelReasons, customers, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
+  areas, cancelReasons, customers, driverLocations, driverProgressSnapshots, drivers, fileAssets, invoiceItems, invoices, merchantBranches, merchantBranchHours, merchantPromos, merchantProductOptionChoices, merchantProductOptionGroups, merchantProductSkus, merchantProducts, merchants, operatingHours, orderAssignments, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, serviceTypes,
   orderItems, outlets, products, ratings, serviceUnits, users,
 } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -62,6 +62,10 @@ const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' 
   // Waiting time is measured from Tiba di Pickup to Pesanan Diambil (settleWaiting), never typed in at order time.
   waiting_minutes: 0, night: false, rain: input.rain, out_of_operation: false, round_trip: input.round_trip, parking_amount: input.parking_amount,
 });
+
+/** N11: the position sent for the rain check must be within this distance of the last GPS ping, and the ping at most this old. */
+const RAIN_POSITION_TOLERANCE_METERS = 1_000;
+const RAIN_PING_MAX_AGE_MS = 30 * 60_000;
 
 export type OrderService = ReturnType<typeof createOrderService>;
 
@@ -1364,6 +1368,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const now = new Date();
         await tx.update(orders).set({ pickupSnapshot: pickup, updatedAt: now }).where(eq(orders.id, order.id));
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_address_changed', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { place_index: index, before, after: input.address } });
+        // N15 (audit 21 Nov): the ongkir is not re-priced, so on a region-priced (NO LAMKOT) order the change is marked "Perlu Dicek" for Admin.
+        if (isNoLamkotOrder(order) && before !== input.address) await raiseFraudFlag(tx, { kind: 'PICKUP_REGION_CHANGED', requestId, actorId: actor.user.id, entityType: 'order', entityId: order.id, driverId: driver.id, details: { order_code: order.orderCode, place_index: index, before, after: input.address } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.pickup_address_changed', entityType: 'order', entityId: order.id, before: { address: before }, after: { address: input.address, place_index: index } });
         emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
         return { order_id: order.id, address: input.address };
@@ -1485,7 +1491,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      */
     async checkRain(principal: Principal, orderId: string, input: { latitude: number; longitude: number }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
-      const reading = await readRain(input.latitude, input.longitude);
+      // N11 (audit 21 Nov): the position is only trusted when it matches the driver's last GPS ping on the server, so a driver cannot ask about a rainy place elsewhere.
+      const [ping] = await db.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
+      if (!ping || Date.now() - new Date(ping.at).getTime() > RAIN_PING_MAX_AGE_MS) return { order_id: orderId, available: false, raining: false, mm: null, applied: false };
+      if (distanceMeters({ lat: input.latitude, lng: input.longitude }, { lat: Number(ping.lat), lng: Number(ping.lng) }) > RAIN_POSITION_TOLERANCE_METERS) throw new AppError(422, 'POSITION_MISMATCH', 'Posisi tidak cocok dengan lokasi GPS Anda. Nyalakan GPS lalu coba lagi.');
+      const reading = await readRain(Number(ping.lat), Number(ping.lng));
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Charge hujan bisa diajukan setelah pesanan diambil.', { current_status: order.status });
