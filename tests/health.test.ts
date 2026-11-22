@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -65,25 +65,31 @@ describe.skipIf(!databaseUrl)('/health/ready: outbox backlog and daily-close sta
     expect(response.json().checks.outbox).toMatchObject({ status: 'ok' });
   });
 
-  it('fails when the previous business day never completed its close', async () => {
-    await db.insert(dailyCloseRuns).values({ businessDate: previousBusinessDate(businessDate()), status: 'FAILED', trigger: 'SCHEDULE' });
-    const response = await app.inject('/api/v1/health/ready');
-    expect(response.statusCode).toBe(503);
-    expect(response.json().checks.daily_close).toMatchObject({ status: 'fail', detail: { status: 'FAILED' } });
-  });
+  // The daily-close check is skipped before 01:00 WIB, so these tests pin the clock to mid-morning WIB instead of depending on when CI runs.
+  describe('daily close', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-11-24T03:00:00Z')); });
+    afterEach(() => { vi.useRealTimers(); });
 
-  it('is healthy when the previous business day completed, and when no row exists yet', async () => {
-    const completed = await app.inject('/api/v1/health/ready');
-    expect(completed.json().checks.daily_close).toMatchObject({ status: 'ok', detail: { status: 'MISSING' } });
-    await db.insert(dailyCloseRuns).values({ businessDate: previousBusinessDate(businessDate()), status: 'COMPLETED', trigger: 'SCHEDULE' });
-    const response = await app.inject('/api/v1/health/ready');
-    expect(response.json().checks.daily_close).toMatchObject({ status: 'ok', detail: { status: 'COMPLETED' } });
-  });
+    it('fails when the previous business day never completed its close', async () => {
+      await db.insert(dailyCloseRuns).values({ businessDate: previousBusinessDate(businessDate()), status: 'FAILED', trigger: 'SCHEDULE' });
+      const response = await app.inject('/api/v1/health/ready');
+      expect(response.statusCode).toBe(503);
+      expect(response.json().checks.daily_close).toMatchObject({ status: 'fail', detail: { status: 'FAILED' } });
+    });
 
-  it('does not flag a close that is still legitimately running', async () => {
-    await db.insert(dailyCloseRuns).values({ businessDate: previousBusinessDate(businessDate()), status: 'RUNNING', trigger: 'SCHEDULE', startedAt: new Date() });
-    const response = await app.inject('/api/v1/health/ready');
-    expect(response.json().checks.daily_close).toMatchObject({ status: 'ok' });
+    it('is healthy when the previous business day completed, and when no row exists yet', async () => {
+      const completed = await app.inject('/api/v1/health/ready');
+      expect(completed.json().checks.daily_close).toMatchObject({ status: 'ok', detail: { status: 'MISSING' } });
+      await db.insert(dailyCloseRuns).values({ businessDate: previousBusinessDate(businessDate()), status: 'COMPLETED', trigger: 'SCHEDULE' });
+      const response = await app.inject('/api/v1/health/ready');
+      expect(response.json().checks.daily_close).toMatchObject({ status: 'ok', detail: { status: 'COMPLETED' } });
+    });
+
+    it('does not flag a close that is still legitimately running', async () => {
+      await db.insert(dailyCloseRuns).values({ businessDate: previousBusinessDate(businessDate()), status: 'RUNNING', trigger: 'SCHEDULE', startedAt: new Date() });
+      const response = await app.inject('/api/v1/health/ready');
+      expect(response.json().checks.daily_close).toMatchObject({ status: 'ok' });
+    });
   });
 
   it('never breaks the plain /health/live route used by uptime monitors', async () => {

@@ -1,3 +1,4 @@
+import { request } from 'node:https';
 import { AppError } from '../../shared/errors.js';
 import { bboxOf, containsPoint, isGeometry, pointInside, relationGeometry, type BBox, type Geometry, type OverpassElement } from './geo.js';
 import type { SourceFeature } from './match.js';
@@ -18,6 +19,26 @@ export function overpassQuery(kabupaten: string, level: 6 | 7 = 7): string {
 
 type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
 
+/**
+ * Default transport: node:https forced to IPv4 with a patient connect timeout. The global fetch (undici) gives up connecting after 10 s,
+ * which is too short for a VPS whose IPv6 route to the public Overpass servers is broken or slow.
+ */
+export const httpsFetcher: Fetcher = (url, init) => new Promise((resolve, reject) => {
+  const req = request(url, { method: init.method, headers: { ...init.headers, 'content-length': String(Buffer.byteLength(init.body)) }, family: 4, timeout: 60_000, signal: init.signal }, (res) => {
+    const chunks: Buffer[] = [];
+    res.on('data', (chunk: Buffer) => chunks.push(chunk));
+    res.on('error', reject);
+    res.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      const status = res.statusCode ?? 0;
+      resolve({ ok: status >= 200 && status < 300, status, text: async () => text });
+    });
+  });
+  req.on('timeout', () => req.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+  req.on('error', reject);
+  req.end(init.body);
+});
+
 /** The reason a request failed, short enough to show on screen: the network error code when there is one (ENOTFOUND, ECONNREFUSED ...). */
 function reasonOf(error: unknown): string {
   const cause = (error as { cause?: { code?: string; message?: string } } | null)?.cause;
@@ -25,7 +46,7 @@ function reasonOf(error: unknown): string {
   return cause?.code ?? cause?.message ?? own;
 }
 
-export async function fetchOverpass(query: string, fetcher: Fetcher = fetch as unknown as Fetcher, endpoints: readonly string[] = ENDPOINTS): Promise<OverpassElement[]> {
+export async function fetchOverpass(query: string, fetcher: Fetcher = httpsFetcher, endpoints: readonly string[] = ENDPOINTS): Promise<OverpassElement[]> {
   const failures: string[] = [];
   for (const url of endpoints) {
     const host = new URL(url).host;
