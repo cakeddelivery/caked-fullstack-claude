@@ -31,10 +31,12 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
   const names = ['Tumenggungan, Lamongan, Lamongan', 'Sukoreme, Lamongan, Lamongan', 'Karanggeneng, Karanggeneng, Lamongan', 'Sukomalo, Lamongan, Lamongan', 'Banjarmendalan, Lamongan, Lamongan'];
   // A stand-in for the Overpass API: one kecamatan and one village inside it, as OpenStreetMap relations.
   const way = (x: number, y: number, size: number, role = 'outer') => ({ type: 'way', role, geometry: [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]].map(([lon, lat]) => ({ lon: lon!, lat: lat! })) });
-  const overpass = async () => ({ ok: true, status: 200, json: async () => ({ elements: [
-    { type: 'relation', id: 1, tags: { name: 'Lamongan', admin_level: '6' }, members: [way(112.8, -7.3, 0.2)] },
-    { type: 'relation', id: 2, tags: { name: 'Banjar Mendalan', admin_level: '7' }, members: [way(112.85, -7.25, 0.01)] },
-  ] }) });
+  const overpass = async (_url: string, init: { body: string }) => {
+    const level = init.body.includes('admin_level%22%3D%226%22') ? '6' : '7';
+    const elements = level === '6' ? [{ type: 'relation', id: 1, tags: { name: 'Lamongan', admin_level: '6' }, members: [way(112.8, -7.3, 0.2)] }]
+      : [{ type: 'relation', id: 2, tags: { name: 'Banjar Mendalan', admin_level: '7' }, members: [way(112.85, -7.25, 0.01)] }];
+    return { ok: true, status: 200, text: async () => JSON.stringify({ elements }) };
+  };
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);

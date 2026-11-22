@@ -8,30 +8,42 @@ import type { SourceFeature } from './match.js';
  */
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
-export function overpassQuery(kabupaten: string): string {
+/** One request per admin level (6 = kecamatan, 7 = desa and kelurahan) keeps each answer small enough for the public servers. */
+export function overpassQuery(kabupaten: string, level: 6 | 7 = 7): string {
   const name = kabupaten.replace(/[^A-Za-z .'-]/g, '').trim();
   if (name.length < 3) throw new AppError(400, 'VALIDATION_ERROR', 'Nama kabupaten tidak valid.');
-  return '[out:json][timeout:240];area["boundary"="administrative"]["admin_level"="5"]["name"~"^(Kabupaten |Kota )?' + name + '$",i]->.k;'
-    + '(relation(area.k)["boundary"="administrative"]["admin_level"="6"];relation(area.k)["boundary"="administrative"]["admin_level"="7"];);out geom;';
+  return '[out:json][timeout:240][maxsize:1073741824];area["boundary"="administrative"]["admin_level"="5"]["name"~"^(Kabupaten |Kota )?' + name + '$",i]->.k;'
+    + 'relation(area.k)["boundary"="administrative"]["admin_level"="' + level + '"];out geom;';
 }
 
-type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
+type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
+
+/** The reason a request failed, short enough to show on screen: the network error code when there is one (ENOTFOUND, ECONNREFUSED ...). */
+function reasonOf(error: unknown): string {
+  const cause = (error as { cause?: { code?: string; message?: string } } | null)?.cause;
+  const own = error instanceof Error ? error.message : String(error);
+  return cause?.code ?? cause?.message ?? own;
+}
 
 export async function fetchOverpass(query: string, fetcher: Fetcher = fetch as unknown as Fetcher, endpoints: readonly string[] = ENDPOINTS): Promise<OverpassElement[]> {
-  let failure = 'Server data peta tidak menjawab.';
+  const failures: string[] = [];
   for (const url of endpoints) {
+    const host = new URL(url).host;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 280_000);
     try {
-      const response = await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'cak-ed-region-import/1.0' }, body: 'data=' + encodeURIComponent(query), signal: controller.signal });
-      if (!response.ok) { failure = 'Server data peta menolak permintaan (' + response.status + ').'; continue; }
-      const body = (await response.json()) as { elements?: OverpassElement[] };
+      const response = await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'cak-ed-region-import/1.0', accept: 'application/json' }, body: 'data=' + encodeURIComponent(query), signal: controller.signal });
+      const text = await response.text();
+      if (!response.ok) { failures.push(host + ': menolak permintaan (' + response.status + ')'); continue; }
+      let body: { elements?: OverpassElement[]; remark?: string };
+      try { body = JSON.parse(text) as { elements?: OverpassElement[]; remark?: string }; } catch { failures.push(host + ': jawaban bukan JSON ("' + text.slice(0, 80).replace(/\s+/g, ' ') + '")'); continue; }
+      if (body.remark && !body.elements?.length) { failures.push(host + ': ' + body.remark.slice(0, 120)); continue; }
       return body.elements ?? [];
     } catch (error) {
-      failure = error instanceof Error && error.name === 'AbortError' ? 'Server data peta terlalu lama menjawab.' : 'Server data peta tidak bisa dihubungi.';
+      failures.push(host + ': ' + (error instanceof Error && error.name === 'AbortError' ? 'terlalu lama menjawab' : reasonOf(error)));
     } finally { clearTimeout(timer); }
   }
-  throw new AppError(502, 'REGION_SOURCE_UNAVAILABLE', failure + ' Coba lagi nanti, atau unggah berkas GeoJSON batas desa.');
+  throw new AppError(502, 'REGION_SOURCE_UNAVAILABLE', 'Server data peta gagal (' + failures.join('; ') + '). Coba lagi nanti, atau unggah berkas GeoJSON batas desa.');
 }
 
 /** Turns the relations of one kabupaten into desa features with their kecamatan. */
