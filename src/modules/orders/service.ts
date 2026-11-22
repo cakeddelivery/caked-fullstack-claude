@@ -476,7 +476,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       else if (destination.additional?.[index - 1]) destination = { ...destination, additional: destination.additional.map((place, at) => (at === index - 1 ? { ...place, region_name: region } : place)) };
     }
     // Charge Tempat switched by Ops Admin/HRD (Cak Ed, 22 Nov 2026): off = within 25 m (over_25m false), on = priced as usual.
-    const charged = <T extends { over_25m?: boolean | undefined }>(place: T, on: boolean): T => { const { over_25m: _old, ...rest } = place; return (on ? rest : { ...rest, over_25m: false }) as T; };
+    const charged = <T extends { over_25m?: boolean | undefined }>(place: T, on: boolean): T => { const rest = { ...place }; delete rest.over_25m; return (on ? rest : { ...rest, over_25m: false }) as T; };
     for (const [key, on] of Object.entries(override?.charges ?? {})) {
       const index = Number(key.slice(1));
       if (index === 0) continue;
