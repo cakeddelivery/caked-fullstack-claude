@@ -46,7 +46,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   let position: Position | null = null;
   let stream: MediaStream | null = null;
 
-  const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true, hidden: true });
+  const video = h('video', { class: 'ce-camera ce-camera-mirror', autoplay: true, playsinline: true, muted: true, hidden: true });
   const preview = h('img', { class: 'ce-camera', alt: 'Hasil Foto Absensi', hidden: true });
   const cameraNote = h('small', { class: 'ce-hint' }, 'Menyalakan Kamera…');
   const dresscodeNote = h('p', { class: 'ce-inline-notice', role: 'status', hidden: true });
@@ -92,7 +92,7 @@ export function openAttendanceDialog(options: { type: 'CHECK_IN' | 'CHECK_OUT'; 
   async function startCamera(): Promise<void> {
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
-      video.srcObject = stream; video.hidden = false; cameraNote.textContent = 'Arahkan Wajah Ke Kamera Lalu Ambil Foto.';
+      video.srcObject = stream; video.hidden = false; cameraNote.textContent = isIn ? 'Arahkan Wajah Ke Kamera, Pastikan Jaket Ikut Terlihat Di Bagian Bawah, Lalu Ambil Foto.' : 'Arahkan Wajah Ke Kamera Lalu Ambil Foto.';
     } catch {
       cameraNote.textContent = 'Kamera Tidak Dapat Dipakai. Pilih Foto Dari Kamera Perangkat.';
       if (capture.lastChild) capture.lastChild.textContent = 'Buka Kamera Perangkat';

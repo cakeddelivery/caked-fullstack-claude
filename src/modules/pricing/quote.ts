@@ -171,9 +171,10 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     add('EXTRA_STOP', boncengan ? stopAmount * BONCENGAN_EXTRA_PLACE_FACTOR : stopAmount, ' (' + input.extra_stops + ' titik)');
   }
   const waitingRule = usable('WAITING');
-  // Waiting is free for the first block (the master threshold, default 30 minutes), then one fixed charge per further block.
+  // Waiting is free for the first block (the master threshold, default 30 minutes); every started block after it costs one fixed
+  // charge (Cak Ed, 22 Nov 2026: minute 31 already pays Rp5.000, minute 61 pays two). Ed Car has no waiting charge.
   const blockMinutes = waitingRule?.thresholdMinutes && waitingRule.thresholdMinutes > 0 ? waitingRule.thresholdMinutes : WAITING_BLOCK_MINUTES;
-  const waitingBlocks = Math.max(0, Math.floor(input.waiting_minutes / blockMinutes) - 1);
+  const waitingBlocks = rules.service.code === 'ED_CAR' ? 0 : Math.max(0, Math.ceil((input.waiting_minutes - blockMinutes) / blockMinutes));
   if (waitingBlocks > 0 && waitingRule) add('WAITING', waitingBlocks * (waitingRule.fixedAmount ?? 0), ' (' + waitingBlocks + ' blok)');
   const nightRule = usable('NIGHT');
   if (input.night && nightRule && chargeBase >= (nightRule.thresholdAmount ?? NIGHT_THRESHOLD_FALLBACK)) add('NIGHT', ratioCharge(nightRule, chargeBase));

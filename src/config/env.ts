@@ -41,6 +41,8 @@ const envSchema = z.object({
   TRUST_PROXY: z.string().default('false'),
   /** Comma-separated client IPs exempt from every rate limit (load testing from the server itself on staging). Empty = none. Never set in production. */
   RATE_LIMIT_ALLOW_IPS: z.string().default(''),
+  /** Minimum seconds between two progress steps of one order (Cak Ed, 22 Nov 2026: 2 menit). Not shown to the driver. 0 = off. */
+  PROGRESS_GAP_SECONDS: z.coerce.number().int().min(0).max(1800).default(120),
   ANTHROPIC_API_KEY: z.string().min(10).optional(),
   /** Google AI Studio key for the order parser and the Ed Send item photo check (Owner, 5 Okt 2026). */
   GEMINI_API_KEY: z.string().min(10).optional(),
@@ -122,6 +124,8 @@ export interface Config {
    * 'uniquelocal') naming exactly which hop to trust, so a client-supplied X-Forwarded-For prefix can't spoof it. */
   trustProxy?: boolean | string;
   rateLimitAllowIps?: string[];
+  /** Minimum seconds between two progress steps of one order. Undefined = no gap (tests, hand-built configs). */
+  progressGapSeconds?: number;
   aiParserModel?: string;
   /** Vector style URL for the Live Tracking map (OpenFreeMap by default). */
   map?: { styleUrl: string; attribution: string };
@@ -189,6 +193,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     ...(value.STORAGE_DIR ? { storageDir: value.STORAGE_DIR } : {}),
     ...(value.COMPANY_SITE_DIR ? { companySiteDir: value.COMPANY_SITE_DIR } : {}),
     ...(value.R2_ENDPOINT && value.R2_BUCKET && value.R2_ACCESS_KEY_ID && value.R2_SECRET_ACCESS_KEY ? { objectStorage: { endpoint: value.R2_ENDPOINT, bucket: value.R2_BUCKET, accessKeyId: value.R2_ACCESS_KEY_ID, secretAccessKey: value.R2_SECRET_ACCESS_KEY } } : {}),
+    progressGapSeconds: value.PROGRESS_GAP_SECONDS,
     rateLimitAllowIps: value.RATE_LIMIT_ALLOW_IPS.split(',').map(ip => ip.trim()).filter(Boolean),
     trustProxy: value.TRUST_PROXY === 'false' ? false : value.TRUST_PROXY === 'true' ? true : value.TRUST_PROXY,
     ...(value.ANTHROPIC_API_KEY ? { aiApiKey: value.ANTHROPIC_API_KEY } : {}),

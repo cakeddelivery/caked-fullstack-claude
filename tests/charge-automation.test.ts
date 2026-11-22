@@ -108,7 +108,7 @@ describe.skipIf(!requireTestDatabase())('Waiting time is measured at pickup, and
     const order = created.json().data as { id: string; total_amount: number; commission_amount: number };
     await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'GOING_TO_PICKUP' });
     await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'ARRIVED_PICKUP' });
-    // Put the arrival 100 minutes back so the measured wait is known: 3 blocks of 30 minutes, the first is free.
+    // Put the arrival 100 minutes back so the measured wait is known: the first 30 minutes are free, then every started 30 minutes from minute 31 counts (Cak Ed, 22 Nov 2026): 3 blocks.
     await resources.db.update(orderEvents).set({ occurredAt: new Date(Date.now() - 100 * 60_000) }).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'ARRIVED_PICKUP')));
     const [waitingRule] = await resources.db.select().from(additionalCharges).where(eq(additionalCharges.code, 'WAITING'));
     const fixed = waitingRule?.fixedAmount ?? 0;
@@ -119,8 +119,8 @@ describe.skipIf(!requireTestDatabase())('Waiting time is measured at pickup, and
 
     const detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number; commission_amount: number; lines: { label: string; amount: number }[] };
     const waiting = detail.lines.find((line) => line.label.startsWith('Waktu tunggu'));
-    expect(waiting?.amount).toBe(2 * fixed);
-    expect(detail.total_amount).toBe(order.total_amount + 2 * fixed);
+    expect(waiting?.amount).toBe(3 * fixed);
+    expect(detail.total_amount).toBe(order.total_amount + 3 * fixed);
     expect(detail.commission_amount).toBeGreaterThan(order.commission_amount);
   });
 });
