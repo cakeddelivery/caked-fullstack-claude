@@ -1,0 +1,252 @@
+import type { AppContext } from '../session.js';
+import { get, post, put, del } from '../ui/api.js';
+import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, friendlyError, skeleton, stat, toast, withBusy, type Tone } from '../ui/components.js';
+import { h, mount } from '../ui/dom.js';
+import { loadLibrary, type Library, type MapConfig } from '../ui/live-map.js';
+import { pager } from '../ui/pager.js';
+import type { HubSection } from './admin-hub.js';
+
+/**
+ * Peta Region (Cak Ed, 22 Nov 2026, poin 26). Boundaries of the Master Ongkir regions come from open data and are matched by name; the
+ * Owner only confirms the uncertain ones and draws the ones nobody found. A tap on the map shows which region the point falls in.
+ */
+type Summary = { regions: number; mapped: number; pending: number; rejected: number; not_found: number; job: Job };
+type Job = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null };
+type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pending: number; not_found: number; kept: number; features: number; skipped: number };
+type Item = { id: string | null; area_id: string; region_key: string; region_name: string; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; confidence: number; source_name: string | null; note: string | null; bbox: [number, number, number, number] | null };
+type Tab = 'pending' | 'not_found' | 'active';
+type Located = { match: 'INSIDE' | 'OVERLAP' | 'NONE'; regions: { region_name: string; confidence: number }[] };
+
+const TAB_LABEL: Record<Tab, string> = { pending: 'Menunggu Konfirmasi', not_found: 'Belum Dipetakan', active: 'Sudah Dipetakan' };
+const PAGE_SIZE = 20;
+const FALLBACK_CENTER: [number, number] = [112.4167, -7.1167];
+
+// The slice of MapLibre this screen uses (the library is loaded from /vendor at run time).
+type LngLat = [number, number];
+type ClickEvent = { lngLat: { lng: number; lat: number } };
+type GeoSource = { setData(data: unknown): void };
+type MapApi = {
+  on(event: string, handler: (event: ClickEvent) => void): void; addSource(id: string, source: unknown): void; addLayer(layer: unknown): void; getSource(id: string): GeoSource | undefined;
+  fitBounds(bounds: [LngLat, LngLat], options: unknown): void; getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number }; getZoom(): number; remove(): void; resize(): void;
+  addControl(control: unknown, position?: string): void; getCanvas(): HTMLCanvasElement;
+};
+
+const confidenceTone = (confidence: number): Tone => (confidence >= 85 ? 'success' : confidence >= 60 ? 'warning' : 'danger');
+const EMPTY = { type: 'FeatureCollection', features: [] };
+
+export function regionMapSections(app: AppContext): HubSection[] {
+  const canWrite = app.identity.permissions.includes('masterdata.manage');
+  return [{
+    id: 'region-map', label: 'Peta Region', group: 'Tarif Dan Layanan', icon: 'pin',
+    render: async (panel) => { const body = h('div', { class: 'ce-stack' }); mount(panel, canWrite ? null : h('p', { class: 'ce-inline-notice' }, 'Anda Dapat Melihat Peta Region. Pemetaan Hanya Oleh Owner.'), body); await renderRegionMap(body, canWrite); },
+  }];
+}
+
+async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<void> {
+  mount(host, skeleton(4));
+  let tab: Tab = 'pending';
+  let search = '';
+  let pollTimer = 0;
+  let draw: { item: Item; points: LngLat[] } | null = null;
+  let map: MapApi | null = null;
+  let lib: Library | null = null;
+  let marker: { remove(): void } | null = null;
+  let loadTimer = 0;
+
+  const statHost = h('div', { class: 'ce-stat-grid' });
+  const jobHost = h('div', { class: 'ce-stack' });
+  const listHost = h('div', { class: 'ce-stack' });
+  const mapNote = h('p', { class: 'ce-hint', role: 'status' }, 'Ketuk Peta Untuk Melihat Titik Itu Masuk Region Yang Mana.');
+  const drawBar = h('div', { class: 'ce-actions', hidden: true });
+  const canvas = h('div', { class: 'ce-region-map', role: 'application', 'aria-label': 'Peta Batas Region' });
+  const paging = pager(() => 'region-map:' + tab, () => { void loadList(); });
+
+  const alive = () => host.isConnected;
+  const stopPolling = () => { window.clearTimeout(pollTimer); pollTimer = 0; };
+
+  async function loadSummary(): Promise<Summary> {
+    const { data } = await get<Summary>('admin/region-map/summary');
+    mount(statHost,
+      stat('Total Region', String(data.regions)), stat('Sudah Dipetakan', String(data.mapped), data.regions ? Math.round((data.mapped / data.regions) * 100) + ' Persen'  : ''),
+      stat('Menunggu Konfirmasi', String(data.pending)), stat('Belum Dipetakan', String(data.not_found)));
+    return data;
+  }
+
+  function renderJob(job: Job): void {
+    const summary = job.summary;
+    const running = job.status === 'running';
+    const fileInput = h('input', { type: 'file', accept: '.geojson,.json,application/geo+json,application/json', hidden: true, id: 'region-file' });
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files?.[0]; fileInput.value = '';
+      if (!file) return;
+      void (async () => {
+        try {
+          toast('Membaca Berkas Dan Mencocokkan Region. Mohon Tunggu.', 'info');
+          const parsed: unknown = JSON.parse(await file.text());
+          const { data } = await post<ImportSummary>('admin/region-map/import-file', parsed, { timeoutMs: 240_000 });
+          toast('Selesai: ' + (data.exact + data.auto_fuzzy) + ' Region Otomatis Terpetakan, ' + data.pending + ' Menunggu Konfirmasi.', 'success');
+          await refreshAll();
+        } catch (error) { toast(error instanceof SyntaxError ? 'Berkas Bukan GeoJSON Yang Valid.' : friendlyError(error as never), 'error'); }
+      })();
+    });
+    mount(jobHost, card('Impor Batas Desa', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-muted' }, 'Batas Desa Diambil Dari Data Publik Terbuka (OpenStreetMap) Lalu Dicocokkan Otomatis Ke Region Master Ongkir Lewat Nama Desa, Kecamatan, Dan Kabupaten. Anda Hanya Mengecek Yang Ragu-Ragu Dan Menggambar Yang Tidak Ketemu.'),
+      canWrite ? h('div', { class: 'ce-actions' },
+        button(running ? 'Impor Berjalan…' : 'Impor Dari OpenStreetMap', { variant: 'primary', icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/import', {}); toast('Impor Dimulai. Bisa Memakan Beberapa Menit.', 'info'); void poll(); }, (error) => toast(friendlyError(error), 'error')); } }),
+        button('Unggah Berkas GeoJSON', { icon: 'upload', onClick: () => fileInput.click() }), fileInput) : null,
+      h('p', { class: 'ce-hint', role: 'status' }, job.status === 'idle' ? 'Belum Pernah Dijalankan.' : (job.status === 'failed' ? 'Gagal: ' : '') + job.message),
+      summary ? h('div', { class: 'ce-actions' },
+        badge(summary.exact + ' Nama Persis', 'success'), badge(summary.auto_fuzzy + ' Ejaan Mirip Otomatis', 'success'), badge(summary.pending + ' Menunggu Konfirmasi', 'warning'), badge(summary.not_found + ' Tidak Ketemu', 'danger'),
+        summary.kept ? badge(summary.kept + ' Sudah Anda Putuskan', 'neutral') : null) : null)));
+  }
+
+  async function poll(): Promise<void> {
+    stopPolling();
+    if (!alive()) return;
+    try {
+      const { data } = await get<Job>('admin/region-map/import');
+      renderJob(data);
+      if (data.status === 'running') pollTimer = window.setTimeout(() => { void poll(); }, 3000);
+      else if (data.status === 'done') await refreshAll();
+    } catch { /* a missed poll is retried by the next one */ pollTimer = window.setTimeout(() => { void poll(); }, 6000); }
+  }
+
+  async function refreshAll(): Promise<void> {
+    const data = await loadSummary();
+    renderJob(data.job);
+    await loadList();
+    void loadBoundaries();
+  }
+
+  // ---- Map ----------------------------------------------------------------------------------------
+
+  const flyTo = (bbox: [number, number, number, number]) => map?.fitBounds([[bbox[0], bbox[1]], [bbox[2], bbox[3]]], { padding: 48, maxZoom: 16, duration: 600 });
+
+  async function loadBoundaries(): Promise<void> {
+    if (!map || !alive()) return;
+    if (map.getZoom() < 9.5) { mapNote.textContent = 'Perbesar Peta Untuk Melihat Batas Region.'; map.getSource('boundaries')?.setData(EMPTY); return; }
+    const bounds = map.getBounds();
+    try {
+      const { data } = await get<unknown>('admin/region-map/boundaries?min_lng=' + bounds.getWest() + '&min_lat=' + bounds.getSouth() + '&max_lng=' + bounds.getEast() + '&max_lat=' + bounds.getNorth());
+      map.getSource('boundaries')?.setData(data);
+    } catch { /* the map keeps what it has */ }
+  }
+
+  function updateDraft(): void {
+    const points = draw?.points ?? [];
+    const closed = points.length >= 3 ? [...points, points[0]!] : points;
+    map?.getSource('draft')?.setData(points.length < 2 ? EMPTY : { type: 'FeatureCollection', features: [points.length >= 3 ? { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [closed] } } : { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: points } }] });
+    mount(drawBar,
+      h('span', { class: 'ce-hint' }, draw ? 'Menggambar ' + draw.item.region_name + ': ' + points.length + ' Titik. Ketuk Peta Untuk Menambah Titik.' : ''),
+      button('Hapus Titik Terakhir', { size: 'sm', onClick: () => { draw?.points.pop(); updateDraft(); } }),
+      button('Batal', { size: 'sm', variant: 'ghost', onClick: () => stopDrawing() }),
+      button('Simpan Batas', { size: 'sm', variant: 'primary', icon: 'check', onClick: (_e, target) => { void saveDrawing(target); } }));
+    drawBar.hidden = !draw;
+  }
+  function stopDrawing(): void { draw = null; map?.getCanvas().style.setProperty('cursor', ''); updateDraft(); }
+  async function saveDrawing(target: HTMLButtonElement): Promise<void> {
+    if (!draw) return;
+    if (draw.points.length < 3) { toast('Minimal 3 Titik Untuk Membentuk Batas.', 'error'); return; }
+    const current = draw;
+    await withBusy(target, async () => {
+      await put('admin/region-map/manual', { area_id: current.item.area_id, region_key: current.item.region_key, geometry: { type: 'Polygon', coordinates: [[...current.points, current.points[0]!]] } });
+      toast('Batas ' + current.item.region_name + ' Disimpan.', 'success');
+      stopDrawing(); await refreshAll();
+    }, (error) => toast(friendlyError(error), 'error'));
+  }
+  function startDrawing(item: Item): void {
+    if (!map) { toast('Peta Belum Siap.', 'error'); return; }
+    draw = { item, points: [] }; map.getCanvas().style.setProperty('cursor', 'crosshair'); updateDraft();
+    canvas.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  async function onMapClick(event: ClickEvent): Promise<void> {
+    if (draw) { draw.points.push([event.lngLat.lng, event.lngLat.lat]); updateDraft(); return; }
+    if (!lib || !map) return;
+    marker?.remove(); marker = new lib.Marker({ color: '#6834a6' }).setLngLat([event.lngLat.lng, event.lngLat.lat]).addTo(map as never);
+    try {
+      const { data } = await get<Located>('admin/region-map/locate?lat=' + event.lngLat.lat + '&lng=' + event.lngLat.lng);
+      mapNote.textContent = data.match === 'INSIDE' ? 'Titik Ini Masuk Region: ' + data.regions[0]!.region_name
+        : data.match === 'OVERLAP' ? 'Titik Ini Masuk Lebih Dari Satu Batas: ' + data.regions.map((region) => region.region_name).join(' / ') + '. Perlu Dirapikan.'
+        : 'Titik Ini Belum Masuk Batas Region Mana Pun.';
+    } catch (error) { mapNote.textContent = friendlyError(error as never); }
+  }
+
+  async function startMap(config: MapConfig | null): Promise<void> {
+    if (!config) { mount(canvas, emptyState('pin', 'Server Peta Belum Diatur', 'Admin Perlu Mengatur Server Peta Dulu. Daftar Region Di Bawah Tetap Bisa Dipakai.')); return; }
+    try {
+      lib = await loadLibrary();
+      const instance = new lib.Map({ container: canvas, style: config.style_url, center: FALLBACK_CENTER, zoom: 11, attributionControl: { compact: true }, cooperativeGestures: true }) as unknown as MapApi;
+      map = instance;
+      instance.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+      instance.on('load', () => {
+        instance.addSource('boundaries', { type: 'geojson', data: EMPTY });
+        instance.addLayer({ id: 'boundaries-fill', type: 'fill', source: 'boundaries', paint: { 'fill-color': ['case', ['==', ['get', 'status'], 'PENDING'], '#f59b46', '#6834a6'], 'fill-opacity': 0.18 } });
+        instance.addLayer({ id: 'boundaries-line', type: 'line', source: 'boundaries', paint: { 'line-color': ['case', ['==', ['get', 'status'], 'PENDING'], '#f59b46', '#6834a6'], 'line-width': 1.6 } });
+        instance.addLayer({ id: 'boundaries-label', type: 'symbol', source: 'boundaries', minzoom: 12, layout: { 'text-field': ['get', 'name'], 'text-size': 11 }, paint: { 'text-color': '#262237', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } });
+        instance.addSource('draft', { type: 'geojson', data: EMPTY });
+        instance.addLayer({ id: 'draft-fill', type: 'fill', source: 'draft', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': '#ad3344', 'fill-opacity': 0.2 } });
+        instance.addLayer({ id: 'draft-line', type: 'line', source: 'draft', paint: { 'line-color': '#ad3344', 'line-width': 2.5, 'line-dasharray': [2, 1] } });
+        void loadBoundaries();
+      });
+      instance.on('moveend', () => { window.clearTimeout(loadTimer); loadTimer = window.setTimeout(() => { void loadBoundaries(); }, 350); });
+      instance.on('click', (event) => { void onMapClick(event); });
+    } catch { mount(canvas, emptyState('pin', 'Peta Tidak Bisa Dimuat', 'Periksa Koneksi Atau Mode Hemat Daya Perangkat. Daftar Region Di Bawah Tetap Bisa Dipakai.')); }
+  }
+
+  // ---- List ---------------------------------------------------------------------------------------
+
+  const rowActions = (item: Item): HTMLElement => {
+    const view = item.bbox ? button('Lihat', { size: 'sm', icon: 'eye', onClick: () => { if (item.bbox) flyTo(item.bbox); canvas.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }) : null;
+    if (!canWrite) return h('div', { class: 'ce-actions' }, view);
+    if (item.status === 'PENDING') return h('div', { class: 'ce-actions' }, view,
+      button('Terima', { size: 'sm', variant: 'primary', icon: 'check', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/boundaries/' + item.id + '/accept'); toast(item.region_name + ' Diterima.', 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error')); } }),
+      button('Tolak', { size: 'sm', variant: 'danger', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/boundaries/' + item.id + '/reject'); toast('Kecocokan Ditolak. Gambar Batasnya Di Tab Belum Dipetakan.', 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error')); } }));
+    if (item.status === 'NOT_FOUND') return h('div', { class: 'ce-actions' }, button('Gambar Batas', { size: 'sm', icon: 'pin', onClick: () => startDrawing(item) }));
+    return h('div', { class: 'ce-actions' }, view,
+      button('Gambar Ulang', { size: 'sm', onClick: () => startDrawing(item) }),
+      button('Hapus', { size: 'sm', variant: 'danger', onClick: () => { void (async () => { if (!item.id || !(await confirmDialog('Hapus Batas Region', 'Batas ' + item.region_name + ' Dihapus Dan Region Kembali Belum Dipetakan.', 'Hapus', true))) return; try { await del('admin/region-map/boundaries/' + item.id); toast('Batas Dihapus.', 'success'); await refreshAll(); } catch (error) { toast(friendlyError(error as never), 'error'); } })(); } }));
+  };
+
+  async function loadList(): Promise<void> {
+    if (!alive()) return;
+    try {
+      const { data } = await get<{ items: Item[]; total: number }>('admin/region-map/regions?status=' + tab + '&q=' + encodeURIComponent(search) + '&limit=' + PAGE_SIZE + '&offset=' + (paging.page() - 1) * PAGE_SIZE);
+      paging.set({ has_more: false, total: data.total, limit: PAGE_SIZE });
+      const columns = tab === 'not_found' ? [{ label: 'Region', title: true }, { label: 'Aksi', action: true }]
+        : [{ label: 'Region', title: true }, { label: 'Data Publik' }, { label: 'Keyakinan' }, { label: 'Catatan' }, { label: 'Aksi', action: true }];
+      const rows = data.items.map((item) => tab === 'not_found' ? [item.region_name, rowActions(item)]
+        : [item.region_name, item.source_name ?? 'Digambar Owner', badge(item.confidence + '%', confidenceTone(item.confidence)), item.note ?? '-', rowActions(item)]);
+      mount(listHost, rows.length ? h('div', { class: 'ce-stack' }, dataTable(columns, rows), paging.root)
+        : emptyState('check', tab === 'pending' ? 'Tidak Ada Yang Perlu Dikonfirmasi' : tab === 'not_found' ? 'Semua Region Sudah Dipetakan' : 'Belum Ada Region Yang Dipetakan', search ? 'Tidak Ada Region Yang Cocok Dengan Pencarian.' : 'Jalankan Impor Untuk Mengisi Peta Region.'));
+    } catch (error) { mount(listHost, errorState(friendlyError(error as never), () => { void loadList(); })); }
+  }
+
+  const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Daftar Region' });
+  const drawTabs = () => mount(tabs, ...(['pending', 'not_found', 'active'] as const).map((key) => h('button', {
+    type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === key),
+    onClick: () => { tab = key; paging.reset(); drawTabs(); void loadList(); },
+  }, TAB_LABEL[key])));
+  drawTabs();
+  const searchBox = field({ name: 'region_search', label: 'Cari Region', placeholder: 'Ketik Nama Desa', maxlength: 80 });
+  let searchTimer = 0;
+  searchBox.input.addEventListener('input', () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { search = searchBox.value().trim(); paging.reset(); void loadList(); }, 300); });
+  const acceptAll = canWrite ? button('Terima Semua Yang Yakin (85% Ke Atas)', { icon: 'check', onClick: (_e, target) => {
+    void (async () => {
+      if (!(await confirmDialog('Terima Semua Yang Yakin', 'Semua kecocokan dengan keyakinan 85% ke atas diterima sekaligus. Yang di bawah itu tetap menunggu Anda.', 'Terima Semua'))) return;
+      await withBusy(target, async () => { const { data } = await post<{ accepted: number }>('admin/region-map/boundaries/accept-all', { min_confidence: 85 }); toast(data.accepted + ' Region Diterima.', 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error'));
+    })();
+  } }) : null;
+
+  let config: MapConfig | null = null;
+  try { config = (await get<MapConfig | null>('public/map-config')).data; } catch { config = null; }
+
+  mount(host,
+    statHost, jobHost,
+    card('Peta Batas Region', h('div', { class: 'ce-stack' }, mapNote, drawBar, canvas), { className: 'ce-region-map-card' }),
+    card('Daftar Region', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-actions' }, tabs, canWrite ? acceptAll : null), searchBox.root, listHost)));
+  void startMap(config);
+  try { await refreshAll(); } catch (error) { mount(host, errorState(friendlyError(error as never), () => { void renderRegionMap(host, canWrite); })); return; }
+  const status = (await get<Summary>('admin/region-map/summary')).data.job.status;
+  if (status === 'running') void poll();
+}

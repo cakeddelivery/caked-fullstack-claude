@@ -72,6 +72,7 @@ import { registerReconciliationRoutes } from './modules/finance/reconciliation.j
 import { registerAttendanceRoutes } from './modules/hr/attendance.js';
 import { registerPayrollRoutes } from './modules/hr/payroll.js';
 import { registerMasterRoutes } from './modules/master/routes.js';
+import { registerRegionMapRoutes } from './modules/regionmap/routes.js';
 import { registerOrderRoutes } from './modules/orders/routes.js';
 import { registerCustomerAddressRoutes } from './modules/customer-addresses/routes.js';
 import { registerPortalRoutes } from './modules/portal/routes.js';
@@ -108,7 +109,7 @@ const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional() }).strict();
 
-export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring };
+export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3] };
 
 export async function buildApp(config: Config, options: AppOptions = {}): Promise<FastifyInstance> {
   const resources = createDatabase(config.databaseUrl, config.dbPoolMax);
@@ -332,6 +333,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerDriverRoutes(app, resources.db, storage, authenticate);
   registerDriverChangeRoutes(app, resources.db, storage, authenticate);
   registerMasterRoutes(app, resources.db, authenticate);
+  registerRegionMapRoutes(app, resources.db, authenticate, options.overpassFetcher);
   registerCatalogRoutes(app, resources.db, authenticate);
   registerCollectorRoutes(app, resources.db, storage, authenticate);
   registerMerchantOutletRoutes(app, resources.db, authenticate);
