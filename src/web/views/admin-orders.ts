@@ -197,7 +197,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         rainRequestCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Ops Admin checks the driver's order of places and Rute, and can change it, finished or not.
         data.route_plan && data.route_plan.stops.length > 2
-          ? routePlanCard({ view: data.route_plan, endpoint: 'admin/orders/' + data.id + '/route-plan', editable: app.identity.permissions.includes('orders.correct') && !['CANCELLED', 'FAILED'].includes(data.status), onSaved: () => { dialog.close(); onChanged(); },
+          ? routePlanCard({ view: data.route_plan, endpoint: 'admin/orders/' + data.id + '/route-plan', editable: app.identity.permissions.includes('orders.correct') && !['CANCELLED', 'FAILED'].includes(data.status), chargeToggle: true, onSaved: () => { dialog.close(); onChanged(); },
             hint: data.status === 'COMPLETED' ? 'Order Sudah Selesai: Selisih Komisi Dari Perubahan Rute Dicatat Di Saldo Driver.' : 'Cek Urutan Tempat Dan Rute Yang Ditetapkan Driver.' })
           : null,
         card('Tagihan', keyValues([

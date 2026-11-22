@@ -461,7 +461,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   /** The Rute & Ongkir Tempat of an order as it stands: the saved plan (or the default order) priced from the master data of now. */
-  async function routePlanOf(store: Store, order: typeof orders.$inferSelect, override?: { plan?: RoutePlan | undefined; regions?: Record<string, string> | undefined; route?: 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH' | undefined }) {
+  async function routePlanOf(store: Store, order: typeof orders.$inferSelect, override?: { plan?: RoutePlan | undefined; regions?: Record<string, string> | undefined; route?: 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH' | undefined; charges?: Record<string, boolean> | undefined }) {
     const snapshot = order.pricingSnapshot as { inputs?: Partial<QuoteInput>; service?: { code?: string } } | null;
     const serviceCode = snapshot?.service?.code ?? 'ED_SEND';
     let pickup = { ...(order.pickupSnapshot as PlanPickup) };
@@ -474,6 +474,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         else if (pickup.additional?.[index - 1]) pickup = { ...pickup, additional: pickup.additional.map((place, at) => (at === index - 1 ? { ...place, region_name: region } : place)) };
       } else if (index === 0) destination = { ...destination, region_name: region };
       else if (destination.additional?.[index - 1]) destination = { ...destination, additional: destination.additional.map((place, at) => (at === index - 1 ? { ...place, region_name: region } : place)) };
+    }
+    // Charge Tempat switched by Ops Admin/HRD (Cak Ed, 22 Nov 2026): off = within 25 m (over_25m false), on = priced as usual.
+    const charged = <T extends { over_25m?: boolean | undefined }>(place: T, on: boolean): T => { const rest = { ...place }; delete rest.over_25m; return (on ? rest : { ...rest, over_25m: false }) as T; };
+    for (const [key, on] of Object.entries(override?.charges ?? {})) {
+      const index = Number(key.slice(1));
+      if (index === 0) continue;
+      if (key[0] === 'P' && pickup.additional?.[index - 1]) pickup = { ...pickup, additional: pickup.additional.map((place, at) => (at === index - 1 ? charged(place, on) : place)) };
+      if (key[0] === 'D' && destination.additional?.[index - 1]) destination = { ...destination, additional: destination.additional.map((place, at) => (at === index - 1 ? charged(place, on) : place)) };
     }
     const keys = stopKeys(pickup, destination);
     const plan = normalizePlan(override?.plan ?? pickup.route_plan, keys);
@@ -533,9 +541,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       throw new AppError(422, 'VALIDATION_ERROR', 'Urutan tempat tidak sesuai dengan tempat di order. Muat ulang halaman lalu coba lagi.');
     }
     const regions = Object.fromEntries(Object.entries(input.regions ?? {}).filter(([key]) => keys.includes(key)));
+    const charges = Object.fromEntries(Object.entries(input.charges ?? {}).filter(([key]) => keys.includes(key) && key !== 'P0' && key !== 'D0'));
+    if (by.type === 'DRIVER' && Object.keys(charges).length) throw new AppError(403, 'FORBIDDEN', 'Charge Tempat yang sudah tersimpan hanya dapat diubah Admin OPS atau HRD.');
     const before = await routePlanOf(tx, order);
     const toMainRoute = input.links ? Object.entries(input.links).find(([key]) => key.endsWith('>D0'))?.[1] : undefined;
-    const next = await routePlanOf(tx, order, { plan: { order: input.order, links: input.links ?? {} }, regions, route: toMainRoute });
+    const next = await routePlanOf(tx, order, { plan: { order: input.order, links: input.links ?? {} }, regions, route: toMainRoute, charges });
     for (const stop of next.view.stops) {
       if (stop.region_name && !next.view.region_options.some((option) => option.name === stop.region_name)) throw new AppError(422, 'REGION_NOT_PRICED', 'Region ' + stop.region_name + ' tidak ada di Master Ongkir.', { region: stop.region_name });
     }
@@ -550,7 +560,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
     // A completed order already paid its commission: the difference is debited or credited on each driver's saldo.
     if (completed && after && after.commissionAmount !== order.commissionAmount) await postCommissionDifference(tx, order, after, { userId: by.userId }, now, 'ROUTE_PLAN', 'rute diubah admin');
-    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.route_plan', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { order: next.plan.order, links: next.view.links.map((link) => link.from + '>' + link.to + ':' + link.route), regions, total_before: before.view.total, total_after: next.view.total } });
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.route_plan', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { order: next.plan.order, links: next.view.links.map((link) => link.from + '>' + link.to + ':' + link.route), regions, ...(Object.keys(charges).length ? { charges } : {}), total_before: before.view.total, total_after: next.view.total } });
     await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: 'order.route_plan_saved', entityType: 'order', entityId: order.id, before: { plan: before.plan, total: before.view.total, total_amount: order.totalAmount }, after: { plan: next.plan, total: next.view.total, total_amount: after?.totalAmount ?? null } });
     return { view: next.view, saved: true };
   }

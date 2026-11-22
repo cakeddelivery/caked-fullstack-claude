@@ -14,7 +14,7 @@ type Place = { address?: string | null | undefined; outlet_name?: string | null 
 export type PlanPickup = Place & { additional?: Place[] | undefined; route_plan?: RoutePlan | undefined };
 export type PlanDestination = Place & { additional?: Place[] | undefined };
 
-export type RouteStopView = { key: string; kind: 'TITIK_NOL' | 'PICKUP' | 'DESTINATION' | 'EXTRA_DESTINATION'; label: string; region_name: string | null; no_lamkot: boolean; amount: number; note: string };
+export type RouteStopView = { key: string; kind: 'TITIK_NOL' | 'PICKUP' | 'DESTINATION' | 'EXTRA_DESTINATION'; label: string; region_name: string | null; no_lamkot: boolean; amount: number; note: string; charge_on: boolean };
 export type RouteLinkView = { from: string; to: string; route: RouteType; affects_order_route: boolean };
 export type RoutePlanView = {
   stops: RouteStopView[]; links: RouteLinkView[];
@@ -80,7 +80,7 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
     // Owner, 8 Nov 2026: a place the driver declared within 25 m of the origin has no charge and does not take part in the Rute chain.
     if (!main && place.over_25m === false) {
       amounts[key] = 0;
-      stops.push({ key, kind, label, region_name: place.region_name ?? null, no_lamkot: false, amount: 0, note: 'Dalam 25 Meter, Tanpa Charge' });
+      stops.push({ key, kind, label, region_name: place.region_name ?? null, no_lamkot: false, amount: 0, note: 'Dalam 25 Meter, Tanpa Charge', charge_on: false });
       continue;
     }
     if (noLamkot && previous) {
@@ -99,7 +99,7 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
       amounts[key] = amount;
       if (noLamkot) { noCount += 1; noAmount += amount; } else { lamkotCount += 1; lamkotAmount += amount; }
     }
-    stops.push({ key, kind, label, region_name: place.region_name ?? null, no_lamkot: noLamkot, amount, note });
+    stops.push({ key, kind, label, region_name: place.region_name ?? null, no_lamkot: noLamkot, amount, note, charge_on: true });
     if (noLamkot) previous = { key, amount: info!.noLamkot!.amount, region: place.region_name ?? '' };
   }
   const regionOptions = new Map<string, TariffType>();

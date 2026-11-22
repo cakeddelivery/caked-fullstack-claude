@@ -100,6 +100,27 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     expect(byName['Warung Jauh']).toBeGreaterThan(0);
   });
 
+  it('Ops Admin switches the Charge Tempat of a place back on; the driver cannot (Cak Ed, 22 Nov 2026)', async () => {
+    const order = await created('ED_FOOD');
+    await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Gobar', address: 'Sukorejo, Lamongan', over_25m: false });
+    const plan = { order: ['P0', 'P1', 'D0'] };
+    expect((await call('POST', '/driver/orders/' + order.id + '/route-plan', driver.token, { ...plan, charges: { P1: true } })).statusCode).toBe(403);
+    const preview = await call('POST', '/admin/orders/' + order.id + '/route-plan', owner.token, { ...plan, charges: { P1: true }, dry_run: true });
+    expect(preview.statusCode, preview.body).toBe(200);
+    const stop = (preview.json().data.stops as { key: string; amount: number; charge_on: boolean }[]).find((row) => row.key === 'P1')!;
+    expect(stop.charge_on).toBe(true);
+    expect(stop.amount).toBeGreaterThan(0);
+    const before = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.total_amount as number;
+    expect((await call('POST', '/admin/orders/' + order.id + '/route-plan', owner.token, { ...plan, charges: { P1: true } })).statusCode).toBe(200);
+    const after = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number; pickup: { additional?: { stop_amount?: number; over_25m?: boolean }[] } };
+    expect(after.pickup.additional?.[0]).toMatchObject({ stop_amount: stop.amount });
+    expect(after.pickup.additional?.[0]?.over_25m).toBeUndefined();
+    expect(after.total_amount).toBe(before + stop.amount);
+    // And off again: within 25 m, no charge.
+    expect((await call('POST', '/admin/orders/' + order.id + '/route-plan', owner.token, { ...plan, charges: { P1: false } })).statusCode).toBe(200);
+    expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.total_amount).toBe(before);
+  });
+
   it('adds a Shop place on the way to the customer, sends the progress back to the new place, and stops at Tiba di Customer (Owner, 2 Nov 2026)', async () => {
     const order = await created('ED_FOOD');
     await toArrived(order.id);

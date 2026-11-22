@@ -124,6 +124,8 @@ export const routePlanSchema = z.object({
   order: z.array(stopKey).min(2).max(25),
   regions: z.record(stopKey, z.string().trim().min(2).max(120)).optional(),
   links: z.record(z.string().regex(/^[PD]\d{1,2}>[PD]\d{1,2}$/), z.enum(['BEDA_ARAH', 'SEARAH', 'SEJALAN'])).optional(),
+  /** Charge Tempat per added place (Cak Ed, 22 Nov 2026): false = within 25 m, no charge. Ops Admin and HRD only. */
+  charges: z.record(stopKey, z.boolean()).optional(),
   dry_run: z.boolean().optional(),
 }).strict();
 export type RoutePlanInput = z.infer<typeof routePlanSchema>;
