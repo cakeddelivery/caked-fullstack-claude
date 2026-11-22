@@ -130,7 +130,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     { label: 'Tarif Dan Layanan', section: 'Pengaturan', items: dataTabs(['ongkir', 'layanan', 'biaya', 'satuan', 'area', 'operasional']) },
     { label: 'Aturan Dan Program', section: 'Pengaturan', items: [
       ...financeTabs(['rules']),
-      ...dataTabs(['min-balance', 'dispatch', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Pengaturan Loyalty' }),
+      ...dataTabs(['min-balance', 'dispatch', 'progress-gaps', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Pengaturan Loyalty' }),
     ] },
     { label: 'Sistem Dan Tampilan', section: 'Pengaturan', items: [...dataTabs(['branding', 'app-icons', 'sounds', 'company-site', 'whatsapp', 'order-parser', 'system', 'import']), ...leftover(dataPage, dataLinks, DATA_HUB_PERMISSIONS), ...leftover(financePage, financeLinks)] },
     { label: 'Akun Dan Keamanan', section: 'Pengaturan', items: [

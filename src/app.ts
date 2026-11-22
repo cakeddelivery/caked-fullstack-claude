@@ -32,6 +32,7 @@ import { registerAdvisorRoutes } from './modules/reports/advisor.js';
 import { createRuleParser } from './adapters/rule-order-parser.js';
 import { registerItemAssessRoutes, registerParserRoutes } from './modules/orders/parser.js';
 import { registerSoundSettings } from './modules/settings/sounds.js';
+import { registerProgressGapSettings } from './modules/settings/progress-gaps.js';
 import { registerMinBalanceSettings } from './modules/finance/min-balance.js';
 import { registerCustomerNotificationSwitch } from './modules/notifications/customer-switch.js';
 import { createOrderParserSettings, registerOrderParserSettings } from './modules/settings/order-parser.js';
@@ -384,6 +385,7 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
   registerOrderParserSettings(app, resources.db, orderParserSettings, authenticate);
   registerMinBalanceSettings(app, resources.db, authenticate);
   registerSoundSettings(app, resources.db, authenticate);
+  registerProgressGapSettings(app, resources.db, config.progressGapSeconds ?? 0, authenticate);
   registerCustomerNotificationSwitch(app, resources.db, authenticate);
   registerParserRoutes(app, resources.db, orderParser, authenticate, orderParserSettings);
   // Ed Send photo check: advice from Gemini only (Owner, 5 Okt 2026); the driver's own measurement stays the record.
