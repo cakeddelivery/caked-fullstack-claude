@@ -527,7 +527,7 @@ type FeeBody = {
 };
 const FEE_ROWS: { code: FeeCode; label: string; summary: (fee: Fee) => string }[] = [
   { code: 'DAILY_DUES', label: 'Iuran Operasional', summary: (fee) => rupiah(fee.amount) + ' Per Hari' },
-  { code: 'DAILY_PENALTY', label: 'Denda Target Harian', summary: (fee) => rupiah(fee.amount) + '. Order 1-3: Bebas Bila Ongkir+Charge Rp150.000; Order 4-5: Bebas Bila Rp50.000; Order 6+: Bebas' },
+  { code: 'DAILY_PENALTY', label: 'Denda Target Harian', summary: (fee) => rupiah(fee.amount) + '. Order 6+: Bebas; Order 4-5: Bebas Bila Ongkir+Charge Minimal Rp50.000; Order 1-3: Bebas Bila Minimal Rp150.000' },
   { code: 'BPJSTK_DAILY', label: 'BPJS Ketenagakerjaan', summary: (fee) => rupiah(fee.amount) + ' Per Hari, Maksimal ' + rupiah(fee.monthly_cap ?? 28400) + ' Per Bulan' },
   { code: 'WEEKLY_ABSENCE_PENALTY', label: 'Denda Bolos (Absensi Mingguan)', summary: (fee) => rupiah(fee.amount) + ' Per Minggu' },
 ];
@@ -553,7 +553,7 @@ function openFee(code: FeeCode, fees: Fee[], onSaved: () => void): void {
     fields = [amount, status]; apply = (body) => { body.DAILY_DUES = { amount: asNumber(amount), status: status.value() }; };
   } else if (code === 'DAILY_PENALTY') {
     // Target tiers are fixed (Cak Ed, 22 Nov 2026): order 1-3 bebas bila ongkir+charge Rp150.000, 4-5 bila Rp50.000, 6+ bebas.
-    const amount = numberField('amount', 'Nominal Denda (Rp)', current.amount, 'Order 1-3: Bebas Bila Ongkir+Charge Rp150.000. Order 4-5: Bebas Bila Rp50.000. Order 6+: Bebas.');
+    const amount = numberField('amount', 'Nominal Denda (Rp)', current.amount, 'Order 6+: Bebas. Order 4-5: Bebas Bila Ongkir+Charge Minimal Rp50.000. Order 1-3: Bebas Bila Ongkir+Charge Minimal Rp150.000.');
     fields = [amount, status]; apply = (body) => { body.DAILY_PENALTY = { amount: asNumber(amount), status: status.value(), min_orders: current.min_orders ?? 0, min_delivery_total: current.min_delivery_total ?? 0 }; };
   } else if (code === 'BPJSTK_DAILY') {
     const amount = numberField('amount', 'Iuran BPJS Ketenagakerjaan Per Hari (Rp)', current.amount, 'Hanya Untuk Driver Yang Terdaftar BPJSTK.');
