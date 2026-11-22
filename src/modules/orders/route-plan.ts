@@ -1,4 +1,4 @@
-import { ceilToThousand, rateInfo, routePairAmount, type PricingRules, type Rate, type RouteType, type TariffType } from '../pricing/quote.js';
+import { ceilToThousand, mixedPlaces, rateInfo, routePairAmount, type PricingRules, type Rate, type RouteType, type TariffType } from '../pricing/quote.js';
 
 /**
  * Rute & Ongkir Tempat (Owner, 2 Nov 2026): the driver puts the places of an order in the order they are visited, from the titik nol
@@ -69,17 +69,6 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
   const amounts: Record<string, number> = {};
   let previous: { key: string; amount: number; region: string } | null = null;
   let lamkotCount = 0, lamkotAmount = 0, noCount = 0, noAmount = 0;
-  const isNoLamkot = (region: string | null | undefined) => { const info = safeInfo(region); return Boolean(info?.noLamkot && (input.orderTariff === 'NO_LAMKOT' || info.isNoLamkot)); };
-  // Order campuran (Cak Ed, 22 Nov 2026): when the order's own trip is LAMKOT (titik nol and main destination) and an added place is
-  // NO LAMKOT, the first such place (in visiting order) becomes the ongkir utama, and the main destination is charged as a LAMKOT place
-  // (Rp4.000), like every other LAMKOT place. 1 LAMKOT + 1 NO LAMKOT = ongkir NO LAMKOT + Rp4.000.
-  const mainLamkot = !isNoLamkot(placeOf(input.pickup, input.destination, 'P0')?.region_name) && !isNoLamkot(placeOf(input.pickup, input.destination, 'D0')?.region_name);
-  const baseKey = mainLamkot ? input.plan.order.find((key) => {
-    if (key === 'P0' || key === 'D0') return false;
-    const place = placeOf(input.pickup, input.destination, key);
-    return Boolean(place && place.over_25m !== false && isNoLamkot(place.region_name));
-  }) ?? null : null;
-  let baseRegion: string | null = null;
   for (const key of input.plan.order) {
     const place = placeOf(input.pickup, input.destination, key);
     if (!place) continue;
@@ -96,16 +85,7 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
       stops.push({ key, kind, label, region_name: place.region_name ?? null, no_lamkot: false, amount: 0, note: 'Dalam 25 Meter, Tanpa Charge', charge_on: false });
       continue;
     }
-    if (key === baseKey) {
-      baseRegion = place.region_name ?? null;
-      note = 'Jadi Ongkir Utama Order (NO LAMKOT)';
-      amounts[key] = 0;
-    } else if (key === 'D0' && baseKey) {
-      amount = fixed;
-      note = 'Tempat LAMKOT (Tujuan Utama)';
-      amounts[key] = amount;
-      lamkotCount += 1; lamkotAmount += amount;
-    } else if (noLamkot && previous) {
+    if (noLamkot && previous) {
       const toOrderRoute = key === 'D0';
       const route = toOrderRoute ? input.orderRoute : (input.plan.links[linkKey(previous.key, key)] ?? input.orderRoute);
       links.push({ from: previous.key, to: key, route, affects_order_route: toOrderRoute });
@@ -117,12 +97,43 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
     } else if (main) note = key === 'P0' ? 'Titik Awal' : 'Ongkir Utama Order';
     else if (noLamkot) { amount = info!.noLamkot!.amount; note = 'Ongkir Region NO LAMKOT'; }
     else { amount = fixed; note = 'Tambah Tempat LAMKOT'; }
-    if (!main && key !== baseKey) {
+    if (!main) {
       amounts[key] = amount;
       if (noLamkot) { noCount += 1; noAmount += amount; } else { lamkotCount += 1; lamkotAmount += amount; }
     }
     stops.push({ key, kind, label, region_name: place.region_name ?? null, no_lamkot: noLamkot, amount, note, charge_on: true });
     if (noLamkot) previous = { key, amount: info!.noLamkot!.amount, region: place.region_name ?? '' };
+  }
+  // Order LAMKOT dengan tempat NO LAMKOT (Cak Ed, 22 Nov 2026): the highest NO LAMKOT place is the ongkir utama, every other NO LAMKOT
+  // place is charged by its Rute against it, and every LAMKOT place (the main destination too) costs the master Tambah Tempat amount.
+  const routeOf = (key: string): RouteType => links.find((link) => link.to === key)?.route ?? links.find((link) => link.from === key)?.route ?? input.orderRoute;
+  const mixed = mixedPlaces({ orderTariff: input.orderTariff, stops: stops.map((stop) => ({ key: stop.key, region: stop.region_name, skip: !stop.charge_on })), routeFor: routeOf, rates: input.rates, rules: input.rules });
+  let baseRegion: string | null = null;
+  if (mixed) {
+    baseRegion = mixed.baseRegion;
+    const base = stops.find((stop) => stop.key === mixed.baseKey);
+    lamkotCount = 0; lamkotAmount = 0; noCount = 0; noAmount = 0;
+    delete amounts['D0'];
+    for (const stop of stops) {
+      if (stop.key === 'P0' || !stop.charge_on) continue;
+      if (stop.key === mixed.baseKey) {
+        stop.amount = 0;
+        stop.note = 'Ongkir Utama Order (NO LAMKOT Tertinggi)';
+        if (stop.key !== 'D0') amounts[stop.key] = 0;
+        continue;
+      }
+      const amount = mixed.amounts[stop.key];
+      if (amount === undefined) continue;
+      stop.amount = amount;
+      amounts[stop.key] = amount;
+      if (stop.no_lamkot) {
+        stop.note = 'Rute ' + ROUTE_LABEL[mixed.routes[stop.key] ?? input.orderRoute] + ' Terhadap ' + (base?.region_name ?? '');
+        noCount += 1; noAmount += amount;
+      } else {
+        stop.note = stop.key === 'D0' ? 'Tempat LAMKOT (Tujuan Utama)' : 'Tambah Tempat LAMKOT';
+        lamkotCount += 1; lamkotAmount += amount;
+      }
+    }
   }
   const regionOptions = new Map<string, TariffType>();
   for (const rate of input.rates) if (!regionOptions.has(rate.regionName) || rate.tariffType === 'LAMKOT') regionOptions.set(rate.regionName, rate.tariffType);
@@ -146,7 +157,8 @@ export function applyAmounts(pickup: PlanPickup, destination: PlanDestination, p
   const main: PlanDestination & { base_region?: string } = { ...destination };
   delete main.stop_amount;
   delete main.base_region;
-  if (baseRegion) { main.base_region = baseRegion; main.stop_amount = amounts['D0'] ?? 0; }
+  if (baseRegion) main.base_region = baseRegion;
+  if (amounts['D0'] !== undefined) main.stop_amount = amounts['D0'];
   return {
     pickup: { ...pickup, route_plan: plan, ...(pickup.additional ? { additional: pickup.additional.map((place, index) => ({ ...place, stop_amount: amounts['P' + (index + 1)] ?? place.stop_amount ?? 0 })) } : {}) },
     destination: { ...main, ...(destination.additional ? { additional: destination.additional.map((place, index) => ({ ...place, stop_amount: amounts['D' + (index + 1)] ?? place.stop_amount ?? 0 })) } : {}) },
