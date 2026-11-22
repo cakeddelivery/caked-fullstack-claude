@@ -7,7 +7,7 @@ import { AppError } from '../../shared/errors.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { dayRange } from '../finance/daily-close.js';
-import { mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
+import { orderOmsetSql, mainOmsetSql, partnerOmsetSql } from '../finance/ledger.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { trialBalance } from '../accounting/journal.js';
 import { cashBalanceAsOf, cashFlowOf, otherIncomeOf, INCEPTION_DATE, sumDriverEntries, LABA_RUGI_COMPONENTS, labaRugiComponentsOf, labaRugiDetailOf, type LabaRugiComponentKey, loadCompanyProfile, merchantRevenueOf, monthlySeries, netIncomeOf, operatingExpenseOf, passThroughBalances, PPH_FINAL_UMKM_RATE, revenueOf, saveCompanyProfile, taxExpenseOf, taxPaidOf, TAX_ACCRUAL_FROM } from './accounting.js';
@@ -66,7 +66,7 @@ export function createReportService(db: Database) {
       await requireAccess(principal);
       const { since, end, days } = range.date_from && range.date_to ? rangeOf(range.date_from, range.date_to) : windowOf(range.days);
       const [total] = await db.select({
-        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int`, revenue: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)));
 
       const byPayment = await db.select({ method: orders.paymentMethod, count: sql<number>`count(*)::int`, amount: sql<number>`coalesce(sum(${orders.totalAmount}), 0)::int` })
@@ -75,13 +75,13 @@ export function createReportService(db: Database) {
       // Owner, 12 Okt 2026: Omset split by income category — Driver delivery orders vs. Marketplace (Merchant) orders.
       const byCategoryRows = await db.select({
         category: sql<'driver' | 'marketplace'>`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`,
-        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
+        completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end)))
         .groupBy(sql`case when ${orders.merchantBranchId} is null then 'driver' else 'marketplace' end`);
       const byCategory = { driver: byCategoryRows.find((row) => row.category === 'driver') ?? { completed: 0, omset: 0 }, marketplace: byCategoryRows.find((row) => row.category === 'marketplace') ?? { completed: 0, omset: 0 } };
 
       const trendRows = await db.select({
-        day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
+        day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`,
       }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`).orderBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`);
       const byDay = new Map(trendRows.map((row) => [row.day, row]));
       const trend = [];

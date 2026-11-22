@@ -3,6 +3,7 @@ import type { Database } from '../../db/client.js';
 import { drivers, orders, payments } from '../../db/schema.js';
 import { enqueueMessage } from '../notifications/outbox.js';
 import { businessDate, previousBusinessDate } from '../../shared/time.js';
+import { orderOmsetSql } from '../finance/ledger.js';
 
 /**
  * Daily report for the previous business day (WIB), sent at 05.00 (Owner, 6 Okt 2026). Numbers are computed here, from the
@@ -38,7 +39,7 @@ export async function buildDailyReport(db: Database, date: string): Promise<Dail
   const [created] = await db.select({ total: count() }).from(orders).where(and(gte(orders.createdAt, start), lt(orders.createdAt, end)));
   const [cancelled] = await db.select({ total: count() }).from(orders).where(and(eq(orders.status, 'CANCELLED'), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end)));
   const completedWhere = and(eq(orders.status, 'COMPLETED'), isNotNull(orders.completedAt), gte(orders.completedAt, start), lt(orders.completedAt, end));
-  const [completed] = await db.select({ total: count(), omset: sql<string>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::bigint`, commission: sum(orders.commissionAmount) }).from(orders).where(completedWhere);
+  const [completed] = await db.select({ total: count(), omset: sql<string>`coalesce(sum(${orderOmsetSql}), 0)::bigint`, commission: sum(orders.commissionAmount) }).from(orders).where(completedWhere);
   const serviceRows = await db.select({ code: sql<string>`${orders.pricingSnapshot}->'service'->>'code'`, total: count() }).from(orders).where(completedWhere)
     .groupBy(sql`${orders.pricingSnapshot}->'service'->>'code'`).orderBy(desc(count())).limit(3);
   const driverRows = await db.select({ driver_code: drivers.driverCode, total: count() }).from(orders)

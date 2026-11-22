@@ -84,8 +84,12 @@ export function boncenganSplit(order: { deliveryFeeAmount: number; additionalCha
   };
 }
 
-/** SQL for the omset the main driver of an order keeps: the whole ongkir plus charges, minus the boncengan's share. Matches boncenganSplit(). */
-export const mainOmsetSql = sql`(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount} - case when ${orders.boncenganDriverId} is null then 0 else round((${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}) * (100 - coalesce(${orders.boncenganMainPercent}, 100)) / 100.0) end)`;
+/** Parkir of an order: passed on to the parking attendant, so it is never omset (Cak Ed, 22 Nov 2026, poin 19). */
+export const orderParkingSql = sql`coalesce(round((${orders.pricingSnapshot} -> 'inputs' ->> 'parking_amount')::numeric), 0)`;
+/** Omset of an order: ongkir + charge + biaya tambahan, without parkir and without the purchases (Cak Ed, 22 Nov 2026, poin 19). */
+export const orderOmsetSql = sql`(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount} - ${orderParkingSql})`;
+/** SQL for the omset the main driver of an order keeps: the omset minus the boncengan's share. Matches boncenganSplit() less the parkir. */
+export const mainOmsetSql = sql`(${orderOmsetSql} - case when ${orders.boncenganDriverId} is null then 0 else round((${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}) * (100 - coalesce(${orders.boncenganMainPercent}, 100)) / 100.0) end)`;
 /** SQL for the omset a boncengan driver earns of an order (use with `boncenganDriverId = driver`). */
 export const partnerOmsetSql = sql`round((${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}) * (100 - coalesce(${orders.boncenganMainPercent}, 100)) / 100.0)`;
 
