@@ -29,6 +29,10 @@ async function recordInvoiceView(db: Database, orderId: string): Promise<void> {
 const invalidLink = () => new AppError(404, 'PORTAL_LINK_INVALID', 'Link invoice tidak ditemukan atau sudah kedaluwarsa.');
 
 /** The order an invoice link belongs to; a revoked, expired or unknown link is a 404. */
+/** How long after completion a customer may still change the driver rating once (Cak Ed, 22 Nov 2026, poin 22). */
+const RATING_EDIT_DAYS = 7;
+const ratingEditOpen = (order: { status: string; completedAt: Date | null }): boolean => order.status === 'COMPLETED' && Boolean(order.completedAt) && Date.now() - new Date(order.completedAt!).getTime() <= RATING_EDIT_DAYS * 86_400_000;
+
 export async function resolvePortalOrder(db: Database, config: Pick<Config, 'tokenSecret'>, token: string) {
   const [row] = await db.select({ order: orders }).from(orderPortalLinks).innerJoin(orders, eq(orders.id, orderPortalLinks.orderId))
     .where(and(eq(orderPortalLinks.tokenHash, hashToken(token, config.tokenSecret)), isNull(orderPortalLinks.revokedAt), gt(orderPortalLinks.expiresAt, new Date()), isNull(orders.deletedAt)));
@@ -111,7 +115,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         // rule — never any other driver's number, and this page is per-order so it can only ever be this driver's.
         order.assignedDriverId ? db.select({ name: users.displayName, whatsapp: users.whatsappNumber, gacorSince: drivers.gacorSince }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : Promise.resolve([]),
         order.assignedDriverId ? db.select({ brand: driverVehicles.brandModel, plate: driverVehicles.plateNumber }).from(driverVehicles).where(eq(driverVehicles.driverId, order.assignedDriverId)).limit(1) : Promise.resolve([]),
-        db.select({ score: ratings.score, review: ratings.review }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER'))),
+        db.select({ score: ratings.score, review: ratings.review, reason: ratings.reasonCode, editedAt: ratings.editedAt }).from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER'))),
         order.merchantBranchId
           ? db.select({ id: merchants.id, name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId))
           : Promise.resolve([]),
@@ -149,7 +153,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         payment: payment ? { method: payment.method, status: payment.status, has_proof: Boolean(payment.proofAssetId) } : { method: order.paymentMethod, status: order.paymentStatus, has_proof: false },
         invoice: invoice ? { number: invoice.invoiceNumber, status: invoice.status, issued_at: invoice.issuedAt, lines, total_amount: order.status === 'CANCELLED' ? order.cancellationFeeAmount : order.totalAmount } : null,
         cancellation: order.status === 'CANCELLED' ? { fee: order.cancellationFeeAmount } : null,
-        events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null, review: rated?.review ?? null },
+        events, reward, rating: { can_rate: order.status === 'COMPLETED' && !rated && Boolean(order.assignedDriverId), score: rated?.score ?? null, review: rated?.review ?? null, reason: rated?.reason ?? null, can_edit: Boolean(rated && !rated.editedAt && ratingEditOpen(order)), edited: Boolean(rated?.editedAt) },
         merchant: merchant ? { name: merchant.name, rating: { can_rate: order.status === 'COMPLETED' && !merchantRated, score: merchantRated?.score ?? null, review: merchantRated?.review ?? null } } : null,
       };
     },
@@ -236,6 +240,22 @@ export function createPortalService(db: Database, config: Config, storage: FileS
         if (!created) throw new AppError(409, 'RATING_ALREADY_SUBMITTED', 'Anda sudah memberi rating untuk pesanan ini.');
         await refreshDriverQuality(tx, [order.assignedDriverId!]);
         await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'rating.submitted', entityType: 'rating', entityId: created.id, after: { order_id: order.id, score: input.score, reason: input.reason ?? null } });
+        return { score: input.score };
+      });
+    },
+
+    /** Poin 22 (Cak Ed, 22 Nov 2026): one change of the driver rating, within 7 days of completion; the first answer is kept as history. */
+    async editRating(token: string, input: { score: number; review?: string | undefined; reason?: string | undefined }, requestId: string) {
+      const order = await resolve(token);
+      if (input.reason && input.score > RATING_REASON_MAX_SCORE) throw new AppError(422, 'RATING_REASON_NOT_ALLOWED', 'Alasan hanya untuk penilaian bintang 1 sampai 3.');
+      if (!ratingEditOpen(order)) throw new AppError(422, 'RATING_EDIT_CLOSED', 'Penilaian hanya bisa diubah sampai ' + RATING_EDIT_DAYS + ' hari setelah pesanan selesai.');
+      return db.transaction(async (tx) => {
+        const [current] = await tx.select().from(ratings).where(and(eq(ratings.orderId, order.id), eq(ratings.raterType, 'CUSTOMER'), eq(ratings.subjectType, 'DRIVER'))).for('update');
+        if (!current) throw new AppError(404, 'NOT_FOUND', 'Belum ada penilaian untuk pesanan ini.');
+        if (current.editedAt) throw new AppError(409, 'RATING_ALREADY_EDITED', 'Penilaian hanya bisa diubah satu kali.');
+        await tx.update(ratings).set({ score: input.score, review: input.review ?? null, reasonCode: input.reason ?? null, editedAt: new Date(), previousScore: current.score, previousReview: current.review, previousReasonCode: current.reasonCode }).where(eq(ratings.id, current.id));
+        await refreshDriverQuality(tx, [current.subjectId]);
+        await writeAudit(tx, { correlationId: requestId, actorId: null, action: 'rating.edited', entityType: 'rating', entityId: current.id, before: { score: current.score, review: current.review, reason: current.reasonCode }, after: { score: input.score, review: input.review ?? null, reason: input.reason ?? null } });
         return { score: input.score };
       });
     },

@@ -28,7 +28,7 @@ type View = {
   nota_url: string | null;
   events: { status: string | null; occurred_at: string; stop?: string | null }[];
   reward: { program: { name: string; min_orders: number; window_days: number; reward_percent: number } | null; progress: { orders_in_cycle: number; min_orders: number } | null; available: { amount: number } | null; claimed: { amount: number } | null };
-  rating: { can_rate: boolean; score: number | null; review: string | null };
+  rating: { can_rate: boolean; score: number | null; review: string | null; reason?: string | null; can_edit?: boolean; edited?: boolean };
   merchant: { name: string; rating: { can_rate: boolean; score: number | null; review: string | null } } | null;
 };
 
@@ -235,18 +235,24 @@ function rewardCard(view: View): HTMLElement | null {
 /** Reasons offered for a low driver rating; the codes are the ones the server accepts (modules/ratings/quality.ts). */
 const RATING_REASONS: readonly (readonly [string, string])[] = [['DRIVER_LAMBAT', 'Driver Lambat'], ['DRIVER_KASAR', 'Driver Kurang Ramah'], ['DRIVER_LAINNYA', 'Masalah Lain Dari Driver'], ['MERCHANT_LAMA', 'Merchant Lama Menyiapkan'], ['CUACA', 'Cuaca Atau Jalan'], ['ALAMAT_SALAH', 'Alamat Kurang Jelas'], ['ONGKIR', 'Ongkir Terasa Mahal']];
 
-function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boolean; score: number | null; review: string | null }): HTMLElement | null {
+function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boolean; score: number | null; review: string | null; reason?: string | null; can_edit?: boolean; edited?: boolean }, editing = false): HTMLElement | null {
   // Own rating, shown large and centred in gold, with the review text the customer wrote (other customers' reviews are never shown here).
-  if (rating.score !== null) return card('Penilaian Anda', h('div', { class: 'ce-rating-own' }, h('span', { class: 'ce-rating-own-stars', 'aria-label': rating.score + ' Dari 5 Bintang' }, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score)), h('small', { class: 'ce-hint' }, 'Terima Kasih Atas Penilaiannya.'), rating.review ? h('blockquote', { class: 'ce-rating-own-review' }, rating.review) : null), { collapsible: true });
-  if (!rating.can_rate) return null;
-  let score = 0;
+  if (rating.score !== null && !editing) {
+    const own = card('Penilaian Anda', h('div', { class: 'ce-rating-own' }, h('span', { class: 'ce-rating-own-stars', 'aria-label': rating.score + ' Dari 5 Bintang' }, '★'.repeat(rating.score) + '☆'.repeat(5 - rating.score)), h('small', { class: 'ce-hint' }, rating.edited ? 'Penilaian Sudah Diubah.' : 'Terima Kasih Atas Penilaiannya.'), rating.review ? h('blockquote', { class: 'ce-rating-own-review' }, rating.review) : null,
+      // Poin 22 (Cak Ed, 22 Nov 2026): one change, within 7 days of completion.
+      rating.can_edit ? button('Ubah Penilaian (Sekali, Maks. 7 Hari)', { variant: 'ghost', icon: 'edit', full: true, onClick: () => { own.replaceWith(ratingFormCard('Ubah Penilaian Driver', endpoint, rating, true) ?? own); } }) : null), { collapsible: true, open: Boolean(rating.can_edit) });
+    return own;
+  }
+  if (!rating.can_rate && !editing) return null;
+  let score = editing ? rating.score ?? 0 : 0;
   const stars = h('div', { class: 'ce-stars', role: 'radiogroup', 'aria-label': 'Beri Bintang' });
   const review = h('textarea', { class: 'ce-review', rows: 3, maxlength: 500, placeholder: 'Tulis Ulasan Singkat (Opsional)', 'aria-label': 'Ulasan' });
   review.addEventListener('blur', () => { const capped = capitalizeWords(review.value); if (capped !== review.value) review.value = capped; });
-  const submit = button('Kirim Penilaian', { variant: 'primary', full: true });
-  submit.disabled = true;
+  if (editing && rating.review) review.value = rating.review;
+  const submit = button(editing ? 'Simpan Perubahan Penilaian' : 'Kirim Penilaian', { variant: 'primary', full: true });
+  submit.disabled = !editing;
   // 1-3 stars on the driver rating ask what went wrong; reasons outside the driver's control (merchant, weather, address, price) do not lower the driver's score (Cak Ed, 16 Nov 2026).
-  let reason = '';
+  let reason = editing ? rating.reason ?? '' : '';
   const reasons = h('div', { class: 'ce-rating-reasons', role: 'radiogroup', 'aria-label': 'Alasan Penilaian' });
   const drawReasons = () => {
     reasons.hidden = !(endpoint === '/rating' && score > 0 && score <= 3);
@@ -257,9 +263,9 @@ function ratingFormCard(title: string, endpoint: string, rating: { can_rate: boo
   const draw = () => mount(stars, [1, 2, 3, 4, 5].map((value) => h('button', { type: 'button', role: 'radio', 'aria-checked': String(score === value), 'aria-label': value + ' bintang', class: 'ce-star' + (value <= score ? ' is-on' : ''), onClick: () => { score = value; submit.disabled = false; draw(); drawReasons(); } }, icon('star', { size: 28, filled: value <= score }))));
   draw();
   submit.addEventListener('click', () => {
-    void withBusy(submit, async () => { await post(api(endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}), ...(reason && score <= 3 ? { reason } : {}) }, { anonymous: true }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
+    void withBusy(submit, async () => { await post(api(editing ? endpoint + '/edit' : endpoint), { score, ...(review.value.trim() ? { review: review.value.trim() } : {}), ...(reason && score <= 3 ? { reason } : {}) }, { anonymous: true }); toast('Terima Kasih Atas Penilaian Anda.', 'success'); await load(); }, (error: ApiError) => toast(error.message, 'error'));
   });
-  return card(title, [stars, reasons, review, submit], { collapsible: true, open: true });
+  return card(title, [stars, reasons, review, editing ? h('small', { class: 'ce-hint' }, 'Penilaian Hanya Bisa Diubah Satu Kali.') : null, submit], { collapsible: true, open: true });
 }
 /** Who is being rated: photo, name, motor and plate above the rating form, so the customer knows which driver the stars are for. */
 function ratedDriverCard(view: View): HTMLElement | null {
@@ -527,6 +533,12 @@ function renderCompleted(view: View): void {
     : 'Pesanan Selesai, Terima Kasih Sudah Memakai Cak Ed!';
   mount(root!, h('div', { class: 'ce-stack' },
     h('section', { class: 'ce-card ce-completed-praise' }, h('div', { class: 'ce-card-body' }, h('strong', null, praise), h('small', { class: 'ce-hint' }, 'Order ' + view.order_code))),
+    // Poin 21 (Cak Ed, 22 Nov 2026): the finished order still shows its details and the bill, above gratis ongkir, the rating and help.
+    card('Detail Pesanan', keyValues([...(view.service_name ? [['Layanan', view.service_name] as const] : []), ['Jemput', view.pickup.address], ['Tujuan', view.destination.address + (view.destination.region_name ? ' (' + view.destination.region_name + ')' : '')], ...extraDestinationRows(view.destination), ['Barang', view.item_description ?? '—'], ...(view.driver ? [['Driver', view.driver.name] as const] : [])]), { collapsible: true, open: false }),
+    view.invoice ? card('Rincian Biaya', [
+      invoiceTable(view.invoice.lines, view.invoice.total_amount),
+      h('small', { class: 'ce-hint' }, (PAYMENT_LABEL[view.payment.method] ?? view.payment.method) + ' · ' + (PAYMENT_STATUS_LABEL[view.payment.status] ?? view.payment.status)),
+    ], { collapsible: true, open: true }) : null,
     rewardCard(view),
     ratingCard(view),
     merchantRatingCard(view),

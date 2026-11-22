@@ -253,7 +253,7 @@ export function createInsightService(db: Database) {
     async reviews(principal: Principal, query: { driver_id?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'drivers.read.all');
       const cursor = decodeCursor(query.cursor);
-      const rows = await db.select({ id: ratings.id, score: ratings.score, review: ratings.review, visibility: ratings.visibility, reason_code: ratings.reasonCode, created_at: ratings.createdAt, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName })
+      const rows = await db.select({ id: ratings.id, score: ratings.score, review: ratings.review, visibility: ratings.visibility, reason_code: ratings.reasonCode, created_at: ratings.createdAt, edited_at: ratings.editedAt, previous_score: ratings.previousScore, previous_review: ratings.previousReview, order_code: orders.orderCode, customer_name: orders.customerNameSnapshot, driver_id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName })
         .from(ratings).innerJoin(orders, eq(orders.id, ratings.orderId)).innerJoin(drivers, eq(drivers.id, ratings.subjectId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(ratings.subjectType, 'DRIVER'), query.driver_id ? eq(ratings.subjectId, query.driver_id) : undefined,
           cursor ? or(lt(ratings.createdAt, new Date(cursor.t)), and(eq(ratings.createdAt, new Date(cursor.t)), lt(ratings.id, cursor.id))) : undefined))

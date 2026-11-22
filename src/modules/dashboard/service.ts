@@ -8,7 +8,7 @@ import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext } from '../rbac/policy.js';
 import { dayRange } from '../finance/daily-close.js';
-import { mainOmsetSql } from '../finance/ledger.js';
+import { orderOmsetSql, mainOmsetSql } from '../finance/ledger.js';
 import { minOnBidBalance } from '../finance/min-balance.js';
 import { createFeedService } from './feed.js';
 import { OPERATIONAL_DRIVER_STATUSES } from '../drivers/status.js';
@@ -33,7 +33,7 @@ export function createDashboardService(db: Database) {
 
       if (has('orders.read.all')) {
         const [created] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(gte(orders.createdAt, start), lt(orders.createdAt, end)));
-        const [done] = await db.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
+        const [done] = await db.select({ total: sql<number>`count(*)::int`, omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`, commission: sql<number>`coalesce(sum(${orders.commissionAmount}), 0)::int` })
           .from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, start), lt(orders.completedAt, end)));
         const [cancelled] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(eq(orders.status, 'CANCELLED'), gte(orders.cancelledAt, start), lt(orders.cancelledAt, end)));
         const active = await count(db.select({ total: sql<number>`count(*)::int` }).from(orders).where(sql`${orders.status} not in ('COMPLETED', 'CANCELLED', 'FAILED')`));
@@ -45,7 +45,7 @@ export function createDashboardService(db: Database) {
 
         const trend = await db.select({
           day: sql<string>`to_char((${orders.completedAt} at time zone 'Asia/Jakarta')::date, 'YYYY-MM-DD')`, completed: sql<number>`count(*)::int`,
-          omset: sql<number>`coalesce(sum(${orders.deliveryFeeAmount} + ${orders.additionalChargeAmount}), 0)::int`,
+          omset: sql<number>`coalesce(sum(${orderOmsetSql}), 0)::int`,
         }).from(orders).where(and(eq(orders.status, 'COMPLETED'), gte(orders.completedAt, since), lt(orders.completedAt, end))).groupBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`).orderBy(sql`(${orders.completedAt} at time zone 'Asia/Jakarta')::date`);
         const byDay = new Map(trend.map((row) => [row.day, row]));
         const series = [];

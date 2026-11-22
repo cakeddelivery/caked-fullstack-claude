@@ -715,6 +715,13 @@
       "when": 1795331832999,
       "tag": "0101_outlet_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1795332627623,
+      "tag": "0102_rating_edit",
+      "breakpoints": true
     }
   ]
 }
