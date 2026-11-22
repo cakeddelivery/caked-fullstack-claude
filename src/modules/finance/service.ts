@@ -8,7 +8,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { assertDepositProofIsNew } from '../fraud/service.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats, pageOffset } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -135,7 +135,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driver.id), query.type ? eq(driverBalanceEntries.entryType, query.type) : undefined,
         cursor ? or(lt(driverBalanceEntries.createdAt, new Date(cursor.t)), and(eq(driverBalanceEntries.createdAt, new Date(cursor.t)), lt(driverBalanceEntries.id, cursor.id))) : undefined))
-        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1);
+        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1).offset(pageOffset(query));
       const shaped = pageCursor(rows.map(entryView), query.limit);
       return shaped;
     },
@@ -166,7 +166,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(driverDeposits).where(and(eq(driverDeposits.driverId, driver.id),
         cursor ? or(lt(driverDeposits.submittedAt, new Date(cursor.t)), and(eq(driverDeposits.submittedAt, new Date(cursor.t)), lt(driverDeposits.id, cursor.id))) : undefined))
-        .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1);
+        .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows.map(depositView), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
     },
 
@@ -178,7 +178,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         .innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(query.status ? eq(driverDeposits.status, query.status) : undefined, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined,
           cursor ? or(lt(driverDeposits.submittedAt, new Date(cursor.t)), and(eq(driverDeposits.submittedAt, new Date(cursor.t)), lt(driverDeposits.id, cursor.id))) : undefined))
-        .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1);
+        .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1).offset(pageOffset(query));
       return withStats(pageOf(rows.map((item) => ({ ...depositView(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverDeposits, driverDeposits.status, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined) });
     },
 
@@ -217,7 +217,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         .where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), query.negative_only === 'true' ? sql`${drivers.balanceAmount} < 0` : undefined,
           query.q ? or(ilike(users.displayName, '%' + query.q.replace(/[%_]/g, '') + '%'), ilike(drivers.driverCode, '%' + query.q.replace(/[%_]/g, '') + '%')) : undefined,
           cursor ? or(lt(drivers.createdAt, new Date(cursor.t)), and(eq(drivers.createdAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
-        .orderBy(desc(drivers.createdAt), desc(drivers.id)).limit(query.limit + 1);
+        .orderBy(desc(drivers.createdAt), desc(drivers.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageCursor(rows, query.limit);
     },
 
@@ -228,7 +228,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(driverBalanceEntries).where(and(eq(driverBalanceEntries.driverId, driverId),
         cursor ? or(lt(driverBalanceEntries.createdAt, new Date(cursor.t)), and(eq(driverBalanceEntries.createdAt, new Date(cursor.t)), lt(driverBalanceEntries.id, cursor.id))) : undefined))
-        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1);
+        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1).offset(pageOffset(query));
       return { driver, ...pageCursor(rows.map(entryView), query.limit) };
     },
 
@@ -246,7 +246,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
           query.driver_id ? eq(driverBalanceEntries.driverId, query.driver_id) : undefined,
           cursor ? or(lt(driverBalanceEntries.createdAt, new Date(cursor.t)), and(eq(driverBalanceEntries.createdAt, new Date(cursor.t)), lt(driverBalanceEntries.id, cursor.id))) : undefined,
         ))
-        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1);
+        .orderBy(desc(driverBalanceEntries.createdAt), desc(driverBalanceEntries.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageCursor(rows.map((row) => ({ ...entryView(row.entry), driver_id: row.entry.driverId, driver_code: row.driver_code, full_name: row.full_name })), query.limit);
     },
 
@@ -295,7 +295,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const rows = await db.select({ id: merchants.id, name: merchants.name, balance_amount: merchants.balanceAmount }).from(merchants)
         .where(and(isNull(merchants.deletedAt), term ? ilike(merchants.name, term) : undefined, cursor ? or(lt(merchants.name, cursor.id), and(eq(merchants.name, cursor.id), lt(merchants.id, cursor.id))) : undefined))
-        .orderBy(desc(merchants.name), desc(merchants.id)).limit(query.limit + 1);
+        .orderBy(desc(merchants.name), desc(merchants.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows, query.limit, (row) => ({ t: '', id: row.name }));
     },
 
@@ -304,7 +304,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(merchantSettlements)
         .where(and(eq(merchantSettlements.merchantId, merchantId), cursor ? or(lt(merchantSettlements.createdAt, new Date(cursor.t)), and(eq(merchantSettlements.createdAt, new Date(cursor.t)), lt(merchantSettlements.id, cursor.id))) : undefined))
-        .orderBy(desc(merchantSettlements.createdAt), desc(merchantSettlements.id)).limit(query.limit + 1);
+        .orderBy(desc(merchantSettlements.createdAt), desc(merchantSettlements.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows.map((row) => ({
         id: row.id, kind: row.kind, period_start: row.periodStart, period_end: row.periodEnd, order_count: row.orderCount,
         gross_sales: row.grossSales, admin_fee_total: row.adminFeeTotal, net_amount: row.netAmount,

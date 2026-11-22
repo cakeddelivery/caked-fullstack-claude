@@ -7,7 +7,7 @@ import { nameSimilarity, SIMILAR_NAME_RATIO } from '../../shared/similar-name.js
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { CLOSE_TIME_PATTERN, OPEN_TIME_PATTERN } from '../../shared/hours.js';
-import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset } from '../../shared/pagination.js';
 import { normalizeWhatsapp } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -65,7 +65,7 @@ export function createCatalogService(db: Database) {
       const rows = await db.select().from(outlets).where(and(isNull(outlets.deletedAt), query.status ? eq(outlets.status, query.status) : undefined, query.area_id ? eq(outlets.areaId, query.area_id) : undefined,
         query.q ? or(ilike(outlets.name, like(query.q)), ilike(outlets.address, like(query.q))) : undefined,
         cursor ? or(lt(outlets.createdAt, new Date(cursor.t)), and(eq(outlets.createdAt, new Date(cursor.t)), lt(outlets.id, cursor.id))) : undefined))
-        .orderBy(desc(outlets.createdAt), desc(outlets.id)).limit(query.limit + 1);
+        .orderBy(desc(outlets.createdAt), desc(outlets.id)).limit(query.limit + 1).offset(pageOffset(query));
       const scope = and(isNull(outlets.deletedAt), query.area_id ? eq(outlets.areaId, query.area_id) : undefined, query.q ? or(ilike(outlets.name, like(query.q)), ilike(outlets.address, like(query.q))) : undefined);
       const views = rows.map(outletView);
       const names = await creatorNames(db, views);
@@ -132,7 +132,7 @@ export function createCatalogService(db: Database) {
       const rows = await db.select().from(products).where(and(isNull(products.deletedAt), query.status ? eq(products.status, query.status) : undefined, query.type ? eq(products.productType, query.type) : undefined,
         query.q ? or(ilike(products.name, like(query.q)), ilike(products.sku, like(query.q))) : undefined,
         cursor ? or(lt(products.createdAt, new Date(cursor.t)), and(eq(products.createdAt, new Date(cursor.t)), lt(products.id, cursor.id))) : undefined))
-        .orderBy(desc(products.createdAt), desc(products.id)).limit(query.limit + 1);
+        .orderBy(desc(products.createdAt), desc(products.id)).limit(query.limit + 1).offset(pageOffset(query));
       const scope = and(isNull(products.deletedAt), query.type ? eq(products.productType, query.type) : undefined, query.q ? or(ilike(products.name, like(query.q)), ilike(products.sku, like(query.q))) : undefined);
       return withStats(pageOf(rows.map((row) => ({ ...productView(row), created_at: row.createdAt })), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: await countByColumn(db, products, products.status, scope) });
     },

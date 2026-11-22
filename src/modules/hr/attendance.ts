@@ -7,7 +7,7 @@ import { cancelReasons, customers, drivers, orders, fileAssets, staffAttendance,
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageQuery, pageOffset } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
@@ -125,7 +125,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(staffShiftReports).where(and(eq(staffShiftReports.userId, actor.user.id),
         cursor ? or(lt(staffShiftReports.submittedAt, new Date(cursor.t)), and(eq(staffShiftReports.submittedAt, new Date(cursor.t)), lt(staffShiftReports.id, cursor.id))) : undefined))
-        .orderBy(desc(staffShiftReports.submittedAt), desc(staffShiftReports.id)).limit(query.limit + 1);
+        .orderBy(desc(staffShiftReports.submittedAt), desc(staffShiftReports.id)).limit(query.limit + 1).offset(pageOffset(query));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.submittedAt.toISOString(), id: row.id }));
       const withComplaints = [];
       for (const row of page.data) {
@@ -141,7 +141,7 @@ export function createAttendanceService(db: Database, storage: FileStorage) {
       const rows = await db.select({ row: staffShiftReports, display_name: users.displayName }).from(staffShiftReports).innerJoin(users, eq(users.id, staffShiftReports.userId))
         .where(and(query.user_id ? eq(staffShiftReports.userId, query.user_id) : undefined,
           cursor ? or(lt(staffShiftReports.submittedAt, new Date(cursor.t)), and(eq(staffShiftReports.submittedAt, new Date(cursor.t)), lt(staffShiftReports.id, cursor.id))) : undefined))
-        .orderBy(desc(staffShiftReports.submittedAt), desc(staffShiftReports.id)).limit(query.limit + 1);
+        .orderBy(desc(staffShiftReports.submittedAt), desc(staffShiftReports.id)).limit(query.limit + 1).offset(pageOffset(query));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.row.submittedAt.toISOString(), id: row.row.id }));
       const withComplaints = [];
       for (const entry of page.data) {

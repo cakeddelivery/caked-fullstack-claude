@@ -1,12 +1,13 @@
 import type { AppContext } from '../session.js';
 import { ApiError, get, post, put, type PageInfo } from '../ui/api.js';
-import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, tabCount, toast, withBusy } from '../ui/components.js';
+import { badge, button, card, confirmDialog, countLabel, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, tabCount, toast } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { attachRupiahInput, attachSearchSelect, type SearchOption } from '../ui/search-select.js';
 import { FAMILY_LABEL, SUBMISSION_STATUS } from './driver-collect.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type Collector = { id: string; driver_code: string; full_name: string; fee_amount: number; submitted: number; approved: number; rejected: number };
 type Submission = {
@@ -27,10 +28,8 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
   const collectorsHost = h('div', { class: 'ce-stack' });
   const submissionsHost = h('div', { class: 'ce-stack' });
   let status: (typeof STATUSES)[number]['value'] = 'SUBMITTED';
-  let cursor: string | null = null;
   let rows: Submission[] = [];
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadSubmissions(true)); } });
-  more.hidden = true;
+  const more = pager('admin-collector:1', () => { void loadSubmissions(true); });
 
   /** Every active or training driver, fetched a page at a time, for the Nama Driver dropdown. */
   async function loadDriverOptions(into: DriverHit[]): Promise<void> {
@@ -123,26 +122,25 @@ export function renderAdminCollector(host: HTMLElement, app: AppContext): void {
   async function loadSubmissions(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(submissionsHost, skeleton(3)); }
     try {
-      const { data, page } = await get<Submission[]>('admin/outlet-submissions?status=' + status + '&limit=' + pageSize(10) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<Submission[]>('admin/outlet-submissions?status=' + status + '&limit=' + pageSize(10) + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       mount(submissionsHost, rows.length ? rows.map(submissionCard) : emptyState('file', 'Tidak Ada Data', 'Belum Ada Data Outlet Dengan Status Ini.'));
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(submissionsHost, errorState(error instanceof Error ? error.message : 'Data Outlet Tidak Dapat Dimuat.', () => { void loadSubmissions(false); })); }
   }
 
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Status Data Outlet' });
   function drawTabs(): void {
-    mount(tabs, STATUSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(item.value === status), onClick: () => { status = item.value; drawTabs(); void loadSubmissions(false); } }, countLabel(item.label, tabCount(counts, item.value)))));
+    mount(tabs, STATUSES.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(item.value === status), onClick: () => { status = item.value; drawTabs(); more.reset(); void loadSubmissions(false); } }, countLabel(item.label, tabCount(counts, item.value)))));
   }
   drawTabs();
 
   mount(host, h('div', { class: 'ce-stack' },
     pageHead('Collector Data Outlet', 'Driver Yang Ditunjuk Mengumpulkan Data Outlet Food Dan Shop. Fee Masuk Saldo Driver Setelah Data Disetujui.', canManage ? button('Tambah Collector', { variant: 'primary', icon: 'plus', onClick: () => openDesignate(null) }) : undefined),
     card('Collector', collectorsHost),
-    card('Data Outlet Masuk', h('div', { class: 'ce-stack' }, tabs, submissionsHost, more))));
+    card('Data Outlet Masuk', h('div', { class: 'ce-stack' }, tabs, submissionsHost, more.root))));
   void loadCollectors();
   void loadSubmissions(false);
 }

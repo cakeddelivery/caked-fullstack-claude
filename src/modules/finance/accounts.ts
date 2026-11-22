@@ -5,7 +5,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { accountTransactions, companyAccounts, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageQuery, pageOffset } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
@@ -114,7 +114,7 @@ export function createAccountService(db: Database) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({ row: accountTransactions, created_by_name: users.displayName }).from(accountTransactions).leftJoin(users, eq(users.id, accountTransactions.createdBy))
         .where(and(eq(accountTransactions.accountId, accountId), cursor ? or(lt(accountTransactions.createdAt, new Date(cursor.t)), and(eq(accountTransactions.createdAt, new Date(cursor.t)), lt(accountTransactions.id, cursor.id))) : undefined))
-        .orderBy(desc(accountTransactions.createdAt), desc(accountTransactions.id)).limit(query.limit + 1);
+        .orderBy(desc(accountTransactions.createdAt), desc(accountTransactions.id)).limit(query.limit + 1).offset(pageOffset(query));
       const shaped = rows.map((r) => txView({ ...r.row, created_by_name: r.created_by_name }));
       return pageOf(shaped, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
     },

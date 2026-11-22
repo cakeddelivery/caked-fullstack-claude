@@ -5,7 +5,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { aiActionProposals, aiAgents } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 
@@ -81,7 +81,7 @@ export async function listAiActionProposals(db: Database, principal: Principal, 
   const rows = await db.select().from(aiActionProposals)
     .where(and(query.status ? eq(aiActionProposals.status, query.status) : undefined,
       cursor ? or(lt(aiActionProposals.createdAt, new Date(cursor.t)), and(eq(aiActionProposals.createdAt, new Date(cursor.t)), lt(aiActionProposals.id, cursor.id))) : undefined))
-    .orderBy(desc(aiActionProposals.createdAt), desc(aiActionProposals.id)).limit(query.limit + 1);
+    .orderBy(desc(aiActionProposals.createdAt), desc(aiActionProposals.id)).limit(query.limit + 1).offset(pageOffset(query));
   return pageOf(rows.map(view), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
 }
 
@@ -104,7 +104,7 @@ export async function decideAiAction(db: Database, principal: Principal, proposa
 }
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
-const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() }).strict();
+const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 const decideSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: z.string().trim().min(3).max(500) }).strict();
 
 /** Owner-only review queue for AI action proposals (AGENTS.md §7.5). */

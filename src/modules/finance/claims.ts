@@ -9,7 +9,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -83,7 +83,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
       const { driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(transferClaims).where(and(eq(transferClaims.driverId, driver.id), cursor ? or(lt(transferClaims.submittedAt, new Date(cursor.t)), and(eq(transferClaims.submittedAt, new Date(cursor.t)), lt(transferClaims.id, cursor.id))) : undefined))
-        .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1);
+        .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows.map(view), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
     },
 
@@ -93,7 +93,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
       const rows = await db.select({ row: transferClaims, driver_code: drivers.driverCode, full_name: users.displayName, bank_name: drivers.bankName, bank_account_number: drivers.bankAccountNumber }).from(transferClaims)
         .innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(query.status ? eq(transferClaims.status, query.status) : undefined, cursor ? or(lt(transferClaims.submittedAt, new Date(cursor.t)), and(eq(transferClaims.submittedAt, new Date(cursor.t)), lt(transferClaims.id, cursor.id))) : undefined))
-        .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1);
+        .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1).offset(pageOffset(query));
       // The customer's own transfer proof lives on each order's payment, never copied into the claim snapshot — looked
       // up here so Finance can check it against the mutasi bank before paying (Owner, 11 Okt 2026: was missing entirely).
       const orderIds = rows.flatMap((item) => (item.row.items as ClaimItem[]).map((claimItem) => claimItem.order_id));

@@ -5,17 +5,16 @@ import { h, mount } from '../ui/dom.js';
 import { authImage, compressImage } from '../ui/files.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type Announcement = { id: string; title: string; body: string; image_file_id: string | null; created_at: string };
 
 /** One broadcast reaches every driver's Beranda at once (Owner decision: simple, not targeted by driver/wilayah).
  * Each driver's own read state lives on their side (driver/announcements) — this view only shows what was sent. */
 export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): void {
-  let cursor: string | null = null;
   let rows: Announcement[] = [];
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-announcements:1', () => { void load(true); });
 
   function openDetail(row: Announcement): void {
     openDialog({ title: row.title, variant: 'drawer', body: h('div', { class: 'ce-stack' }, h('p', null, row.body), row.image_file_id ? authImage(row.image_file_id, 'Gambar Informasi') : null, h('small', { class: 'ce-hint' }, 'Dikirim ' + dateTime(row.created_at))) });
@@ -24,8 +23,8 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<Announcement[]>('admin/announcements?limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<Announcement[]>('admin/announcements?limit=' + pageSize(20) + pageParam(more.page()));
+      rows = data;
       if (!rows.length) {
         mount(list, emptyState('bell', 'Belum Ada Informasi', 'Broadcast Yang Anda Kirim Ke Semua Driver Akan Muncul Di Sini.', button('Kirim Informasi', { variant: 'primary', icon: 'plus', onClick: openForm })));
       } else {
@@ -38,8 +37,7 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
@@ -69,13 +67,12 @@ export function renderAdminAnnouncements(host: HTMLElement, _app: AppContext): v
         await post('admin/announcements', { title: title.value(), body: body.value(), ...(image ? { image } : {}) });
         toast('Informasi Terkirim Ke Semua Driver.', 'success');
         dialog.close();
-        cursor = null;
         await load(false);
       }, (error) => toast(error.message, 'error'));
     });
     title.input.focus();
   }
 
-  mount(host, pageHead('Informasi Driver', 'Broadcast Ke Beranda Semua Driver.', button('Kirim Informasi', { variant: 'primary', icon: 'plus', onClick: openForm })), list, more);
+  mount(host, pageHead('Informasi Driver', 'Broadcast Ke Beranda Semua Driver.', button('Kirim Informasi', { variant: 'primary', icon: 'plus', onClick: openForm })), list, more.root);
   void load(false);
 }

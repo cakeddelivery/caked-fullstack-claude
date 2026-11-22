@@ -7,6 +7,7 @@ import { icon, type IconName } from '../ui/icons.js';
 import { siblingPortalUrl, portalKind } from '../ui/portal.js';
 import { installTile } from '../ui/install-app.js';
 import { enablePush, pushPermission } from '../ui/push.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type Entry = { id: string; name?: string; platform?: string; current: boolean; issued_at: string; expires_at?: string; revoked_at: string | null; last_seen_at: string | null };
 
@@ -17,18 +18,16 @@ function entryStatus(entry: Entry): HTMLElement {
 }
 
 function entryList(kind: 'sessions' | 'devices', app: AppContext, host: HTMLElement): void {
-  let cursor: string | null = null;
   const list = h('div', { class: 'ce-list' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('account:1', () => { void load(true); });
 
   async function load(append: boolean): Promise<void> {
     if (!append) mount(list, skeleton(2));
     try {
-      const suffix = append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '';
+      const suffix = pageParam(more.page());
       const { data, page } = await get<Entry[]>('auth/' + kind + '?limit=10' + suffix);
-      if (!append) mount(list);
-      if (!data.length && !append) list.append(emptyState('shield', 'Belum Ada Data', 'Tidak Ada Entri Untuk Ditampilkan.'));
+      mount(list);
+      if (!data.length) list.append(emptyState('shield', 'Belum Ada Data', 'Tidak Ada Entri Untuk Ditampilkan.'));
       for (const entry of data) {
         const revoke = button(kind === 'devices' ? 'Cabut Perangkat' : 'Cabut Sesi', {
           variant: 'danger',
@@ -56,13 +55,12 @@ function entryList(kind: 'sessions' | 'devices', app: AppContext, host: HTMLElem
         );
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) {
       mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); }));
     }
   }
-  host.append(list, more);
+  host.append(list, more.root);
   void load(false);
 }
 

@@ -10,6 +10,8 @@ import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusT
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
 import { extraDestinationRows, extraPlaceRows, itemCheckCards, type ExtraDestination, type ExtraPlace, type ItemCheckView } from './order-extras.js';
 import { pageSize } from '../ui/paging.js';
+import { pager } from '../ui/pager.js';
+import { orderFilterBar } from '../ui/order-filter.js';
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { routeQuery } from '../ui/router.js';
 
@@ -221,28 +223,29 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
 export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
   const initialQuery = routeQuery('q') ?? '';
   let status: '' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED' = initialQuery ? '' : 'ACTIVE';
-  let cursor: string | null = null;
   let rows: Row[] = [];
   const search = field({ name: 'q', label: 'Cari Kode Order Atau Pelanggan', type: 'search', placeholder: 'Ketik Kata Kunci…', value: initialQuery });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  // Halaman bernomor dan filter tanggal/layanan/driver (Cak Ed, 22 Nov 2026, poin 11).
+  const filter = orderFilterBar({ name: 'admin-orders', driver: true, onChange: () => { pages.reset(); void load(); } });
+  const pages = pager(() => 'admin-orders:' + status + ':' + search.value() + filter.query(), () => { void load(); });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Order' });
   const options = [['ACTIVE', 'Aktif'], ['COMPLETED', 'Selesai'], ['CANCELLED', 'Dibatalkan'], ['', 'Semua']] as const;
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(label, tabCount(counts, value || 'ALL')))));
+  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); pages.reset(); void load(); } }, countLabel(label, tabCount(counts, value || 'ALL')))));
   let timer = 0;
-  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { pages.reset(); void load(); }, 300); });
 
-  async function load(append: boolean, quiet = false): Promise<void> {
-    if (!append && !quiet) mount(list, skeleton(3));
+  async function load(quiet = false): Promise<void> {
+    if (!quiet) mount(list, skeleton(3));
     try {
-      const params = new URLSearchParams({ limit: String(pageSize(20)) });
+      const limit = pageSize(20);
+      const params = new URLSearchParams({ limit: String(limit) });
       if (status) params.set('status', status);
       if (search.value()) params.set('q', search.value());
-      if (append && cursor) params.set('cursor', cursor);
-      const { data, page } = await get<Row[]>('admin/orders?' + params.toString());
-      rows = append ? rows.concat(data) : data;
+      if (pages.page() > 1) params.set('page', String(pages.page()));
+      const { data, page } = await get<Row[]>('admin/orders?' + params.toString() + filter.query());
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('package', 'Tidak Ada Order', 'Belum Ada Order Pada Filter Ini.'));
@@ -256,21 +259,20 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
             row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
             h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
             rupiah(row.total_amount),
-            button('Detail', { size: 'sm', icon: 'eye', onClick: () => openOrder(row, app, () => { void load(false); }) }),
+            button('Detail', { size: 'sm', icon: 'eye', onClick: () => openOrder(row, app, () => { void load(); }) }),
           ]),
         ));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
-    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
+      pages.set({ has_more: Boolean(info?.has_more), total: counts[status || 'ALL'], limit });
+    } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(); })); }
   }
 
   // "Order manual" lives on the Admin top bar on every page; a second button here only duplicated it.
   const head = pageHead('Order Dan Invoice', 'Pantau, Tugaskan Driver, Dan Koreksi Order.');
-  mount(host, h('div', { class: 'ce-stack' }, head, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
+  mount(host, h('div', { class: 'ce-stack' }, head, h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), filter.root, list, pages.root));
   drawTabs();
-  void load(false);
+  void load();
   // Orders created, assigned or progressed by anyone appear without a refresh (the 20 s timer is the fallback while the stream is down).
-  liveRefresh(host, ['orders'], () => load(false, true), 20_000);
+  liveRefresh(host, ['orders'], () => load(true), 20_000);
 }

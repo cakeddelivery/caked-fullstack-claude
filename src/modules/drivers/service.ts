@@ -7,7 +7,7 @@ import { hashSecret } from '../../shared/security.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats, pageOffset } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { accessContext, authorize } from '../rbac/policy.js';
 import { enqueueMessage } from '../notifications/outbox.js';
@@ -111,7 +111,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
         interview_at: driverApplications.interviewAt, interview_response: driverApplications.interviewResponse, interview_attendance: driverApplications.interviewAttendance,
       }).from(driverApplications)
         .where(and(eq(driverApplications.status, query.status), cursor ? or(lt(driverApplications.submittedAt, new Date(cursor.t)), and(eq(driverApplications.submittedAt, new Date(cursor.t)), lt(driverApplications.id, cursor.id))) : undefined))
-        .orderBy(desc(driverApplications.submittedAt), desc(driverApplications.id)).limit(query.limit + 1);
+        .orderBy(desc(driverApplications.submittedAt), desc(driverApplications.id)).limit(query.limit + 1).offset(pageOffset(query));
       return withStats(pageOf(rows, query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverApplications, driverApplications.status) });
     },
 
@@ -267,7 +267,7 @@ export function createDriverService(db: Database, storage: FileStorage) {
       }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).innerJoin(areas, eq(areas.id, drivers.areaId))
         .where(and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined,
           cursor ? or(lt(drivers.joinedAt, new Date(cursor.t)), and(eq(drivers.joinedAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
-        .orderBy(desc(drivers.joinedAt), desc(drivers.id)).limit(query.limit + 1);
+        .orderBy(desc(drivers.joinedAt), desc(drivers.id)).limit(query.limit + 1).offset(pageOffset(query));
       const filter = and(isNull(drivers.deletedAt), query.status ? eq(drivers.status, query.status) : undefined, term ? or(ilike(users.displayName, term), ilike(drivers.driverCode, term), ilike(drivers.username, term)) : undefined);
       const [count] = await db.select({ total: sql<number>`count(*)::int` }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(filter);
       // Tab counts follow the search but not the selected status, so every tab shows how many drivers it would list.

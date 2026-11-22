@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type ChangeRow = {
   id: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; categories: { code: string; label: string }[]; submitted_at: string; reviewed_at: string | null; review_note: string | null;
@@ -60,20 +61,18 @@ function openChange(row: ChangeRow, canReview: boolean, onDecided: () => void): 
 export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
   const canReview = app.identity.permissions.includes('drivers.changes.review');
   let status: ChangeRow['status'] = 'PENDING';
-  let cursor: string | null = null;
   let rows: ChangeRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Perubahan' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-driver-extra:1', () => { void load(true); });
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
+  const drawTabs = () => mount(tabs, (['PENDING', 'APPROVED', 'REJECTED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); more.reset(); void load(false); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<ChangeRow[]>('admin/driver-changes?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('shield', 'Tidak Ada Permintaan', status === 'PENDING' ? 'Semua Perubahan Data Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
@@ -88,11 +87,10 @@ export function renderDriverChanges(host: HTMLElement, app: AppContext): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Verifikasi Perubahan Data', 'Permintaan Ubah Data Dari Driver Menunggu Persetujuan Sebelum Berlaku.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
+  mount(host, pageHead('Verifikasi Perubahan Data', 'Permintaan Ubah Data Dari Driver Menunggu Persetujuan Sebelum Berlaku.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
 }
@@ -108,28 +106,26 @@ const stars = (value: number): string => '★'.repeat(Math.round(value)) + '☆'
 
 export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
   let tab: 'scores' | 'reviews' | 'flags' = 'scores';
-  let cursor: string | null = null;
   let scores: Score[] = [];
   let reviews: Review[] = [];
   let flags: Flag[] = [];
   const search = field({ name: 'q', label: 'Cari Nama Atau Kode Driver', type: 'search', placeholder: 'Ketik Kata Kunci…' });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Rating Driver' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
-  const drawTabs = () => mount(tabs, (['scores', 'reviews', 'flags'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; search.root.hidden = tab !== 'scores'; drawTabs(); void load(false); } }, value === 'scores' ? 'Skor Driver' : value === 'reviews' ? 'Ulasan Pelanggan' : 'Perlu Dicek')));
+  const more = pager('admin-driver-extra:2', () => { void load(true); });
+  const drawTabs = () => mount(tabs, (['scores', 'reviews', 'flags'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; search.root.hidden = tab !== 'scores'; drawTabs(); more.reset(); void load(false); } }, value === 'scores' ? 'Skor Driver' : value === 'reviews' ? 'Ulasan Pelanggan' : 'Perlu Dicek')));
   let timer = 0;
-  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); });
 
   async function load(append: boolean): Promise<void> {
     if (!append) { scores = []; reviews = []; flags = []; mount(list, skeleton(3)); }
     try {
-      const tail = '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const tail = '&limit=' + pageSize(15) + pageParam(more.page());
       let page: PageInfo | null;
       if (tab === 'scores') {
         const q = search.value();
         const result = await get<Score[]>('admin/ratings/drivers?' + (q ? 'q=' + encodeURIComponent(q) : '') + tail);
-        scores = append ? scores.concat(result.data) : result.data;
+        scores = result.data;
         if (!scores.length) { mount(list, emptyState('star', 'Belum Ada Driver', 'Skor Muncul Setelah Ada Driver Terverifikasi.')); }
         else {
           mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Kode' }, { label: 'Skor', num: true }, { label: 'Pelanggan / Performa / Profesional' }, { label: 'Ulasan', num: true }, { label: 'Order Selesai', num: true }],
@@ -151,7 +147,7 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
         page = null;
       } else {
         const result = await get<Review[]>('admin/ratings/reviews?' + tail.slice(1));
-        reviews = append ? reviews.concat(result.data) : result.data;
+        reviews = result.data;
         if (!reviews.length) { mount(list, emptyState('star', 'Belum Ada Ulasan', 'Ulasan Pelanggan Dari Halaman Invoice Tampil Di Sini.')); }
         else {
           mount(list, dataTable([{ label: 'Driver', title: true }, { label: 'Order' }, { label: 'Pelanggan' }, { label: 'Nilai' }, { label: 'Ulasan' }, { label: 'Tanggal' }, { label: 'Aksi', action: true }],
@@ -168,11 +164,10 @@ export function renderDriverRatings(host: HTMLElement, _app: AppContext): void {
         }
         page = result.page;
       }
-      cursor = page?.next_cursor ?? null;
-      more.hidden = !page?.has_more || !cursor;
+      more.set({ has_more: Boolean(page?.has_more), total: page?.total, limit: page?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Rating Driver', 'Skor Gabungan Tiap Driver Dan Ulasan Pelanggan.'), h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more);
+  mount(host, pageHead('Rating Driver', 'Skor Gabungan Tiap Driver Dan Ulasan Pelanggan.'), h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
   drawTabs();
   void load(false);
 }

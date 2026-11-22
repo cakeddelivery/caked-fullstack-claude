@@ -8,6 +8,7 @@ import type { Database } from '../../db/client.js';
 import type { Principal } from '../auth/service.js';
 import { createMerchantService } from './service.js';
 import { createVariantService, variantSchema } from './variants.js';
+import { orderFilterFields } from '../orders/list-filter.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 
@@ -25,7 +26,7 @@ const updateProductSchema = z.object({ name: z.string().trim().min(1).max(160).o
 const listProductsQuery = z.object({ branch_id: z.string().uuid().optional() }).strict();
 const adminListBranchesQuery = z.object({ needs_region: z.enum(['true', 'false']).transform((value) => value === 'true').optional(), q: z.string().trim().min(1).max(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() }).strict();
 const setBranchRegionSchema = z.object({ region_name: z.string().trim().min(1).max(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']) }).strict();
-const listOrdersQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
+const listOrdersQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional(), ...orderFilterFields }).strict();
 const rejectOrderSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
 const setBranchHoursSchema = z.object({
   hours: z.array(z.object({ day_of_week: z.number().int().min(0).max(6), opens_at: timeField, closes_at: timeField }).strict()).max(7)

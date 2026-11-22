@@ -9,7 +9,7 @@ import { AppError } from '../../shared/errors.js';
 import { flagReusedPhoto, gpsSignals, raiseFraudFlag } from '../fraud/service.js';
 import { distanceMeters } from '../../shared/geo.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
@@ -235,7 +235,7 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
       }).from(driverAttendance).innerJoin(drivers, eq(drivers.id, driverAttendance.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(driverAttendance.businessDate, query.date ?? businessDate()), query.driver_id ? eq(driverAttendance.driverId, query.driver_id) : undefined,
           cursor ? or(lt(driverAttendance.occurredAt, new Date(cursor.t)), and(eq(driverAttendance.occurredAt, new Date(cursor.t)), lt(driverAttendance.id, cursor.id))) : undefined))
-        .orderBy(desc(driverAttendance.occurredAt), desc(driverAttendance.id)).limit(query.limit + 1);
+        .orderBy(desc(driverAttendance.occurredAt), desc(driverAttendance.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows, query.limit, (row) => ({ t: row.occurred_at.toISOString(), id: row.id }));
     },
   };

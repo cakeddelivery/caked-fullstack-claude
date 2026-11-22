@@ -5,7 +5,7 @@ import type { Database } from '../../db/client.js';
 import { driverDocuments, drivers, driverVehicles, fileAssets, invoiceItems, invoices, merchantBranches, merchants, orderEvents, orderItemChecks, orderMessages, orderPortalLinks, orders, payments, ratings, serviceTypes, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import { hashToken } from '../../shared/security.js';
 import { TERMINAL } from '../orders/service.js';
 import type { Principal } from '../auth/service.js';
@@ -65,7 +65,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       const rows = await db.select({ id: orders.id, code: orders.orderCode, status: orders.status, createdAt: orders.createdAt, total: orders.totalAmount, fee: orders.cancellationFeeAmount, method: orders.paymentMethod, paymentStatus: orders.paymentStatus, destination: orders.destinationSnapshot }).from(orders)
         .where(and(eq(orders.customerId, base.customerId), isNull(orders.deletedAt),
           cursor ? or(sql`${createdMs} < ${cursor.t}::timestamptz`, and(sql`${createdMs} = ${cursor.t}::timestamptz`, lt(orders.id, cursor.id))) : undefined))
-        .orderBy(desc(createdMs), desc(orders.id)).limit(query.limit + 1);
+        .orderBy(desc(createdMs), desc(orders.id)).limit(query.limit + 1).offset(pageOffset(query));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.createdAt.toISOString(), id: row.id }));
       if (!cursor) await writeAudit(db, { correlationId: requestId, actorId: null, action: 'portal.history.viewed', entityType: 'customer', entityId: base.customerId, metadata: { via_order_id: base.id } });
       return {

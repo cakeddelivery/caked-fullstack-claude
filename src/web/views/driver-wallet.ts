@@ -2,7 +2,7 @@ import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { ApiError, get, post, type PageInfo } from '../ui/api.js';
 import { wasOpen } from '../ui/drafts.js';
-import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, emptyState, errorState, field, formDialog, keyValues, skeleton, toast, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { celebrateNewReward, countUp } from '../ui/motion.js';
 import { dateOnly, dateTime, rupiah } from '../ui/format.js';
@@ -10,6 +10,7 @@ import { icon } from '../ui/icons.js';
 import { claimRow, claimsSection, type Claim } from './driver-claims.js';
 import { photoField } from './register.js';
 import { pageSize } from '../ui/paging.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 export type Wallet = {
   balance: number; blocked: boolean; min_on_bid_balance: number; business_date: string; bid_status: string;
@@ -130,25 +131,23 @@ function rulesCard(data: Wallet): HTMLElement {
 
 export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
   let tab: 'ledger' | 'deposits' | 'claims' | 'simulation' = 'ledger';
-  let cursor: string | null = null;
   const summary = h('div', { class: 'ce-stack' }, skeleton(4));
   const tabs = h('div', { class: 'ce-tabs', role: 'group', 'aria-label': 'Riwayat Saldo' });
   const list = h('div', { class: 'ce-list' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => loadList(true)); } });
-  more.hidden = true;
+  const more = pager('driver-wallet:1', () => { void loadList(true); });
 
   const TAB_LABEL = { ledger: 'Mutasi', deposits: 'Top-up', claims: 'Klaim TF', simulation: 'Simulasi' } as const;
-  const drawTabs = () => mount(tabs, (['ledger', 'deposits', 'claims', 'simulation'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; drawTabs(); void loadList(false); } }, TAB_LABEL[value])));
+  const drawTabs = () => mount(tabs, (['ledger', 'deposits', 'claims', 'simulation'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(tab === value), onClick: () => { tab = value; drawTabs(); more.reset(); void loadList(false); } }, TAB_LABEL[value])));
 
   async function loadList(append: boolean, quiet = false): Promise<void> {
     if (!append && !quiet) mount(list, skeleton(3));
     try {
-      const query = '?limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+      const query = '?limit=' + pageSize(15) + pageParam(more.page());
       let page: PageInfo | null;
       if (tab === 'ledger') {
         const result = await get<Entry[]>('driver/wallet/ledger' + query);
-        if (!append) mount(list);
-        if (!result.data.length && !append) list.append(emptyState('wallet', 'Belum Ada Mutasi', 'Komisi Order, Potongan Harian, Dan Top-up Muncul Di Sini.'));
+        mount(list);
+        if (!result.data.length) list.append(emptyState('wallet', 'Belum Ada Mutasi', 'Komisi Order, Potongan Harian, Dan Top-up Muncul Di Sini.'));
         for (const entry of result.data) list.append(entryRow(entry));
         // Newest reward entry not seen on this device yet: a small celebration (Owner, 12 Nov 2026).
         const newestReward = !append ? result.data.find((entry) => entry.type === 'DAILY_REWARD') : undefined;
@@ -156,8 +155,8 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         page = result.page;
       } else if (tab === 'claims') {
         const result = await get<Claim[]>('driver/claims' + query);
-        if (!append) mount(list);
-        if (!result.data.length && !append) list.append(emptyState('file', 'Belum Ada Klaim', 'Klaim Untuk Order Transfer Yang Sudah Selesai Tampil Di Sini.'));
+        mount(list);
+        if (!result.data.length) list.append(emptyState('file', 'Belum Ada Klaim', 'Klaim Untuk Order Transfer Yang Sudah Selesai Tampil Di Sini.'));
         for (const claim of result.data) list.append(claimRow(claim));
         page = result.page;
       } else if (tab === 'simulation') {
@@ -166,8 +165,8 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         page = null;
       } else {
         const result = await get<Deposit[]>('driver/deposits' + query);
-        if (!append) mount(list);
-        if (!result.data.length && !append) list.append(emptyState('upload', 'Belum Ada Top-up', 'Ketuk “Top-up Saldo” Untuk Menambah Saldo.'));
+        mount(list);
+        if (!result.data.length) list.append(emptyState('upload', 'Belum Ada Top-up', 'Ketuk “Top-up Saldo” Untuk Menambah Saldo.'));
         for (const deposit of result.data) {
           const status = DEPOSIT_STATUS[deposit.status]!;
           list.append(h('article', { class: 'ce-list-item' },
@@ -176,8 +175,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         }
         page = result.page;
       }
-      cursor = page?.next_cursor ?? null;
-      more.hidden = !page?.has_more || !cursor;
+      more.set({ has_more: Boolean(page?.has_more), total: page?.total, limit: page?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void loadList(false); })); }
   }
 
@@ -200,7 +198,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
     } catch (error) { mount(summary, errorState(error instanceof Error ? error.message : 'Saldo Tidak Dapat Dimuat.', () => { void loadSummary(); })); }
   }
 
-  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Saldo'), summary, h('div', { class: 'ce-row' }, button('Klasemen Bulanan', { icon: 'chart', onClick: () => { window.location.hash = '#/klasemen'; } }), button('Hadiah Saya', { icon: 'star', onClick: () => { window.location.hash = '#/hadiah'; } })), tabs, list, more));
+  mount(host, h('div', { class: 'ce-stack' }, h('h1', { class: 'ce-page-title' }, 'Saldo'), summary, h('div', { class: 'ce-row' }, button('Klasemen Bulanan', { icon: 'chart', onClick: () => { window.location.hash = '#/klasemen'; } }), button('Hadiah Saya', { icon: 'star', onClick: () => { window.location.hash = '#/hadiah'; } })), tabs, list, more.root));
   drawTabs();
   void loadSummary();
   void loadList(false);

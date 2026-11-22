@@ -8,6 +8,7 @@ import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
 import { hasRole } from '../session.js';
 import { openLeaveForm } from './leaves.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string; interview_at?: string | null; interview_response?: string | null; interview_attendance?: string | null };
 type Area = { id: string; code: string; name: string; status: string };
@@ -157,22 +158,20 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext, op
   let status: 'PENDING' | 'INTERVIEW' | 'APPROVED' | 'REJECTED' = options.initial ?? 'PENDING';
   let rows: ApplicationRow[] = [];
   let counts: Record<string, number> = {};
-  let cursor: string | null = null;
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-drivers:1', () => { void load(true); });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Status Pendaftaran' });
 
   function drawTabs(): void {
     mount(tabs, (['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED'] as const).map((value) =>
-      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(APP_STATUS[value]!.label, counts[value] ?? (Object.keys(counts).length ? 0 : undefined)))));
+      h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); more.reset(); void load(false); } }, countLabel(APP_STATUS[value]!.label, counts[value] ?? (Object.keys(counts).length ? 0 : undefined)))));
   }
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<ApplicationRow[]>('admin/driver-applications?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('users', 'Tidak Ada Pendaftaran', status === 'PENDING' ? 'Belum Ada Pendaftar Yang Menunggu Verifikasi.' : 'Belum Ada Data Pada Status Ini.'));
@@ -189,15 +188,14 @@ export function renderDriverApplications(host: HTMLElement, _app: AppContext, op
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   // The WhatsApp notice links to one applicant (/#/driver/verifikasi?buka=<id>): open that applicant's popup straight away.
   const direct = routeQuery('buka');
   if (direct) openApplication({ id: direct } as ApplicationRow, () => { void load(false); });
-  mount(host, options.embedded ? null : pageHead(options.title ?? 'Verifikasi Pendaftaran Driver', 'Pendaftar Baru Menunggu Verifikasi Dan Persetujuan Sebelum Akun Driver Dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
+  mount(host, options.embedded ? null : pageHead(options.title ?? 'Verifikasi Pendaftaran Driver', 'Pendaftar Baru Menunggu Verifikasi Dan Persetujuan Sebelum Akun Driver Dibuat.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
 }
@@ -325,11 +323,9 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
   const canManage = app.identity.permissions.includes('drivers.manage');
   const canEdit = canManage && (hasRole(app.identity, 'OWNER') || hasRole(app.identity, 'OPS_ADMIN'));
   const canVerifyLeave = ['OWNER', 'HRD', 'FINANCE_ADMIN'].some((role) => hasRole(app.identity, role));
-  let cursor: string | null = null;
   const search = field({ name: 'q', label: 'Cari Nama, Nama Stay, Atau Kode Driver', type: 'search', placeholder: 'Ketik Kata Kunci…', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-drivers:2', () => { void load(true); });
   let rows: DriverRow[] = [];
   const total = listTotal('Driver');
   // Filter by account status, "Aktif" first so resigned and suspended drivers stay out of the daily list (Owner, 11 Nov 2026).
@@ -348,17 +344,17 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
     applicantsHost.hidden = !applicants;
     if (applicants) renderDriverApplications(applicantsHost, app, { embedded: true }); else applicantsHost.replaceChildren();
   };
-  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); showStatus(); if (value !== 'APPLICANT') void load(false); } }, countLabel(label, value === 'APPLICANT' ? applicantCount : tabCount(counts, value || 'ALL')))));
+  const drawTabs = () => mount(tabs, options.map(([value, label]) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); showStatus(); if (value !== 'APPLICANT') more.reset(); void load(false); } }, countLabel(label, value === 'APPLICANT' ? applicantCount : tabCount(counts, value || 'ALL')))));
   drawTabs();
   let timer = 0;
-  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); });
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const q = search.value();
-      const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (status ? '&status=' + status : '') + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<DriverRow[]>('admin/drivers?limit=' + pageSize(15) + (status ? '&status=' + status : '') + (q ? '&q=' + encodeURIComponent(q) : '') + pageParam(more.page()));
+      rows = data;
       total.set(page?.total);
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
@@ -382,14 +378,13 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
         ));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   const toolbar = h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root));
-  directoryParts.push(toolbar, total.root, list, more);
-  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), toolbar, tabs, total.root, list, more, applicantsHost));
+  directoryParts.push(toolbar, total.root, list, more.root);
+  mount(host, h('div', { class: 'ce-stack' }, pageHead('Data Driver', 'Cari, Tinjau, Dan Kelola Driver Cak Ed.'), toolbar, tabs, total.root, list, more.root, applicantsHost));
   showStatus();
   if (status !== 'APPLICANT') void load(false);
   // The applicant count shows on its tab before the tab is opened.

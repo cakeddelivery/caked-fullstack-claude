@@ -9,7 +9,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset } from '../../shared/pagination.js';
 import { hashSecret, normalizeWhatsapp, safeHash } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -173,7 +173,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
       const { driver } = await requireOwnDriver(db, principal, 'drivers.changes.submit.own');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(driverChangeRequests).where(and(eq(driverChangeRequests.driverId, driver.id), cursor ? or(lt(driverChangeRequests.submittedAt, new Date(cursor.t)), and(eq(driverChangeRequests.submittedAt, new Date(cursor.t)), lt(driverChangeRequests.id, cursor.id))) : undefined))
-        .orderBy(desc(driverChangeRequests.submittedAt), desc(driverChangeRequests.id)).limit(query.limit + 1);
+        .orderBy(desc(driverChangeRequests.submittedAt), desc(driverChangeRequests.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows.map((row) => view(row)), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
     },
 
@@ -184,7 +184,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
       const rows = await db.select({ row: driverChangeRequests, driver_code: drivers.driverCode, full_name: users.displayName }).from(driverChangeRequests)
         .innerJoin(drivers, eq(drivers.id, driverChangeRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(driverChangeRequests.status, query.status), cursor ? or(lt(driverChangeRequests.submittedAt, new Date(cursor.t)), and(eq(driverChangeRequests.submittedAt, new Date(cursor.t)), lt(driverChangeRequests.id, cursor.id))) : undefined))
-        .orderBy(desc(driverChangeRequests.submittedAt), desc(driverChangeRequests.id)).limit(query.limit + 1);
+        .orderBy(desc(driverChangeRequests.submittedAt), desc(driverChangeRequests.id)).limit(query.limit + 1).offset(pageOffset(query));
       return withStats(pageOf(rows.map((item) => ({ ...view(item.row, true), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverChangeRequests, driverChangeRequests.status) });
     },
 

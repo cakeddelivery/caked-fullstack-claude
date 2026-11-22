@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { driverAnnouncementReads, driverAnnouncements, fileAssets } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { decodeCursor, pageOf } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageOffset } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { requireOwnDriver } from '../drivers/access.js';
@@ -23,7 +23,7 @@ export function createAnnouncementService(db: Database, storage: FileStorage) {
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(driverAnnouncements)
         .where(and(isNull(driverAnnouncements.deletedAt), cursor ? or(lt(driverAnnouncements.createdAt, new Date(cursor.t)), and(eq(driverAnnouncements.createdAt, new Date(cursor.t)), lt(driverAnnouncements.id, cursor.id))) : undefined))
-        .orderBy(desc(driverAnnouncements.createdAt), desc(driverAnnouncements.id)).limit(query.limit + 1);
+        .orderBy(desc(driverAnnouncements.createdAt), desc(driverAnnouncements.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows.map((row) => ({ id: row.id, title: row.title, body: row.body, image_file_id: row.imageAssetId, created_at: row.createdAt })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
     },
 

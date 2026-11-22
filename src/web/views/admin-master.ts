@@ -6,6 +6,7 @@ import { h, mount, type Child } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import type { HubSection } from './admin-hub.js';
+import { pager } from '../ui/pager.js';
 
 type Area = { id: string; code: string; name: string; status: string };
 type Tariff = { id: string; area_id: string; region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT'; amount: number; status: string };
@@ -46,18 +47,16 @@ export function masterSections(app: AppContext): HubSection[] {
 
 async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void> {
   const areas = (await get<Area[]>('admin/areas')).data.filter((area) => area.status === 'ACTIVE');
-  let cursor: string | null = null;
   let status: 'ACTIVE' | 'INACTIVE' = 'ACTIVE';
   const search = field({ name: 'q', label: 'Cari Region', type: 'search', placeholder: 'Ketik Kata Kunci…' });
   let rows: Tariff[] = [];
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-master:1', () => { void load(true); });
   const statusTabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Tarif' });
   let counts: Record<string, number> = {};
-  const drawStatus = () => mount(statusTabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawStatus(); void load(false); } }, countLabel(value === 'ACTIVE' ? 'Aktif' : 'Nonaktif', tabCount(counts, value)))));
+  const drawStatus = () => mount(statusTabs, (['ACTIVE', 'INACTIVE'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawStatus(); more.reset(); void load(false); } }, countLabel(value === 'ACTIVE' ? 'Aktif' : 'Nonaktif', tabCount(counts, value)))));
   let timer = 0;
-  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); });
 
   function editTariff(row: Tariff): void {
     const amount = field({ name: 'amount', label: 'Ongkir Dasar (Rp)', type: 'number', min: 1, required: true, value: String(row.amount) });
@@ -82,9 +81,9 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
     try {
       const params = new URLSearchParams({ limit: String(pageSize(20)), status });
       if (search.value()) params.set('q', search.value());
-      if (append && cursor) params.set('cursor', cursor);
+      if (more.page() > 1) params.set('page', String(more.page()));
       const { data, page } = await get<Tariff[]>('admin/setup-charges?' + params.toString());
-      rows = append ? rows.concat(data) : data;
+      rows = data;
       if (page?.counts) { counts = page.counts; drawStatus(); }
       if (!rows.length) {
         mount(list, emptyState('route', 'Belum Ada Tarif', status === 'ACTIVE' ? 'Tambahkan Tarif Ongkir Per Region Agar Driver Dapat Membuat Order.' : 'Tidak Ada Tarif Nonaktif.',
@@ -102,15 +101,14 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
         })));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   mount(host,
     pageHead('Ongkir Per Wilayah', 'Tarif Dasar Pengiriman Tiap Desa Atau Kelurahan.', canWrite ? button('Tambah Tarif', { variant: 'primary', icon: 'plus', onClick: addTariff }) : null),
     h('div', { class: 'ce-toolbar' }, statusTabs, h('div', { class: 'ce-toolbar-search' }, search.root)),
-    list, more);
+    list, more.root);
   drawStatus();
   await load(false);
 }

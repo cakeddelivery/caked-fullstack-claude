@@ -9,6 +9,7 @@ import { createOtpProvider, otpProviderReady, ProviderError, type LiveOtpConfig 
 import { createResendSender, disabledEmailSender, otpEmailText } from '../../adapters/email.js';
 import { AppError } from '../../shared/errors.js';
 import { hashSecret, hashToken, normalizeWhatsapp, otpCode, verifySecret } from '../../shared/security.js';
+import { pageOffset } from '../../shared/pagination.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Staff sessions are shorter-lived than drivers': an unattended office PC should not stay signed in for a month. */
@@ -480,8 +481,8 @@ export function createAuthService(db: Database, config: Config, live?: LiveOtpCo
       const scope = p.guest ? eq(table.id, target === 'session' ? p.sessionId : p.deviceId) : eq(table.userId, p.userId!);
       const predicate = paging.cursor ? and(scope, gt(table.id, paging.cursor)) : scope;
       const rows = target === 'session'
-        ? await db.select({ id: sessions.id, device_id: sessions.deviceId, issued_at: sessions.issuedAt, expires_at: sessions.expiresAt, last_seen_at: sessions.lastSeenAt, revoked_at: sessions.revokedAt }).from(sessions).where(predicate).orderBy(sessions.id).limit(paging.limit + 1)
-        : await db.select({ id: devices.id, name: devices.name, platform: devices.platform, issued_at: devices.issuedAt, last_seen_at: devices.lastSeenAt, revoked_at: devices.revokedAt }).from(devices).where(predicate).orderBy(devices.id).limit(paging.limit + 1);
+        ? await db.select({ id: sessions.id, device_id: sessions.deviceId, issued_at: sessions.issuedAt, expires_at: sessions.expiresAt, last_seen_at: sessions.lastSeenAt, revoked_at: sessions.revokedAt }).from(sessions).where(predicate).orderBy(sessions.id).limit(paging.limit + 1).offset(pageOffset(paging))
+        : await db.select({ id: devices.id, name: devices.name, platform: devices.platform, issued_at: devices.issuedAt, last_seen_at: devices.lastSeenAt, revoked_at: devices.revokedAt }).from(devices).where(predicate).orderBy(devices.id).limit(paging.limit + 1).offset(pageOffset(paging));
       const hasMore = rows.length > paging.limit;
       const data = rows.slice(0, paging.limit).map(row => ({ ...row, current: row.id === (target === 'session' ? p.sessionId : p.deviceId) }));
       return { data, page: { limit: paging.limit, next_cursor: hasMore ? data.at(-1)!.id : null, has_more: hasMore } };
