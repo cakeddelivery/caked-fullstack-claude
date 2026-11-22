@@ -236,7 +236,7 @@ export const driverGuide: Guide = {
     },
     {
       id: 'riwayat', title: 'Riwayat Order', summary: 'Daftar order aktif dan selesai, serta order yang menunggu sinkron.', routes: ['/riwayat'], checked: '2026-11-15',
-      features: ['Tab Aktif dan Riwayat dengan jumlah', 'Kartu order: pelanggan, alamat, kode, waktu, pembayaran, total, status', 'Lencana Selesai Otomatis', 'Lencana Boncengan', 'Order Menunggu Sinkron', 'Muat Berikutnya', 'Pembaruan otomatis', 'Daftar tersimpan saat tidak ada sinyal'],
+      features: ['Tab Aktif dan Riwayat dengan jumlah', 'Kartu order: pelanggan, alamat, kode, waktu, pembayaran, total, status', 'Lencana Selesai Otomatis', 'Lencana Boncengan', 'Order Menunggu Sinkron', 'Nomor halaman', 'Filter tanggal dan layanan', 'Pembaruan otomatis', 'Daftar tersimpan saat tidak ada sinyal'],
       blocks: [
         { kind: 'p', text: 'Riwayat Order ada di bar bawah. Tab Aktif berisi order yang sedang berjalan. Tab Riwayat berisi order yang selesai atau dibatalkan. Angka di tab menunjukkan jumlahnya.' },
         { kind: 'list', items: [
@@ -244,12 +244,12 @@ export const driverGuide: Guide = {
           'Lencana Selesai Otomatis berarti order ditutup otomatis oleh sistem. Lencana Boncengan berarti Anda ikut membonceng di order itu.',
           'Order baru atau yang berubah status tampil sendiri dan disorot sebentar.',
           'Order yang masih Menunggu Sinkron tampil di atas daftar Aktif.',
-          'Ketuk Muat Berikutnya untuk melihat order yang lebih lama.',
+          'Ketuk nomor halaman di bawah daftar untuk melihat order yang lebih lama. Buka Filter untuk menyaring menurut tanggal atau layanan.',
           'Tanpa sinyal, tampil daftar terakhir yang tersimpan di HP.',
         ] },
       ],
       faq: [
-        { q: 'Order lama tidak muncul?', a: 'Buka tab Riwayat lalu ketuk Muat Berikutnya sampai habis. Tanpa sinyal hanya daftar terakhir yang tersimpan yang tampil.' },
+        { q: 'Order lama tidak muncul?', a: 'Buka tab Riwayat lalu pindah ke halaman berikutnya, atau pakai Filter tanggal. Tanpa sinyal hanya daftar terakhir yang tersimpan yang tampil.' },
         { q: 'Apa arti Selesai Otomatis?', a: 'Order itu ditutup otomatis oleh sistem, bukan oleh Anda. Bila ada yang tidak sesuai, hubungi Admin.' },
         { q: 'Order saya hilang dari daftar Aktif?', a: 'Order yang selesai atau dibatalkan pindah ke tab Riwayat.' },
       ],

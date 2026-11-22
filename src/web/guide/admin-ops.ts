@@ -80,7 +80,7 @@ export const adminOpsChapters: readonly Chapter[] = [
     features: ['Daftar order dengan saringan Aktif, Selesai, Dibatalkan, Semua', 'Cari kode order atau pelanggan', 'Order Manual (Ed Food, Ed Bike, Ed Send, Ed Shop, Ed Car)', 'Isi Form Otomatis dari chat WhatsApp', 'Estimasi tagihan sebelum dibuat', 'Link invoice ke pelanggan', 'Detail order, tagihan, pembayaran, bukti transfer, riwayat', 'Tugaskan Driver', 'Koreksi Data Order', 'Batalkan Order', 'Selesai Otomatis dan Driver Dipilih Pelanggan'],
     blocks: [
       { kind: 'list', title: 'Daftar order', items: [
-        'Saring dengan Aktif, Selesai, Dibatalkan, atau Semua. Cari dengan kode order atau nama pelanggan. Ketuk Muat Berikutnya untuk halaman berikutnya.',
+        'Saring dengan Aktif, Selesai, Dibatalkan, atau Semua. Cari dengan kode order atau nama pelanggan. Ketuk nomor halaman di bawah daftar untuk pindah halaman. Buka Filter untuk menyaring menurut tanggal, layanan, atau driver.',
         'Kartu order memuat kode, status, pelanggan, tujuan, dan nama driver. Tanda "Tanpa Driver" berarti order belum punya driver.',
         'Ketuk Detail untuk melihat ringkasan, tagihan, pembayaran, bukti transfer, dan riwayat order.',
       ] },

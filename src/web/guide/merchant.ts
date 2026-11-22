@@ -68,7 +68,7 @@ export const merchantGuide: Guide = {
     },
     {
       id: 'order', title: 'Order Masuk', summary: 'Menerima, memproses, menandai siap diambil, dan menolak order.', routes: ['/order'], checked: '2026-11-16',
-      features: ['Tab Masuk dan Riwayat beserta jumlahnya', 'Kartu order (kode, pelanggan, item, waktu, lencana)', 'Rincian order (Pesanan, Item, Catatan)', 'Mulai Diproses', 'Tandai Siap Diambil', 'Tolak Order dengan alasan', 'Muat Berikutnya', 'Pesan Lengkapi Profil Dulu'],
+      features: ['Tab Masuk dan Riwayat beserta jumlahnya', 'Kartu order (kode, pelanggan, item, waktu, lencana)', 'Rincian order (Pesanan, Item, Catatan)', 'Mulai Diproses', 'Tandai Siap Diambil', 'Tolak Order dengan alasan', 'Nomor halaman', 'Filter tanggal, layanan, driver', 'Pesan Lengkapi Profil Dulu'],
       blocks: [
         { kind: 'demo', id: 'proses-order' },
         { kind: 'steps', title: 'Memproses order', items: [
@@ -87,7 +87,7 @@ export const merchantGuide: Guide = {
           'Ketuk Tolak Order. Order langsung dibatalkan tanpa biaya untuk pelanggan.',
         ] },
         { kind: 'note', tone: 'warn', title: 'Tolak hanya bila perlu', text: 'Penolakan membatalkan order seketika dan tidak dikembalikan ke Admin. Bila stok habis atau toko harus tutup, lebih baik tutup toko sementara sebelum pesanan berikutnya masuk.' },
-        { kind: 'p', text: 'Order selesai, dibatalkan, atau gagal tidak lagi punya tombol proses atau tolak. Daftar memuat bertahap: ketuk Muat Berikutnya untuk order yang lebih lama.' },
+        { kind: 'p', text: 'Order selesai, dibatalkan, atau gagal tidak lagi punya tombol proses atau tolak. Daftar dibagi per halaman: ketuk nomor halaman untuk order yang lebih lama, atau pakai Filter tanggal, layanan, dan driver.' },
       ],
       faq: [
         { q: 'Bagaimana saya tahu ada order baru?', a: 'Lihat angka Order Baru di Beranda atau tab Masuk di menu Order. Biasakan membuka aplikasi selama jam buka toko.' },
