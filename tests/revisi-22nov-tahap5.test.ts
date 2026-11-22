@@ -71,7 +71,7 @@ describe.skipIf(!databaseUrl)('Revisi 22 Nov tahap 5: izin dan hak khusus', () =
     expect(filed.statusCode, filed.body).toBe(201);
     expect(filed.json().data).toMatchObject({ status: 'PENDING', days: 2, submitted_by_type: 'DRIVER' });
     expect(filed.json().data.photo_file_ids).toHaveLength(1);
-    expect((await call('POST', '/driver/leaves', driver.token, form({ days: 1 }))).json().error.code).toBe('LEAVE_OVERLAP');
+    expect((await call('POST', '/driver/leaves', driver.token, form({ days: 2 }))).json().error.code).toBe('LEAVE_OVERLAP');
     // The verifier sees the photo; the driver sees their own izin.
     expect((await call('GET', '/files/' + filed.json().data.photo_file_ids[0], hrd.token)).statusCode).toBe(200);
     expect((await call('GET', '/driver/leaves', driver.token)).json().data.items).toHaveLength(1);
