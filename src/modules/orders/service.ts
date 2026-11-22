@@ -5,7 +5,7 @@ import { listRegionOptions } from '../pricing/regions.js';
 import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -393,10 +393,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const storedStops = pickup?.additional;
     const fixedStop = context.rules.charges.EXTRA_STOP?.fixedAmount ?? 0;
     // Ed Send recipients after the first are extra places too (Owner, 22 Okt 2026).
-    const extraDestinations = (order.destinationSnapshot as { additional?: { stop_amount?: number }[] } | null)?.additional ?? [];
-    const extraCount = (Array.isArray(storedStops) ? storedStops.length : (change.extra_stops ?? base.extra_stops ?? 0)) + extraDestinations.length;
-    const extraAmount = Array.isArray(storedStops) || extraDestinations.length
-      ? (storedStops ?? []).reduce((sum, stop) => sum + (stop.stop_amount ?? fixedStop), 0) + extraDestinations.reduce((sum, stop) => sum + (stop.stop_amount ?? fixedStop), 0)
+    const mainDestination = order.destinationSnapshot as { additional?: { stop_amount?: number }[]; base_region?: string; stop_amount?: number } | null;
+    const extraDestinations = mainDestination?.additional ?? [];
+    // Order campuran (Cak Ed, 22 Nov 2026): the main destination counts as a LAMKOT place when an added NO LAMKOT place is the ongkir utama.
+    const baseRegion = mainDestination?.base_region || undefined;
+    const mainAsPlace = baseRegion ? [{ stop_amount: mainDestination?.stop_amount ?? fixedStop }] : [];
+    const extraCount = (Array.isArray(storedStops) ? storedStops.length : (change.extra_stops ?? base.extra_stops ?? 0)) + extraDestinations.length + mainAsPlace.length;
+    const extraAmount = Array.isArray(storedStops) || extraDestinations.length || mainAsPlace.length
+      ? [...(storedStops ?? []), ...extraDestinations, ...mainAsPlace].reduce((sum, stop) => sum + (stop.stop_amount ?? fixedStop), 0)
       : undefined;
     // Parkir: once any outlet has its own amount, the order's parking is the sum over all outlets; before that, the single value stands.
     const placeParking = pickup ? [pickup.parking_amount, ...(pickup.additional ?? []).map((place) => place.parking_amount)] : [];
@@ -432,6 +436,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       parts,
       ongkir_multiplier: change.ongkir_multiplier === undefined ? base.ongkir_multiplier : (change.ongkir_multiplier ?? undefined),
       order_unit: unitNow ?? base.order_unit,
+      base_region: baseRegion,
       extra_stops: extraCount,
       extra_stop_amount: extraAmount,
       rain: change.rain ?? base.rain ?? false,
@@ -551,7 +556,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (stop.region_name && !next.view.region_options.some((option) => option.name === stop.region_name)) throw new AppError(422, 'REGION_NOT_PRICED', 'Region ' + stop.region_name + ' tidak ada di Master Ongkir.', { region: stop.region_name });
     }
     if (input.dry_run) return { view: next.view, saved: false };
-    const { pickup, destination } = applyAmounts(next.pickup, next.destination, next.plan, next.view.amounts);
+    const { pickup, destination } = applyAmounts(next.pickup, next.destination, next.plan, next.view.amounts, next.view.base_region);
     const snapshot = order.pricingSnapshot as { inputs?: Partial<QuoteInput> } & Record<string, unknown>;
     const inputs = { ...(snapshot.inputs ?? {}), ...(toMainRoute ? { route: toMainRoute } : {}), ...(regions['P0'] ? { origin_region: regions['P0'] } : {}), ...(regions['D0'] ? { destination_region: regions['D0'] } : {}) };
     const pricingSnapshot = { ...snapshot, inputs };
@@ -922,6 +927,22 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const invoiceLines = [...quote.lines, ...productLines.map(({ kind, code, label, amount }) => ({ kind, code, label, amount })), ...purchases.map((row) => ({ kind: 'PRODUCT' as const, code: 'PURCHASE', label: 'Pembelian: ' + row.name, amount: row.amount })), ...(rewardDiscount > 0 ? [{ kind: 'DISCOUNT' as const, code: 'REWARD', label: 'Diskon gratis ongkir', amount: rewardDiscount }] : [])];
         await tx.insert(invoiceItems).values(invoiceLines.map((line, index) => ({ invoiceId: invoice!.id, kind: line.kind, label: line.label, amount: line.amount, sortOrder: index })));
         if (applied && rewardDiscount > 0) await redeemReward(tx, applied.reward, customer!.id, order!.id, rewardDiscount, requestId, actor.user.id);
+        // Order campuran (Cak Ed, 22 Nov 2026): a LAMKOT order with an added NO LAMKOT place is priced by the route plan at once, so the
+        // NO LAMKOT region is the ongkir utama and the LAMKOT destination a Rp4.000 place from the start.
+        let createdOrder = order!;
+        let createdLines: { kind: string; code: string; label: string; amount: number }[] = invoiceLines;
+        if (input.extra_pickups.length || input.extra_destinations.length) {
+          const planned = await routePlanOf(tx, order!);
+          if (planned.view.base_region) {
+            const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts, planned.view.base_region);
+            await tx.update(orders).set({ pickupSnapshot: priced.pickup, destinationSnapshot: priced.destination }).where(eq(orders.id, order!.id));
+            const [fresh] = await tx.select().from(orders).where(eq(orders.id, order!.id));
+            await settleOrderCharges(tx, fresh!, requestId, new Date(), { actorId: actor.user.id, keep_window: true }, null);
+            const [repriced] = await tx.select().from(orders).where(eq(orders.id, order!.id));
+            if (repriced) createdOrder = repriced;
+            createdLines = (await tx.select().from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice!.id)).orderBy(asc(invoiceItems.sortOrder))).map((row) => ({ kind: row.kind, code: row.kind, label: row.label, amount: row.amount }));
+          }
+        }
 
         await tx.insert(orderAssignments).values({ orderId: order!.id, driverId: driver.id, mode: 'SELF_INPUT' });
         await tx.insert(orderEvents).values({ orderId: order!.id, eventType: 'order.created', fromStatus: null, toStatus: 'ASSIGNED', actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER_SELF_INPUT', metadata: { order_code: orderCode } });
@@ -929,7 +950,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.created', entityType: 'order', entityId: order!.id, after: { order_code: orderCode, status: 'ASSIGNED', total_amount: totalAmount, delivery_fee: quote.deliveryFee } });
         await syncDriverState(tx, driver.id);
         await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order!.id, orderCode, customerName: order!.customerNameSnapshot, customerWhatsapp: order!.customerWhatsappSnapshot, driverId: driver.id });
-        return { ...summary(order!, { number: invoiceNumber, status: 'DRAFT' }), lines: invoiceLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
+        return { ...summary(createdOrder, { number: invoiceNumber, status: 'DRAFT' }), lines: createdLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
     },
 
@@ -1380,7 +1401,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_added', fromStatus: order.status, toStatus: nextStatus, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { service_code: place.service_code ?? ownService, outlet_name: place.outlet_name ?? null, region_name: place.region_name ?? null, stop_amount: stopAmount, over_25m: over25, ...(over25 ? {} : { distance_m: gapMeters }) } });
         // Every added place is priced again by the route plan, so the new place takes its Rute from where it sits (Owner, 2 Nov 2026).
         const planned = await routePlanOf(tx, { ...order, pickupSnapshot: nextPickup });
-        const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts);
+        const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts, planned.view.base_region);
         await tx.update(orders).set({ pickupSnapshot: priced.pickup, destinationSnapshot: priced.destination }).where(eq(orders.id, order.id));
         await settleOrderCharges(tx, { ...order, status: nextStatus, pickupSnapshot: priced.pickup, destinationSnapshot: priced.destination }, requestId, now, { actorId: actor.user.id, extra_stops: additional.length }, null);
         if (noLamkotStops(planned.view) >= 2 && noLamkotStops((await routePlanOf(tx, order)).view) < 2) await queueRouteCheck(tx, order, planned.view, actor.user.displayName, 'route-check:' + order.id + ':place:' + additional.length);

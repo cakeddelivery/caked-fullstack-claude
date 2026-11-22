@@ -9,6 +9,7 @@ export type RoutePlanView = {
   stops: { key: string; kind: 'TITIK_NOL' | 'PICKUP' | 'DESTINATION' | 'EXTRA_DESTINATION'; label: string; region_name: string | null; no_lamkot: boolean; amount: number; note: string; charge_on?: boolean }[];
   links: { from: string; to: string; route: RouteType; affects_order_route: boolean }[];
   lamkot_count: number; lamkot_amount: number; no_lamkot_count: number; no_lamkot_amount: number; total: number; fixed_amount: number;
+  base_region?: string | null;
   region_options: { name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }[];
 };
 

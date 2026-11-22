@@ -21,6 +21,11 @@ export type QuoteInput = {
   order_unit?: string | undefined;
   /** Boncengan (Owner, 21 Okt 2026): the ongkir is this many times the regular ongkir (2,5). Charges stay based on the regular ongkir. */
   ongkir_multiplier?: number | undefined;
+  /**
+   * Order campuran (Cak Ed, 22 Nov 2026): on a LAMKOT order with an added NO LAMKOT place, that place's region ongkir is the ongkir utama
+   * and the main destination is charged as a LAMKOT place inside extra_stop_amount.
+   */
+  base_region?: string | undefined;
   extra_stops: number;
   /** Sum of the charge for every extra place (LAMKOT: master fixed amount; NO LAMKOT: that region's ongkir). Falls back to count × fixed. */
   extra_stop_amount?: number | undefined;
@@ -154,6 +159,10 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     // tariff too (Cak Ed, 22 Nov 2026): before, this path kept Bike at 1x, so a Bike to a NO LAMKOT region cost the bare tariff.
     base = destination.isNoLamkot ? destinationRate : originRate;
     ratio = rules.service.fareRatio;
+  } else if (input.base_region) {
+    // Order campuran: the added NO LAMKOT place is the tariff basis, the same as a LAMKOT order to a NO LAMKOT region.
+    const promoted = rateInfo(rates, input.base_region, undefined);
+    if (promoted.isNoLamkot && promoted.selected && promoted.selected.amount > 0) { base = promoted.selected.amount; ratio = rules.service.fareRatio; }
   }
 
   const regularFee = ceilToThousand(Math.max(rules.service.minimumFare, base * ratio));

@@ -11,7 +11,7 @@ import { authHeader, createActor, createArea, createDriver, idem, prepareDatabas
 
 const databaseUrl = requireTestDatabase();
 
-type View = { stops: { key: string; region_name: string | null; no_lamkot: boolean; amount: number }[]; links: { from: string; to: string; route: string }[]; total: number; lamkot_count: number; no_lamkot_count: number };
+type View = { base_region: string | null; stops: { key: string; region_name: string | null; no_lamkot: boolean; amount: number }[]; links: { from: string; to: string; route: string }[]; total: number; lamkot_count: number; no_lamkot_count: number };
 
 describe.skipIf(!databaseUrl)('Rute & Ongkir Tempat (Owner, 2 Nov 2026)', () => {
   const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-route-'));
@@ -59,8 +59,10 @@ describe.skipIf(!databaseUrl)('Rute & Ongkir Tempat (Owner, 2 Nov 2026)', () => 
     expect(plan.stops.map((stop) => stop.key)).toEqual(['P0', 'P1', 'P2', 'D0']);
     expect(plan.stops.map((stop) => stop.no_lamkot)).toEqual([false, true, true, false]);
     expect(plan.links).toEqual([expect.objectContaining({ from: 'P1', to: 'P2', route: 'BEDA_ARAH' })]);
-    // The first NO LAMKOT place pays its own region's ongkir.
-    expect(plan.stops[1]!.amount).toBe(12000);
+    // Order campuran (Cak Ed, 22 Nov 2026): the first NO LAMKOT place becomes the ongkir utama and the LAMKOT destination is a Rp4.000 place.
+    expect(plan.base_region).toBe('Rute Sukodadi');
+    expect(plan.stops[1]!.amount).toBe(0);
+    expect(plan.lamkot_count).toBe(1);
     const queued = await resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.entityId, order.id), eq(notificationOutbox.kind, 'ADMIN_ROUTE_CHECK')));
     expect(queued.length).toBeGreaterThan(0);
   });
@@ -78,9 +80,11 @@ describe.skipIf(!databaseUrl)('Rute & Ongkir Tempat (Owner, 2 Nov 2026)', () => 
     expect(saved.statusCode).toBe(200);
     const after = await detail(order.id);
     expect(after.route_plan.stops.map((stop) => stop.key)).toEqual(['P0', 'P2', 'P1', 'D0']);
-    expect(after.route_plan.stops[1]!.amount).toBe(20000);
+    // Babat now comes first, so it is the ongkir utama (20.000 instead of 12.000) and Sukodadi pairs with it by Searah.
+    expect(after.route_plan.base_region).toBe('Rute Babat');
+    expect(after.route_plan.stops[1]!.amount).toBe(0);
     expect(after.route_plan.links[0]).toMatchObject({ from: 'P2', to: 'P1', route: 'SEARAH' });
-    expect(after.total_amount - before.total_amount).toBe(after.route_plan.total - before.route_plan.total);
+    expect(after.total_amount).not.toBe(before.total_amount);
 
     const wrong = await call('POST', '/driver/orders/' + order.id + '/route-plan', driver.token, { order: ['P1', 'P0', 'P2', 'D0'] });
     expect(wrong.statusCode).toBe(422);

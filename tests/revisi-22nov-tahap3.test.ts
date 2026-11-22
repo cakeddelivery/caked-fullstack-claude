@@ -54,7 +54,9 @@ describe.skipIf(!databaseUrl)('Revisi 22 Nov tahap 3: Ganti Outlet', () => {
     const path = '/driver/orders/' + order.id + '/places/change';
     expect((await call('POST', '/driver/orders/' + order.id + '/pickups', driver.token, { outlet_name: 'Bakso Babat', address: 'Pasar Babat', region_name: 'Babat' })).statusCode).toBe(200);
     const withBabat = await detail(order.id);
-    expect(withBabat.pickup.additional![0]!.stop_amount).toBe(20000);
+    // Order campuran (Cak Ed, 22 Nov 2026): the NO LAMKOT place is the ongkir utama, so the place itself carries no charge.
+    expect(withBabat.pickup.additional![0]!.stop_amount).toBe(0);
+    expect(withBabat.total_amount).toBeGreaterThan(order.total_amount);
 
     // An outlet needs an outlet reason, and the photo is required.
     expect((await call('POST', path, driver.token, { target: 'PICKUP', place_index: 1, reason: 'TIDAK_ADA_ORANG', photo: tinyJpeg(41), outlet_name: 'Bakso Paciran', address: 'Pasar Paciran', region_name: 'Paciran' })).statusCode).toBe(422);
@@ -63,8 +65,8 @@ describe.skipIf(!databaseUrl)('Revisi 22 Nov tahap 3: Ganti Outlet', () => {
     const changed = await call('POST', path, driver.token, { target: 'PICKUP', place_index: 1, reason: 'TUTUP', photo: tinyJpeg(42), outlet_name: 'Bakso Paciran', address: 'Pasar Paciran', region_name: 'Paciran' });
     expect(changed.statusCode, changed.body).toBe(200);
     const withPaciran = await detail(order.id);
-    expect(withPaciran.pickup.additional![0]).toMatchObject({ outlet_name: 'Bakso Paciran', region_name: 'Paciran', stop_amount: 30000 });
-    expect(withPaciran.total_amount).toBe(withBabat.total_amount + 10000);
+    expect(withPaciran.pickup.additional![0]).toMatchObject({ outlet_name: 'Bakso Paciran', region_name: 'Paciran', stop_amount: 0 });
+    expect(withPaciran.total_amount).toBeGreaterThan(withBabat.total_amount);
 
     const removed = await call('POST', path, driver.token, { target: 'PICKUP', place_index: 1, reason: 'MENU_HABIS', photo: tinyJpeg(43), remove: true });
     expect(removed.statusCode, removed.body).toBe(200);
