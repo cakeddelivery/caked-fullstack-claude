@@ -831,6 +831,12 @@ export const ratings = pgTable('ratings', {
   visibility: text('visibility').notNull().default('VISIBLE'),
   /** Why a customer gave 3 stars or fewer (modules/ratings/quality.ts RATING_REASONS); reasons outside the driver's control do not lower the driver's score. */
   reasonCode: text('reason_code'),
+  /** Cak Ed, 22 Nov 2026 (poin 22): the customer may change a driver rating once, within 7 days of completion. The first answer stays
+   * here as history, shown to Admin and Owner only. */
+  editedAt: time('edited_at'),
+  previousScore: integer('previous_score'),
+  previousReview: text('previous_review'),
+  previousReasonCode: text('previous_reason_code'),
   createdAt: time('created_at').notNull().defaultNow(),
 }, (t) => [
   uniqueIndex('ratings_one_per_order_subject').on(t.orderId, t.subjectType, t.raterType),

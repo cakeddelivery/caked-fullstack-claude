@@ -92,6 +92,18 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(ledger.data.every((row: { type: string }) => row.type === 'ORDER_COMMISSION')).toBe(true);
   });
 
+  it('leaves parkir out of the omset (Cak Ed, 22 Nov 2026, poin 19)', async () => {
+    const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: 20000 });
+    const created = (await order(driver.token)).json().data;
+    await finish(driver.token, created.id);
+    const before = (await call('GET', '/driver/wallet', driver.token)).json().data.today.omset;
+    // Rp3.000 parkir billed on the order: the bill grows, the omset does not.
+    const [row] = await resources.db.select().from(orders).where(eq(orders.id, created.id));
+    const snapshot = row!.pricingSnapshot as { inputs?: Record<string, unknown> };
+    await resources.db.update(orders).set({ additionalChargeAmount: row!.additionalChargeAmount + 3000, totalAmount: row!.totalAmount + 3000, pricingSnapshot: { ...snapshot, inputs: { ...(snapshot.inputs ?? {}), parking_amount: 3000 } } }).where(eq(orders.id, created.id));
+    expect((await call('GET', '/driver/wallet', driver.token)).json().data.today.omset).toBe(before);
+  });
+
   it('blocks new work when the balance is negative and unblocks after an approved top-up', async () => {
     const driver = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY', balanceAmount: -2000 });
     const blocked = await order(driver.token);

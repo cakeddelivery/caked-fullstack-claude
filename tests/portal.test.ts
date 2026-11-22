@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { drivers, notificationOutbox, orderPortalLinks, orders, rewardRedemptions, rewardRules, rewards, setupCharges, appSettings } from '../src/db/schema.js';
+import { drivers, notificationOutbox, orderPortalLinks, orders, ratings, rewardRedemptions, rewardRules, rewards, setupCharges, appSettings } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createArea, createCustomer, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
 
@@ -213,7 +213,7 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     expect(early.statusCode).toBe(422);
     expect((await view(order.portal_url)).json().data.rating.can_rate).toBe(false);
     await complete(order.id);
-    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: true, score: null, review: null });
+    expect((await view(order.portal_url)).json().data.rating).toMatchObject({ can_rate: true, score: null, review: null, can_edit: false });
     expect((await call('POST', path, null, { score: 0 })).statusCode).toBe(400);
     expect((await call('POST', path, null, { score: 6 })).statusCode).toBe(400);
     expect((await call('POST', path, null, { score: 4, extra: 'x' })).statusCode).toBe(400);
@@ -222,9 +222,25 @@ describe.skipIf(!databaseUrl)('Customer portal, free-shipping loyalty and rating
     const twice = await call('POST', path, null, { score: 1 });
     expect(twice.statusCode).toBe(409);
     expect(twice.json().error.code).toBe('RATING_ALREADY_SUBMITTED');
-    expect((await view(order.portal_url)).json().data.rating).toEqual({ can_rate: false, score: 4, review: 'Cepat dan ramah' });
+    expect((await view(order.portal_url)).json().data.rating).toMatchObject({ can_rate: false, score: 4, review: 'Cepat dan ramah', can_edit: true, edited: false });
+    // Poin 22 (Cak Ed, 22 Nov 2026): one change within 7 days; the first answer stays as history for Admin and Owner.
+    const changed = await call('POST', path + '/edit', null, { score: 2, review: 'Ternyata Telat', reason: 'DRIVER_LAMBAT' });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect((await view(order.portal_url)).json().data.rating).toMatchObject({ score: 2, review: 'Ternyata Telat', can_edit: false, edited: true });
+    const again = await call('POST', path + '/edit', null, { score: 5 });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.code).toBe('RATING_ALREADY_EDITED');
+    const [stored] = await resources.db.select().from(ratings).where(eq(ratings.orderId, order.id));
+    expect(stored).toMatchObject({ score: 2, previousScore: 4, previousReview: 'Cepat dan ramah' });
+    // Past 7 days the rating can no longer change.
+    const old = await create(uniquePhone());
+    await complete(old.id);
+    const oldPath = '/public/orders/' + tokenOf(old.portal_url) + '/rating';
+    expect((await call('POST', oldPath, null, { score: 5 })).statusCode).toBe(200);
+    await resources.db.update(orders).set({ completedAt: new Date(Date.now() - 8 * 86_400_000) }).where(eq(orders.id, old.id));
+    expect((await call('POST', oldPath + '/edit', null, { score: 3 })).json().error.code).toBe('RATING_EDIT_CLOSED');
     // The driver sees the rating in the order detail, without the customer's name (Cak Ed, 16 Nov 2026).
-    expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.customer_rating).toEqual({ score: 4, review: 'Cepat dan ramah' });
+    expect((await call('GET', '/driver/orders/' + order.id, driver.token)).json().data.customer_rating).toEqual({ score: 2, review: 'Ternyata Telat' });
     // The public list photo only serves ON BID verified drivers that have a selfie; this one has none.
     expect((await call('GET', '/public/drivers/' + driver.driverId + '/photo', null)).statusCode).toBe(404);
     const [row] = await resources.db.select().from(drivers).where(eq(drivers.id, driver.driverId));
