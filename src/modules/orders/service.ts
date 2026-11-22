@@ -39,7 +39,7 @@ import { computeQuote, extraPlaceAmount, rateInfo, type PricingRules, type Quote
 import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
-import type { RoutePlanInput } from './contracts.js';
+import { OUTLET_CHANGE_REASONS, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
 import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
@@ -552,6 +552,78 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.route_plan', fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { order: next.plan.order, links: next.view.links.map((link) => link.from + '>' + link.to + ':' + link.route), regions, total_before: before.view.total, total_after: next.view.total } });
     await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: 'order.route_plan_saved', entityType: 'order', entityId: order.id, before: { plan: before.plan, total: before.view.total, total_amount: order.totalAmount }, after: { plan: next.plan, total: next.view.total, total_amount: after?.totalAmount ?? null } });
     return { view: next.view, saved: true };
+  }
+
+  /** Reason labels of Ganti Outlet / Ganti Alamat, as the order history shows them. */
+  const PLACE_CHANGE_LABEL: Record<PlaceChangeInput['reason'], string> = {
+    TUTUP: 'Outlet Tutup', MENU_HABIS: 'Menu Habis', TIDAK_DITEMUKAN: 'Outlet Tidak Ditemukan',
+    PINDAH_PELANGGAN: 'Pelanggan Minta Pindah', ALAMAT_TIDAK_DITEMUKAN: 'Alamat Tidak Ditemukan', TIDAK_ADA_ORANG: 'Tidak Ada Orang',
+  };
+
+  /**
+   * Ganti Outlet / Ganti Alamat (Cak Ed, 22 Nov 2026, poin 10). The place takes the new outlet or address, the old one is kept on the place
+   * as history, and the ongkir is priced again from the new region through the Rute plan, so a closed outlet no longer weighs on the final
+   * ongkir. An added place may also be removed. The driver may do this before the place is picked up; after the order is completed only
+   * Ops Admin and HRD (orders.correct) may, within the correction window.
+   */
+  async function changePlace(tx: Transaction, order: typeof orders.$inferSelect, input: PlaceChangeInput, uploaded: Awaited<ReturnType<typeof uploadOrderImage>>, by: { userId: string; type: 'DRIVER' | 'ADMIN' }, requestId: string, now: Date) {
+    if (order.status === 'CANCELLED' || order.status === 'FAILED') throw new AppError(422, 'ORDER_INVALID_STATE', 'Order yang dibatalkan tidak dapat diubah tempatnya.', { current_status: order.status });
+    if (by.type === 'DRIVER' && (TERMINAL as readonly string[]).includes(order.status)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Order sudah selesai. Perubahan outlet atau alamat hanya oleh Admin OPS atau HRD.', { current_status: order.status });
+    const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? 'ED_SEND';
+    type Place = { outlet_id?: string | null; outlet_name?: string | null; address?: string | null; region_name?: string | null; service_code?: string | null; history?: unknown[] } & Record<string, unknown>;
+    const pickup = { ...(order.pickupSnapshot as Place & { additional?: Place[]; picked_stops?: number; route_plan?: RoutePlan }) };
+    const destination = { ...(order.destinationSnapshot as Place & { additional?: Place[] }) };
+    const holder = input.target === 'PICKUP' ? pickup : destination;
+    const place: Place | undefined = input.place_index === 0 ? holder : holder.additional?.[input.place_index - 1];
+    if (!place) throw new AppError(422, 'PLACE_NOT_FOUND', 'Tempat tidak ditemukan. Muat ulang halaman lalu coba lagi.');
+    if (by.type === 'DRIVER' && input.target === 'PICKUP' && input.place_index < (pickup.picked_stops ?? (['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status) ? pickupStops(pickup as PickupSnapshot) : 0))) {
+      throw new AppError(422, 'PLACE_ALREADY_PICKED', 'Pesanan di tempat ini sudah diambil, jadi tempat tidak bisa diganti.');
+    }
+    const outletPlace = input.target === 'PICKUP' && ['ED_FOOD', 'ED_SHOP'].includes(place.service_code ?? serviceCode);
+    if (outletPlace !== (OUTLET_CHANGE_REASONS as readonly string[]).includes(input.reason)) throw new AppError(422, 'VALIDATION_ERROR', outletPlace ? 'Pilih alasan outlet: Tutup, Menu Habis, atau Tidak Ditemukan.' : 'Pilih alasan alamat: Pelanggan Minta Pindah, Alamat Tidak Ditemukan, atau Tidak Ada Orang.');
+    const before = { outlet_name: place.outlet_name ?? null, address: place.address ?? null, region_name: place.region_name ?? null };
+    const evidence = await insertOrderImage(tx, uploaded, order.id, by.userId, requestId);
+    const record = { ...before, reason: input.reason, asset_id: evidence, at: now.toISOString(), by: by.type };
+    const letter = input.target === 'PICKUP' ? 'P' : 'D';
+    let plan = normalizePlan(pickup.route_plan, stopKeys(pickup as PlanPickup, destination as PlanDestination));
+    const regions: Record<string, string> = {};
+    if (input.remove) {
+      holder.additional = (holder.additional ?? []).filter((_place, at) => at !== input.place_index - 1);
+      // The stop keys after the removed place move down by one, so the saved visiting order and Rute keep pointing at the same places.
+      const shift = (key: string): string | null => {
+        if (key[0] !== letter) return key;
+        const index = Number(key.slice(1));
+        if (index === input.place_index) return null;
+        return index > input.place_index ? letter + (index - 1) : key;
+      };
+      const links: Record<string, 'SEARAH' | 'SEJALAN' | 'BEDA_ARAH'> = {};
+      for (const [link, route] of Object.entries(plan.links)) {
+        const [from, to] = link.split('>').map(shift);
+        if (from && to) links[from + '>' + to] = route;
+      }
+      plan = { order: plan.order.map(shift).filter((key): key is string => key !== null), links };
+      holder.removed_places = [...((holder.removed_places as unknown[] | undefined) ?? []), record];
+    } else {
+      const next: Place = { ...place, outlet_id: null, ...(input.outlet_name !== undefined || outletPlace ? { outlet_name: input.outlet_name ?? null } : {}), address: input.address!, ...(input.region_name ? { region_name: input.region_name } : {}), history: [...(place.history ?? []), record] };
+      if (input.place_index === 0) Object.assign(holder, next);
+      else holder.additional = holder.additional!.map((item, at) => (at === input.place_index - 1 ? next : item));
+      if (input.region_name) regions[letter + input.place_index] = input.region_name;
+    }
+    // The purchase entered for the old outlet goes with it; the new outlet's purchase is entered at Pesanan Diambil.
+    if (input.target === 'PICKUP' && before.outlet_name) {
+      const names = [before.outlet_name, before.address].filter((name): name is string => Boolean(name));
+      const rows = await tx.select({ id: orderItems.id, name: orderItems.nameSnapshot }).from(orderItems).where(and(eq(orderItems.orderId, order.id), eq(orderItems.productType, 'PURCHASE')));
+      const gone = rows.filter((row) => names.some((name) => row.name === name || row.name.endsWith(' — ' + name))).map((row) => row.id);
+      if (gone.length) await tx.delete(orderItems).where(inArray(orderItems.id, gone));
+    }
+    const changed = { ...order, pickupSnapshot: { ...pickup, route_plan: plan }, destinationSnapshot: destination };
+    await tx.update(orders).set({ pickupSnapshot: changed.pickupSnapshot, destinationSnapshot: destination, updatedAt: now }).where(eq(orders.id, order.id));
+    const priced = await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, ...(Object.keys(regions).length ? { regions } : {}) }, by, requestId, now);
+    const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
+    const eventType = input.remove ? 'order.place_removed' : 'order.place_changed';
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType, fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { target: input.target, place_index: input.place_index, reason: input.reason, reason_label: PLACE_CHANGE_LABEL[input.reason], asset_id: evidence, before, after: input.remove ? null : { outlet_name: input.outlet_name ?? null, address: input.address ?? null, region_name: input.region_name ?? before.region_name }, total_before: order.totalAmount, total_after: after?.totalAmount ?? null } });
+    await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: eventType, entityType: 'order', entityId: order.id, before: { ...before, total_amount: order.totalAmount }, after: { reason: input.reason, remove: Boolean(input.remove), outlet_name: input.outlet_name ?? null, address: input.address ?? null, region_name: input.region_name ?? null, total_amount: after?.totalAmount ?? null } });
+    return { order_id: order.id, total_amount: after?.totalAmount ?? order.totalAmount, delivery_fee: after?.deliveryFeeAmount ?? order.deliveryFeeAmount, route: priced.view };
   }
 
   const ownOrder = async (store: Store, orderId: string, driverId: string, lock = false) => {
@@ -1410,6 +1482,28 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
         return { order_id: order.id, address: input.address };
       });
+    },
+
+    /** Ganti Outlet / Ganti Alamat by the driver, before the place is picked up (poin 10). */
+    async changePlace(principal: Principal, orderId: string, input: PlaceChangeInput, requestId: string) {
+      const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
+      const uploaded = await uploadOrderImage(input.photo, 'photo');
+      const result = await db.transaction(async (tx) => changePlace(tx, await ownOrder(tx, orderId, driver.id, true), input, uploaded, { userId: actor.user.id, type: 'DRIVER' }, requestId, new Date()));
+      emit('orders', [keys.order(orderId), keys.driver(driver.id), keys.staff]);
+      return result;
+    },
+
+    /** The same change by Ops Admin or HRD, also after the order is completed (within the correction window). */
+    async adminChangePlace(principal: Principal, orderId: string, input: PlaceChangeInput, requestId: string) {
+      const uploaded = await uploadOrderImage(input.photo, 'photo');
+      const result = await db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        return changePlace(tx, order, input, uploaded, { userId: actor.user.id, type: 'ADMIN' }, requestId, new Date());
+      });
+      emit('orders', [keys.order(orderId), keys.staff]);
+      return result;
     },
 
     async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined }, requestId: string) {

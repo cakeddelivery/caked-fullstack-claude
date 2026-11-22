@@ -129,6 +129,28 @@ export type RoutePlanInput = z.infer<typeof routePlanSchema>;
 
 export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), over_25m: z.boolean().optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracy_m: z.number().int().min(0).max(100_000).optional() }).strict();
 
+/**
+ * Ganti Outlet / Ganti Alamat (Cak Ed, 22 Nov 2026, poin 10): a place that is closed, sold out or not found, or an address the customer
+ * moved, is replaced (or an added place removed) with a camera photo as proof. Outlet reasons are for Food and Shop pickups; address
+ * reasons for Send, Bike, Car and every destination.
+ */
+export const OUTLET_CHANGE_REASONS = ['TUTUP', 'MENU_HABIS', 'TIDAK_DITEMUKAN'] as const;
+export const ADDRESS_CHANGE_REASONS = ['PINDAH_PELANGGAN', 'ALAMAT_TIDAK_DITEMUKAN', 'TIDAK_ADA_ORANG'] as const;
+export const placeChangeSchema = z.object({
+  target: z.enum(['PICKUP', 'DESTINATION']),
+  place_index: z.number().int().min(0).max(20),
+  reason: z.enum([...OUTLET_CHANGE_REASONS, ...ADDRESS_CHANGE_REASONS]),
+  photo,
+  remove: z.boolean().optional(),
+  outlet_name: text(160).optional(),
+  address: text(500, 5).optional(),
+  region_name: text(120, 2).optional(),
+}).strict().superRefine((value, context) => {
+  if (value.remove && value.place_index === 0) context.addIssue({ code: 'custom', path: ['remove'], message: 'Tempat utama tidak bisa dihapus, hanya diganti.' });
+  if (!value.remove && !value.address) context.addIssue({ code: 'custom', path: ['address'], message: 'Alamat baru wajib diisi.' });
+});
+export type PlaceChangeInput = z.infer<typeof placeChangeSchema>;
+
 /** Boncengan (Owner, 21 Okt 2026): the main driver marks the second driver; null removes the boncengan. */
 export const boncenganSchema = z.object({ driver_id: z.string().uuid().nullable() }).strict();
 
