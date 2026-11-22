@@ -4,7 +4,7 @@ type Envelope<T> = { data: T; meta?: { request_id?: string; page?: PageInfo }; e
 export type ApiResult<T> = { data: T; page: PageInfo | null; requestId: string | null };
 
 export class ApiError extends Error {
-  constructor(message: string, readonly status: number, readonly code: string, readonly issues: FieldIssue[] = []) { super(message); }
+  constructor(message: string, readonly status: number, readonly code: string, readonly issues: FieldIssue[] = [], readonly details?: unknown) { super(message); }
 }
 
 // The access token lives only in this module's memory: never in storage, cookies or URLs.
@@ -161,7 +161,7 @@ export async function request<T>(method: Method, path: string, options: Options 
       if (response.status === 401 && hadSession) { token = ''; onExpired?.(); }
       // Any refused sensitive action asks the shell to open the verification popup; the views only report the error.
       if (envelope.error?.code === 'ELEVATION_REQUIRED') window.dispatchEvent(new Event('ce-elevation-required'));
-      throw new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details));
+      throw new ApiError(envelope.error?.message ?? 'Permintaan gagal. Coba lagi nanti.', response.status, envelope.error?.code ?? 'ERROR', issuesOf(envelope.error?.details), envelope.error?.details);
     }
     return { data: envelope.data, page: envelope.meta?.page ?? null, requestId: envelope.meta?.request_id ?? null };
   } catch (error) {

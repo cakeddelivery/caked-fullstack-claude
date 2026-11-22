@@ -33,7 +33,7 @@ type Detail = {
   cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[]; progress_wait_seconds?: number;
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
-  pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
+  pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
@@ -582,6 +582,80 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     } finally { if (proofUrl) URL.revokeObjectURL(proofUrl); }
   }
 
+  /**
+   * Ganti Outlet / Ganti Alamat (Cak Ed, 22 Nov 2026, poin 10): one button per place that is not picked up yet. Food and Shop pickups
+   * are outlets (Tutup, Menu Habis, Tidak Ditemukan); Send, Bike, Car and every destination are addresses. A camera photo is required.
+   */
+  const OUTLET_REASONS = [{ value: 'TUTUP', label: 'Tutup' }, { value: 'MENU_HABIS', label: 'Menu Habis' }, { value: 'TIDAK_DITEMUKAN', label: 'Tidak Ditemukan' }];
+  const ADDRESS_REASONS = [{ value: 'PINDAH_PELANGGAN', label: 'Pelanggan Minta Pindah' }, { value: 'ALAMAT_TIDAK_DITEMUKAN', label: 'Alamat Tidak Ditemukan' }, { value: 'TIDAK_ADA_ORANG', label: 'Tidak Ada Orang' }];
+  type ChangeTarget = { target: 'PICKUP' | 'DESTINATION'; index: number; outlet: boolean; title: string; name: string | null; address: string; region: string | null };
+  function changeTargets(order: Detail): ChangeTarget[] {
+    if (['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)) return [];
+    const places = [order.pickup, ...(order.pickup.additional ?? [])];
+    const pastPickup = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(order.status);
+    const picked = order.pickup.picked_stops ?? (pastPickup ? places.length : 0);
+    const many = places.length > 1;
+    const list: ChangeTarget[] = [];
+    places.forEach((place, index) => {
+      if (index < picked) return;
+      const outlet = ['ED_FOOD', 'ED_SHOP'].includes(place.service_code ?? order.service_code ?? '');
+      list.push({ target: 'PICKUP', index, outlet, title: 'Ganti ' + (outlet ? 'Outlet' : 'Alamat ' + pickupWord(order.service_code, order.service_family)) + (many ? ' ' + (index + 1) : ''), name: place.outlet_name ?? null, address: place.address, region: place.region_name });
+    });
+    const destinations = [order.destination, ...(order.destination.additional ?? [])];
+    destinations.forEach((place, index) => list.push({ target: 'DESTINATION', index, outlet: false, title: 'Ganti Alamat Tujuan' + (destinations.length > 1 ? ' ' + (index + 1) : ''), name: null, address: place.address, region: place.region_name }));
+    return list;
+  }
+  /** The places of the order in visiting order, numbered, each with its Ganti button while it can still change. */
+  function placesBlock(order: Detail): HTMLElement {
+    const targets = changeTargets(order);
+    const word = pickupWord(order.service_code, order.service_family);
+    let number = 0;
+    const row = (title: string, sub: string, target: ChangeTarget | undefined) => h('div', { class: 'ce-place-row' },
+      h('span', { class: 'ce-place-num' }, String(number += 1)),
+      h('div', { class: 'ce-place-text' }, h('strong', null, title), h('small', { class: 'ce-hint' }, sub)),
+      target ? button(target.outlet ? 'Ganti Outlet' : 'Ganti Alamat', { size: 'sm', variant: 'ghost', icon: 'edit', onClick: () => { void openChangePlace(order, target); } }) : null);
+    const region = (name: string | null) => (name ? ' · Region ' + name : '');
+    const pickups = [order.pickup, ...(order.pickup.additional ?? [])].map((place, index) => row(place.outlet_name || word + (index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'PICKUP' && item.index === index)));
+    const destinations = [order.destination as { address: string; region_name: string | null; recipient_name?: string | null }, ...(order.destination.additional ?? [])].map((place, index) => row('Tujuan' + (place.recipient_name ? ': ' + place.recipient_name : index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'DESTINATION' && item.index === index)));
+    return h('div', { class: 'ce-place-list' }, ...pickups, ...destinations);
+  }
+  async function openChangePlace(order: Detail, place: ChangeTarget): Promise<void> {
+    const regions = await getCached<{ regions: { name: string; tariff_types: string[] }[] }>('driver/order-form').then(({ data }) => data.regions).catch(() => [] as { name: string; tariff_types: string[] }[]);
+    const info = keyValues([[place.outlet ? 'Outlet Sekarang' : 'Alamat Sekarang', place.name ? place.name + ' - ' + place.address : place.address], ['Region', place.region ?? '—']]);
+    const reason = field({ name: 'reason', label: place.outlet ? 'Status Outlet' : 'Alasan Ganti Alamat', required: true, buttons: true, options: place.outlet ? OUTLET_REASONS : ADDRESS_REASONS });
+    const removable = place.index > 0;
+    const action = field({ name: 'action', label: 'Tindakan', buttons: true, options: [{ value: 'CHANGE', label: place.outlet ? 'Ganti Outlet' : 'Ganti Alamat' }, ...(removable ? [{ value: 'REMOVE', label: 'Hapus Tempat Ini' }] : [])], value: 'CHANGE' });
+    action.root.hidden = !removable;
+    const name = field({ name: 'outlet_name', label: 'Nama Outlet Baru', maxlength: 160, capitalize: true, hint: 'Tulis Nama Outlet. Tanpa Nama: Nama Produk + Lokasi, Contoh: Nasi Goreng Depan SD Babat.' });
+    name.root.hidden = !place.outlet;
+    const address = addressSuggestions(field({ name: 'address', label: place.outlet ? 'Alamat Outlet Baru' : 'Alamat Baru', multiline: true, maxlength: 500, capitalize: true }));
+    const region = field({ name: 'region_name', label: 'Region', maxlength: 120, value: place.region ?? '', hint: 'Ongkir Dihitung Ulang Dari Region Ini.' });
+    attachRegionCombobox(region, () => regions);
+    attachRegionSuggestion(address, region, () => regions.map((option) => option.name), { quietWhenNone: true });
+    const fields = h('div', { class: 'ce-stack' }, name.root, address.root, region.root);
+    const photo = cameraField({ label: 'Foto Bukti', hint: place.outlet ? 'Foto Kondisi Outlet (Tutup, Menu Habis, Atau Lokasi) Langsung Dari Kamera.' : 'Foto Lokasi Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
+    action.input.addEventListener('change', () => { fields.hidden = action.value() === 'REMOVE'; });
+    const save = button('Simpan', { variant: 'primary', icon: 'check', full: true });
+    const dialog = openDialog({ title: place.title, variant: 'sheet', body: [info, reason.root, action.root, fields, photo.root], footer: [photo.shutter ?? null, save], onClose: () => photo.stop() });
+    save.addEventListener('click', () => {
+      for (const item of [reason, address]) item.setError(null);
+      const remove = action.value() === 'REMOVE';
+      if (!reason.value()) { reason.setError('Pilih Status Atau Alasan.'); return; }
+      if (!remove && address.value().trim().length < 5) { address.setError('Isi Alamat Baru, Minimal 5 Karakter.'); return; }
+      const image = photo.value();
+      if (!image) { toast('Ambil Foto Bukti Dari Kamera Terlebih Dahulu.', 'error'); return; }
+      void withBusy(save, async () => {
+        await post('driver/orders/' + order.id + '/places/change', {
+          target: place.target, place_index: place.index, reason: reason.value(), photo: image,
+          ...(remove ? { remove: true } : { address: address.value().trim(), ...(place.outlet && name.value().trim() ? { outlet_name: name.value().trim() } : {}), ...(region.value().trim() ? { region_name: region.value().trim() } : {}) }),
+        }, { timeoutMs: 30_000 });
+        toast(remove ? 'Tempat Dihapus. Ongkir Dihitung Ulang.' : 'Tempat Diganti. Ongkir Dihitung Ulang.', 'success');
+        dialog.close();
+        await load();
+      }, (error) => { if (error.issues.some((issue) => issue.field === 'address')) address.setError(error.message); else toast(error.message, 'error'); });
+    });
+  }
+
   /** Food and Shop (poin 17): the driver may correct where the goods are bought until the order is picked up. */
   const canEditAddress = (order: Detail): boolean => (order.service_code === 'ED_FOOD' || order.service_code === 'ED_SHOP' || order.service_family === 'MARKETPLACE') && ['ASSIGNED', 'ACCEPTED', 'GOING_TO_PICKUP', 'ARRIVED_PICKUP'].includes(order.status);
   function openEditAddress(order: Detail): void {
@@ -777,7 +851,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('small', { class: 'ce-hint' }, 'Anda Ikut Membonceng. Driver Utama Yang Memperbarui Progress Dan Menyelesaikan Order; Pembagian Tunai Dilakukan Antar Driver.')]),
       boncenganSplitCard(order),
       progressCard(order),
-      card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), [goodsWord(order), goodsText(order)]]), canEditAddress(order) ? button('Ubah Alamat Pembelian', { icon: 'edit', onClick: () => openEditAddress(order) }) : null]),
+      card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), [goodsWord(order), goodsText(order)]])]),
       card('Pelanggan', keyValues([['Nama', order.customer_name]]))));
   }
 
@@ -837,7 +911,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute Ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi Dibagikan Pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
-      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), [goodsWord(order), goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      // Poin 4 (Cak Ed, 22 Nov 2026): one numbered row per place with its own Ganti Outlet / Ganti Alamat button.
+      card('Alamat', [placesBlock(order), keyValues([[goodsWord(order), goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']]), canEditAddress(order) ? button('Ubah Alamat Pembelian', { icon: 'edit', size: 'sm', variant: 'ghost', onClick: () => openEditAddress(order) }) : null]),
       // Tambah tempat stays until Tiba di Customer (Owner, 2 Nov 2026), for Food, Shop and Send orders.
       canAddPlace(order)
         ? h('div', { class: 'ce-actions-row' }, button('Tambah Tempat', { icon: 'plus', onClick: () => void openAddPlace(order) }))

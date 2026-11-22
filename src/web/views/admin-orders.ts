@@ -1,9 +1,10 @@
 import type { AppContext } from '../session.js';
 import { liveRefresh } from '../ui/realtime.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, withBusy } from '../ui/components.js';
+import { badge, button, card, countLabel, dataTable, emptyState, errorState, field, formDialog, keyValues, openDialog, pageHead, skeleton, tabCount, toast, withBusy } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
+import { cameraField } from '../ui/camera-field.js';
 import { dateTime, lineLabel, rupiah } from '../ui/format.js';
 import { PAYMENT_LABEL, PAYMENT_STATUS_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
 import { chatDayGroups, type ChatMessage } from './chat-ui.js';
@@ -118,6 +119,40 @@ function openCompletedCorrection(detail: Detail, onDone: () => void): void {
   });
 }
 
+/** Ganti Outlet / Ganti Alamat by Ops Admin or HRD, also after the order is completed (Cak Ed, 22 Nov 2026, poin 10). */
+function openPlaceChange(detail: Detail, onDone: () => void): void {
+  const places = [
+    ...[detail.pickup as { address: string; outlet_name?: string | null }, ...(detail.pickup.additional ?? [])].map((place, index) => ({ value: 'PICKUP:' + index, label: 'Jemput/Outlet ' + (index + 1) + ': ' + (place.outlet_name ? place.outlet_name + ' - ' : '') + place.address })),
+    ...[detail.destination, ...(detail.destination.additional ?? [])].map((place, index) => ({ value: 'DESTINATION:' + index, label: 'Tujuan ' + (index + 1) + ': ' + place.address })),
+  ];
+  const place = field({ name: 'place', label: 'Tempat', required: true, options: places, value: places[0]?.value ?? '' });
+  const reason = field({ name: 'reason', label: 'Alasan', required: true, options: [
+    { value: 'TUTUP', label: 'Outlet Tutup' }, { value: 'MENU_HABIS', label: 'Menu Habis' }, { value: 'TIDAK_DITEMUKAN', label: 'Outlet Tidak Ditemukan' },
+    { value: 'PINDAH_PELANGGAN', label: 'Pelanggan Minta Pindah' }, { value: 'ALAMAT_TIDAK_DITEMUKAN', label: 'Alamat Tidak Ditemukan' }, { value: 'TIDAK_ADA_ORANG', label: 'Tidak Ada Orang' },
+  ], hint: 'Outlet Food/Shop Memakai Alasan Outlet; Lainnya Memakai Alasan Alamat.' });
+  const action = field({ name: 'action', label: 'Tindakan', buttons: true, options: [{ value: 'CHANGE', label: 'Ganti' }, { value: 'REMOVE', label: 'Hapus Tempat Tambahan' }], value: 'CHANGE' });
+  const name = field({ name: 'outlet_name', label: 'Nama Outlet Baru (Food/Shop)', maxlength: 160, capitalize: true });
+  const address = field({ name: 'address', label: 'Alamat Baru', multiline: true, maxlength: 500, capitalize: true });
+  const region = field({ name: 'region_name', label: 'Region Baru (Kosongkan Bila Tetap)', maxlength: 120 });
+  const photo = cameraField({ label: 'Foto Bukti', hint: 'Ambil Foto Dari Kamera.', shutterOutside: true });
+  const save = button('Simpan Perubahan', { variant: 'primary', icon: 'check', full: true });
+  const dialog = openDialog({ title: 'Ganti Outlet / Alamat ' + detail.order_code, variant: 'sheet', body: [h('small', { class: 'ce-hint' }, 'Ongkir Dihitung Ulang Dari Region Tempat Baru. Order Selesai: Selisih Komisi Masuk Saldo Driver (Maks. 7 Hari).'), place.root, reason.root, action.root, name.root, address.root, region.root, photo.root], footer: [photo.shutter ?? null, save], onClose: () => photo.stop() });
+  save.addEventListener('click', () => {
+    const [target, index] = place.value().split(':');
+    const remove = action.value() === 'REMOVE';
+    const image = photo.value();
+    if (!reason.value()) { reason.setError('Pilih Alasan.'); return; }
+    if (!remove && address.value().trim().length < 5) { address.setError('Isi Alamat Baru, Minimal 5 Karakter.'); return; }
+    if (!image) { toast('Ambil Foto Bukti Terlebih Dahulu.', 'error'); return; }
+    void withBusy(save, async () => {
+      await post('admin/orders/' + detail.id + '/places/change', { target, place_index: Number(index), reason: reason.value(), photo: image, ...(remove ? { remove: true } : { address: address.value().trim(), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), ...(region.value().trim() ? { region_name: region.value().trim() } : {}) }) }, { timeoutMs: 30_000 });
+      toast('Tempat Diperbarui. Ongkir Dihitung Ulang.', 'success');
+      dialog.close();
+      onDone();
+    }, (error) => toast(error.message, 'error'));
+  });
+}
+
 /** Corrects text fields only; prices, driver and status stay untouched. */
 function openCorrection(detail: { id: string; order_code: string; customer_name: string; pickup: { address: string }; destination: { address: string }; item_description: string | null; notes: string | null }, onDone: () => void): void {
   const name = field({ name: 'customer_name', label: 'Nama Pelanggan', maxlength: 120, value: detail.customer_name, capitalize: true });
@@ -172,10 +207,11 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
           ? card('Tindakan Admin', h('div', { class: 'ce-stack' },
             data.status === 'WAITING_ADMIN' && app.identity.permissions.includes('orders.correct') ? button('Tugaskan Driver', { icon: 'user', onClick: () => openAssignDriver(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null,
             app.identity.permissions.includes('orders.correct') ? button('Koreksi Data Order', { icon: 'sliders', onClick: () => openCorrection(data, () => { dialog.close(); onChanged(); }) }) : null,
+            app.identity.permissions.includes('orders.correct') ? button('Ganti Outlet / Alamat', { icon: 'edit', onClick: () => openPlaceChange(data, () => { dialog.close(); onChanged(); }) }) : null,
             app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan Order', { variant: 'danger', icon: 'cross', onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
           : null,
         data.status === 'COMPLETED' && app.identity.permissions.includes('orders.correct') && data.completed_at && Date.now() - new Date(data.completed_at).getTime() <= 7 * 86_400_000
-          ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) })))
+          ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) }), button('Ganti Outlet / Alamat', { icon: 'edit', onClick: () => openPlaceChange(data, () => { dialog.close(); onChanged(); }) })))
           : null,
         card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), event.metadata.note ? h('small', null, event.metadata.note) : null))))));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.')); }

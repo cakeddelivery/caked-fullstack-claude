@@ -196,7 +196,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
         isMarketplace || (isSend && !showSend) ? null : description.root,
         showSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)) : null,
     ],
-    footer: confirm,
+    // The progress appeal stays under the one main button (poin 3 and 4).
+    footer: [confirm, h('small', { class: 'ce-hint ce-progress-appeal' }, 'Sesuaikan Progress Dengan Kondisi Lapangan.')],
   });
 
   confirm.addEventListener('click', () => {

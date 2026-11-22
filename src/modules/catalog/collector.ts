@@ -4,7 +4,7 @@ import { and, desc, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Database } from '../../db/client.js';
-import { drivers, fileAssets, outletSubmissions, outlets, users } from '../../db/schema.js';
+import { drivers, fileAssets, outletChanges, outletSubmissions, outlets, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
@@ -162,14 +162,17 @@ export function createCollectorService(db: Database, storage: FileStorage) {
         let outletId: string | null = null;
         if (input.decision === 'APPROVE') {
           const [taken] = await tx.select({ id: outlets.id }).from(outlets).where(and(eq(outlets.areaId, submission.areaId), eq(outlets.nameNormalized, normalizeName(submission.name)), isNull(outlets.deletedAt)));
+          const [driverUser] = await tx.select({ userId: drivers.userId }).from(drivers).where(eq(drivers.id, submission.driverId));
           if (taken) throw new AppError(409, 'OUTLET_NAME_TAKEN', 'Outlet dengan nama ini sudah ada di data master. Tolak data ini atau ubah nama outlet yang lama.');
           const [created] = await tx.insert(outlets).values({
             areaId: submission.areaId, name: submission.name, nameNormalized: normalizeName(submission.name), serviceFamily: submission.serviceFamily, address: submission.address,
             regionName: submission.regionName, latitude: submission.latitude, longitude: submission.longitude, whatsappNumber: submission.whatsappNumber,
             ownerWhatsapp: submission.ownerWhatsapp, openTime: submission.openTime, closeTime: submission.closeTime, frontPhotoAssetId: submission.frontPhotoAssetId, menuPhotoAssetId: submission.menuPhotoAssetId,
             mapsUrl: 'https://www.google.com/maps?q=' + submission.latitude + ',' + submission.longitude,
+            createdByDriverId: submission.driverId, createdByUserId: driverUser?.userId ?? null,
           }).returning({ id: outlets.id });
           outletId = created!.id;
+          await tx.insert(outletChanges).values({ outletId, actorUserId: driverUser?.userId ?? null, actorDriverId: submission.driverId, action: 'CREATED', after: { name: submission.name, address: submission.address, region_name: submission.regionName, approved_by: actor.user.id } });
         }
         const now = new Date();
         const [updated] = await tx.update(outletSubmissions).set({ status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', outletId, reviewedBy: actor.user.id, reviewedAt: now, reviewNote: input.note ?? null }).where(eq(outletSubmissions.id, submissionId)).returning();

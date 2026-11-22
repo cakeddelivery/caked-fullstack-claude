@@ -6,7 +6,7 @@ import type { Database } from '../../db/client.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, completedCorrectionSchema, rainCheckSchema, rainRequestSchema, rainReviewSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
+import { boncenganSchema, adminOrderListQuery, adminOrderSchema, feePayerChangeSchema, paymentChangeSchema, pickupPlaceSchema, placeChangeSchema, completedCorrectionSchema, rainCheckSchema, rainRequestSchema, rainReviewSchema, routePlanSchema, shippingCheckSchema, adminQuoteSchema, assignDriverSchema, cancelSchema, correctionSchema, marketplaceDriversSchema, marketplaceOrderSchema, marketplaceQuoteSchema, orderListQuery, orderSchema, pickupDetailsSchema, progressSchema, quoteSchema, serviceOrderSchema, serviceQuoteSchema } from './contracts.js';
 import { createOrderService, type OrderService } from './service.js';
 import { createDispatchService, registerDispatchRoutes } from './dispatch.js';
 
@@ -83,6 +83,8 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     return envelope(request, await service.setBoncengan(principal, id(request.params), boncenganSchema.parse(request.body), request.id));
   });
   app.post('/api/v1/driver/orders/:order_id/route-plan', async (request) => envelope(request, await service.driverRoutePlan(await authenticate(request), id(request.params), routePlanSchema.parse(request.body), request.id)));
+  app.post('/api/v1/driver/orders/:order_id/places/change', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.changePlace(await authenticate(request), id(request.params), placeChangeSchema.parse(request.body), request.id)));
+  app.post('/api/v1/admin/orders/:order_id/places/change', { bodyLimit: 1_200_000 }, async (request) => envelope(request, await service.adminChangePlace(await authenticate(request), id(request.params), placeChangeSchema.parse(request.body), request.id)));
   app.post('/api/v1/driver/orders/:order_id/pickups', async (request) => {
     const principal = await authenticate(request);
     return envelope(request, await service.addPickupPlace(principal, id(request.params), pickupPlaceSchema.parse(request.body), request.id));

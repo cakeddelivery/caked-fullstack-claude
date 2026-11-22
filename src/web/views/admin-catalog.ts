@@ -1,16 +1,35 @@
 import type { AppContext } from '../session.js';
 import { merchantCategoriesTab } from './admin-merchant-categories.js';
 import { get, patch, post, type PageInfo } from '../ui/api.js';
-import { badge, button, countLabel, dataTable, emptyState, errorState, field, formDialog, pageHead, skeleton, tabCount, withBusy, type Field } from '../ui/components.js';
+import { badge, button, countLabel, dataTable, emptyState, errorState, field, formDialog, openDialog, pageHead, skeleton, tabCount, withBusy, type Field } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
-import { rupiah } from '../ui/format.js';
+import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { attachRegionCombobox, findRegion, type RegionOption } from '../ui/region-combobox.js';
 import type { HubSection } from './admin-hub.js';
 import { merchantApplicationsTab } from './admin-merchant-applications.js';
 
 type Area = { id: string; name: string; status: string };
-type Outlet = { id: string; area_id: string; name: string; service_family: string | null; address: string; region_name: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; status: 'ACTIVE' | 'INACTIVE' };
+/** Riwayat perubahan outlet (Cak Ed, 22 Nov 2026, poin 24): who created or changed it, and what changed. */
+type OutletChange = { id: string; action: 'CREATED' | 'UPDATED'; before: Record<string, unknown> | null; after: Record<string, unknown> | null; created_at: string; actor_name: string | null; driver_code: string | null };
+const OUTLET_FIELD: Record<string, string> = { name: 'Nama', address: 'Alamat', region_name: 'Region', service_family: 'Jenis Usaha', status: 'Status', whatsapp_number: 'WhatsApp', owner_whatsapp: 'WhatsApp Pemilik', open_time: 'Jam Buka', close_time: 'Jam Tutup', maps_url: 'Maps', latitude: 'Latitude', longitude: 'Longitude' };
+async function openOutletLog(outlet: { id: string; name: string }): Promise<void> {
+  const body = h('div', { class: 'ce-stack' }, skeleton(3));
+  openDialog({ title: 'Riwayat ' + outlet.name, variant: 'sheet', body });
+  try {
+    const { data } = await get<OutletChange[]>('admin/outlets/' + outlet.id + '/changes');
+    if (!data.length) { mount(body, emptyState('clock', 'Belum Ada Riwayat', 'Outlet Ini Dibuat Sebelum Riwayat Perubahan Dicatat.')); return; }
+    mount(body, h('div', { class: 'ce-list' }, data.map((row) => {
+      const keys = Object.keys(row.after ?? {}).filter((key) => OUTLET_FIELD[key]);
+      const lines = keys.map((key) => OUTLET_FIELD[key] + ': ' + (row.action === 'UPDATED' ? String(row.before?.[key] ?? '—') + ' → ' : '') + String(row.after?.[key] ?? '—'));
+      return h('article', { class: 'ce-list-item' }, h('div', null,
+        h('strong', null, (row.action === 'CREATED' ? 'Dibuat' : 'Diubah') + ' Oleh ' + (row.actor_name ?? 'Sistem') + (row.driver_code ? ' (' + row.driver_code + ')' : '')),
+        h('small', null, dateTime(row.created_at)), ...lines.map((line) => h('small', null, line))));
+    })));
+  } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Riwayat Tidak Dapat Dimuat.')); }
+}
+
+type Outlet = { id: string; area_id: string; name: string; service_family: string | null; address: string; region_name: string | null; latitude: number | null; longitude: number | null; maps_url: string | null; status: 'ACTIVE' | 'INACTIVE'; created_by?: { name: string; driver_code: string | null } | null };
 type Product = { id: string; name: string; product_type: string; category: string | null; sku: string | null; unit: string; price: number; description: string | null; status: 'ACTIVE' | 'INACTIVE'; sort_order: number };
 type MerchantBranch = { id: string; name: string; address: string; merchant_name: string; region_name: string | null; tariff_type: 'LAMKOT' | 'NO_LAMKOT' | null };
 
@@ -84,13 +103,15 @@ function outletsTab(host: HTMLElement, canWrite: boolean): void {
       if (!rows.length) {
         mount(list, emptyState('pin', 'Belum Ada Outlet', 'Outlet Langganan Mempercepat Pengisian Alamat Jemput Oleh Driver.'));
       } else {
-        const columns = [{ label: 'Nama', title: true }, { label: 'Alamat' }, { label: 'Region' }, { label: 'Jenis Usaha' }, { label: 'Status' }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
+        const columns = [{ label: 'Nama', title: true }, { label: 'Alamat' }, { label: 'Region' }, { label: 'Jenis Usaha' }, { label: 'Diinput Oleh' }, { label: 'Status' }, { label: 'Riwayat', action: true }, ...(canWrite ? [{ label: 'Aksi', action: true }] : [])];
         mount(list, dataTable(columns, rows.map((row) => [
           h('strong', null, row.name),
           h('span', { class: 'ce-cell-clip' }, row.address),
           row.region_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Region'),
           row.service_family ?? '—',
+          row.created_by ? row.created_by.name + (row.created_by.driver_code ? ' (' + row.created_by.driver_code + ')' : '') : h('span', { class: 'ce-muted' }, '—'),
           activeBadge(row.status === 'ACTIVE'),
+          button('Riwayat', { size: 'sm', variant: 'ghost', onClick: () => { void openOutletLog(row); } }),
           ...(canWrite ? [button('Ubah', { size: 'sm', onClick: () => { void openOutlet(row, () => { void load(false); }); } })] : []),
         ])));
       }

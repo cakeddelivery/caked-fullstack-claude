@@ -1327,6 +1327,9 @@ export const outlets = pgTable('outlets', {
   /** Set when the owner registers as a Merchant and an Admin confirms this outlet is theirs (outlet acquisition foundation, Owner 21 Okt 2026). */
   claimedMerchantId: uuid('claimed_merchant_id').references(() => merchants.id),
   claimedAt: time('claimed_at'),
+  /** Who first put the outlet in the master (Cak Ed, 22 Nov 2026, poin 24): the driver's stamp, or the admin's user. */
+  createdByUserId: uuid('created_by_user_id').references(() => users.id),
+  createdByDriverId: uuid('created_by_driver_id').references(() => drivers.id),
   status: text('status').notNull().default('ACTIVE'),
   ...timestamps(),
 }, (t) => [
@@ -1337,6 +1340,21 @@ export const outlets = pgTable('outlets', {
   check('outlets_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('outlets_hours_valid', sql`(${t.openTime} is null and ${t.closeTime} is null) or (${t.openTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' and ${t.closeTime} ~ '^(([01][0-9]|2[0-3]):[0-5][0-9]|24:00)$')`),
   index('outlets_claimed_merchant_index').on(t.claimedMerchantId).where(sql`${t.claimedMerchantId} is not null`),
+]);
+
+/** Riwayat perubahan outlet (Cak Ed, 22 Nov 2026, poin 24): every creation and change of an outlet, with the driver or staff who made it. */
+export const outletChanges = pgTable('outlet_changes', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  outletId: uuid('outlet_id').notNull().references(() => outlets.id),
+  actorUserId: uuid('actor_user_id').references(() => users.id),
+  actorDriverId: uuid('actor_driver_id').references(() => drivers.id),
+  action: text('action').notNull(),
+  before: jsonb('before'),
+  after: jsonb('after'),
+  createdAt: time('created_at').notNull().defaultNow(),
+}, (t) => [
+  index('outlet_changes_outlet_index').on(t.outletId, t.createdAt),
+  check('outlet_changes_action_valid', sql`${t.action} in ('CREATED', 'UPDATED')`),
 ]);
 
 /** Outlet data a designated collector driver submitted in the field; an Admin approves it into `outlets` (poin 23). `feeAmount` is the collector's fee at submission time. */

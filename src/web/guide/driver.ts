@@ -139,8 +139,8 @@ export const driverGuide: Guide = {
       ],
     },
     {
-      id: 'order-baru', title: 'Membuat Order Baru', summary: 'Tombol +, isi form, ongkir, Boncengan, tempel chat, dan simpan offline.', routes: ['/order-baru'], checked: '2026-11-15',
-      features: ['Tombol + di bar bawah', 'Syarat ON BID', 'Jenis Layanan', 'Data pelanggan dan penerima', 'Region asal dan tujuan', 'Estimasi ongkir', 'Tipe Tarif LAMKOT dan NO LAMKOT', 'Rute Beda Arah, Searah, Sejalan', 'Tambah Tempat', 'Total pembelian dan satuan', 'Metode pembayaran dan bukti transfer', 'Pembayaran ongkir', 'Charge Hujan, Parkir, Pulang-pergi', 'Validasi Barang', 'Tempel chat dari papan klip', 'Draf pulih otomatis', 'Simpan offline', 'Order Dibuat'],
+      id: 'order-baru', title: 'Membuat Order Baru', summary: 'Tombol +, isi form, ongkir, Boncengan, tempel chat, dan simpan offline.', routes: ['/order-baru'], checked: '2026-11-22',
+      features: ['Tombol + di bar bawah', 'Syarat ON BID', 'Jenis Layanan', 'Data pelanggan dan penerima', 'Region asal dan tujuan', 'Estimasi ongkir', 'Tipe Tarif LAMKOT dan NO LAMKOT', 'Rute Beda Arah, Searah, Sejalan', 'Tambah Tempat', 'Detail Order dan Info Penumpang', 'Pembayaran ongkir', 'Validasi Barang', 'Tempel chat dari papan klip', 'Draf pulih otomatis', 'Simpan offline', 'Order Dibuat'],
       blocks: [
         { kind: 'p', text: 'Order Anda sendiri dibuat lewat tombol + oranye di tengah bar bawah. Order yang Anda buat tercatat sebagai milik Anda.' },
         { kind: 'note', tone: 'warn', title: 'Harus ON BID', text: 'Bila Anda belum ON BID, muncul pesan "Silahkan ON Dulu Sebelum Mengerjakan Order". Nyalakan ON BID dulu.' },
@@ -149,9 +149,9 @@ export const driverGuide: Guide = {
           'Pilih Jenis Layanan (Ed Food, Ed Shop, Ed Send, atau layanan lain yang tampil). Isian di bawahnya menyesuaikan layanan.',
           'Isi nama dan nomor WhatsApp pelanggan. Ketik nama untuk memilih pelanggan yang sudah ada, atau buat baru. Isi penerima bila berbeda.',
           'Isi Region Asal dan Region Tujuan dari daftar. Aplikasi menampilkan estimasi ongkir. Bila wilayah belum ada, muncul "Wilayah Belum Ada Di Master Ongkir".',
-          'Isi alamat tujuan, deskripsi barang, catatan pengiriman, jumlah item dan satuan, serta total pembelian bila Anda menalangi belanja.',
-          'Pilih Metode Pembayaran: Tunai (COD) atau Transfer. Untuk Transfer, bukti transfer pelanggan wajib diunggah.',
-          'Pilih siapa yang Membayar Ongkir, lalu tambahkan charge bila perlu: Charge Hujan, Parkir (pilihan Rp2.000, Rp3.000, Rp5.000, atau Nominal Lain), dan Pulang-pergi (PP).',
+          'Isi alamat tujuan. Di Detail Order tulis isi pesanan atau barang (Ed Food, Ed Shop, Ed Send); di Info Penumpang tulis info penumpang (Ed Bike, Ed Car).',
+          'Pembelian, jumlah pesanan, parkir, charge, dan metode pembayaran tidak diisi di sini. Semuanya diisi nanti di popup Pesanan Diambil dan halaman detail order. Order baru selalu tercatat Tunai; ubah lewat Ubah Pembayaran bila pelanggan transfer.',
+          'Khusus Ed Send: pilih siapa yang Membayar Ongkir (Pengirim atau Penerima).',
           'Periksa isian yang ditandai merah, lalu ketuk PROSES ORDER.',
         ] },
         { kind: 'list', title: 'Ongkir dan tempat tambahan', items: [

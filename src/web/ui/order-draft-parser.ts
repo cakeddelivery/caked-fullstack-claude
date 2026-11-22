@@ -17,6 +17,16 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
     'tipe tarif': 'tariff_type', 'jenis tarif': 'tariff_type', rute: 'route',
     'jumlah barang': 'order_count', 'jumlah pesanan': 'order_count', 'jumlah item': 'order_count', 'jumlah penumpang': 'order_count', satuan: 'order_unit',
     parkir: 'parking_amount', 'biaya parkir': 'parking_amount', 'total pembelian': 'purchase_amount', 'harga pembelian': 'purchase_amount',
+    // Cak Ed, 22 Nov 2026 (poin 17): the labels customers really type.
+    'nama pemesan': 'customer_name', pemesan: 'customer_name', 'atas nama': 'customer_name', 'nama lengkap': 'customer_name',
+    alamat: 'destination_address', 'alamat penerima': 'destination_address', 'alamat rumah': 'destination_address', 'alamat lengkap': 'destination_address', 'alamat pengirim': 'pickup_address',
+    'catatan pesanan': 'notes', keterangan: 'notes', ket: 'notes', 'isi pesanan': 'item_description', 'menu': 'item_description', 'order': 'item_description',
+  };
+  // Any phone label (No. WA, No HP, Telp, WA/HP, Nomor WhatsApp Pemesan ...) is a WhatsApp number; the role word picks whose.
+  const phoneLabel = (label: string): string | null => {
+    const match = /^(?:no|nomor|nmr)?\s*(?:wa|whatsapp|hp|handphone|telp|telpon|telepon|tlp|kontak)(?:\s*\/\s*(?:wa|whatsapp|hp|telp|telepon))?(?:\s+(pelanggan|pemesan|pengirim|penerima))?$/.exec(label);
+    if (!match) return null;
+    return match[1] === 'penerima' ? 'recipient_whatsapp' : 'customer_whatsapp';
   };
   const ambiguous = new Set<string>();
   const put = (key: string, value: string): void => {
@@ -69,7 +79,7 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
     const match = labeled(line);
     if (!match) return false;
     const label = labelOf(match[1]!);
-    return Boolean(labels[label]) || SPECIAL_LABELS.has(label) || /^(?:no|nomor|wa|whatsapp)(?: wa| whatsapp)?$/.test(label);
+    return Boolean(labels[label]) || SPECIAL_LABELS.has(label) || phoneLabel(label) !== null;
   };
   let sendContact: 'sender' | 'recipient' = 'sender';
   for (let index = 0; index < lines.length; index++) {
@@ -81,10 +91,18 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
     if (!match) continue;
     const label = labelOf(match[1]!);
     let value = match[2]!.trim();
+    // "Nama :" with the answer on the next line (the customer pressed enter): the next line that is not a label is the value.
+    if (!value && (labels[label] || SPECIAL_LABELS.has(label) || phoneLabel(label))) {
+      let next = index + 1;
+      while (next < lines.length && !lines[next]) next++;
+      const candidate = lines[next];
+      if (candidate && !startsTemplateField(candidate) && !labeled(candidate) && !/^[_—=-]{3,}$/.test(candidate)) { value = candidate; index = next; }
+    }
     if (activeService === 'ED_SEND') {
       if (label === 'nama pengirim') sendContact = 'sender';
       if (label === 'nama penerima') sendContact = 'recipient';
-      if (/^(?:no|nomor|wa|whatsapp)(?: wa| whatsapp)?$/.test(label)) {
+      const phoneKey = phoneLabel(label);
+      if (phoneKey && !/(pelanggan|pemesan|pengirim|penerima)$/.test(label)) {
         put(sendContact === 'recipient' ? 'recipient_whatsapp' : 'customer_whatsapp', value);
         continue;
       }
@@ -106,7 +124,7 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
       }
       continue;
     }
-    const key = label === 'nama penumpang' && (activeService === 'ED_BIKE' || activeService === 'ED_CAR') ? 'customer_name' : labels[label];
+    const key = label === 'nama penumpang' && (activeService === 'ED_BIKE' || activeService === 'ED_CAR') ? 'customer_name' : labels[label] ?? phoneLabel(label);
     if (!key) continue;
     if (key === 'notes' || key === 'item_description') {
       const block = value ? [value] : [];
@@ -173,6 +191,11 @@ export function localOrderDraft(text: string, activeService?: string): Record<st
     const name = contact[1]!.slice(0, phone.index).replace(/\s+(?:wa|whatsapp)\s*$/i, '').trim();
     if (name && !/\d/.test(name)) put(prefix + '_name', name);
     put(prefix + '_whatsapp', draftWhatsapp(phone.phone) ?? phone.phone);
+  }
+  // A WhatsApp number written without any label still fills the customer's number when it is the only phone in the chat (poin 17).
+  if (!result.customer_whatsapp && activeService !== 'ED_SEND') {
+    const first = findDraftWhatsapp(text);
+    if (first && !findDraftWhatsapp(text.slice(first.end))) put('customer_whatsapp', first.phone);
   }
   for (const key of ambiguous) delete result[key];
   if (result.item_description) {
