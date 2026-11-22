@@ -102,8 +102,8 @@ describe.skipIf(!databaseUrl)('Menu Gacor dan urutan penawaran dispatch', () => 
       }
     };
     // The standings are global, so these two finish far more orders than any driver of the other test files.
-    await finished(plainA, 26);
-    await finished(plainB, 25);
+    await finished(plainA, 41);
+    await finished(plainB, 40);
     const first = await board();
     const suggested = first.suggestions.map((row) => row.driver_id);
     expect(suggested.slice(0, 2)).toEqual([plainA.driverId, plainB.driverId]);
@@ -116,7 +116,7 @@ describe.skipIf(!databaseUrl)('Menu Gacor dan urutan penawaran dispatch', () => 
     await app.inject({ method: 'POST', url: '/api/v1/admin/gacor', headers: { ...authHeader(admin.token), ...json }, payload: JSON.stringify({ driver_id: plainA.driverId }) });
     const after = await board();
     expect(after.suggestions.map((row) => row.driver_id)).not.toContain(plainA.driverId);
-    // 26 finished orders, no bad ratings and no cancellations: doing well.
+    // 41 finished orders, no bad ratings and no cancellations: doing well.
     expect(after.performance.find((row) => row.driver_id === plainA.driverId)!.verdict).toBe('BAIK');
     await app.inject({ method: 'DELETE', url: '/api/v1/admin/gacor/' + plainA.driverId, headers: authHeader(admin.token) });
   });
