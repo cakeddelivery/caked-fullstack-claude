@@ -83,6 +83,25 @@ describe.skipIf(!databaseUrl)('Revisi 22 Nov tahap 3: Ganti Outlet', () => {
     expect((await call('POST', '/driver/orders/' + order.id + '/places/change', driver.token, { target: 'PICKUP', place_index: 0, reason: 'TUTUP', photo: tinyJpeg(45), remove: true })).statusCode).toBe(400);
   });
 
+  it('asks before saving an outlet whose name is 80% like one in the master, stamps the driver and logs every change', async () => {
+    const first = await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Geprek Sai Babat', address: 'Jl. Raya Babat 1' });
+    expect(first.statusCode, first.body).toBe(200);
+    const typo = await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Geprek Say Babat', address: 'Jl. Raya Babat 1' });
+    expect(typo.statusCode).toBe(409);
+    expect(typo.json().error.code).toBe('OUTLET_SIMILAR');
+    expect(typo.json().error.details.candidates[0]).toMatchObject({ id: first.json().data.id, name: 'Geprek Sai Babat' });
+    const other = await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Geprek Say Babat', address: 'Jl. Raya Babat 9', confirm_new: true });
+    expect(other.statusCode).toBe(200);
+    expect(other.json().data.id).not.toBe(first.json().data.id);
+    expect(other.json().data.created_by_driver_id).toBe(driver.driverId);
+    // Another driver fills the region of an outlet saved without one: logged under that driver.
+    const second = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    expect((await call('POST', '/driver/outlets/resolve', second.token, { name: 'Geprek Sai Babat', region_name: 'Babat' })).statusCode).toBe(200);
+    const changes = (await call('GET', '/admin/outlets/' + first.json().data.id + '/changes', hrd.token)).json().data as { action: string; driver_code: string | null }[];
+    expect(changes.map((row) => row.action)).toEqual(['UPDATED', 'CREATED']);
+    expect(changes[0]!.driver_code).not.toBeNull();
+  });
+
   it('uses address reasons on Ed Send and lets HRD change a place too', async () => {
     const order = await create('ED_SEND');
     const path = '/places/change';

@@ -708,6 +708,13 @@
       "when": 1794891259147,
       "tag": "0100_merchant_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1795331832999,
+      "tag": "0101_outlet_changes",
+      "breakpoints": true
     }
   ]
 }

@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, asc, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../../db/client.js';
-import { areas, outlets, products } from '../../db/schema.js';
+import { areas, drivers, outletChanges, outlets, products, users } from '../../db/schema.js';
+import { nameSimilarity, SIMILAR_NAME_RATIO } from '../../shared/similar-name.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { CLOSE_TIME_PATTERN, OPEN_TIME_PATTERN } from '../../shared/hours.js';
@@ -33,7 +34,7 @@ export const productSchema = z.object({
 export const productUpdateSchema = productSchema.partial().strict();
 const outletQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), area_id: z.string().uuid().optional() });
 const productQuery = pageQuery.extend({ q: text(80).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional(), type: z.enum(['FOOD', 'DRINK', 'GOODS', 'SERVICE']).optional() });
-export const outletResolveSchema = z.object({ name: text(120, 2), address: text(500, 5).optional(), region_name: text(120, 2).optional() }).strict();
+export const outletResolveSchema = z.object({ name: text(120, 2), address: text(500, 5).optional(), region_name: text(120, 2).optional(), confirm_new: z.boolean().optional() }).strict();
 export const productResolveSchema = z.object({ name: text(160, 2), price: z.number().int().min(0).max(100_000_000), unit: text(20).default('Pcs') }).strict();
 
 export function createCatalogService(db: Database) {
@@ -41,8 +42,20 @@ export function createCatalogService(db: Database) {
     id: row.id, area_id: row.areaId, name: row.name, service_family: row.serviceFamily, address: row.address, region_name: row.regionName,
     latitude: row.latitude === null ? null : Number(row.latitude), longitude: row.longitude === null ? null : Number(row.longitude), maps_url: row.mapsUrl, status: row.status,
     whatsapp_number: row.whatsappNumber, owner_whatsapp: row.ownerWhatsapp, open_time: row.openTime, close_time: row.closeTime,
-    created_at: row.createdAt,
+    created_at: row.createdAt, created_by_driver_id: row.createdByDriverId, created_by_user_id: row.createdByUserId,
   });
+  type Store = Pick<Database, 'select' | 'insert'>;
+  /** Riwayat perubahan outlet (poin 24): one row per creation or change, with the driver or staff who made it. */
+  const logOutletChange = async (store: Store, row: { outletId: string; userId: string | null; driverId?: string | null | undefined; action: 'CREATED' | 'UPDATED'; before?: Record<string, unknown> | null; after: Record<string, unknown> }) => {
+    await store.insert(outletChanges).values({ outletId: row.outletId, actorUserId: row.userId, actorDriverId: row.driverId ?? null, action: row.action, before: row.before ?? null, after: row.after });
+  };
+  /** The names of who put each outlet in the master, for the Master Outlet list. */
+  const creatorNames = async (store: Store, rows: { created_by_user_id: string | null }[]) => {
+    const ids = [...new Set(rows.map((row) => row.created_by_user_id).filter((id): id is string => Boolean(id)))];
+    if (!ids.length) return new Map<string, { name: string; driver_code: string | null }>();
+    const found = await store.select({ id: users.id, name: users.displayName, code: drivers.driverCode }).from(users).leftJoin(drivers, eq(drivers.userId, users.id)).where(inArray(users.id, ids));
+    return new Map(found.map((row) => [row.id, { name: row.name, driver_code: row.code }]));
+  };
   const productView = (row: typeof products.$inferSelect) => ({ id: row.id, name: row.name, product_type: row.productType, category: row.category, sku: row.sku, unit: row.unit, price: row.price, description: row.description, status: row.status, sort_order: row.sortOrder });
 
   return {
@@ -54,7 +67,19 @@ export function createCatalogService(db: Database) {
         cursor ? or(lt(outlets.createdAt, new Date(cursor.t)), and(eq(outlets.createdAt, new Date(cursor.t)), lt(outlets.id, cursor.id))) : undefined))
         .orderBy(desc(outlets.createdAt), desc(outlets.id)).limit(query.limit + 1);
       const scope = and(isNull(outlets.deletedAt), query.area_id ? eq(outlets.areaId, query.area_id) : undefined, query.q ? or(ilike(outlets.name, like(query.q)), ilike(outlets.address, like(query.q))) : undefined);
-      return withStats(pageOf(rows.map(outletView), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: await countByColumn(db, outlets, outlets.status, scope) });
+      const views = rows.map(outletView);
+      const names = await creatorNames(db, views);
+      const named = views.map((row) => ({ ...row, created_by: row.created_by_user_id ? names.get(row.created_by_user_id) ?? null : null }));
+      return withStats(pageOf(named, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: await countByColumn(db, outlets, outlets.status, scope) });
+    },
+
+    /** Riwayat perubahan of one outlet, newest first (poin 24). */
+    async outletChanges(principal: Principal, outletId: string) {
+      await authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
+      const rows = await db.select({ id: outletChanges.id, action: outletChanges.action, before: outletChanges.before, after: outletChanges.after, created_at: outletChanges.createdAt, actor_name: users.displayName, driver_code: drivers.driverCode })
+        .from(outletChanges).leftJoin(users, eq(users.id, outletChanges.actorUserId)).leftJoin(drivers, eq(drivers.id, outletChanges.actorDriverId))
+        .where(eq(outletChanges.outletId, outletId)).orderBy(desc(outletChanges.createdAt)).limit(100);
+      return rows;
     },
 
     async createOutlet(principal: Principal, input: z.infer<typeof outletCreateSchema>, requestId: string) {
@@ -67,7 +92,9 @@ export function createCatalogService(db: Database) {
         const [created] = await tx.insert(outlets).values({
           areaId: input.area_id, name: input.name, nameNormalized: normalizeName(input.name), serviceFamily: input.service_family ?? null, address: input.address, regionName: input.region_name ?? null,
           latitude: input.latitude === undefined ? null : input.latitude.toFixed(6), longitude: input.longitude === undefined ? null : input.longitude.toFixed(6), mapsUrl: input.maps_url ?? null,
+          createdByUserId: actor.user.id,
         }).returning();
+        await logOutletChange(tx, { outletId: created!.id, userId: actor.user.id, action: 'CREATED', after: { name: input.name, address: input.address, region_name: input.region_name ?? null } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.created', entityType: 'outlet', entityId: created!.id, after: { name: input.name } });
         return outletView(created!);
       });
@@ -89,6 +116,11 @@ export function createCatalogService(db: Database) {
           ...(input.whatsapp_number !== undefined ? { whatsappNumber: input.whatsapp_number } : {}), ...(input.owner_whatsapp !== undefined ? { ownerWhatsapp: input.owner_whatsapp } : {}),
           ...(input.open_time !== undefined ? { openTime: input.open_time, closeTime: input.close_time ?? null } : {}), updatedAt: new Date(),
         }).where(eq(outlets.id, outletId)).returning();
+        const fields = ['name', 'address', 'region_name', 'service_family', 'status', 'whatsapp_number', 'owner_whatsapp', 'open_time', 'close_time', 'maps_url', 'latitude', 'longitude'] as const;
+        const was = outletView(existing) as Record<string, unknown>;
+        const now = outletView(updated!) as Record<string, unknown>;
+        const changed = fields.filter((key) => String(was[key] ?? '') !== String(now[key] ?? ''));
+        if (changed.length) await logOutletChange(tx, { outletId, userId: actor.user.id, action: 'UPDATED', before: Object.fromEntries(changed.map((key) => [key, was[key] ?? null])), after: Object.fromEntries(changed.map((key) => [key, now[key] ?? null])) });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.updated', entityType: 'outlet', entityId: outletId, before: { name: existing.name, status: existing.status }, after: input });
         return outletView(updated!);
       });
@@ -153,13 +185,27 @@ export function createCatalogService(db: Database) {
      * up duplicates later from Master Data. Audited with a distinct action so admin-created and driver-created
      * outlets stay distinguishable.
      */
-    async findOrCreateOutlet(principal: Principal, input: { name: string; address?: string | undefined; region_name?: string | undefined }, requestId: string) {
+    async findOrCreateOutlet(principal: Principal, input: { name: string; address?: string | undefined; region_name?: string | undefined; confirm_new?: boolean | undefined }, requestId: string) {
       return db.transaction(async (tx) => {
         const { actor, driver } = await requireOwnDriver(tx, principal, 'orders.create.own');
         const normalized = normalizeName(input.name);
         const [existing] = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.nameNormalized, normalized), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt)));
-        if (existing) return outletView(existing);
-        const [created] = await tx.insert(outlets).values({ areaId: driver.areaId, name: input.name, nameNormalized: normalized, address: input.address ?? '-', regionName: input.region_name ?? null }).returning();
+        if (existing) {
+          // A driver who knows the address or region of an outlet saved without one fills it in; the change is logged under their name.
+          const fill = { ...(existing.address === '-' && input.address ? { address: input.address } : {}), ...(!existing.regionName && input.region_name ? { regionName: input.region_name } : {}) };
+          if (!Object.keys(fill).length) return outletView(existing);
+          const [filled] = await tx.update(outlets).set({ ...fill, updatedAt: new Date() }).where(eq(outlets.id, existing.id)).returning();
+          await logOutletChange(tx, { outletId: existing.id, userId: actor.user.id, driverId: driver.id, action: 'UPDATED', before: { ...(fill.address ? { address: existing.address } : {}), ...(fill.regionName ? { region_name: existing.regionName } : {}) }, after: { ...(fill.address ? { address: fill.address } : {}), ...(fill.regionName ? { region_name: fill.regionName } : {}) } });
+          return outletView(filled!);
+        }
+        // Cak Ed, 22 Nov 2026 (poin 24): a name 80% or more like an outlet already in the master asks the driver first, so a typo does not make a second outlet.
+        if (!input.confirm_new) {
+          const near = await tx.select().from(outlets).where(and(eq(outlets.areaId, driver.areaId), eq(outlets.status, 'ACTIVE'), isNull(outlets.deletedAt), sql`similarity(${outlets.name}, ${input.name}) > 0.2`)).orderBy(sql`similarity(${outlets.name}, ${input.name}) desc`).limit(20);
+          const candidates = near.map((row) => ({ ...outletView(row), similarity: Math.round(nameSimilarity(row.name, input.name) * 100) / 100 })).filter((row) => row.similarity >= SIMILAR_NAME_RATIO).sort((a, b) => b.similarity - a.similarity).slice(0, 5);
+          if (candidates.length) throw new AppError(409, 'OUTLET_SIMILAR', 'Ada outlet dengan nama mirip. Pilih outlet yang sama atau simpan sebagai outlet baru.', { candidates: candidates.map((row) => ({ id: row.id, name: row.name, address: row.address, region_name: row.region_name, similarity: row.similarity })) });
+        }
+        const [created] = await tx.insert(outlets).values({ areaId: driver.areaId, name: input.name, nameNormalized: normalized, address: input.address ?? '-', regionName: input.region_name ?? null, createdByUserId: actor.user.id, createdByDriverId: driver.id }).returning();
+        await logOutletChange(tx, { outletId: created!.id, userId: actor.user.id, driverId: driver.id, action: 'CREATED', after: { name: input.name, address: input.address ?? null, region_name: input.region_name ?? null } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'catalog.outlet.created_by_driver', entityType: 'outlet', entityId: created!.id, after: { name: input.name, area_id: driver.areaId } });
         return outletView(created!);
       });
@@ -191,6 +237,7 @@ export function registerCatalogRoutes(app: FastifyInstance, db: Database, authen
   app.get('/api/v1/admin/outlets', async (request) => paged(request, await service.listOutlets(await authenticate(request), outletQuery.parse(request.query))));
   app.post('/api/v1/admin/outlets', async (request, reply) => reply.code(201).send(envelope(request, await service.createOutlet(await authenticate(request), outletCreateSchema.parse(request.body), request.id))));
   app.patch('/api/v1/admin/outlets/:outlet_id', async (request) => envelope(request, await service.updateOutlet(await authenticate(request), id(request.params, 'outlet_id'), outletUpdateSchema.parse(request.body), request.id)));
+  app.get('/api/v1/admin/outlets/:outlet_id/changes', async (request) => envelope(request, await service.outletChanges(await authenticate(request), id(request.params, 'outlet_id'))));
   app.get('/api/v1/admin/products', async (request) => paged(request, await service.listProducts(await authenticate(request), productQuery.parse(request.query))));
   app.post('/api/v1/admin/products', async (request, reply) => reply.code(201).send(envelope(request, await service.createProduct(await authenticate(request), productSchema.parse(request.body), request.id))));
   app.patch('/api/v1/admin/products/:product_id', async (request) => envelope(request, await service.updateProduct(await authenticate(request), id(request.params, 'product_id'), productUpdateSchema.parse(request.body), request.id)));

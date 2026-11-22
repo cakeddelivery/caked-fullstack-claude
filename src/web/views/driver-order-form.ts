@@ -156,6 +156,21 @@ export function suggestField<T>(options: {
   return { ...base, results: () => items, setTone, refresh };
 }
 
+type SimilarOutlet = { id: string; name: string; address: string; region_name: string | null; similarity: number };
+/** "Apakah yang dimaksud outlet ini?" Returns the outlet picked, NEW for a new outlet, or null when the driver closes the popup. */
+function askSimilarOutlet(typed: string, candidates: SimilarOutlet[]): Promise<SimilarOutlet | 'NEW' | null> {
+  return new Promise((resolve) => {
+    let answered = false;
+    const answer = (value: SimilarOutlet | 'NEW' | null) => { if (answered) return; answered = true; dialog.close(); resolve(value); };
+    const choices = candidates.map((row) => button(row.name + (row.address && row.address !== '-' ? ' — ' + row.address : '') + ' (' + Math.round(row.similarity * 100) + '% Mirip)', { full: true, icon: 'check', onClick: () => answer(row) }));
+    const dialog = openDialog({
+      title: 'Outlet Yang Sama?', variant: 'sheet', onClose: () => answer(null),
+      body: [h('p', null, 'Nama "' + typed + '" Mirip Dengan Outlet Di Master Data. Apakah Yang Dimaksud Outlet Ini?'), h('div', { class: 'ce-stack' }, ...choices)],
+      footer: button('Bukan, Simpan Sebagai Outlet Baru', { variant: 'primary', icon: 'plus', full: true, onClick: () => answer('NEW') }),
+    });
+  });
+}
+
 export function renderDriverOrderForm(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
   // The form's own sticky action bar sits right above the bottom nav; with the nav's raised "+" FAB also on
   // screen, the two visually collide. Hiding the nav here (same pattern as the order-detail page) gives the
@@ -358,7 +373,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           return data.map((row) => ({ label: row.name, data: extras.outlets.find((known) => known.id === row.id) ?? { id: row.id, name: row.name, address: '', region_name: null } }));
         },
         isExact: (typed, item) => item.label.trim().toLowerCase() === typed.trim().toLowerCase(),
-        foundText: 'Toko Ditemukan.', newText: 'Outlet Baru — Belum Ada Di Master Data.',
+        foundText: 'Toko Ditemukan.', newText: 'Outlet Baru. Tulis Nama Outlet; Tanpa Nama Pakai Nama Produk + Lokasi, Contoh: Nasi Goreng Depan SD Babat.',
         onMatch: (item) => {
           const stop = stopRef.current;
           if (!stop || !host.isConnected) return;
@@ -929,8 +944,25 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         if (!keepOffline) {
           try {
             for (const stop of namedStops) {
-              const { data } = await post<Outlet>('driver/outlets/resolve', { name: stop.outlet.value(), address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}) }, { timeoutMs: 15_000 });
-              stop.resolvedOutletId = data.id;
+              const body = { name: stop.outlet.value(), address: stop.address.value(), ...(stop.region.value() ? { region_name: stop.region.value() } : {}) };
+              try {
+                const { data } = await post<Outlet>('driver/outlets/resolve', body, { timeoutMs: 15_000 });
+                stop.resolvedOutletId = data.id;
+              } catch (error) {
+                // Poin 24 (Cak Ed, 22 Nov 2026): a name like an outlet already in the master asks whether it is the same outlet.
+                if (!(error instanceof ApiError) || error.code !== 'OUTLET_SIMILAR') throw error;
+                const candidates = ((error.details as { candidates?: SimilarOutlet[] } | undefined)?.candidates ?? []);
+                const picked = await askSimilarOutlet(body.name, candidates);
+                if (picked === null) throw new ApiError('Pilih Outlet Yang Sama Atau Simpan Sebagai Outlet Baru.', 0, 'CANCELLED');
+                if (picked === 'NEW') {
+                  const { data } = await post<Outlet>('driver/outlets/resolve', { ...body, confirm_new: true }, { timeoutMs: 15_000 });
+                  stop.resolvedOutletId = data.id;
+                } else {
+                  stop.outlet.input.value = picked.name;
+                  stop.resolvedOutletId = picked.id;
+                  if (picked.address && picked.address !== '-') stop.address.input.value = picked.address;
+                }
+              }
             }
           } catch (error) {
             if (error instanceof ApiError && (error.code === 'NETWORK' || error.code === 'TIMEOUT')) keepOffline = true; else throw error;
