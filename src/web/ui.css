@@ -2326,3 +2326,13 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-rating-reason-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .ce-progress-appeal { display: block; margin-bottom: var(--space-2); text-align: center; }
 .ce-row-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+/* Detail order driver: numbered places with their own Ganti button (Cak Ed, 22 Nov 2026, poin 4 dan 10). */
+.ce-place-list { display: grid; gap: var(--space-2); margin-bottom: var(--space-2); }
+.ce-place-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); padding-bottom: var(--space-2); border-bottom: 1px solid var(--border-default); }
+.ce-place-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.ce-place-num { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 999px; background: var(--brand-primary-soft); color: var(--brand-primary); font-weight: 700; font-size: 0.8125rem; }
+.ce-place-text { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+/* Pesanan Diambil (poin 4): jumlah and satuan side by side, total pembelian on its own line. */
+.ce-purchase-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.ce-purchase-line > .ce-field:nth-child(3) { grid-column: 1 / -1; }

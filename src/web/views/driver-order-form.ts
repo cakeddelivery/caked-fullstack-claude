@@ -469,7 +469,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       });
       mount(stopsHost, stops.map((stop) => stop.root));
       item_count.root.hidden = !hasShopPlace();
-      purchaseCard.hidden = family !== 'MARKETPLACE';
+      purchaseCard.hidden = true; // Poin 1: Pembelian diisi di popup Pesanan Diambil.
       repaintPurchases();
       repaintOrderTotal();
     }
