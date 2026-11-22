@@ -194,6 +194,9 @@ export const drivers = pgTable('drivers', {
   addressText: text('address_text'),
   regionName: text('region_name'),
   bpjstkActive: boolean('bpjstk_active').notNull().default(false),
+  /** Privilege switches (Cak Ed, 22 Nov 2026, poin 15): free of iuran operasional, and free of every denda (target and bolos). BPJSTK still applies. */
+  duesExempt: boolean('dues_exempt').notNull().default(false),
+  penaltyExempt: boolean('penalty_exempt').notNull().default(false),
   bankName: text('bank_name'),
   bankAccountNumber: text('bank_account_number'),
   /** Owner, 21 Okt 2026 (poin 23): only drivers an Admin designated may collect outlet data; `collectorFeeAmount` is the Rp per approved outlet. */
@@ -970,6 +973,36 @@ export const otherIncomes = pgTable('other_incomes', {
   index('other_incomes_date_index').on(t.incomeDate),
   check('other_incomes_amount_valid', sql`${t.amount} > 0`),
   check('other_incomes_kind_valid', sql`${t.kind} in ('MODAL', 'BUNGA_BANK', 'LAIN', 'IKLAN_BANNER')`),
+]);
+
+/**
+ * Izin driver (Cak Ed, 22 Nov 2026, poin 13): filed by the driver or Ops Admin, verified by HRD, Admin Finance or Owner. An approved izin
+ * cannot be cancelled; its charge checklist (per day: iuran, denda target, BPJSTK, denda bolos) can still be changed by a verifier.
+ */
+export const driverLeaves = pgTable('driver_leaves', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  driverId: uuid('driver_id').notNull().references(() => drivers.id),
+  reason: text('reason').notNull(),
+  startDate: text('start_date').notNull(),
+  days: integer('days').notNull(),
+  note: text('note').notNull(),
+  photoAssetIds: jsonb('photo_asset_ids').notNull(),
+  status: text('status').notNull().default('PENDING'),
+  submittedBy: uuid('submitted_by').notNull().references(() => users.id),
+  submittedByType: text('submitted_by_type').notNull(),
+  /** Per day of the izin, which charges still apply: { "2026-11-23": { dues: true, penalty: false, bpjstk: true, absence: false } }. */
+  charges: jsonb('charges'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  reviewNote: text('review_note'),
+  ...timestamps(),
+}, (t) => [
+  index('driver_leaves_driver_index').on(t.driverId, t.startDate),
+  index('driver_leaves_status_index').on(t.status, t.createdAt),
+  check('driver_leaves_reason_valid', sql`${t.reason} in ('ACARA_KELUARGA', 'SAKIT', 'MUSIBAH')`),
+  check('driver_leaves_status_valid', sql`${t.status} in ('PENDING', 'APPROVED', 'REJECTED')`),
+  check('driver_leaves_days_valid', sql`${t.days} between 1 and 14`),
+  check('driver_leaves_by_valid', sql`${t.submittedByType} in ('DRIVER', 'ADMIN')`),
 ]);
 
 export const driverFeeRules = pgTable('driver_fee_rules', {

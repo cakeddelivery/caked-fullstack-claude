@@ -7,6 +7,7 @@ import { dateOnly, dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
 import { hasRole } from '../session.js';
+import { openLeaveForm } from './leaves.js';
 
 type ApplicationRow = { id: string; status: string; full_name: string; whatsapp_number: string; region_name: string; vehicle_brand_model: string; plate_number: string; submitted_at: string; interview_at?: string | null; interview_response?: string | null; interview_attendance?: string | null };
 type Area = { id: string; code: string; name: string; status: string };
@@ -18,7 +19,7 @@ type ApplicationDetail = ApplicationRow & {
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
 type DriverDetail = DriverRow & {
-  bpjstk_active?: boolean;
+  bpjstk_active?: boolean; dues_exempt?: boolean; penalty_exempt?: boolean;
   email: string | null; gender: string | null; birth_date: string | null; education: string | null; address_text: string | null; region_name: string | null; bank_name: string | null; bank_account_masked: string | null;
   vehicles: { id: string; brand_model: string; plate_number: string; manufacture_year: number | null }[]; documents: Doc[];
 };
@@ -269,7 +270,26 @@ function openEditProfile(row: DriverDetail, onDone: () => void): void {
   });
 }
 
-function openDriver(row: DriverRow, canManage: boolean, canEdit: boolean, onChanged: () => void): void {
+/**
+ * Izin dan hak khusus (Cak Ed, 22 Nov 2026, poin 13 & 15): Ops Admin files an izin for the driver; HRD, Admin Finance or Owner switch the
+ * permanent privileges (bebas iuran; bebas semua denda). BPJSTK is never waived by them.
+ */
+function privilegeBlock(data: DriverDetail, canManage: boolean, canVerify: boolean): HTMLElement {
+  const toggle = (label: string, hint: string, on: boolean, save: (value: boolean) => Promise<void>) => {
+    const box = h('input', { type: 'checkbox', checked: on, disabled: !canVerify });
+    box.addEventListener('change', () => { void save(box.checked).then(() => toast('Tersimpan.', 'success')).catch((error: unknown) => { box.checked = !box.checked; toast(error instanceof Error ? error.message : 'Belum Tersimpan.', 'error'); }); });
+    return h('label', { class: 'ce-check' }, box, ' ', h('span', null, h('strong', null, label), h('small', { class: 'ce-hint' }, ' ' + hint)));
+  };
+  const state = { dues_exempt: Boolean(data.dues_exempt), penalty_exempt: Boolean(data.penalty_exempt) };
+  const save = (key: 'dues_exempt' | 'penalty_exempt') => async (value: boolean) => { await post('admin/drivers/' + data.id + '/privilege', { ...state, [key]: value }); state[key] = value; };
+  return h('div', { class: 'ce-stack' },
+    toggle('Bebas Iuran Operasional', 'Iuran Harian Tidak Dipotong.', state.dues_exempt, save('dues_exempt')),
+    toggle('Bebas Semua Denda', 'Denda Target Dan Denda Bolos Tidak Dipotong. BPJSTK Tetap.', state.penalty_exempt, save('penalty_exempt')),
+    canVerify ? null : h('small', { class: 'ce-hint' }, 'Saklar Hanya Bisa Diubah HRD, Admin Finance, Atau Owner.'),
+    canManage ? button('Ajukan Izin Untuk Driver Ini', { icon: 'file', onClick: () => openLeaveForm({ path: 'admin/drivers/' + data.id + '/leaves', title: 'Ajukan Izin ' + data.full_name, onDone: () => undefined }) }) : null);
+}
+
+function openDriver(row: DriverRow, canManage: boolean, canEdit: boolean, onChanged: () => void, canVerify = false): void {
   const body = h('div', { class: 'ce-stack' }, skeleton(4));
   const dialog = openDialog({ title: row.driver_code + ' · ' + row.full_name, body, variant: 'drawer' });
   void (async () => {
@@ -295,7 +315,8 @@ function openDriver(row: DriverRow, canManage: boolean, canEdit: boolean, onChan
               onChanged();
             });
           })();
-        } }) : null, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Terdaftar' : 'Tidak Terdaftar']]), button('Ubah Status Atau BPJSTK', { icon: 'sliders', onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null);
+        } }) : null, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Terdaftar' : 'Tidak Terdaftar']]), button('Ubah Status Atau BPJSTK', { icon: 'sliders', onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null,
+        canManage || canVerify ? card('Izin Dan Hak Khusus', privilegeBlock(data, canManage, canVerify)) : null);
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   })();
 }
@@ -303,6 +324,7 @@ function openDriver(row: DriverRow, canManage: boolean, canEdit: boolean, onChan
 export function renderDriverDirectory(host: HTMLElement, app: AppContext): void {
   const canManage = app.identity.permissions.includes('drivers.manage');
   const canEdit = canManage && (hasRole(app.identity, 'OWNER') || hasRole(app.identity, 'OPS_ADMIN'));
+  const canVerifyLeave = ['OWNER', 'HRD', 'FINANCE_ADMIN'].some((role) => hasRole(app.identity, role));
   let cursor: string | null = null;
   const search = field({ name: 'q', label: 'Cari Nama, Nama Stay, Atau Kode Driver', type: 'search', placeholder: 'Ketik Kata Kunci…', value: routeQuery('q') ?? '' });
   const list = h('div', { class: 'ce-stack' });
@@ -354,7 +376,7 @@ export function renderDriverDirectory(host: HTMLElement, app: AppContext): void 
               row.area_name,
               badge((DRIVER_STATUS[row.status] ?? { label: row.status }).label, (DRIVER_STATUS[row.status] ?? { tone: 'warning' as Tone }).tone),
               badge(bid.label, bid.tone),
-              button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, canEdit, () => { void load(false); }) }),
+              button('Detail', { size: 'sm', icon: 'eye', onClick: () => openDriver(row, canManage, canEdit, () => { void load(false); }, canVerifyLeave) }),
             ];
           }),
         ));
