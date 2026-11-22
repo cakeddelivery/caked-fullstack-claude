@@ -4,7 +4,14 @@ import { z } from 'zod';
 import type { Database } from '../db/client.js';
 import { AppError } from './errors.js';
 
-export const pageQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() });
+/**
+ * `page` (1-based) is the numbered pagination of every list (Cak Ed, 22 Nov 2026, poin 11): with it the list skips (page - 1) x limit rows
+ * and the cursor is not sent. Without it the keyset cursor works as before ("Muat Berikutnya", infinite lists).
+ */
+export const pageQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() });
+
+/** Rows to skip for a numbered page; 0 for the first page or a cursor request. */
+export const pageOffset = (query: { limit: number; page?: number | undefined; cursor?: string | undefined }): number => (query.page && !query.cursor ? (query.page - 1) * query.limit : 0);
 
 export type Cursor = { t: string; id: string };
 

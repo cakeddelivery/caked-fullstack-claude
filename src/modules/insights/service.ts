@@ -6,7 +6,7 @@ import { customers, driverAttendance, driverBalanceEntries, drivers, driverStatu
 import { createCache } from '../../shared/cache.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { countRows, decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { countRows, decodeCursor, pageOf, pageQuery, pageOffset } from '../../shared/pagination.js';
 import { phoneSearchDigits } from '../../shared/security.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -242,7 +242,7 @@ export function createInsightService(db: Database) {
       const rows = await db.select({ id: drivers.id, driver_code: drivers.driverCode, full_name: users.displayName, created_at: drivers.createdAt }).from(drivers).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(isNull(drivers.deletedAt), eq(drivers.verificationStatus, 'VERIFIED'), query.q ? or(ilike(users.displayName, like(query.q)), ilike(drivers.driverCode, like(query.q))) : undefined,
           cursor ? or(lt(drivers.createdAt, new Date(cursor.t)), and(eq(drivers.createdAt, new Date(cursor.t)), lt(drivers.id, cursor.id))) : undefined))
-        .orderBy(desc(drivers.createdAt), desc(drivers.id)).limit(query.limit + 1);
+        .orderBy(desc(drivers.createdAt), desc(drivers.id)).limit(query.limit + 1).offset(pageOffset(query));
       const pageRows = rows.slice(0, query.limit);
       const scoreByDriver = await compositeMany(pageRows.map((row) => row.id), cfg);
       const scored = pageRows.map((row) => ({ ...row, ...scoreByDriver.get(row.id)! }));
@@ -257,7 +257,7 @@ export function createInsightService(db: Database) {
         .from(ratings).innerJoin(orders, eq(orders.id, ratings.orderId)).innerJoin(drivers, eq(drivers.id, ratings.subjectId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(eq(ratings.subjectType, 'DRIVER'), query.driver_id ? eq(ratings.subjectId, query.driver_id) : undefined,
           cursor ? or(lt(ratings.createdAt, new Date(cursor.t)), and(eq(ratings.createdAt, new Date(cursor.t)), lt(ratings.id, cursor.id))) : undefined))
-        .orderBy(desc(ratings.createdAt), desc(ratings.id)).limit(query.limit + 1);
+        .orderBy(desc(ratings.createdAt), desc(ratings.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
     },
 
@@ -300,7 +300,7 @@ export function createInsightService(db: Database) {
         last_order_at: sql<Date | null>`(select max(o.created_at) from orders o where o.customer_id = "customers"."id")`,
       }).from(customers).where(and(filter,
         cursor ? or(lt(customers.createdAt, new Date(cursor.t)), and(eq(customers.createdAt, new Date(cursor.t)), lt(customers.id, cursor.id))) : undefined))
-        .orderBy(desc(customers.createdAt), desc(customers.id)).limit(query.limit + 1);
+        .orderBy(desc(customers.createdAt), desc(customers.id)).limit(query.limit + 1).offset(pageOffset(query));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id }));
       const rewardByCustomer = await customerRewardSummaries(db, page.data.map((row) => row.id));
       const withRewards = page.data.map((row) => ({ ...row, reward: rewardByCustomer.get(row.id)! }));

@@ -15,7 +15,7 @@ import {
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { countByColumn, decodeCursor, pageOf, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, withStats, pageOffset } from '../../shared/pagination.js';
 import { hashToken, normalizeWhatsapp, openValue, phoneSearchDigits, sealValue } from '../../shared/security.js';
 import { businessDate, isWithinHours, jakartaDayOfWeek } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
@@ -40,6 +40,7 @@ import { readRain } from './rain.js';
 import { placesPricing } from './places-pricing.js';
 import { applyAmounts, noLamkotStops, normalizePlan, priceRoutePlan, stopKeys, type PlanDestination, type PlanPickup, type RoutePlan, type RoutePlanView } from './route-plan.js';
 import { OUTLET_CHANGE_REASONS, type PlaceChangeInput, type RoutePlanInput } from './contracts.js';
+import { orderFilterSql, type OrderFilter } from './list-filter.js';
 import type { AdminOrderRequest, AdminQuoteRequest, ShippingCheckRequest, MarketplaceDriversRequest, MarketplaceOrderRequest, MarketplaceQuoteRequest, OrderRequest, QuoteRequest, ServiceOrderRequest, ServiceQuoteRequest } from './contracts.js';
 import type { DeliveryFeePayer } from './parties.js';
 import { resolveDriverOrderParties } from './parties.js';
@@ -1147,14 +1148,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Driver reads -------------------------------------------------------------------------------
-    async list(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined }) {
+    async list(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined; page?: number | undefined } & OrderFilter) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, serviceCode: serviceTypes.code, serviceName: serviceTypes.name }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId))
-        .where(and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
+        .where(and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt), orderFilterSql(query), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
-        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
-      const mine = and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt));
+        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1).offset(pageOffset(query));
+      const mine = and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt), orderFilterSql(query));
       const [open] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, notInArray(orders.status, [...TERMINAL])));
       const [closed] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, inArray(orders.status, [...TERMINAL])));
       return withStats(pageOf(rows.map((row) => ({ ...summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const, service_code: row.serviceCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { active: open?.total ?? 0, history: closed?.total ?? 0 } });
@@ -1206,7 +1207,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, serviceCode: serviceTypes.code, serviceName: serviceTypes.name }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId))
         .where(and(eq(orders.customerId, customerId), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
-        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
+        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), false), service_code: row.serviceCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
     },
 
@@ -1792,19 +1793,19 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     // ---- Admin reads --------------------------------------------------------------------------------
-    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; customer_id?: string | undefined; q?: string | undefined; limit: number; cursor?: string | undefined }) {
+    async adminList(principal: Principal, query: { status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' | undefined; driver_id?: string | undefined; customer_id?: string | undefined; q?: string | undefined; limit: number; cursor?: string | undefined; page?: number | undefined } & OrderFilter) {
       const actor = await authorize(db, principal.userId, principal.sessionId, 'orders.read.all');
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const statusFilter = query.status === 'ACTIVE' ? notInArray(orders.status, [...TERMINAL]) : query.status ? eq(orders.status, query.status) : undefined;
       const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, driverName: users.displayName, driverCode: drivers.driverCode, serviceName: serviceTypes.name })
         .from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
-        .where(and(isNull(orders.deletedAt), statusFilter, query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
+        .where(and(isNull(orders.deletedAt), statusFilter, orderFilterSql(query), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
           term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined,
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
-        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
+        .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1).offset(pageOffset(query));
       const finance = await seesFinance(db, actor.user.id, principal.sessionId);
-      const scope = and(isNull(orders.deletedAt), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined, term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined);
+      const scope = and(isNull(orders.deletedAt), orderFilterSql(query), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined, term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined);
       const byStatus = await countByColumn(db, orders, orders.status, scope);
       const sum = (keys: readonly string[]) => keys.reduce((total, key) => total + (byStatus[key] ?? 0), 0);
       const all = Object.keys(byStatus).reduce((total, key) => total + (byStatus[key] ?? 0), 0);

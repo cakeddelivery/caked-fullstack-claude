@@ -4,7 +4,7 @@ const text = (max: number, min = 1) => z.string().trim().min(min).max(max);
 const money = z.number().int().min(0).max(100_000_000);
 const clockTime = z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/, 'Format jam HH:MM');
 const uuid = z.string().uuid();
-const page = { limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() };
+const page = { limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() };
 
 export const areaCreateSchema = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{2,12}$/), name: text(80, 2) }).strict();
 export const areaUpdateSchema = z.object({ name: text(80, 2).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict().refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');

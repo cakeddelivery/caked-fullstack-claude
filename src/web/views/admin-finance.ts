@@ -17,6 +17,7 @@ import { renderAdminExpenses } from './admin-expenses.js';
 import { renderAdminIncomes } from './admin-incomes.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
+import { pageParam, pager, type Pager } from '../ui/pager.js';
 
 type DepositRow = {
   id: string; deposit_number: string; amount: number; status: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED'; note: string | null; review_note: string | null; proof_file_id: string | null;
@@ -39,11 +40,7 @@ const asNumber = (item: Field): number => Number(item.value() || 0);
 /** Add and edit forms open as a drawer so the list stays the main thing on the page. */
 const drawerForm = (options: Parameters<typeof formDialog>[0]) => formDialog({ ...options, variant: 'drawer' });
 /** Shared "load more" button for the paged tables in this module. */
-const loadMore = (load: (append: boolean) => Promise<void>): HTMLButtonElement => {
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
-  return more;
-};
+const loadMore = (key: string, load: (append: boolean) => Promise<void>): Pager => pager('admin-finance:' + key, () => { void load(true); });
 const statusTabButtons = <T extends string>(values: readonly T[], labels: Record<T, string>, current: () => T, choose: (value: T) => void, redraw: () => void, counts: Record<string, number> = {}): HTMLElement[] =>
   values.map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(current() === value), onClick: () => { choose(value); redraw(); } }, countLabel(labels[value], tabCount(counts, value))));
 
@@ -107,19 +104,18 @@ function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void)
 
 function depositsTab(host: HTMLElement, canVerify: boolean): void {
   let status: DepositRow['status'] = 'PENDING_REVIEW';
-  let cursor: string | null = null;
   let rows: DepositRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Top-up' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore((append) => load(append));
+  const more = loadMore('1', (append) => load(append));
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs, counts));
+  const drawTabs = () => mount(tabs, statusTabButtons(['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const, Object.fromEntries((['PENDING_REVIEW', 'APPROVED', 'REJECTED'] as const).map((value) => [value, DEPOSIT_STATUS[value]!.label])) as Record<DepositRow['status'], string>, () => status, (value) => { status = value; more.reset(); void load(false); }, drawTabs, counts));
 
   async function load(append: boolean, quiet = false): Promise<void> {
     if (!append && !quiet) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<DepositRow[]>('admin/finance/deposits?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Top-up', status === 'PENDING_REVIEW' ? 'Semua Top-up Sudah Diverifikasi.' : 'Belum Ada Data Pada Status Ini.'));
@@ -131,11 +127,10 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Top-up Saldo', 'Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
+  mount(host, pageHead('Top-up Saldo', 'Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
   // A driver's top-up request shows here the moment it is sent; the 20 s timer only matters while the stream is down.
@@ -202,19 +197,18 @@ function openClaim(row: ClaimRow, canVerify: boolean, onDecided: () => void): vo
 
 function claimsTab(host: HTMLElement, canVerify: boolean): void {
   let status: ClaimRow['status'] = 'SUBMITTED';
-  let cursor: string | null = null;
   let rows: ClaimRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Klaim' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore((append) => load(append));
+  const more = loadMore('2', (append) => load(append));
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'PAID_OUT', 'REJECTED'] as const, { SUBMITTED: CLAIM_STATUS.SUBMITTED!.label, PAID_OUT: CLAIM_STATUS.PAID_OUT!.label, REJECTED: CLAIM_STATUS.REJECTED!.label }, () => status, (value) => { status = value; void load(false); }, drawTabs, counts));
+  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'PAID_OUT', 'REJECTED'] as const, { SUBMITTED: CLAIM_STATUS.SUBMITTED!.label, PAID_OUT: CLAIM_STATUS.PAID_OUT!.label, REJECTED: CLAIM_STATUS.REJECTED!.label }, () => status, (value) => { status = value; more.reset(); void load(false); }, drawTabs, counts));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<ClaimRow[]>('admin/finance/claims?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<ClaimRow[]>('admin/finance/claims?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('file', 'Tidak Ada Klaim', status === 'SUBMITTED' ? 'Semua Klaim Transfer Sudah Diproses.' : 'Belum Ada Data Pada Status Ini.'));
@@ -226,11 +220,10 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Klaim Transfer', 'Pembayaran Pelanggan Lewat Transfer Yang Akan Diteruskan Ke Driver.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
+  mount(host, pageHead('Klaim Transfer', 'Pembayaran Pelanggan Lewat Transfer Yang Akan Diteruskan Ke Driver.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
 }
@@ -276,19 +269,18 @@ function openRefund(row: RefundRow, canVerify: boolean, onDecided: () => void): 
 
 function refundsTab(host: HTMLElement, canVerify: boolean): void {
   let status: RefundRow['status'] = 'SUBMITTED';
-  let cursor: string | null = null;
   let rows: RefundRow[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Filter Refund Resign' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore((append) => load(append));
+  const more = loadMore('3', (append) => load(append));
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const, Object.fromEntries((['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => [value, REFUND_STATUS[value].label])) as Record<RefundRow['status'], string>, () => status, (value) => { status = value; void load(false); }, drawTabs, counts));
+  const drawTabs = () => mount(tabs, statusTabButtons(['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const, Object.fromEntries((['SUBMITTED', 'APPROVED', 'REJECTED', 'CANCELLED'] as const).map((value) => [value, REFUND_STATUS[value].label])) as Record<RefundRow['status'], string>, () => status, (value) => { status = value; more.reset(); void load(false); }, drawTabs, counts));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<RefundRow[]>('admin/finance/refund-requests?status=' + status + '&limit=' + pageSize(15) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<RefundRow[]>('admin/finance/refund-requests?status=' + status + '&limit=' + pageSize(15) + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Pengajuan', status === 'SUBMITTED' ? 'Semua Pengajuan Refund Resign Sudah Diproses.' : 'Belum Ada Data Pada Status Ini.'));
@@ -300,11 +292,10 @@ function refundsTab(host: HTMLElement, canVerify: boolean): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
-  mount(host, pageHead('Refund Resign Driver', 'Driver Yang Resign Mengajukan Pencairan Saldo. Menyetujui Langsung Menonaktifkan Akunnya.'), h('div', { class: 'ce-toolbar' }, tabs), list, more);
+  mount(host, pageHead('Refund Resign Driver', 'Driver Yang Resign Mengajukan Pencairan Saldo. Menyetujui Langsung Menonaktifkan Akunnya.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
 }
@@ -357,22 +348,21 @@ function openCloseOut(row: BalanceRow, outcome: 'RESIGN' | 'ABSENT', onDone: () 
 }
 
 function balancesTab(host: HTMLElement, canAdjust: boolean): void {
-  let cursor: string | null = null;
   let negativeOnly = false;
   let rows: BalanceRow[] = [];
   const search = field({ name: 'q', label: 'Cari Nama Atau Kode Driver', type: 'search', placeholder: 'Ketik Kata Kunci…' });
   const toggle = h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': 'false', onClick: () => { negativeOnly = !negativeOnly; toggle.setAttribute('aria-pressed', String(negativeOnly)); void load(false); } }, 'Saldo Minus Saja');
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore((append) => load(append));
+  const more = loadMore('4', (append) => load(append));
   let timer = 0;
-  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); });
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const q = search.value();
-      const { data, page } = await get<BalanceRow[]>('admin/finance/balances?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (negativeOnly ? '&negative_only=true' : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<BalanceRow[]>('admin/finance/balances?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (negativeOnly ? '&negative_only=true' : '') + pageParam(more.page()));
+      rows = data;
       if (!rows.length) {
         mount(list, emptyState('users', 'Driver Tidak Ditemukan', negativeOnly ? 'Tidak Ada Driver Dengan Saldo Minus.' : 'Belum Ada Driver Terverifikasi.'));
       } else {
@@ -385,12 +375,11 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   mount(host, pageHead('Saldo Driver', 'Saldo Prabayar Tiap Driver. Saldo Minim Menahan Driver Dari ON BID.'),
-    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root), h('div', { class: 'ce-tabs ce-seg' }, toggle)), list, more);
+    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root), h('div', { class: 'ce-tabs ce-seg' }, toggle)), list, more.root);
   void load(false);
 }
 
@@ -399,19 +388,18 @@ function balancesTab(host: HTMLElement, canAdjust: boolean): void {
 type BalanceEntryRow = { id: string; type: string; amount: number; balance_after: number; business_date: string; description: string; created_at: string; driver_id: string; driver_code: string; full_name: string };
 
 function allEntriesTab(host: HTMLElement): void {
-  let cursor: string | null = null;
   let rows: BalanceEntryRow[] = [];
   const from = field({ name: 'date_from', label: 'Dari Tanggal', type: 'date' });
   const to = field({ name: 'date_to', label: 'Sampai Tanggal', type: 'date' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore((append) => load(append));
+  const more = loadMore('5', (append) => load(append));
 
   async function load(append: boolean): Promise<void> {
-    if (!append) { rows = []; cursor = null; mount(list, skeleton(3)); }
+    if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const q = (from.value() ? '&date_from=' + from.value() : '') + (to.value() ? '&date_to=' + to.value() : '');
-      const { data, page } = await get<BalanceEntryRow[]>('admin/finance/balance-entries?limit=' + pageSize(20) + q + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<BalanceEntryRow[]>('admin/finance/balance-entries?limit=' + pageSize(20) + q + pageParam(more.page()));
+      rows = data;
       if (!rows.length) {
         mount(list, emptyState('wallet', 'Tidak Ada Mutasi', 'Tidak Ada Transaksi Saldo Driver Pada Periode Ini.'));
       } else {
@@ -425,15 +413,14 @@ function allEntriesTab(host: HTMLElement): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   mount(host, pageHead('Riwayat Saldo Driver', 'Setiap Transaksi Saldo Semua Driver Dalam Satu Tempat — Top-up, Komisi, Iuran, Denda, Reward, Penyesuaian, Dan Klaim Transfer.'),
     h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-two' }, from.root, to.root),
-      button('Terapkan', { variant: 'primary', icon: 'check', onClick: () => void load(false) }),
+      button('Terapkan', { variant: 'primary', icon: 'check', onClick: () => { more.reset(); void load(false); } }),
       button('Hapus Filter', { variant: 'ghost', onClick: () => { from.input.value = ''; to.input.value = ''; void load(false); } })),
-    list, more);
+    list, more.root);
   void load(false);
 }
 
@@ -467,20 +454,19 @@ function openMerchantLedger(row: MerchantBalanceRow, canAdjust: boolean, onChang
 }
 
 function merchantBalancesTab(host: HTMLElement, canAdjust: boolean): void {
-  let cursor: string | null = null;
   let rows: MerchantBalanceRow[] = [];
   const search = field({ name: 'q', label: 'Cari Nama Usaha', type: 'search', placeholder: 'Ketik Kata Kunci…' });
   const list = h('div', { class: 'ce-stack' });
-  const more = loadMore((append) => load(append));
+  const more = loadMore('6', (append) => load(append));
   let timer = 0;
-  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); });
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const q = search.value();
-      const { data, page } = await get<MerchantBalanceRow[]>('admin/finance/merchants?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<MerchantBalanceRow[]>('admin/finance/merchants?limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + pageParam(more.page()));
+      rows = data;
       if (!rows.length) {
         mount(list, emptyState('users', 'Merchant Tidak Ditemukan', 'Belum Ada Merchant Dengan Tagihan.'));
       } else {
@@ -492,8 +478,7 @@ function merchantBalancesTab(host: HTMLElement, canAdjust: boolean): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
@@ -510,7 +495,7 @@ function merchantBalancesTab(host: HTMLElement, canAdjust: boolean): void {
   mount(host,
     pageHead('Saldo Merchant', 'Saldo Dan Tagihan Mingguan Tiap Merchant.', canAdjust ? runNow : null),
     canAdjust ? card('Tagihan Mingguan', h('p', { class: 'ce-muted' }, 'Berjalan Otomatis Setiap Minggu (Senin Dini Hari), Menjumlahkan Penjualan Minggu Sebelumnya Dikurangi Biaya Admin, Lalu Menambah Saldo Merchant.')) : null,
-    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more);
+    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root);
   void load(false);
 }
 

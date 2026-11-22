@@ -6,7 +6,7 @@ import type { Database, Transaction } from '../../db/client.js';
 import { drivers, orders, supportMessages, supportRequests, supportStatusEvents, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageQuery, pageOffset } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { renderMessage } from '../notifications/templates.js';
@@ -124,7 +124,7 @@ export function createSupportService(db: Database, config: Config) {
         .where(and(isNull(supportRequests.deletedAt), statusFilter,
           query.q ? or(ilike(supportRequests.requestCode, like(query.q)), ilike(orders.orderCode, like(query.q)), ilike(orders.customerNameSnapshot, like(query.q))) : undefined,
           cursor ? or(lt(supportRequests.createdAt, new Date(cursor.t)), and(eq(supportRequests.createdAt, new Date(cursor.t)), lt(supportRequests.id, cursor.id))) : undefined))
-        .orderBy(desc(supportRequests.createdAt), desc(supportRequests.id)).limit(query.limit + 1);
+        .orderBy(desc(supportRequests.createdAt), desc(supportRequests.id)).limit(query.limit + 1).offset(pageOffset(query));
       const page = pageOf(rows, query.limit, (row) => ({ t: row.createdAt.toISOString(), id: row.id }));
       const scope = and(isNull(supportRequests.deletedAt), query.q ? or(ilike(supportRequests.requestCode, like(query.q)), ilike(orders.orderCode, like(query.q)), ilike(orders.customerNameSnapshot, like(query.q))) : undefined);
       const byStatus = (await db.select({ key: supportRequests.status, total: sql<number>`count(*)::int` }).from(supportRequests).innerJoin(orders, eq(orders.id, supportRequests.orderId)).where(scope).groupBy(supportRequests.status));

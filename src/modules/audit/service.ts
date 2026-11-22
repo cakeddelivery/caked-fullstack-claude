@@ -5,7 +5,7 @@ import type { Database } from '../../db/client.js';
 import { auditLogs, users } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { decodeCursor, pageOf, pageQuery } from '../../shared/pagination.js';
+import { decodeCursor, pageOf, pageQuery, pageOffset } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 
@@ -59,7 +59,7 @@ export function createAuditLogService(db: Database) {
         cursor ? or(sql`${ms} < ${cursor.t}::timestamptz`, and(sql`${ms} = ${cursor.t}::timestamptz`, lt(auditLogs.id, cursor.id))) : undefined,
       ];
       const rows = await db.select(row).from(auditLogs).leftJoin(users, eq(users.id, auditLogs.actorId))
-        .where(and(...filters)).orderBy(desc(ms), desc(auditLogs.id)).limit(query.limit + 1);
+        .where(and(...filters)).orderBy(desc(ms), desc(auditLogs.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows, query.limit, (item) => ({ t: item.occurred_at.toISOString(), id: item.id }));
     },
     async detail(principal: Principal, id: string) {

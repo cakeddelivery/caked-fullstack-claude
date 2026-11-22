@@ -9,7 +9,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { decodeImageDataUrl } from '../../shared/images.js';
-import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset } from '../../shared/pagination.js';
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { applyBidStatus } from '../drivers/operations.js';
@@ -68,7 +68,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
       const { driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(driverRefundRequests).where(and(eq(driverRefundRequests.driverId, driver.id), cursor ? or(lt(driverRefundRequests.submittedAt, new Date(cursor.t)), and(eq(driverRefundRequests.submittedAt, new Date(cursor.t)), lt(driverRefundRequests.id, cursor.id))) : undefined))
-        .orderBy(desc(driverRefundRequests.submittedAt), desc(driverRefundRequests.id)).limit(query.limit + 1);
+        .orderBy(desc(driverRefundRequests.submittedAt), desc(driverRefundRequests.id)).limit(query.limit + 1).offset(pageOffset(query));
       return pageOf(rows.map(view), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
     },
 
@@ -92,7 +92,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
       const rows = await db.select({ row: driverRefundRequests, driver_code: drivers.driverCode, full_name: users.displayName, bank_name: drivers.bankName, bank_account_number: drivers.bankAccountNumber }).from(driverRefundRequests)
         .innerJoin(drivers, eq(drivers.id, driverRefundRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId))
         .where(and(query.status ? eq(driverRefundRequests.status, query.status) : undefined, cursor ? or(lt(driverRefundRequests.submittedAt, new Date(cursor.t)), and(eq(driverRefundRequests.submittedAt, new Date(cursor.t)), lt(driverRefundRequests.id, cursor.id))) : undefined))
-        .orderBy(desc(driverRefundRequests.submittedAt), desc(driverRefundRequests.id)).limit(query.limit + 1);
+        .orderBy(desc(driverRefundRequests.submittedAt), desc(driverRefundRequests.id)).limit(query.limit + 1).offset(pageOffset(query));
       return withStats(pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverRefundRequests, driverRefundRequests.status) });
     },
 

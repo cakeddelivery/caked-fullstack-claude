@@ -4,6 +4,7 @@ import { badge, button, card, dataTable, emptyState, errorState, field, keyValue
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { pager } from '../ui/pager.js';
 
 type Row = { id: string; occurred_at: string; action: string; entity_type: string; entity_id: string | null; source: string; actor_type: string; actor_id: string | null; actor_name: string | null; correlation_id: string };
 type Detail = Row & { before: unknown; after: unknown; metadata: unknown };
@@ -14,7 +15,6 @@ const isoDay = (offsetDays: number): string => { const date = new Date(Date.now(
 
 /** Owner-only reader for the audit trail: who changed what and when, with before and after values (secrets are masked by the server). */
 export function renderAdminAudit(host: HTMLElement, _app: AppContext): void {
-  let cursor: string | null = null;
   let rows: Row[] = [];
   const action = field({ name: 'action', label: 'Tindakan', options: [], placeholder: 'Semua Tindakan' });
   const entity = field({ name: 'entity_type', label: 'Jenis Data', options: [], placeholder: 'Semua Jenis' });
@@ -23,13 +23,12 @@ export function renderAdminAudit(host: HTMLElement, _app: AppContext): void {
   const from = field({ name: 'from', label: 'Dari Tanggal', type: 'date', value: isoDay(-7) });
   const to = field({ name: 'to', label: 'Sampai Tanggal', type: 'date' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-audit:1', () => { void load(true); });
 
-  const params = (append: boolean): string => {
+  const params = (_append: boolean): string => {
     const search = new URLSearchParams({ limit: String(pageSize(25)) });
     for (const item of [action, entity, actor, query, from, to]) if (item.value()) search.set(item.name, item.value());
-    if (append && cursor) search.set('cursor', cursor);
+    if (more.page() > 1) search.set('page', String(more.page()));
     return search.toString();
   };
 
@@ -51,7 +50,7 @@ export function renderAdminAudit(host: HTMLElement, _app: AppContext): void {
     if (!append) { rows = []; mount(list, skeleton(4)); }
     try {
       const { data, page } = await get<Row[]>('admin/audit-logs?' + params(append));
-      rows = append ? rows.concat(data) : data;
+      rows = data;
       if (!rows.length) mount(list, emptyState('history', 'Tidak Ada Catatan', 'Tidak Ada Catatan Audit Yang Cocok Dengan Filter Ini.'));
       else {
         mount(list, dataTable([{ label: 'Waktu', title: true }, { label: 'Pelaku' }, { label: 'Tindakan' }, { label: 'Data' }, { label: 'Sumber' }, { label: 'Aksi', action: true }],
@@ -65,14 +64,13 @@ export function renderAdminAudit(host: HTMLElement, _app: AppContext): void {
           ])));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
-  const apply = button('Terapkan', { variant: 'primary', icon: 'search', onClick: (_event, target) => { void withBusy(target, () => load(false)); } });
+  const apply = button('Terapkan', { variant: 'primary', icon: 'search', onClick: (_event, target) => { void withBusy(target, () => { more.reset(); return load(false); }); } });
   mount(host, pageHead('Log Audit', 'Catatan Siapa Mengubah Apa Dan Kapan, Lengkap Dengan Nilai Sebelum Dan Sesudah. Kata Sandi, Token, PIN, Dan Kode Selalu Disamarkan. Membuka Detail Juga Tercatat.'),
-    card('Filter', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-filter-grid' }, action.root, entity.root, actor.root, query.root, from.root, to.root), apply)), list, more);
+    card('Filter', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-filter-grid' }, action.root, entity.root, actor.root, query.root, from.root, to.root), apply)), list, more.root);
   void get<Facets>('admin/audit-logs/facets').then(({ data }) => {
     for (const [target, values] of [[action.input, data.actions], [entity.input, data.entity_types]] as const) for (const value of values) target.append(h('option', { value }, value));
   }).catch(() => undefined);

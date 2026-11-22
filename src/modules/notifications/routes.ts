@@ -5,7 +5,7 @@ import type { Database } from '../../db/client.js';
 import { notificationOutbox } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { countByColumn, decodeCursor, pageOf, pageQuery, withStats } from '../../shared/pagination.js';
+import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset } from '../../shared/pagination.js';
 import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 
@@ -28,7 +28,7 @@ export function registerNotificationRoutes(app: FastifyInstance, db: Database, a
     const cursor = decodeCursor(query.cursor);
     const rows = await db.select().from(notificationOutbox).where(and(query.status ? eq(notificationOutbox.status, query.status) : undefined,
       cursor ? or(lt(notificationOutbox.createdAt, new Date(cursor.t)), and(eq(notificationOutbox.createdAt, new Date(cursor.t)), lt(notificationOutbox.id, cursor.id))) : undefined))
-      .orderBy(desc(notificationOutbox.createdAt), desc(notificationOutbox.id)).limit(query.limit + 1);
+      .orderBy(desc(notificationOutbox.createdAt), desc(notificationOutbox.id)).limit(query.limit + 1).offset(pageOffset(query));
     const page = withStats(pageOf(rows.map(view), query.limit, (row) => ({ t: row.created_at.toISOString(), id: row.id })), { counts: await countByColumn(db, notificationOutbox, notificationOutbox.status) });
     return { data: page.data, meta: { request_id: request.id, page: page.page } };
   });

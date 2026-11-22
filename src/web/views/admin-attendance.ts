@@ -1,10 +1,11 @@
 import type { AppContext } from '../session.js';
 import { get, type PageInfo } from '../ui/api.js';
-import { badge, button, dataTable, emptyState, errorState, field, pageHead, skeleton, withBusy, type Tone } from '../ui/components.js';
+import { badge, dataTable, emptyState, errorState, field, pageHead, skeleton, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { clock } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type Row = {
   id: string; type: 'CHECK_IN' | 'CHECK_OUT'; business_date: string; occurred_at: string; photo_file_id: string | null; geofence_status: string; distance_m: number | null; dresscode_purple_percent: number | null;
@@ -15,21 +16,19 @@ const GEOFENCE: Record<string, { label: string; tone: Tone }> = {
 };
 
 export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void {
-  let cursor: string | null = null;
   let rows: Row[] = [];
   const date = field({ name: 'date', label: 'Tanggal', type: 'date' });
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
   date.input.value = today;
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
-  date.input.addEventListener('change', () => { void load(false); });
+  const more = pager('admin-attendance:1', () => { void load(true); });
+  date.input.addEventListener('change', () => { more.reset(); void load(false); });
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<Row[]>('admin/attendance?limit=' + pageSize(20) + '&date=' + encodeURIComponent(date.value() || today) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<Row[]>('admin/attendance?limit=' + pageSize(20) + '&date=' + encodeURIComponent(date.value() || today) + pageParam(more.page()));
+      rows = data;
       if (!rows.length) {
         mount(list, emptyState('history', 'Belum Ada Absensi', 'Tidak Ada Catatan Absensi Pada Tanggal Ini.'));
       } else {
@@ -48,12 +47,11 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
           })));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Riwayat Absensi', 'Absensi Masuk Dan Pulang Driver Pada Tanggal Yang Dipilih.'),
-    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, date.root)), list, more));
+    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, date.root)), list, more.root));
   void load(false);
 }

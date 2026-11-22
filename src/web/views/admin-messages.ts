@@ -4,6 +4,7 @@ import { badge, button, card, countLabel, dataTable, emptyState, errorState, fie
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type Message = { id: string; kind: string; recipient: string; status: 'PENDING' | 'SENT' | 'FAILED' | 'EXPIRED'; attempts: number; last_error: string | null; created_at: string; sent_at: string | null; next_attempt_at: string | null; can_retry: boolean };
 
@@ -16,20 +17,18 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
 /** Support view of the WhatsApp outbox: what is queued, what went out, what failed and why. Message text is not shown or kept after delivery. */
 export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
   let status: Message['status'] = 'FAILED';
-  let cursor: string | null = null;
   let rows: Message[] = [];
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Pesan' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-messages:1', () => { void load(true); });
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, (['FAILED', 'PENDING', 'SENT', 'EXPIRED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); void load(false); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
+  const drawTabs = () => mount(tabs, (['FAILED', 'PENDING', 'SENT', 'EXPIRED'] as const).map((value) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(status === value), onClick: () => { status = value; drawTabs(); more.reset(); void load(false); } }, countLabel(STATUS[value]!.label, tabCount(counts, value)))));
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<Message[]>('admin/notifications?status=' + status + '&limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<Message[]>('admin/notifications?status=' + status + '&limit=' + pageSize(20) + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       if (!rows.length) {
         mount(list, emptyState('bell', 'Tidak Ada Pesan', status === 'FAILED' ? 'Tidak Ada Pesan Gagal. Semua Terkirim Dengan Baik.' : 'Belum Ada Pesan Pada Status Ini.'));
@@ -48,8 +47,7 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
           })));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
@@ -87,7 +85,7 @@ export function renderAdminMessages(host: HTMLElement, _app: AppContext): void {
   }
 
   mount(host, pageHead('Pesan WhatsApp', 'Invoice Pelanggan Dan Kabar Untuk Driver Dikirim Otomatis. Pesan Yang Gagal Dicoba Ulang Beberapa Kali; Jika Tetap Gagal, Periksa Apakah Perangkat WhatsApp Di Fonnte Masih Terhubung Lalu Kirim Ulang.'),
-    templatesHost, h('div', { class: 'ce-toolbar' }, tabs), list, more);
+    templatesHost, h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
   void loadTemplates();

@@ -1,12 +1,13 @@
 import type { AppContext } from '../session.js';
 import { get, type PageInfo } from '../ui/api.js';
-import { badge, button, card, dataTable, emptyState, errorState, field, keyValues, listTotal, openDialog, pageHead, progressBar, skeleton, withBusy } from '../ui/components.js';
+import { badge, button, card, dataTable, emptyState, errorState, field, keyValues, listTotal, openDialog, pageHead, progressBar, skeleton } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { routeQuery } from '../ui/router.js';
 import { openOrder, type Row as OrderRow } from './admin-orders.js';
 import { STATUS_ICON, STATUS_LABEL, statusTone } from './order-meta.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type Customer = {
   id: string; name: string; whatsapp_number: string; created_at: string; completed_orders: number; last_order_at: string | null; address: string | null; region_name: string | null; has_account: boolean;
@@ -16,18 +17,16 @@ type Customer = {
 /** Every order this customer has placed, in its own panel (not a name-based search of the main Order page, which
  * could pick up a different customer sharing the same name — Owner, 12 Okt 2026). */
 function openCustomerOrders(customer: Customer, app: AppContext): void {
-  let cursor: string | null = null;
   let rows: OrderRow[] = [];
   const list = h('div', { class: 'ce-list' }, skeleton(3));
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
-  openDialog({ title: 'Order ' + customer.name, body: h('div', { class: 'ce-stack' }, list, more), variant: 'drawer', closeAlign: 'left' });
+  const more = pager('admin-customers:1', () => { void load(true); });
+  openDialog({ title: 'Order ' + customer.name, body: h('div', { class: 'ce-stack' }, list, more.root), variant: 'drawer', closeAlign: 'left' });
 
   async function load(append: boolean): Promise<void> {
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
-      const { data, page } = await get<OrderRow[]>('admin/orders?customer_id=' + customer.id + '&limit=' + pageSize(20) + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<OrderRow[]>('admin/orders?customer_id=' + customer.id + '&limit=' + pageSize(20) + pageParam(more.page()));
+      rows = data;
       if (!rows.length) {
         mount(list, emptyState('package', 'Belum Ada Order', 'Pelanggan Ini Belum Pernah Membuat Order.'));
       } else {
@@ -39,8 +38,7 @@ function openCustomerOrders(customer: Customer, app: AppContext): void {
           h('strong', { class: 'ce-money' }, rupiah(row.total_amount)))));
       }
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   void load(false);
@@ -71,7 +69,6 @@ function openCustomerDetail(customer: Customer, app: AppContext): void {
 
 /** Customers sign up with a WhatsApp code or are created by driver orders; this list shows who they are, their loyalty progress and any reward waiting to be used. */
 export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
-  let cursor: string | null = null;
   let rows: Customer[] = [];
   const search = field({ name: 'q', label: 'Cari Nama Atau Nomor WhatsApp', type: 'search', placeholder: 'Ketik Kata Kunci…', value: routeQuery('q') ?? '' });
   const account = field({ name: 'account', label: 'Akun', options: [{ value: 'REGISTERED', label: 'Terdaftar' }, { value: 'GUEST', label: 'Tamu' }], placeholder: 'Semua Akun' });
@@ -79,12 +76,11 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
   const reward = field({ name: 'reward', label: 'Reward', options: [{ value: 'AVAILABLE', label: 'Siap Diklaim' }, { value: 'CLAIMED', label: 'Sudah Diklaim' }], placeholder: 'Semua Reward' });
   const region = field({ name: 'region', label: 'Region', type: 'search', placeholder: 'Nama Desa/Kelurahan…' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-customers:2', () => { void load(true); });
   let timer = 0;
-  const reload = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); };
+  const reload = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); };
   for (const item of [search, region]) item.input.addEventListener('input', reload);
-  for (const item of [account, orders, reward]) item.input.addEventListener('change', () => { void load(false); });
+  for (const item of [account, orders, reward]) item.input.addEventListener('change', () => { more.reset(); void load(false); });
 
   const COLUMNS = [
     { label: 'Pelanggan', title: true }, { label: 'Akun' }, { label: 'Alamat' }, { label: 'Order Selesai', num: true }, { label: 'Terakhir Order' }, { label: 'Loyalty' }, { label: 'Aksi', action: true },
@@ -111,18 +107,17 @@ export function renderAdminCustomers(host: HTMLElement, app: AppContext): void {
     try {
       const params = new URLSearchParams({ limit: String(pageSize(20)) });
       for (const [key, item] of [['q', search], ['account', account], ['orders', orders], ['reward', reward], ['region', region]] as const) if (item.value()) params.set(key, item.value());
-      if (append && cursor) params.set('cursor', cursor);
+      if (more.page() > 1) params.set('page', String(more.page()));
       const { data, page } = await get<Customer[]>('admin/customers?' + params.toString());
-      rows = append ? rows.concat(data) : data;
+      rows = data;
       total.set(page?.total);
       if (!rows.length) mount(list, emptyState('users', 'Pelanggan Tidak Ditemukan', 'Ubah Kata Kunci Atau Filter.'));
       else draw();
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Daftar Pelanggan', 'Pelanggan, Akun, Alamat, Progres Loyalty, Dan Reward Yang Belum Dipakai.'),
-    h('div', { class: 'ce-toolbar ce-filter-bar' }, h('div', { class: 'ce-toolbar-search' }, search.root), account.root, orders.root, reward.root, region.root), total.root, list, more));
+    h('div', { class: 'ce-toolbar ce-filter-bar' }, h('div', { class: 'ce-toolbar-search' }, search.root), account.root, orders.root, reward.root, region.root), total.root, list, more.root));
   void load(false);
 }

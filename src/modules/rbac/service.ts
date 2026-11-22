@@ -6,6 +6,7 @@ import type { Principal } from '../auth/service.js';
 import { AppError } from '../../shared/errors.js';
 import { authorize } from './policy.js';
 import { commandSchema, decisionSchema, pagingSchema, permissionFor, POLICY_VERSION, PERMISSION_KEYS, REGISTRY, ROLE_CODES, type Command, type PermissionKey } from './registry.js';
+import { pageOffset } from '../../shared/pagination.js';
 
 type RequestRow = typeof aiActionRequests.$inferSelect;
 const fail = (code: string, message: string, status = 409): never => { throw new AppError(status, code, message); };
@@ -144,20 +145,20 @@ export function createRbacService(db: Database) {
       if (resource === 'users') {
         // Batched instead of one role_assignments query per row (true N+1 — perf audit, 13 Okt 2026): same shape
         // already used correctly below for the "roles" branch's own batching, and by insights/service.ts.
-        const rows = await db.select(userProjection).from(users).where(and(isNull(users.deletedAt), p.cursor ? gt(users.id, p.cursor) : undefined, p.q ? or(ilike(users.displayName, `%${p.q.replace(/[\\%_]/g, '\\$&')}%`), ilike(users.email, `%${p.q.replace(/[\\%_]/g, '\\$&')}%`)) : undefined)).orderBy(asc(users.id)).limit(p.limit + 1);
+        const rows = await db.select(userProjection).from(users).where(and(isNull(users.deletedAt), p.cursor ? gt(users.id, p.cursor) : undefined, p.q ? or(ilike(users.displayName, `%${p.q.replace(/[\\%_]/g, '\\$&')}%`), ilike(users.email, `%${p.q.replace(/[\\%_]/g, '\\$&')}%`)) : undefined)).orderBy(asc(users.id)).limit(p.limit + 1).offset(pageOffset(p));
         const ids = rows.map(row => row.id);
         const assignments = ids.length ? await db.select({ ...assignmentProjection, user_id: userRoles.userId }).from(userRoles).innerJoin(roles, eq(roles.id, userRoles.roleId)).where(and(inArray(userRoles.userId, ids), isNull(userRoles.deletedAt))).orderBy(userRoles.id) : [];
         const byUser = new Map<string, typeof assignments>();
         for (const { user_id, ...rest } of assignments) (byUser.get(user_id) ?? byUser.set(user_id, []).get(user_id)!).push(rest as (typeof assignments)[number]);
         data = rows.map(row => ({ ...row, role_assignments: byUser.get(row.id) ?? [] }));
       } else if (resource === 'roles') {
-        const rows = await db.select({ id: roles.id, code: roles.code, name: roles.name, status: roles.status }).from(roles).where(and(isNull(roles.deletedAt), inArray(roles.code, [...ROLE_CODES]), p.cursor ? gt(roles.id, p.cursor) : undefined)).orderBy(roles.id).limit(p.limit + 1);
+        const rows = await db.select({ id: roles.id, code: roles.code, name: roles.name, status: roles.status }).from(roles).where(and(isNull(roles.deletedAt), inArray(roles.code, [...ROLE_CODES]), p.cursor ? gt(roles.id, p.cursor) : undefined)).orderBy(roles.id).limit(p.limit + 1).offset(pageOffset(p));
         const roleIds = rows.map(row => row.id);
         const grants = roleIds.length ? await db.select({ role_id: rolePermissions.roleId, code: permissions.code }).from(rolePermissions).innerJoin(permissions, eq(permissions.id, rolePermissions.permissionId)).where(and(inArray(rolePermissions.roleId, roleIds), inArray(permissions.code, [...PERMISSION_KEYS]))) : [];
         const byRole = new Map<string, string[]>();
         for (const { role_id, code } of grants) (byRole.get(role_id) ?? byRole.set(role_id, []).get(role_id)!).push(code);
         data = rows.map(row => ({ ...row, permission_keys: byRole.get(row.id) ?? [] }));
-      } else data = await db.select({ id: permissions.id, code: permissions.code, resource: permissions.resource, action: permissions.action, scope: permissions.scope }).from(permissions).where(and(inArray(permissions.code, [...PERMISSION_KEYS]), p.cursor ? gt(permissions.id, p.cursor) : undefined)).orderBy(permissions.id).limit(p.limit + 1);
+      } else data = await db.select({ id: permissions.id, code: permissions.code, resource: permissions.resource, action: permissions.action, scope: permissions.scope }).from(permissions).where(and(inArray(permissions.code, [...PERMISSION_KEYS]), p.cursor ? gt(permissions.id, p.cursor) : undefined)).orderBy(permissions.id).limit(p.limit + 1).offset(pageOffset(p));
       return { data: data.slice(0, p.limit), pagination: { limit: p.limit, next_cursor: data.length > p.limit ? data[p.limit - 1]!.id : null, has_more: data.length > p.limit } };
     },
     async propose(principal: Principal, path: string, key: string, raw: unknown, correlationId: string, requestedTarget?: string) {

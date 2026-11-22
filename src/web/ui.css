@@ -2342,3 +2342,11 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-leave-thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-control); }
 .ce-leave-day { border: 1px solid var(--border-default); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); display: grid; gap: 6px; }
 .ce-leave-day legend { font-weight: 600; padding: 0 4px; }
+
+/* Numbered pagination (Cak Ed, 22 Nov 2026, poin 11). */
+.ce-pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: var(--space-1); padding: var(--space-3) 0; }
+.ce-pager button { min-width: 40px; min-height: 40px; padding: 0 var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: inherit; font-weight: 600; cursor: pointer; }
+.ce-pager button[aria-current='page'] { background: var(--brand-primary); border-color: var(--brand-primary); color: var(--text-inverse); }
+.ce-pager button:disabled { opacity: 0.4; cursor: default; }
+.ce-pager-gap { min-width: 24px; text-align: center; color: var(--text-secondary); }
+.ce-list-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-2); align-items: end; }

@@ -4,6 +4,7 @@ import { badge, button, countLabel, dataTable, emptyState, errorState, field, ke
 import { h, mount } from '../ui/dom.js';
 import { dateTime } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
+import { pageParam, pager } from '../ui/pager.js';
 
 type Row = {
   id: string; request_code: string; category: string; category_label: string; status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED'; created_at: string; order_code: string; customer_name: string;
@@ -23,15 +24,13 @@ const waitText = (minutes: number): string => (minutes < 60 ? minutes + ' menit'
 export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate: (path: string) => void): void {
   const canAnswer = app.identity.permissions.includes('orders.correct');
   let filter: 'ACTIVE' | 'RESOLVED' = 'ACTIVE';
-  let cursor: string | null = null;
   let rows: Row[] = [];
   const search = field({ name: 'q', label: 'Cari Kode Keluhan, Kode Order, Atau Nama Pelanggan', type: 'search', placeholder: 'Ketik Kata Kunci…' });
   const tabs = h('div', { class: 'ce-tabs ce-seg', role: 'group', 'aria-label': 'Status Keluhan' });
   const list = h('div', { class: 'ce-stack' });
-  const more = button('Muat Berikutnya', { onClick: (_event, target) => { void withBusy(target, () => load(true)); } });
-  more.hidden = true;
+  const more = pager('admin-support:1', () => { void load(true); });
   let counts: Record<string, number> = {};
-  const drawTabs = () => mount(tabs, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(filter === item.key), onClick: () => { filter = item.key; drawTabs(); void load(false); } }, countLabel(item.label, tabCount(counts, item.key)))));
+  const drawTabs = () => mount(tabs, FILTERS.map((item) => h('button', { type: 'button', class: 'ce-tab', 'aria-pressed': String(filter === item.key), onClick: () => { filter = item.key; drawTabs(); more.reset(); void load(false); } }, countLabel(item.label, tabCount(counts, item.key)))));
 
   function openRequest(row: Row): void {
     const body = h('div', { class: 'ce-stack' }, skeleton(3));
@@ -77,8 +76,8 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
     if (!append) { rows = []; mount(list, skeleton(3)); }
     try {
       const q = search.value().trim();
-      const { data, page } = await get<Row[]>('admin/support-requests?status=' + filter + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + (append && cursor ? '&cursor=' + encodeURIComponent(cursor) : ''));
-      rows = append ? rows.concat(data) : data;
+      const { data, page } = await get<Row[]>('admin/support-requests?status=' + filter + '&limit=' + pageSize(15) + (q ? '&q=' + encodeURIComponent(q) : '') + pageParam(more.page()));
+      rows = data;
       if (page?.counts) { counts = page.counts; drawTabs(); }
       mount(list, rows.length
         ? dataTable([{ label: 'Keluhan', title: true }, { label: 'Pelanggan' }, { label: 'Order' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Menunggu' }, { label: 'Aksi', action: true }],
@@ -91,15 +90,14 @@ export function renderAdminSupport(host: HTMLElement, app: AppContext, navigate:
           ]))
         : emptyState('bell', filter === 'ACTIVE' ? 'Tidak Ada Keluhan Yang Menunggu' : 'Belum Ada Keluhan Selesai', filter === 'ACTIVE' ? 'Keluhan Dari Halaman Invoice Pelanggan Akan Muncul Di Sini.' : 'Keluhan Yang Sudah Selesai Ditampilkan Di Sini.'));
       const info: PageInfo | null = page;
-      cursor = info?.next_cursor ?? null;
-      more.hidden = !info?.has_more || !cursor;
+      more.set({ has_more: Boolean(info?.has_more), total: info?.total, limit: info?.limit ?? 20 });
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Keluhan Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
   let timer = 0;
-  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { void load(false); }, 300); });
+  search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); });
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Bantuan Pelanggan', 'Keluhan Dan Pertanyaan Dari Halaman Invoice. Balas Di Sini, Pelanggan Membacanya Di Invoice.'),
-    h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more));
+    h('div', { class: 'ce-toolbar' }, tabs, h('div', { class: 'ce-toolbar-search' }, search.root)), list, more.root));
   drawTabs();
   void load(false);
 }
