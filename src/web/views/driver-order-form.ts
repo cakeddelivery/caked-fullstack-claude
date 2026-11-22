@@ -653,6 +653,20 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
             const entries = Object.entries(scopedValues).sort(([left], [right]) => Number(right === 'service_code') - Number(left === 'service_code'));
             for (const [key, value] of entries) {
               if (!value || !draftGuard.accept(generation, key)) continue;
+              // Poin 1 (Cak Ed, 22 Nov 2026): the order detail from the chat (pesanan, barang, info penumpang) goes into Catatan,
+              // the one field the first form still shows.
+              if (key === 'item_description') {
+                if (!draftGuard.accept(generation, 'notes')) continue;
+                const detail = capitalizeWords(value);
+                const current = f.notes.input.value.trim();
+                if (!current.includes(detail)) { f.notes.input.value = current ? detail + '\n' + current : detail; f.notes.input.dispatchEvent(new Event('input', { bubbles: true })); }
+                continue;
+              }
+              if (key === 'notes' && f.notes.input.value.trim()) {
+                const extra = capitalizeWords(value);
+                if (!f.notes.input.value.includes(extra)) { f.notes.input.value = f.notes.input.value.trim() + '\n' + extra; f.notes.input.dispatchEvent(new Event('input', { bubbles: true })); }
+                continue;
+              }
               if (key === 'parking_amount') {
                 parkingChoice.input.value = PARKING_OPTIONS.some(option => option.value === value) ? value : 'custom';
                 parkingChoice.input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -674,7 +688,6 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
                 stops[0]!.resolvedOutletId = extras.outlets.find(outlet => outlet.name.toLowerCase() === value.toLowerCase())?.id ?? null;
                 stops[0]!.outlet.refresh();
               }
-              if (key === 'item_description') f.item_description.root.hidden = false;
               if (key === 'destination_region') destinationRegionStatus(true);
               if (key === 'origin_region') stops[0]!.regionUpdate(true);
             }
