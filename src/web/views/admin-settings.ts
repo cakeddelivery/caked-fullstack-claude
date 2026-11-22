@@ -70,6 +70,30 @@ async function minBalanceTab(host: HTMLElement, canWrite: boolean): Promise<void
     }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
 }
 
+// ---- Jeda progress driver (Cak Ed, 22 Nov 2026) ----------------------------------------------------
+
+const GAP_STEPS = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'] as const;
+const minutesText = (total: number): string => (total <= 0 ? 'Tanpa Jeda' : [Math.floor(total / 60) ? Math.floor(total / 60) + ' Menit' : '', total % 60 ? (total % 60) + ' Detik' : ''].filter(Boolean).join(' '));
+
+async function progressGapsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
+  const { data } = await get<{ gaps: Record<(typeof GAP_STEPS)[number], number>; default_seconds: number; max_seconds: number }>('admin/settings/progress-gaps');
+  const rows = GAP_STEPS.map((step) => {
+    const input = numberField('gap_' + step, PROGRESS_STEPS_LABEL[step] + ' (Detik)', data.gaps[step], { min: 0, max: data.max_seconds, hint: minutesText(data.gaps[step]) });
+    if (!canWrite) input.input.setAttribute('disabled', '');
+    const hint = input.root.querySelector('.ce-hint');
+    input.input.addEventListener('input', () => { if (hint) hint.textContent = minutesText(Number(input.input.value) || 0); });
+    return { step, input };
+  });
+  const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
+  mount(host, card('Jeda Progress Driver', h('div', { class: 'ce-form' },
+    h('p', { class: 'ce-muted' }, 'Waktu Minimal Sejak Progress Sebelumnya Sebelum Driver Boleh Menekan Tahap Ini. Isi 0 Untuk Tanpa Jeda, Maksimal ' + minutesText(data.max_seconds) + '. Driver Tidak Melihat Angkanya, Hanya Himbauan "Sesuaikan Progress Dengan Kondisi Lapangan." Progress Yang Tersimpan Saat Tanpa Sinyal Tidak Ikut Dibatasi. Bawaan ' + minutesText(data.default_seconds) + '.'),
+    h('div', { class: 'ce-form-row' }, ...rows.map((row) => row.input.root)), notice,
+    canWrite ? saveButton('Simpan Jeda Progress', async () => {
+      await put('admin/settings/progress-gaps', { gaps: Object.fromEntries(rows.map((row) => [row.step, num(row.input)])) });
+      toast('Jeda Progress Disimpan. Berlaku Untuk Progress Berikutnya.', 'success');
+    }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
+}
+
 // ---- Dispatch order ke driver ---------------------------------------------------------------------
 
 type DispatchConfig = { enabled: boolean; offer_seconds: number; max_drivers: number; miss_limit: number };
@@ -378,6 +402,7 @@ export function settingsSections(app: AppContext): HubSection[] {
     { id: 'rating', label: 'Rating Driver', group: 'Program', icon: 'chart', render: run(ratingTab) },
     { id: 'min-balance', label: 'Saldo Minimal ON BID', group: 'Program', icon: 'wallet', render: run(minBalanceTab) },
     { id: 'dispatch', label: 'Dispatch Order Ke Driver', group: 'Program', icon: 'user', render: run(dispatchTab) },
+    { id: 'progress-gaps', label: 'Jeda Progress Driver', group: 'Program', icon: 'progress', render: run(progressGapsTab) },
     { id: 'sounds', label: 'Sound Notifikasi', group: 'Sistem & Tampilan', icon: 'bell', render: run(soundsTab) },
     { id: 'branding', label: 'Logo, QRIS, Dan Invoice', group: 'Sistem & Tampilan', icon: 'file', render: run(brandingTab) },
     { id: 'app-icons', label: 'Logo Aplikasi', group: 'Sistem & Tampilan', icon: 'download', render: run(appIconsTab) },
