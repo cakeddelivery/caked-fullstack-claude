@@ -9,7 +9,7 @@ import { pickupWord, stopLabel, type ExtraPlace } from './order-extras.js';
 
 /** What the driver enters when the order reaches Pesanan Diambil, or later when it edits the charges. Mirrors the server's pickupDetailsSchema. */
 export type PickupDetails = {
-  order_count?: number; item_count?: number; rain?: boolean; round_trip?: boolean; parking_amount?: number; parking_by_place?: number[]; item_description?: string;
+  order_count?: number; item_count?: number; rain?: boolean; round_trip?: boolean; parking_amount?: number; parking_by_place?: number[]; item_description?: string; rain_photo?: string;
   item_check?: ItemCheck; purchases?: { name: string; amount: number; quantity: number; unit: string; service_code?: string; place_index?: number }[];
 };
 

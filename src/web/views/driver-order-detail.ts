@@ -227,39 +227,88 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     ]);
   }
 
-  /** Poin 16: the rain charge is checked against weather data at the driver's position; without rain data the driver asks with a photo and Admin decides. */
-  function rainBlock(order: Detail): HTMLElement {
-    const pending = order.rain_request?.status === 'PENDING';
-    const note = h('small', { class: 'ce-hint' }, pending ? 'Pengajuan Charge Hujan Menunggu Keputusan Admin.' : 'Hujan Terdeteksi Otomatis Dari Data Cuaca Di Posisi Anda (Mulai 0,5 mm Per Jam).');
-    const manual = button('Ajukan Dengan Foto', { variant: 'secondary', icon: 'camera', onClick: () => void openRainRequest(order) });
-    manual.hidden = true;
-    const auto = button('Cek Hujan Otomatis', { variant: 'secondary', icon: 'radar', onClick: () => {
-      void withBusy(auto, async () => {
-        const position = await readPosition().catch(() => null);
-        if (!position) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi.'; return; }
-        const { data } = await post<{ available: boolean; raining: boolean; mm: number | null; applied: boolean }>('driver/orders/' + order.id + '/rain-check', { latitude: position.latitude, longitude: position.longitude });
-        if (data.applied) { toast('Hujan Terdeteksi. Charge Hujan Diaktifkan.', 'success'); await load(); return; }
-        note.textContent = data.available ? 'Data Cuaca Mencatat ' + String(data.mm).replace('.', ',') + ' mm Per Jam, Belum Cukup Untuk Charge Hujan. Jika Memang Hujan, Ajukan Dengan Foto.' : 'Data Cuaca Sedang Tidak Tersedia. Ajukan Dengan Foto Agar Admin Memutuskan.';
-        manual.hidden = false;
-      });
-    } });
-    auto.hidden = pending;
-    manual.hidden = true;
-    return h('div', { class: 'ce-stack' }, h('div', { class: 'ce-actions-row' }, auto, manual), note);
+  type RainCheck = { available: boolean; reason: 'NO_GPS' | 'WEATHER_DOWN' | null; raining: boolean; mm: number | null; mm_per_hour: number | null; applied: boolean };
+  /** One weather reading per order and page visit, so a redraw does not ask the weather service again. */
+  const rainChecks = new Map<string, RainCheck | 'pending'>();
+  const mmText = (value: number | null) => String(value ?? 0).replace('.', ',');
+
+  /** What the weather reading means for the driver, in words (Cak Ed, 22 Nov 2026: "0 mm" alone was unclear). */
+  function rainMessage(check: RainCheck): string {
+    if (!check.available) {
+      return check.reason === 'NO_GPS'
+        ? 'Lokasi GPS Anda Belum Terkirim Ke Server Dalam 10 Menit Terakhir, Jadi Cuaca Belum Bisa Dicek. Pastikan GPS Menyala Lalu Cek Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'
+        : 'Data Cuaca Sedang Tidak Bisa Dihubungi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
+    }
+    if (check.raining) return 'Hujan Terdeteksi Di Lokasi Anda: ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam). Disarankan Mengaktifkan Charge Hujan.';
+    if (!check.mm) return 'Data Cuaca: Tidak Ada Hujan Di Lokasi Anda Dalam 15 Menit Terakhir (0 mm). Charge Hujan Berlaku Mulai 0,5 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
+    return 'Data Cuaca: Gerimis Ringan ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam), Belum Mencapai 0,5 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
   }
 
-  async function openRainRequest(order: Detail): Promise<void> {
-    const photo = cameraField({ label: 'Foto Hujan', hint: 'Ambil Foto Kondisi Hujan Langsung Dari Kamera.', shutterOutside: true });
-    const send = button('Kirim Pengajuan', { variant: 'primary', icon: 'check', full: true });
+  async function readRainCheck(order: Detail, apply = false): Promise<RainCheck | null> {
     const position = await readPosition().catch(() => null);
-    const dialog = openDialog({ title: 'Ajukan Charge Hujan', variant: 'sheet', onClose: photo.stop, body: [h('p', { class: 'ce-muted' }, 'Admin OPS Atau HRD Akan Mengecek Foto Dan Titik Lokasi Anda.'), photo.root], footer: [photo.shutter ?? null, send] });
-    send.addEventListener('click', () => {
-      void withBusy(send, async () => {
-        const value = photo.value();
-        if (!value) { toast('Ambil Foto Dulu.', 'error'); return; }
-        await post('driver/orders/' + order.id + '/rain-request', { photo: value, ...(position ? { latitude: position.latitude, longitude: position.longitude } : {}) });
-        photo.stop(); dialog.close(); toast('Pengajuan Terkirim Ke Admin.', 'success'); await load();
-      }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Pengajuan Gagal.', 'error'));
+    if (!position) return null;
+    const { data } = await post<RainCheck>('driver/orders/' + order.id + '/rain-check', { latitude: position.latitude, longitude: position.longitude, ...(apply ? { apply: true } : {}) });
+    return data;
+  }
+
+  /**
+   * Charge hujan (Cak Ed, 22 Nov 2026): the weather at the driver's position is read once by itself and shown as a recommendation.
+   * When it says rain the driver switches the charge on with one tap; otherwise the Charge Hujan switch asks for a camera photo.
+   */
+  function rainBlock(order: Detail): HTMLElement {
+    const pending = order.rain_request?.status === 'PENDING';
+    const note = h('small', { class: 'ce-hint' }, pending ? 'Pengajuan Charge Hujan Menunggu Keputusan Admin.' : 'Mengecek Cuaca Di Lokasi Anda…');
+    const apply = button('Aktifkan Charge Hujan', { variant: 'primary', icon: 'check', onClick: () => {
+      void withBusy(apply, async () => {
+        const data = await readRainCheck(order, true);
+        if (!data) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi.'; return; }
+        toast('Charge Hujan Diaktifkan.', 'success');
+        rainChecks.delete(order.id);
+        await load();
+      }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Charge Hujan Belum Aktif.', 'error'));
+    } });
+    const again = button('Cek Ulang Cuaca', { variant: 'secondary', icon: 'radar', onClick: () => { rainChecks.delete(order.id); void run(true); } });
+    apply.hidden = true;
+    const show = (check: RainCheck | null) => {
+      if (!check) { note.textContent = 'Lokasi Belum Tersedia. Aktifkan GPS Lalu Coba Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'; apply.hidden = true; return; }
+      note.textContent = rainMessage(check);
+      apply.hidden = !(check.available && check.raining);
+    };
+    async function run(busy = false): Promise<void> {
+      const known = rainChecks.get(order.id);
+      if (known && known !== 'pending') { show(known); return; }
+      if (known === 'pending') return;
+      rainChecks.set(order.id, 'pending');
+      const work = async () => {
+        const check = await readRainCheck(order).catch((error: unknown) => { note.textContent = error instanceof Error ? error.message : 'Cuaca Belum Bisa Dicek.'; return undefined; });
+        if (check === undefined) { rainChecks.delete(order.id); return; }
+        if (check) rainChecks.set(order.id, check); else rainChecks.delete(order.id);
+        show(check);
+      };
+      if (busy) await withBusy(again, work); else await work();
+    }
+    if (!pending) void run();
+    again.hidden = pending;
+    return h('div', { class: 'ce-stack' }, note, h('div', { class: 'ce-actions-row' }, apply, again));
+  }
+
+  /** Charge hujan by hand: a live camera photo of the rain is required (Cak Ed, 22 Nov 2026). Resolves false when the driver cancels. */
+  function openManualRain(order: Detail): Promise<boolean> {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (value: boolean) => { if (!done) { done = true; resolve(value); } };
+      const photo = cameraField({ label: 'Foto Hujan', hint: 'Ambil Foto Kondisi Hujan Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
+      const send = button('Nyalakan Charge Hujan', { variant: 'primary', icon: 'check', full: true });
+      const dialog = openDialog({ title: 'Charge Hujan', variant: 'sheet', onClose: () => { photo.stop(); finish(false); }, body: [h('p', { class: 'ce-muted' }, 'Foto Ini Disimpan Di Order Sebagai Bukti Hujan Dan Bisa Dicek Admin.'), photo.root], footer: [photo.shutter ?? null, send] });
+      send.addEventListener('click', () => {
+        void withBusy(send, async () => {
+          const value = photo.value();
+          if (!value) { toast('Ambil Foto Dulu.', 'error'); return; }
+          await saveCharges(order, { rain: true, rain_photo: value });
+          finish(true);
+          photo.stop(); dialog.close();
+        }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Charge Hujan Belum Tersimpan.', 'error'));
+      });
     });
   }
 
@@ -272,7 +321,11 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const save = (details: PickupDetails) => { saveCharges(order, details).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Rincian Belum Tersimpan.', 'error')); };
     rain.button.disabled = !editable;
     roundTrip.button.disabled = !editable;
-    rain.button.addEventListener('click', () => save({ rain: rain.on() }));
+    // Switching the rain charge on by hand needs a camera photo; switching it off needs nothing.
+    rain.button.addEventListener('click', () => {
+      if (!rain.on()) { save({ rain: false }); return; }
+      void openManualRain(order).then((saved) => { if (!saved) rain.button.setAttribute('aria-checked', 'false'); });
+    });
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
     const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [

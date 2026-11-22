@@ -1,4 +1,4 @@
-import { ceilToThousand, rateInfo, type PricingRules, type Rate, type RouteType, type TariffType } from '../pricing/quote.js';
+import { ceilToThousand, rateInfo, routePairAmount, type PricingRules, type Rate, type RouteType, type TariffType } from '../pricing/quote.js';
 
 /**
  * Rute & Ongkir Tempat (Owner, 2 Nov 2026): the driver puts the places of an order in the order they are visited, from the titik nol
@@ -88,9 +88,8 @@ export function priceRoutePlan(input: { pickup: PlanPickup; destination: PlanDes
       const route = toOrderRoute ? input.orderRoute : (input.plan.links[linkKey(previous.key, key)] ?? input.orderRoute);
       links.push({ from: previous.key, to: key, route, affects_order_route: toOrderRoute });
       if (!main) {
-        const from = previous.amount, to = info!.noLamkot!.amount;
-        const base = route === 'SEARAH' ? Math.min(from, to) * 0.5 + Math.max(from, to) : route === 'SEJALAN' ? Math.max(from, to) + input.rules.service.sameDirectionSurcharge : from + to;
-        amount = ceilToThousand(Math.max(input.rules.service.minimumFare, base * input.rules.service.fareRatio));
+        // Sejalan adds nothing; Searah and Beda arah follow the pair rule with the service's Pengali (Cak Ed, 22 Nov 2026).
+        amount = route === 'SEJALAN' ? 0 : ceilToThousand(Math.max(input.rules.service.minimumFare, routePairAmount(route, previous.amount, info!.noLamkot!.amount, input.rules.service)));
         note = 'Rute ' + ROUTE_LABEL[route] + ' Dari ' + previous.region;
       } else note = 'Ongkir Utama Order';
     } else if (main) note = key === 'P0' ? 'Titik Awal' : 'Ongkir Utama Order';
