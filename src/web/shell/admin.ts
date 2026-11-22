@@ -127,7 +127,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       ...tabs(staffPage, staffLinks, ['shift-reports', 'recap', 'payroll']),
       ...leftover(staffPage, staffLinks),
     ] },
-    { label: 'Tarif Dan Layanan', section: 'Pengaturan', items: dataTabs(['ongkir', 'layanan', 'biaya', 'satuan', 'area', 'operasional']) },
+    { label: 'Tarif Dan Layanan', section: 'Pengaturan', items: dataTabs(['ongkir', 'region-map', 'layanan', 'biaya', 'satuan', 'area', 'operasional']) },
     { label: 'Aturan Dan Program', section: 'Pengaturan', items: [
       ...financeTabs(['rules']),
       ...dataTabs(['min-balance', 'dispatch', 'progress-gaps', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Pengaturan Loyalty' }),

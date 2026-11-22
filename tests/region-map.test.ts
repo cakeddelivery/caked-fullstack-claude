@@ -1,0 +1,120 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq, inArray } from 'drizzle-orm';
+import { buildApp } from '../src/app.js';
+import { createDatabase } from '../src/db/client.js';
+import { regionBoundaries, setupCharges } from '../src/db/schema.js';
+import { regionKey } from '../src/modules/master/region.js';
+import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
+
+const databaseUrl = requireTestDatabase();
+const square = (x: number, y: number, size = 0.01) => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] });
+const feature = (name: string, kecamatan: string, x: number) => ({ type: 'Feature', properties: { name, kecamatan, kabupaten: 'Lamongan' }, geometry: square(x, -7.2) });
+
+/** Cak Ed, 22 Nov 2026 (poin 26): region boundaries are imported from open data and matched by name; the Owner only confirms and draws the rest. */
+describe.skipIf(!databaseUrl)('Peta Region', () => {
+  const storageDir = mkdtempSync(join(tmpdir(), 'cak-ed-regionmap-'));
+  const resources = createDatabase(databaseUrl!);
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let areaId: string;
+  let owner: { userId: string; token: string };
+  let ops: { userId: string; token: string };
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, token: string, payload?: unknown) =>
+    app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
+  // Only this test's own area: the shared test database also holds regions of other test files (and of earlier runs).
+  const list = async (status: string, q: string) => {
+    const data = (await call('GET', '/admin/region-map/regions?status=' + status + '&q=' + encodeURIComponent(q) + '&limit=100', owner.token)).json().data as { total: number; items: { id: string | null; area_id: string; region_name: string; status: string; confidence: number }[] };
+    return { ...data, items: data.items.filter((item) => item.area_id === areaId) };
+  };
+  const names = ['Tumenggungan, Lamongan, Lamongan', 'Sukoreme, Lamongan, Lamongan', 'Karanggeneng, Karanggeneng, Lamongan', 'Sukomalo, Lamongan, Lamongan', 'Banjarmendalan, Lamongan, Lamongan'];
+  // A stand-in for the Overpass API: one kecamatan and one village inside it, as OpenStreetMap relations.
+  const way = (x: number, y: number, size: number, role = 'outer') => ({ type: 'way', role, geometry: [[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]].map(([lon, lat]) => ({ lon: lon!, lat: lat! })) });
+  const overpass = async () => ({ ok: true, status: 200, json: async () => ({ elements: [
+    { type: 'relation', id: 1, tags: { name: 'Lamongan', admin_level: '6' }, members: [way(112.8, -7.3, 0.2)] },
+    { type: 'relation', id: 2, tags: { name: 'Banjar Mendalan', admin_level: '7' }, members: [way(112.85, -7.25, 0.01)] },
+  ] }) });
+
+  beforeAll(async () => {
+    await prepareDatabase(resources.db);
+    areaId = await createArea(resources.db, 'RGM');
+    for (const name of names) await resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType: 'LAMKOT', amount: 10000 });
+    app = await buildApp(testConfig(databaseUrl!, storageDir, 3331), { overpassFetcher: overpass });
+    owner = await createActor(resources.db, 'OWNER', 'Owner Peta', { type: 'GLOBAL' }, { elevated: true });
+    ops = await createActor(resources.db, 'OPS_ADMIN', 'Ops Peta');
+  });
+  afterAll(async () => {
+    // An import matches every region of the database, so also clean what it created for same-named regions of earlier runs.
+    await resources.db.delete(regionBoundaries).where(inArray(regionBoundaries.regionKey, names.map(regionKey)));
+    await resources.db.delete(setupCharges).where(eq(setupCharges.areaId, areaId));
+    await app?.close();
+    await resources.client.end();
+    rmSync(storageDir, { recursive: true, force: true });
+  });
+
+  it('only the Owner imports; the file is matched by name and spelling', async () => {
+    const file = { type: 'FeatureCollection', features: [feature('Tumenggungan', 'Lamongan', 112.4), feature('Sukorame', 'Lamongan', 112.5), feature('Sukomalo', 'Kedungpring', 112.6)] };
+    expect((await call('POST', '/admin/region-map/import-file', ops.token, file)).statusCode).toBe(403);
+    expect((await call('POST', '/admin/region-map/import-file', owner.token, { type: 'FeatureCollection', features: [] })).statusCode).toBe(422);
+    const imported = await call('POST', '/admin/region-map/import-file', owner.token, file);
+    expect(imported.statusCode, imported.body).toBe(200);
+    expect(imported.json().data.exact).toBeGreaterThanOrEqual(1);
+
+    const active = (await list('active', 'Lamongan')).items.map((item) => item.region_name);
+    expect(active).toContain('Tumenggungan, Lamongan, Lamongan');
+    expect(active).toContain('Sukoreme, Lamongan, Lamongan');
+    expect((await list('pending', 'Sukomalo')).items[0]?.confidence).toBe(60);
+    expect((await list('not_found', 'Karanggeneng')).items).toHaveLength(1);
+    expect((await call('GET', '/admin/region-map/summary', ops.token)).statusCode).toBe(200);
+  });
+
+  it('a GPS point is located to the region whose boundary contains it', async () => {
+    const inside = (await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.405', ops.token)).json().data;
+    expect(inside.match).toBe('INSIDE'); expect(inside.regions[0].region_name).toBe('Tumenggungan, Lamongan, Lamongan');
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.0&lng=112.0', ops.token)).json().data.match).toBe('NONE');
+    // A pending match is not used until the Owner accepts it.
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.605', ops.token)).json().data.match).toBe('NONE');
+  });
+
+  it('the Owner accepts a pending match, and a wrong one can be rejected', async () => {
+    const pending = (await list('pending', 'Sukomalo')).items[0]!;
+    expect((await call('POST', '/admin/region-map/boundaries/' + pending.id + '/accept', ops.token)).statusCode).toBe(403);
+    expect((await call('POST', '/admin/region-map/boundaries/' + pending.id + '/accept', owner.token)).statusCode).toBe(200);
+    expect((await call('POST', '/admin/region-map/boundaries/' + pending.id + '/accept', owner.token)).statusCode).toBe(409);
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.605', owner.token)).json().data.match).toBe('INSIDE');
+  });
+
+  it('the Owner draws a boundary for a region nobody found, and a re-import keeps it', async () => {
+    const [region] = (await list('not_found', 'Karanggeneng')).items;
+    expect(region).toBeTruthy();
+    const key = regionKey('Karanggeneng, Karanggeneng, Lamongan');
+    expect((await call('PUT', '/admin/region-map/manual', owner.token, { area_id: areaId, region_key: key, geometry: { type: 'Polygon', coordinates: [[[112.7, -7.2], [112.7, -7.19]]] } })).statusCode).toBe(422);
+    const saved = await call('PUT', '/admin/region-map/manual', owner.token, { area_id: areaId, region_key: key, geometry: square(112.7, -7.2) });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.705', owner.token)).json().data.regions[0].region_name).toBe('Karanggeneng, Karanggeneng, Lamongan');
+    expect((await list('not_found', 'Karanggeneng')).items).toHaveLength(0);
+    const again = await call('POST', '/admin/region-map/import-file', owner.token, { type: 'FeatureCollection', features: [feature('Tumenggungan', 'Lamongan', 112.4)] });
+    expect(again.json().data.kept).toBeGreaterThanOrEqual(2);
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.705', owner.token)).json().data.match).toBe('INSIDE');
+  });
+
+  it('shows the boundaries inside a viewport for the map', async () => {
+    const view = (await call('GET', '/admin/region-map/boundaries?min_lng=112.3&min_lat=-7.3&max_lng=112.8&max_lat=-7.1', ops.token)).json().data;
+    expect(view.type).toBe('FeatureCollection');
+    expect(view.features.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('imports from the online source in the background and matches by name', async () => {
+    expect((await call('POST', '/admin/region-map/import', ops.token, {})).statusCode).toBe(403);
+    expect((await call('POST', '/admin/region-map/import', owner.token, { kabupaten: ['Lamongan'] })).statusCode).toBe(202);
+    let job = (await call('GET', '/admin/region-map/import', owner.token)).json().data;
+    for (let attempt = 0; attempt < 50 && job.status === 'running'; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      job = (await call('GET', '/admin/region-map/import', owner.token)).json().data;
+    }
+    expect(job.status, job.message).toBe('done');
+    expect((await list('active', 'Banjarmendalan')).items[0]?.confidence).toBe(100);
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.245&lng=112.855', owner.token)).json().data.regions[0].region_name).toBe('Banjarmendalan, Lamongan, Lamongan');
+  });
+});

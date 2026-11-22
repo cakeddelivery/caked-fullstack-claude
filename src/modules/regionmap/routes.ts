@@ -1,0 +1,61 @@
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import type { Database } from '../../db/client.js';
+import { AppError } from '../../shared/errors.js';
+import type { Principal } from '../auth/service.js';
+import { authorize } from '../rbac/policy.js';
+import { isGeometry } from './geo.js';
+import { featuresFromGeoJson } from './match.js';
+import { acceptAll, acceptBoundary, applyMatches, boundariesInBox, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
+
+type Authenticate = (request: FastifyRequest) => Promise<Principal>;
+const uuid = z.string().uuid();
+
+export function registerRegionMapRoutes(app: FastifyInstance, db: Database, authenticate: Authenticate, fetcher?: Parameters<typeof startOsmImport>[4]) {
+  const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
+  const reader = async (request: FastifyRequest) => { const principal = await authenticate(request); await authorize(db, principal.userId, principal.sessionId, 'masterdata.read'); };
+  const writer = async (request: FastifyRequest) => { const principal = await authenticate(request); return (await authorize(db, principal.userId, principal.sessionId, 'masterdata.manage')).user.id; };
+
+  app.get('/api/v1/admin/region-map/summary', async (request) => { await reader(request); return envelope(request, await summary(db)); });
+  app.get('/api/v1/admin/region-map/regions', async (request) => {
+    await reader(request);
+    const query = z.object({ status: z.enum(['pending', 'not_found', 'active']).default('pending'), q: z.string().max(80).default(''), limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).default(0) }).parse(request.query);
+    return envelope(request, await listBoundaries(db, query.status, query.q, query.limit, query.offset));
+  });
+  app.get('/api/v1/admin/region-map/boundaries', async (request) => {
+    await reader(request);
+    const q = z.object({ min_lng: z.coerce.number().min(-180).max(180), min_lat: z.coerce.number().min(-90).max(90), max_lng: z.coerce.number().min(-180).max(180), max_lat: z.coerce.number().min(-90).max(90) }).parse(request.query);
+    return envelope(request, await boundariesInBox(db, { minLng: q.min_lng, minLat: q.min_lat, maxLng: q.max_lng, maxLat: q.max_lat }));
+  });
+  app.get('/api/v1/admin/region-map/locate', async (request) => {
+    await reader(request);
+    const q = z.object({ lat: z.coerce.number().min(-90).max(90), lng: z.coerce.number().min(-180).max(180) }).parse(request.query);
+    return envelope(request, await locate(db, q.lat, q.lng));
+  });
+  app.get('/api/v1/admin/region-map/import', async (request) => { await reader(request); return envelope(request, importJob()); });
+  app.post('/api/v1/admin/region-map/import', async (request, reply) => {
+    const actor = await writer(request);
+    const input = z.object({ kabupaten: z.array(z.string().min(3).max(60)).max(10).optional() }).strict().parse(request.body ?? {});
+    return reply.code(202).send(envelope(request, startOsmImport(db, actor, input.kabupaten, request.id, fetcher)));
+  });
+  // A GeoJSON file of village boundaries (OpenStreetMap export, BIG/BPS shapefile converted to GeoJSON, GADM): same matching as the online import.
+  app.post('/api/v1/admin/region-map/import-file', { bodyLimit: 80 * 1024 * 1024 }, async (request) => {
+    const actor = await writer(request);
+    const { features, skipped } = featuresFromGeoJson(request.body, isGeometry);
+    if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', 'Berkas tidak memuat batas desa yang bisa dibaca. Gunakan GeoJSON FeatureCollection dengan nama desa di properti.');
+    return envelope(request, await applyMatches(db, actor, features, 'UPLOAD', skipped, request.id));
+  });
+  app.post('/api/v1/admin/region-map/boundaries/accept-all', async (request) => {
+    const actor = await writer(request);
+    const input = z.object({ min_confidence: z.number().int().min(0).max(100).default(85) }).strict().parse(request.body ?? {});
+    return envelope(request, await acceptAll(db, actor, input.min_confidence, request.id));
+  });
+  app.post('/api/v1/admin/region-map/boundaries/:id/accept', async (request) => { const actor = await writer(request); return envelope(request, await acceptBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
+  app.post('/api/v1/admin/region-map/boundaries/:id/reject', async (request) => { const actor = await writer(request); return envelope(request, await rejectBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
+  app.delete('/api/v1/admin/region-map/boundaries/:id', async (request) => { const actor = await writer(request); return envelope(request, await removeBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
+  app.put('/api/v1/admin/region-map/manual', async (request) => {
+    const actor = await writer(request);
+    const input = z.object({ area_id: uuid, region_key: z.string().min(1).max(200), geometry: z.unknown() }).strict().parse(request.body);
+    return envelope(request, await saveManual(db, actor, input, request.id));
+  });
+}

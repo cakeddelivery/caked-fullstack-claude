@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, doublePrecision, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { OrderPartiesSnapshot } from '../modules/orders/parties.js';
+import type { Geometry as RegionGeometry } from '../modules/regionmap/geo.js';
 
 const time = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 const timestamps = () => ({ createdAt: time('created_at').notNull().defaultNow(), updatedAt: time('updated_at').notNull().defaultNow(), deletedAt: time('deleted_at') });
@@ -2109,3 +2110,36 @@ export const partnerOrderStops = pgTable('partner_order_stops', {
   photoAssetId: uuid('photo_asset_id').references(() => fileAssets.id),
   note: text('note'),
 }, (t) => [uniqueIndex('partner_order_stops_seq_unique').on(t.orderId, t.seq), check('partner_order_stops_result_valid', sql`${t.result} is null or ${t.result} in ('ADA', 'KOSONG')`)]);
+
+/**
+ * Peta Region (Cak Ed, 22 Nov 2026, poin 26): the boundary of one Master Ongkir region (Desa, Kecamatan, Kabupaten), imported from open data and
+ * matched by name, or drawn by the Owner. A GPS point is turned into a region by finding the ACTIVE boundary that contains it.
+ * PENDING = a plausible match the Owner still confirms; REJECTED = the Owner said no (kept so the next import does not propose it again).
+ */
+export const regionBoundaries = pgTable('region_boundaries', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  areaId: uuid('area_id').notNull().references(() => areas.id),
+  regionKey: text('region_key').notNull(),
+  regionName: text('region_name').notNull(),
+  geometry: jsonb('geometry').$type<RegionGeometry>().notNull(),
+  minLng: doublePrecision('min_lng').notNull(),
+  minLat: doublePrecision('min_lat').notNull(),
+  maxLng: doublePrecision('max_lng').notNull(),
+  maxLat: doublePrecision('max_lat').notNull(),
+  status: text('status').notNull().default('PENDING'),
+  source: text('source').notNull(),
+  matchType: text('match_type').notNull(),
+  confidence: integer('confidence').notNull().default(0),
+  sourceName: text('source_name'),
+  sourceRef: text('source_ref'),
+  note: text('note'),
+  reviewedBy: uuid('reviewed_by').references(() => users.id),
+  reviewedAt: time('reviewed_at'),
+  ...timestamps(),
+}, (t) => [
+  uniqueIndex('region_boundaries_region_unique').on(t.areaId, t.regionKey).where(sql`${t.deletedAt} is null`),
+  index('region_boundaries_lookup_index').on(t.status, t.minLng, t.maxLng),
+  check('region_boundaries_status_valid', sql`${t.status} in ('ACTIVE', 'PENDING', 'REJECTED')`),
+  check('region_boundaries_source_valid', sql`${t.source} in ('OSM', 'UPLOAD', 'MANUAL')`),
+  check('region_boundaries_match_valid', sql`${t.matchType} in ('EXACT', 'AUTO_FUZZY', 'PENDING', 'MANUAL')`),
+]);

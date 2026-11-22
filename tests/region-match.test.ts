@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { assembleRings, containsPoint, isGeometry, pointInside, relationGeometry, simplifyGeometry, type Geometry } from '../src/modules/regionmap/geo.js';
+import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenNames, matchRegions, parseRegionName, type SourceFeature } from '../src/modules/regionmap/match.js';
+import { featuresFromOverpass, overpassQuery } from '../src/modules/regionmap/overpass.js';
+
+const square = (x: number, y: number, size = 0.01): Geometry => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] });
+const feature = (name: string, kecamatan: string | null, kabupaten: string | null, x = 112): SourceFeature => ({ id: name + x, name, kecamatan, kabupaten, geometry: square(x, -7) });
+const region = (name: string) => ({ key: fold(name), name });
+
+describe('nama region', () => {
+  it('melipat awalan, huruf besar, tanda baca, dan ejaan lama', () => {
+    expect(fold('Desa Banjar Mendalan')).toBe('banjar mendalan');
+    expect(fold('Kel. Tumenggungan')).toBe('tumenggungan');
+    expect(compact('Banjar Mendalan')).toBe(compact('Banjarmendalan'));
+    expect(compact('Sidodjati')).toBe(compact('Sidojati'));
+    expect(parseRegionName('Made, Lamongan, Lamongan - Lamkot')).toEqual({ desa: 'Made', kecamatan: 'Lamongan', kabupaten: 'Lamongan' });
+    expect(parseRegionName('Made')).toEqual({ desa: 'Made', kecamatan: null, kabupaten: null });
+    expect(jaroWinkler('sukorame', 'sukorame')).toBe(1);
+    expect(jaroWinkler('sukorame', 'sukoreme')).toBeGreaterThan(0.9);
+    expect(jaroWinkler('made', 'tumenggungan')).toBeLessThan(0.6);
+  });
+  it('membaca nama kabupaten dari nama region', () => {
+    expect(kabupatenNames([region('A, B, Lamongan'), region('C, D, Lamongan'), region('E, F, Gresik')])).toEqual(['Lamongan', 'Gresik']);
+  });
+});
+
+describe('pencocokan region ke batas desa', () => {
+  const data = [
+    feature('Banjarmendalan', 'Lamongan', 'Lamongan'), feature('Tumenggungan', 'Lamongan', 'Lamongan'), feature('Sukorame', 'Lamongan', 'Lamongan'),
+    feature('Sidorejo', 'Lamongan', 'Lamongan'), feature('Sidorejo', 'Sugio', 'Lamongan'), feature('Sukomalo', 'Kedungpring', 'Lamongan'),
+    feature('Made', 'Lamongan', 'Gresik'),
+  ];
+  const run = (name: string) => matchRegions([region(name)], data)[0]!;
+
+  it('nama persis dan kecamatan sama diterima otomatis', () => {
+    const r = run('Tumenggungan, Lamongan, Lamongan');
+    expect(r.kind).toBe('EXACT'); expect(r.confidence).toBe(100); expect(r.feature?.name).toBe('Tumenggungan');
+  });
+  it('spasi dan awalan Desa tidak menghalangi', () => {
+    expect(run('Desa Banjar Mendalan, Kec. Lamongan, Kab. Lamongan').kind).toBe('EXACT');
+  });
+  it('ejaan hampir sama dengan kecamatan sama diterima otomatis', () => {
+    const r = run('Sukoreme, Lamongan, Lamongan');
+    expect(r.kind).toBe('AUTO_FUZZY'); expect(r.feature?.name).toBe('Sukorame');
+  });
+  it('nama sama di dua kecamatan dipilih lewat kecamatan', () => {
+    expect(run('Sidorejo, Sugio, Lamongan').feature?.kecamatan).toBe('Sugio');
+    expect(run('Sidorejo, Lamongan, Lamongan').feature?.kecamatan).toBe('Lamongan');
+  });
+  it('nama sama di dua kecamatan tanpa kecamatan diminta ditinjau Owner', () => {
+    const r = run('Sidorejo');
+    expect(r.kind).toBe('PENDING'); expect(r.reason).toContain('2 kecamatan');
+  });
+  it('desa yang sama di kabupaten lain tidak dicocokkan', () => {
+    expect(run('Made, Lamongan, Lamongan').kind).not.toBe('EXACT');
+  });
+  it('kecamatan berbeda untuk nama yang sama menunggu tinjauan', () => {
+    const r = run('Sukomalo, Lamongan, Lamongan');
+    expect(r.kind).toBe('PENDING'); expect(r.confidence).toBe(60); expect(r.feature?.kecamatan).toBe('Kedungpring');
+  });
+  it('tidak ada kandidat berarti tidak ketemu', () => {
+    expect(run('Karanggeneng, Karanggeneng, Lamongan').kind).toBe('NONE');
+  });
+  it('ejaan mirip dengan kecamatan berbeda tidak dipaksakan', () => {
+    expect(run('Sukorame, Kedungpring, Lamongan').kind).not.toBe('AUTO_FUZZY');
+    expect(run('Sukomalo, Kedungpring, Lamongan').kind).toBe('EXACT');
+  });
+});
+
+describe('geometri', () => {
+  it('titik di dalam, di luar, dan di lubang', () => {
+    const holed: Geometry = { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], [[4, 4], [6, 4], [6, 6], [4, 6], [4, 4]]] };
+    expect(containsPoint(holed, 2, 2)).toBe(true);
+    expect(containsPoint(holed, 5, 5)).toBe(false);
+    expect(containsPoint(holed, 11, 5)).toBe(false);
+  });
+  it('titik dalam bentuk cekung selalu berada di dalam', () => {
+    const concave: Geometry = { type: 'Polygon', coordinates: [[[0, 0], [10, 0], [10, 10], [6, 10], [6, 2], [4, 2], [4, 10], [0, 10], [0, 0]]] };
+    const [lng, lat] = pointInside(concave);
+    expect(containsPoint(concave, lng, lat)).toBe(true);
+  });
+  it('menolak geometri rusak', () => {
+    expect(isGeometry({ type: 'Polygon', coordinates: [[[0, 0], [1, 1]]] })).toBe(false);
+    expect(isGeometry({ type: 'Point', coordinates: [0, 0] })).toBe(false);
+    expect(isGeometry(square(112, -7))).toBe(true);
+  });
+  it('menyederhanakan tanpa merusak bentuk', () => {
+    const wavy: Geometry = { type: 'Polygon', coordinates: [[[0, 0], [0.5, 0.000001], [1, 0], [1, 1], [0.5, 1.000001], [0, 1], [0, 0]]] };
+    const simple = simplifyGeometry(wavy);
+    expect((simple as { coordinates: number[][][] }).coordinates[0]!.length).toBe(5);
+    expect(containsPoint(simple, 0.5, 0.5)).toBe(true);
+  });
+  it('menyambung way acak menjadi cincin tertutup', () => {
+    const rings = assembleRings([[[0, 0], [1, 0]], [[1, 1], [1, 0]], [[1, 1], [0, 1]], [[0, 0], [0, 1]]]);
+    expect(rings).toHaveLength(1); expect(rings[0]!.length).toBe(5);
+  });
+});
+
+describe('data OpenStreetMap', () => {
+  const way = (points: [number, number][], role = 'outer') => ({ type: 'way', role, geometry: points.map(([lon, lat]) => ({ lon, lat })) });
+  const boundary = (id: number, name: string, level: string, x: number, size: number) => ({
+    type: 'relation', id, tags: { name, admin_level: level, boundary: 'administrative' },
+    members: [way([[x, 0], [x + size, 0], [x + size, size]]), way([[x, 0], [x, size], [x + size, size]])],
+  });
+  it('membentuk desa dan menentukan kecamatannya dari poligon kecamatan', () => {
+    const found = featuresFromOverpass([boundary(1, 'Lamongan', '6', 0, 10), boundary(2, 'Sugio', '6', 20, 10), boundary(3, 'Sukorame', '7', 2, 2), boundary(4, 'Sidorejo', '7', 22, 2), { type: 'node', id: 9 }], 'Lamongan');
+    expect(found.kecamatan).toBe(2);
+    expect(found.features.map((item) => [item.name, item.kecamatan])).toEqual([['Sukorame', 'Lamongan'], ['Sidorejo', 'Sugio']]);
+    expect(found.features[0]!.kabupaten).toBe('Lamongan');
+  });
+  it('relasi yang tidak menutup dilewati', () => {
+    expect(relationGeometry({ type: 'relation', id: 1, members: [way([[0, 0], [1, 0], [1, 1]])] })).toBeNull();
+  });
+  it('permintaan Overpass tidak menerima karakter berbahaya', () => {
+    expect(overpassQuery('Lamongan')).toContain('Lamongan');
+    expect(overpassQuery('La"mongan;out')).not.toContain('"mongan');
+    expect(() => overpassQuery('..')).toThrow();
+  });
+});
+
+describe('berkas GeoJSON', () => {
+  it('membaca nama properti BIG, GADM, dan OSM', () => {
+    const geometry = square(112, -7);
+    const { features, skipped } = featuresFromGeoJson({ features: [
+      { type: 'Feature', properties: { WADMKD: 'Made', WADMKC: 'Lamongan', WADMKK: 'Lamongan' }, geometry },
+      { type: 'Feature', properties: { NAME_4: 'Sukorame', NAME_3: 'Lamongan', NAME_2: 'Lamongan' }, geometry },
+      { type: 'Feature', properties: { name: 'Kecamatan Lamongan', admin_level: '6' }, geometry },
+      { type: 'Feature', properties: { name: 'Tanpa Bentuk' }, geometry: null },
+    ] }, isGeometry);
+    expect(features.map((item) => item.name)).toEqual(['Made', 'Sukorame']);
+    expect(features[0]!.kecamatan).toBe('Lamongan'); expect(skipped).toBe(2);
+  });
+});
