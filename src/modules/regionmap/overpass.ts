@@ -20,11 +20,11 @@ export function overpassQuery(kabupaten: string, level: 6 | 7 = 7): string {
 type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
 
 /**
- * Default transport: node:https forced to IPv4 with a patient connect timeout. The global fetch (undici) gives up connecting after 10 s,
+ * Default transport: node:https forced to IPv4 with a patient timeout: Overpass computes a whole kabupaten before it sends the first byte, so the socket may stay silent for minutes. The global fetch (undici) gives up connecting after 10 s,
  * which is too short for a VPS whose IPv6 route to the public Overpass servers is broken or slow.
  */
 export const httpsFetcher: Fetcher = (url, init) => new Promise((resolve, reject) => {
-  const req = request(url, { method: init.method, headers: { ...init.headers, 'content-length': String(Buffer.byteLength(init.body)) }, family: 4, timeout: 60_000, signal: init.signal }, (res) => {
+  const req = request(url, { method: init.method, headers: { ...init.headers, 'content-length': String(Buffer.byteLength(init.body)) }, family: 4, timeout: 290_000, signal: init.signal }, (res) => {
     const chunks: Buffer[] = [];
     res.on('data', (chunk: Buffer) => chunks.push(chunk));
     res.on('error', reject);
