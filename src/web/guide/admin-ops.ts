@@ -326,6 +326,28 @@ export const adminOpsChapters: readonly Chapter[] = [
     ],
   },
   {
+    id: 'izin-driver', title: 'Izin Driver Dan Hak Khusus', summary: 'Izin acara keluarga, sakit, musibah, checklist potongan, dan saklar bebas iuran atau denda.', routes: ['/driver/izin'], checked: '2026-11-22', permission: 'drivers.read.all',
+    features: ['Tab Menunggu Verifikasi, Disetujui, Ditolak', 'Foto bukti izin', 'Verifikasi dengan checklist per hari', 'Ubah Checklist izin yang sudah disetujui', 'Ajukan Izin Untuk Driver Ini (Detail Driver)', 'Saklar Bebas Iuran Operasional dan Bebas Semua Denda'],
+    blocks: [
+      { kind: 'p', text: 'Driver mengajukan izin dari Profil > Izin. Admin OPS bisa mengajukan atas nama driver lewat Data Driver > Detail > Izin Dan Hak Khusus. Izin hanya untuk hari ini atau setelahnya, dengan 1 sampai 3 foto dari kamera.' },
+      { kind: 'steps', title: 'Memverifikasi izin (HRD, Admin Finance, Owner)', items: [
+        'Buka Driver > Izin Driver, tab Menunggu Verifikasi.',
+        'Ketuk Verifikasi, periksa alasan, keterangan, dan foto.',
+        'Centang potongan yang tetap dibayar tiap hari izin: Iuran Operasional, Denda Target, BPJSTK, Denda Bolos. Bawaan: iuran dan BPJSTK dicentang, kedua denda tidak.',
+        'Total yang tetap ditagih tampil di bawah. Ketuk Setujui Izin, atau isi catatan lalu Tolak.',
+      ] },
+      { kind: 'list', title: 'Aturan', items: [
+        'Izin 1 hari hanya bisa diajukan bila jatah libur minggu itu sudah dipakai.',
+        'Izin yang sudah disetujui tidak bisa dibatalkan. Checklist potongannya masih bisa diubah; hari yang sudah ditutup disesuaikan otomatis ke saldo driver.',
+        'Saklar Bebas Iuran Operasional dan Bebas Semua Denda ada di Detail Driver dan hanya bisa diubah HRD, Admin Finance, atau Owner. BPJSTK tetap ditagih.',
+      ] },
+    ],
+    faq: [
+      { q: 'Admin OPS bisa memverifikasi izin?', a: 'Tidak. Admin OPS bisa melihat dan mengajukan izin untuk driver, verifikasi oleh HRD, Admin Finance, atau Owner.' },
+      { q: 'Izin disetujui setelah hari itu sudah ditutup, bagaimana potongannya?', a: 'Potongan yang tidak dicentang dikembalikan otomatis ke saldo driver sebagai penyesuaian.' },
+    ],
+  },
+  {
     id: 'collector', title: 'Collector Dan Outlet', summary: 'Menunjuk collector, menyetujui data outlet yang dikumpulkan, dan mengelola daftar outlet.', routes: ['/driver/collector', '/merchant', '/merchant/pendaftaran'], checked: '2026-11-16', permission: 'catalog.manage',
     features: ['Tambah Collector dan Fee Per Outlet', 'Ubah dan Cabut akses collector', 'Data Outlet Masuk dengan status Menunggu, Disetujui, Ditolak', 'Setujui dan Tolak data outlet', 'Daftar Outlet dengan kategori status klaim', 'Ubah data outlet (jam buka, tutup, WhatsApp, status)', 'Pendaftaran Merchant: Tinjau, Setujui Dan Buat Akun Merchant, Tolak'],
     blocks: [

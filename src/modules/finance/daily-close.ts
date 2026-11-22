@@ -1,12 +1,13 @@
-import { and, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { dailyCloseRuns, driverFeeRules, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
+import { dailyCloseRuns, driverFeeRules, driverLeaves, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaHourMinute, previousBusinessDate } from '../../shared/time.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
-import { attendanceAddDays, attendanceWeekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
+import { targetPenaltyDue } from './target-penalty.js';
+import { attendanceAddDays, attendanceWeekStart, attendanceForWeek, leaveOn, offChargeDays, postOffFees } from './attendance-fees.js';
 import { isOperationalDriver } from '../drivers/status.js';
 import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
 import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
@@ -73,6 +74,8 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
     const attendance = await attendanceForWeek(db, week);
     const topUps = await firstTopUpDates(db);
     const lookback = await workedDays(db, attendanceAddDays(date, -MAX_OFF_FEE_DAYS), date);
+    // Approved izin covering this day (poin 13): the day is charged by the verifier's checklist instead.
+    const leaves = leaveOn(await db.select().from(driverLeaves).where(and(eq(driverLeaves.status, 'APPROVED'), gte(driverLeaves.startDate, attendanceAddDays(date, -14)), lte(driverLeaves.startDate, date))), date);
     const offCandidates = await db.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, new Date(week + 'T00:00:00+07:00'))));
     // An early manual close must not declare the remaining hours a whole-day absence.
     const [closeHour, closeMinute] = jakartaHourMinute();
@@ -88,7 +91,7 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
         await db.transaction((tx) => queueAdminNotice(tx, { permission: 'drivers.manage', template: 'ADMIN_DRIVER_OFF_7', pushTitle: 'Driver 7 Hari OFF BID', pushBody: 'Satu driver sudah 7 hari OFF BID berturut-turut.', path: '/driver', dedupeKey: 'driver-off7:' + driver.id + ':' + date, entityType: 'driver', entityId: driver.id, values: { nama: driver.username ?? driver.driverCode, nominal: 'Rp' + driver.balanceAmount.toLocaleString('id-ID') } }));
       }
       if (!charges.additional.includes(date) && !charges.soleSundayFine) continue;
-      const totals = await db.transaction((tx) => postOffFees(tx, driver, date, week, input.runBy, !charges.soleSundayFine));
+      const totals = await db.transaction((tx) => postOffFees(tx, driver, date, week, input.runBy, !charges.soleSundayFine, leaves.get(driver.id) ?? null));
       summary.drivers_processed += 1;
       summary.dues += totals.dues;
       summary.penalties += totals.penalties;
@@ -126,12 +129,13 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
 
           // Training drivers are exempt from dues, fines, BPJS and rewards (Owner, 20 Okt 2026); they still end the shift below.
           const charged = driver.status === 'ACTIVE';
-          const dues = charged ? rule('DAILY_DUES') : undefined;
+          // Privilege switches (poin 15): iuran and denda can be switched off per driver; BPJSTK still applies.
+          const dues = charged && !driver.duesExempt ? rule('DAILY_DUES') : undefined;
           if (dues && dues.amount > 0 && await postEntry(tx, { ...common, type: 'DAILY_DUES', amount: -dues.amount, description: 'Iuran operasional ' + date })) summary.dues += dues.amount;
 
-          const penalty = charged ? rule('DAILY_PENALTY') : undefined;
-          // Legacy rule: the fine applies only when BOTH targets are missed.
-          if (penalty && penalty.amount > 0 && day.total < (penalty.minOrders ?? 0) && day.omset < (penalty.minDeliveryTotal ?? 0)
+          const penalty = charged && !driver.penaltyExempt ? rule('DAILY_PENALTY') : undefined;
+          // Cak Ed, 22 Nov 2026 (poin 14): tiers by order count and omset, see target-penalty.ts.
+          if (penalty && penalty.amount > 0 && targetPenaltyDue(day.total, day.omset)
             && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -penalty.amount, description: 'Denda target harian ' + date })) summary.penalties += penalty.amount;
 
           if (charged && bpjs && bpjs.amount > 0 && driver.bpjstkActive) {

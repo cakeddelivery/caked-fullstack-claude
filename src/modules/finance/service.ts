@@ -20,6 +20,7 @@ import { driverFeesFrom, feesStartDate } from './fee-start.js';
 import { attendanceAddDays } from './attendance-fees.js';
 import { applyBidStatus } from '../drivers/operations.js';
 import { boncenganSplit, mainOmsetSql, partnerOmsetSql, postEntry } from './ledger.js';
+import { TARGET_RULE_TEXT, targetPenaltyDue } from './target-penalty.js';
 import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
 
 type Store = Database | Transaction;
@@ -106,12 +107,12 @@ export function createFinanceService(db: Database, storage: FileStorage) {
       ]);
       const rule = (code: string) => rules.find((row) => row.code === code);
       const penalty = rule('DAILY_PENALTY');
-      const dues = rule('DAILY_DUES')?.amount ?? 0;
+      const dues = driver.duesExempt ? 0 : rule('DAILY_DUES')?.amount ?? 0;
       const bpjsRule = rule('BPJSTK_DAILY');
       // Stops once this month's BPJSTK bill is paid; the last day is only the remainder (Owner, 12 Nov 2026).
       const bpjs = driver.bpjstkActive && bpjsRule ? bpjstkChargeFor(bpjsRule, bpjsPaid.get(driver.id) ?? 0) : 0;
       const offFrom = driverFeesFrom(feesStart, firstTopUp?.date ?? undefined, (day) => attendanceAddDays(day, 1));
-      const willBePenalised = Boolean(penalty && penalty.amount > 0 && today.orders < (penalty.minOrders ?? 0) && today.omset < (penalty.minDeliveryTotal ?? 0));
+      const willBePenalised = Boolean(penalty && penalty.amount > 0 && !driver.penaltyExempt && targetPenaltyDue(today.orders, today.omset));
       let bestReward = 0;
       for (const level of levels) {
         const hit = (level.minOrders > 0 && today.orders >= level.minOrders) || (level.minDeliveryTotal > 0 && today.omset >= level.minDeliveryTotal);
@@ -123,7 +124,8 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         // Estimate of what 23:59 will post if the driver stays ON today.
         close_preview: { dues, bpjstk: bpjs, penalty: willBePenalised ? penalty!.amount : 0, reward: bestReward, net: bestReward - dues - bpjs - (willBePenalised ? penalty!.amount : 0) },
         off_rules: { absence: rule('WEEKLY_ABSENCE_PENALTY')?.amount ?? 0, dues, bpjstk: bpjs, charging_from: offFrom },
-        targets: penalty && penalty.amount > 0 ? { min_orders: penalty.minOrders, min_delivery_total: penalty.minDeliveryTotal, amount: penalty.amount } : null,
+        targets: penalty && penalty.amount > 0 && !driver.penaltyExempt ? { min_orders: penalty.minOrders, min_delivery_total: penalty.minDeliveryTotal, amount: penalty.amount, rule_text: TARGET_RULE_TEXT } : null,
+        privilege: { dues_exempt: driver.duesExempt, penalty_exempt: driver.penaltyExempt },
         reward_levels: levels.map(levelView), pending_deposits: { count: pending?.total ?? 0, amount: pending?.amount ?? 0 },
       };
     },

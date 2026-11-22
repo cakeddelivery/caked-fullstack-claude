@@ -15,7 +15,7 @@ export type Wallet = {
   balance: number; blocked: boolean; min_on_bid_balance: number; business_date: string; bid_status: string;
   today: { completed_orders: number; omset: number; commission: number };
   close_preview: { dues: number; bpjstk: number; penalty: number; reward: number; net: number };
-  targets: { min_orders: number | null; min_delivery_total: number | null; amount: number } | null;
+  targets: { min_orders: number | null; min_delivery_total: number | null; amount: number; rule_text?: string } | null;
   reward_levels: { id: string; name: string; min_orders: number; min_delivery_total: number; reward_percent: number }[];
   pending_deposits: { count: number; amount: number };
   off_rules: { absence: number; dues: number; bpjstk: number; charging_from: string | null };
@@ -94,7 +94,7 @@ function openTopUp(onDone: () => void): void {
 function closeSection(data: Wallet): HTMLElement {
   const preview = data.close_preview;
   const penaltyNote = data.targets && preview.penalty > 0
-    ? 'Target ' + (data.targets.min_orders ?? 0) + ' Order Atau ' + rupiah(data.targets.min_delivery_total ?? 0) + ' Belum Tercapai — Denda ' + rupiah(preview.penalty) + ' Jika Tidak Tercapai Hingga 23:59.'
+    ? 'Target Belum Tercapai — Denda ' + rupiah(preview.penalty) + ' Jika Tidak Tercapai Hingga 23:59. ' + (data.targets.rule_text ?? '')
     : null;
   return h('section', { class: 'ce-dw-close' },
     h('h2', { class: 'ce-dw-close-title' }, 'Reward Dan Penutupan Hari'),

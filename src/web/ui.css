@@ -2336,3 +2336,9 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 /* Pesanan Diambil (poin 4): jumlah and satuan side by side, total pembelian on its own line. */
 .ce-purchase-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .ce-purchase-line > .ce-field:nth-child(3) { grid-column: 1 / -1; }
+
+/* Izin driver (Cak Ed, 22 Nov 2026): photo thumbnails and the per-day charge checklist. */
+.ce-leave-thumb { margin: 0; display: grid; gap: 4px; }
+.ce-leave-thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-control); }
+.ce-leave-day { border: 1px solid var(--border-default); border-radius: var(--radius-control); padding: var(--space-2) var(--space-3); display: grid; gap: 6px; }
+.ce-leave-day legend { font-weight: 600; padding: 0 4px; }

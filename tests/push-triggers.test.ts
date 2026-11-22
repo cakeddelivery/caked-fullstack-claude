@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { and, eq, like } from 'drizzle-orm';
+import { and, asc, eq, like } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { notificationOutbox, setupCharges } from '../src/db/schema.js';
@@ -31,7 +31,7 @@ describe.skipIf(!databaseUrl)('Push notifications: what is queued, for whom, and
     if (response.statusCode !== 201) throw new Error('create failed: ' + response.statusCode + ' ' + response.body);
     return response.json().data as { id: string; portal_url: string };
   };
-  const pushRows = (recipient: string, kind: string) => resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.channel, 'PUSH'), eq(notificationOutbox.recipient, recipient), eq(notificationOutbox.kind, kind)));
+  const pushRows = (recipient: string, kind: string) => resources.db.select().from(notificationOutbox).where(and(eq(notificationOutbox.channel, 'PUSH'), eq(notificationOutbox.recipient, recipient), eq(notificationOutbox.kind, kind))).orderBy(asc(notificationOutbox.createdAt));
   const payloads = async (recipient: string, kind: string) => (await pushRows(recipient, kind)).map((row) => JSON.parse(row.body) as { title: string; body: string; url: string | null; tag?: string });
 
   beforeAll(async () => {

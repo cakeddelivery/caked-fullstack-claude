@@ -31,6 +31,7 @@ import { renderAdminMerchants } from '../views/admin-merchants.js';
 import { renderAdminReports, reportSectionLinks } from '../views/admin-reports.js';
 import { renderAdminDriverRisk } from '../views/admin-driver-risk.js';
 import { renderAdminKlasemen, renderAdminKlasemenDetail } from '../views/admin-klasemen.js';
+import { renderAdminLeaves } from '../views/leaves.js';
 import { renderAdminGacor } from '../views/admin-gacor.js';
 import { renderAdminPartnerMaster, renderAdminPartnerOrders } from '../views/admin-partners.js';
 import { renderAdminAnomalies } from '../views/admin-anomalies.js';
@@ -94,6 +95,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       { path: '/driver/gacor', label: 'Gacor', hint: 'Driver Pilihan, Rekomendasi, Dan Performa', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/klasemen', label: 'Klasemen Dan Hadiah', hint: 'Juara Order Dan Ongkir Terbanyak Tiap Bulan', icon: 'chart', permission: 'drivers.read.all' },
       { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian Driver Dari Pelanggan', icon: 'star', permission: 'drivers.read.all' },
+      { path: '/driver/izin', label: 'Izin Driver', hint: 'Izin Acara Keluarga, Sakit, Atau Musibah', icon: 'file', permission: 'drivers.read.all' },
       { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen Dan Jaket Driver', icon: 'history', permission: 'drivers.attendance.read.all' },
       { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector Dan Outlet', icon: 'pin', permission: 'catalog.manage' },
       { path: '/informasi', label: 'Informasi Driver', hint: 'Banner Informasi Ke Driver', icon: 'bell', permission: 'notifications.manage' },
@@ -481,6 +483,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
       '/driver/anomali': guarded('/driver/anomali', 'drivers.read.all', (host) => renderAdminAnomalies(host, app, (path) => router.navigate(path))),
       '/driver/risiko': guarded('/driver/risiko', 'drivers.read.all', (host) => renderAdminDriverRisk(host, app, (path) => router.navigate(path))),
       '/bantuan': guarded('/bantuan', 'orders.read.all', (host) => renderAdminSupport(host, app, (path) => router.navigate(path))),
+      '/driver/izin': (route, host) => guarded('/driver/izin', 'drivers.read.all', (target) => renderAdminLeaves(target, app))(route, host),
       '/driver/klasemen': (route, host) => guarded('/driver/klasemen', 'drivers.read.all', (target) => renderAdminKlasemen(target, app, (path) => router.navigate(path), (route as { query?: URLSearchParams }).query?.get('tab') === 'klaim' ? 'klaim' : 'ringkasan'))(route, host),
       '/driver/klasemen/:month': (route, host) => guarded('/driver/klasemen', 'drivers.read.all', (target) => renderAdminKlasemenDetail(target, app, (route as { params: Record<string, string> }).params.month ?? '', (path) => router.navigate(path)))(route, host),
       '/driver/gacor': guarded('/driver/gacor', 'drivers.read.all', (host) => renderAdminGacor(host, app)),

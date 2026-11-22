@@ -40,21 +40,39 @@ export function offChargeDays(driverId: string, start: string, attendance: Await
 }
 
 /** Shares ledger keys with ON-day close. Lock before checking cap so concurrent close jobs cannot overspend it. */
-export async function postOffFees(tx: Transaction, driver: typeof drivers.$inferSelect, date: string, start: string, runBy: string | null, additional: boolean) {
+/** Which charges an approved izin day still carries (Cak Ed, 22 Nov 2026, poin 13). */
+export type LeaveCharges = { dues: boolean; penalty: boolean; bpjstk: boolean; absence: boolean };
+/** Default checklist when a verifier approves: iuran and BPJSTK stay, both denda are waived. */
+export const DEFAULT_LEAVE_CHARGES: LeaveCharges = { dues: true, penalty: false, bpjstk: true, absence: false };
+/** The approved izin covering `date` for each driver, from rows of driver_leaves. */
+export function leaveOn(rows: { id: string; driverId: string; startDate: string; days: number; charges: unknown }[], date: string): Map<string, { id: string; charges: LeaveCharges }> {
+  const found = new Map<string, { id: string; charges: LeaveCharges }>();
+  for (const row of rows) {
+    if (row.startDate > date || attendanceAddDays(row.startDate, row.days - 1) < date) continue;
+    const day = (row.charges as Record<string, LeaveCharges> | null)?.[date];
+    found.set(row.driverId, { id: row.id, charges: day ?? DEFAULT_LEAVE_CHARGES });
+  }
+  return found;
+}
+
+export async function postOffFees(tx: Transaction, driver: typeof drivers.$inferSelect, date: string, start: string, runBy: string | null, additional: boolean, leave: { id: string; charges: LeaveCharges } | null = null) {
   await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, driver.id)).for('update');
   const rules = await tx.select().from(driverFeeRules).where(eq(driverFeeRules.status, 'ACTIVE'));
   const rule = (code: string) => rules.find((r) => r.code === code);
-  const common = { driverId: driver.id, businessDate: date, createdBy: runBy, metadata: { week_start: start, off_day: true } };
-  const absence = rule('WEEKLY_ABSENCE_PENALTY');
+  const common = { driverId: driver.id, businessDate: date, createdBy: runBy, metadata: { week_start: start, off_day: true, ...(leave ? { leave_id: leave.id } : {}) } };
+  // An izin day charges only what the verifier left ticked; the privilege switches (poin 15) still waive iuran and denda.
+  const want = leave ? leave.charges : { dues: additional, penalty: false, bpjstk: additional, absence: true };
+  const absence = want.absence && !driver.penaltyExempt ? rule('WEEKLY_ABSENCE_PENALTY') : undefined;
   let absenceAmount = 0;
   if (absence?.amount && await postEntry(tx, { ...common, type: 'WEEKLY_ABSENCE_PENALTY', amount: -absence.amount, description: 'Denda Bolos minggu ' + start })) absenceAmount = absence.amount;
   const totals = { absence: absenceAmount, dues: 0, penalties: 0, bpjstk: 0 };
-  if (!additional) return totals; // Sole Sunday shortfall retains only the existing absence fine.
-  const dues = rule('DAILY_DUES');
+  const target = want.penalty && !driver.penaltyExempt ? rule('DAILY_PENALTY') : undefined;
+  if (target?.amount && await postEntry(tx, { ...common, type: 'DAILY_PENALTY', amount: -target.amount, description: 'Denda target harian ' + date + ' (izin)' })) totals.penalties = target.amount;
+  const dues = want.dues && !driver.duesExempt ? rule('DAILY_DUES') : undefined;
   if (dues?.amount && await postEntry(tx, { ...common, type: 'DAILY_DUES', amount: -dues.amount, description: 'Iuran operasional ' + date })) totals.dues = dues.amount;
   // Denda Target only applies to a day the driver was ON BID (Owner, 12 Nov 2026); a whole-day OFF gets Denda Bolos, iuran and BPJSTK.
   const bpjs = rule('BPJSTK_DAILY');
-  if (driver.bpjstkActive && bpjs?.amount) {
+  if (want.bpjstk && driver.bpjstkActive && bpjs?.amount) {
     const paid = (await bpjstkPaidThisMonth(tx, [driver.id], date)).get(driver.id) ?? 0;
     const amount = bpjstkChargeFor(bpjs, paid);
     if (amount && await postEntry(tx, { ...common, type: 'DAILY_BPJSTK', amount: -amount, description: 'BPJSTK harian ' + date })) totals.bpjstk = amount;

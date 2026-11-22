@@ -1,13 +1,13 @@
-import { and, eq, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, lt, lte, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { driverWeeklyCloseRuns, drivers } from '../../db/schema.js';
+import { driverLeaves, driverWeeklyCloseRuns, drivers } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { businessDate, jakartaDayOfWeek, jakartaHourMinute } from '../../shared/time.js';
 
 import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
 import { MAX_OFF_FEE_DAYS, offStreakBefore, workedDays } from './off-streak.js';
-import { attendanceAddDays as addDays, attendanceWeekStart as weekStart, attendanceForWeek, offChargeDays, postOffFees } from './attendance-fees.js';
+import { attendanceAddDays as addDays, attendanceWeekStart as weekStart, attendanceForWeek, leaveOn, offChargeDays, postOffFees } from './attendance-fees.js';
 
 export type WeeklyAttendanceSummary = { week_start: string; drivers_processed: number; drivers_fined: number; penalty_total: number };
 
@@ -41,6 +41,8 @@ export async function runWeeklyAttendanceClose(db: Database, input: { weekStartD
       const topUps = await firstTopUpDates(tx);
       const lookback = await workedDays(tx, addDays(start, -MAX_OFF_FEE_DAYS), sunday);
       const attendance = await attendanceForWeek(tx, start);
+      // Approved izin of the week (Cak Ed, 22 Nov 2026): an izin day charges only what its verifier left ticked.
+      const leaveRows = await tx.select().from(driverLeaves).where(and(eq(driverLeaves.status, 'APPROVED'), gte(driverLeaves.startDate, addDays(start, -14)), lte(driverLeaves.startDate, sunday)));
       const candidates = await tx.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), eq(drivers.verificationStatus, 'VERIFIED'), lt(drivers.joinedAt, rangeStart)));
       for (const driver of candidates) {
         summary.drivers_processed += 1;
@@ -50,7 +52,7 @@ export async function runWeeklyAttendanceClose(db: Database, input: { weekStartD
         let fined = false;
         for (const date of charges.soleSundayFine ? [sunday] : charges.additional) {
           if (offStreakBefore(lookback, driver.id, date, driverFrom) >= MAX_OFF_FEE_DAYS) continue; // fees stopped after 7 OFF days in a row
-          const totals = await postOffFees(tx, driver, date, start, input.runBy, !charges.soleSundayFine);
+          const totals = await postOffFees(tx, driver, date, start, input.runBy, !charges.soleSundayFine, leaveOn(leaveRows, date).get(driver.id) ?? null);
           if (totals.absence) { fined = true; summary.penalty_total += totals.absence; }
         }
         if (fined) summary.drivers_fined += 1;

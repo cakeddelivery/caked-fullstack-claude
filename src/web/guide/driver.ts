@@ -302,6 +302,27 @@ export const driverGuide: Guide = {
       ],
     },
     {
+      id: 'izin', title: 'Mengajukan Izin', summary: 'Izin acara keluarga, sakit, atau musibah, dan potongan saat izin.', routes: ['/izin'], checked: '2026-11-22',
+      features: ['Profil > Izin', 'Ajukan Izin', 'Alasan Acara Keluarga, Sakit, Musibah', 'Foto bukti dari kamera (1-3)', 'Riwayat Izin dengan status'],
+      blocks: [
+        { kind: 'steps', title: 'Mengajukan izin', items: [
+          'Buka Profil, ketuk Izin, lalu Ajukan Izin.',
+          'Pilih alasan, tanggal mulai (hari ini atau setelahnya), dan berapa hari.',
+          'Tulis keterangan, ambil 1 sampai 3 foto bukti langsung dari kamera, lalu ketuk Ajukan Izin.',
+          'Izin diverifikasi HRD, Admin Finance, atau Owner. Statusnya tampil di Riwayat Izin.',
+        ] },
+        { kind: 'list', items: [
+          'Izin 1 hari hanya bila jatah libur minggu ini sudah dipakai. Bila belum, cukup OFF biasa.',
+          'Izin yang sudah disetujui tidak bisa dibatalkan.',
+          'Potongan yang tetap dibayar saat izin ditentukan verifikator dan tertulis di Riwayat Izin.',
+        ] },
+      ],
+      faq: [
+        { q: 'Kenapa izin 1 hari ditolak sistem?', a: 'Jatah libur minggu ini belum dipakai, jadi hari itu dihitung sebagai libur biasa tanpa potongan.' },
+        { q: 'Bisa izin untuk kemarin?', a: 'Tidak. Izin hanya untuk hari ini atau setelahnya.' },
+      ],
+    },
+    {
       id: 'klasemen-hadiah', title: 'Klasemen Dan Hadiah Bulanan', summary: 'Peringkat bulanan, hadiah, dan cara mengklaim.', routes: ['/klasemen', '/hadiah'], checked: '2026-11-15',
       features: ['Klasemen Bulanan', 'Peringkat sementara', 'Hadiah Saya', 'Klaim hadiah dalam 7 hari', 'Pilihan Saldo atau Transfer Ke Rekening', 'Menunggu Verifikasi', 'Pemberitahuan WhatsApp'],
       blocks: [
