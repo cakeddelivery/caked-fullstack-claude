@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assembleRings, containsPoint, isGeometry, pointInside, relationGeometry, simplifyGeometry, type Geometry } from '../src/modules/regionmap/geo.js';
 import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenNames, matchRegions, parseRegionName, type SourceFeature } from '../src/modules/regionmap/match.js';
-import { featuresFromOverpass, overpassQuery } from '../src/modules/regionmap/overpass.js';
+import { featuresFromOverpass, fetchOverpass, overpassQuery } from '../src/modules/regionmap/overpass.js';
 
 const square = (x: number, y: number, size = 0.01): Geometry => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] });
 const feature = (name: string, kecamatan: string | null, kabupaten: string | null, x = 112): SourceFeature => ({ id: name + x, name, kecamatan, kabupaten, geometry: square(x, -7) });
@@ -129,5 +129,22 @@ describe('berkas GeoJSON', () => {
     ] }, isGeometry);
     expect(features.map((item) => item.name)).toEqual(['Made', 'Sukorame']);
     expect(features[0]!.kecamatan).toBe('Lamongan'); expect(skipped).toBe(2);
+  });
+});
+
+describe('pengambilan dari server data peta', () => {
+  const ok = (text: string) => async () => ({ ok: true, status: 200, text: async () => text });
+  it('menyebut alasan yang jelas saat jaringan gagal, bukan pesan umum', async () => {
+    const down = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); };
+    await expect(fetchOverpass('q', down, ['https://a.example/api'])).rejects.toThrow('a.example: ENOTFOUND');
+  });
+  it('mengenali jawaban yang bukan JSON dan catatan galat server', async () => {
+    await expect(fetchOverpass('q', ok('<html>Too many requests</html>'), ['https://a.example/api'])).rejects.toThrow('bukan JSON');
+    await expect(fetchOverpass('q', ok(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out' })), ['https://a.example/api'])).rejects.toThrow('Query timed out');
+  });
+  it('mencoba server cadangan dan memakai jawaban yang berhasil', async () => {
+    let calls = 0;
+    const flaky = async () => { calls++; return calls === 1 ? { ok: false, status: 429, text: async () => '' } : { ok: true, status: 200, text: async () => JSON.stringify({ elements: [{ type: 'relation', id: 1 }] }) }; };
+    expect(await fetchOverpass('q', flaky, ['https://a.example/x', 'https://b.example/y'])).toHaveLength(1);
   });
 });

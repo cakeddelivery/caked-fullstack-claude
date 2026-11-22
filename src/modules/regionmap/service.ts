@@ -77,8 +77,10 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
       if (names.length === 0) throw new AppError(422, 'NO_KABUPATEN', 'Nama kabupaten tidak terbaca dari nama region. Isi nama kabupaten lalu ulangi.');
       const features: SourceFeature[] = []; let skipped = 0;
       for (const [index, name] of names.entries()) {
+        job = { ...job, message: 'Mengambil batas kecamatan ' + name + ' (' + (index + 1) + ' dari ' + names.length + ').' };
+        const kecamatan = await fetchOverpass(overpassQuery(name, 6), fetcher);
         job = { ...job, message: 'Mengambil batas desa ' + name + ' (' + (index + 1) + ' dari ' + names.length + ').' };
-        const found = featuresFromOverpass(await fetchOverpass(overpassQuery(name), fetcher), name);
+        const found = featuresFromOverpass([...kecamatan, ...(await fetchOverpass(overpassQuery(name, 7), fetcher))], name);
         features.push(...found.features); skipped += found.skipped;
       }
       if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', 'Data publik tidak memuat batas desa untuk ' + names.join(', ') + '. Coba unggah berkas GeoJSON.');
