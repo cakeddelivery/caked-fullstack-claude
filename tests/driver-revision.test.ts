@@ -56,7 +56,7 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
     expect((await quote({ purchase_amount: 30000 })).json().data).toMatchObject({ product_subtotal: 30000 });
 
     const outletA = (await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Toko Revisi A ' + Date.now(), address: 'Jl. Outlet A No. 1', region_name: 'Lamongan Kota' })).json().data;
-    const outletB = (await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Toko Revisi B ' + Date.now(), address: 'Jl. Outlet B No. 2', region_name: 'Lamongan Kota' })).json().data;
+    const outletB = (await call('POST', '/driver/outlets/resolve', driver.token, { name: 'Toko Revisi B ' + Date.now(), address: 'Jl. Outlet B No. 2', region_name: 'Lamongan Kota', confirm_new: true })).json().data;
     const created = await call('POST', '/driver/orders', driver.token, base({
       pickup: { outlet_id: outletA.id, outlet_name: outletA.name, address: 'Jl. Outlet A No. 1', purchase_amount: 20000 },
       extra_pickups: [{ outlet_id: outletB.id, outlet_name: outletB.name, address: 'Jl. Outlet B No. 2', purchase_amount: 15000 }, { address: 'Warung C, Jl. Baru No. 3', purchase_amount: 5000 }],
