@@ -6,7 +6,7 @@ import { rupiah } from '../ui/format.js';
 
 export type RouteType = 'BEDA_ARAH' | 'SEARAH' | 'SEJALAN';
 export type RoutePlanView = {
-  stops: { key: string; kind: 'TITIK_NOL' | 'PICKUP' | 'DESTINATION' | 'EXTRA_DESTINATION'; label: string; region_name: string | null; no_lamkot: boolean; amount: number; note: string }[];
+  stops: { key: string; kind: 'TITIK_NOL' | 'PICKUP' | 'DESTINATION' | 'EXTRA_DESTINATION'; label: string; region_name: string | null; no_lamkot: boolean; amount: number; note: string; charge_on?: boolean }[];
   links: { from: string; to: string; route: RouteType; affects_order_route: boolean }[];
   lamkot_count: number; lamkot_amount: number; no_lamkot_count: number; no_lamkot_amount: number; total: number; fixed_amount: number;
   region_options: { name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT' }[];
@@ -25,10 +25,12 @@ const KIND_LABEL: Record<RoutePlanView['stops'][number]['kind'], string> = { TIT
  * on the server first (nothing saved), so the total under the list is always the one the order will get; Simpan Rute saves it.
  * Used by the driver's order detail and by Ops Admin's order detail (`endpoint` decides which).
  */
-export function routePlanCard(options: { view: RoutePlanView; endpoint: string; editable: boolean; onSaved: () => void; hint?: string }): HTMLElement {
+/** `chargeToggle`: Ops Admin/HRD may switch the Charge Tempat of each added place (Cak Ed, 22 Nov 2026). */
+export function routePlanCard(options: { view: RoutePlanView; endpoint: string; editable: boolean; onSaved: () => void; hint?: string; chargeToggle?: boolean }): HTMLElement {
   let view = options.view;
   let order = view.stops.map((stop) => stop.key);
   const regions: Record<string, string> = {};
+  const charges: Record<string, boolean> = {};
   const links: Record<string, RouteType> = Object.fromEntries(view.links.map((link) => [link.from + '>' + link.to, link.route]));
   let openLink: string | null = null;
   let dirty = false;
@@ -41,7 +43,7 @@ export function routePlanCard(options: { view: RoutePlanView; endpoint: string; 
   const save = button('Simpan Rute', { variant: 'primary', icon: 'check', full: true });
   save.hidden = true;
 
-  const body = (): Record<string, unknown> => ({ order, ...(Object.keys(regions).length ? { regions } : {}), links });
+  const body = (): Record<string, unknown> => ({ order, ...(Object.keys(regions).length ? { regions } : {}), ...(Object.keys(charges).length ? { charges } : {}), links });
   function preview(): void {
     dirty = true;
     save.hidden = !options.editable;
@@ -94,6 +96,15 @@ export function routePlanCard(options: { view: RoutePlanView; endpoint: string; 
     return select;
   }
 
+  function chargeSwitch(stop: RoutePlanView['stops'][number]): HTMLElement | null {
+    if (!options.chargeToggle || !options.editable || stop.kind === 'TITIK_NOL' || stop.key === 'D0') return null;
+    const on = stop.charge_on !== false;
+    const toggle = h('button', { type: 'button', class: 'ce-switch ce-switch-light', role: 'switch', 'aria-checked': String(on), 'aria-label': 'Charge Tempat ' + stop.label,
+      onClick: () => { charges[stop.key] = !on; view = { ...view, stops: view.stops.map((row) => (row.key === stop.key ? { ...row, charge_on: !on } : row)) }; paint(); preview(); } },
+    h('span', { class: 'ce-switch-knob', 'aria-hidden': 'true' }));
+    return h('label', { class: 'ce-route-charge' }, toggle, h('span', null, on ? 'Charge Tempat: Aktif' : 'Charge Tempat: Tidak (Dalam 25 Meter)'));
+  }
+
   function paint(): void {
     const rows: HTMLElement[] = [];
     view.stops.forEach((stop, index) => {
@@ -109,7 +120,8 @@ export function routePlanCard(options: { view: RoutePlanView; endpoint: string; 
               h('button', { type: 'button', class: 'ce-route-step is-up', 'aria-label': 'Naikkan Urutan ' + stop.label, disabled: index <= 1, onClick: () => move(index, -1) }, icon('chevron', { size: 16 })),
               h('button', { type: 'button', class: 'ce-route-step', 'aria-label': 'Turunkan Urutan ' + stop.label, disabled: last, onClick: () => move(index, 1) }, icon('chevron', { size: 16 }))) : null),
           h('div', { class: 'ce-route-regionrow' }, regionSelect(stop), h('span', { class: 'ce-route-tag' + (stop.no_lamkot ? ' is-no' : '') }, stop.no_lamkot ? 'NO LAMKOT' : 'LAMKOT')),
-          h('small', { class: 'ce-hint' }, stop.note + (stop.amount > 0 ? ': +' + rupiah(stop.amount) : '')))));
+          h('small', { class: 'ce-hint' }, stop.note + (stop.amount > 0 ? ': +' + rupiah(stop.amount) : '')),
+          chargeSwitch(stop))));
     });
     mount(list, rows);
     mount(summary,

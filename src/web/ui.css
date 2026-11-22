@@ -1905,6 +1905,7 @@ button.ce-dh-card.ce-dh-rowbtn { padding: 14px 16px; border-radius: 14px; }
 .ce-route-region { flex: 1; min-width: 0; height: 38px; padding: 0 8px; border: 1px solid var(--border-default); border-radius: var(--radius-control); background: var(--surface-card); color: var(--text-primary); font: inherit; font-size: var(--text-small); }
 .ce-route-tag { flex: none; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; background: #e6f4ec; color: #1d6b40; }
 .ce-route-tag.is-no { background: #fff1e0; color: #8a4a00; }
+.ce-route-charge { display: flex; align-items: center; gap: 10px; margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
 .ce-route-linkrow { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: var(--space-3); padding-bottom: var(--space-3); }
 .ce-route-rail { justify-self: center; width: 2px; background: var(--brand-primary-soft); }
 .ce-route-linkbody { gap: 6px; }
