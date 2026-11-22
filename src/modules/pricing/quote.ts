@@ -117,6 +117,45 @@ export function extraPlaceAmount(input: { tariff_type: TariffType; route: RouteT
 }
 
 /**
+ * Order LAMKOT dengan tempat NO LAMKOT (Cak Ed, 22 Nov 2026). The titik nol stays LAMKOT; among the main destination and the added places,
+ * the NO LAMKOT place with the highest tariff is the ongkir utama (`baseRegion`, null when it is the main destination itself, which the
+ * quote already uses). Every other NO LAMKOT place costs what its Rute adds to that ongkir (Beda arah: its tariff x Pengali; Searah: 50%
+ * of its tariff; Sejalan: Tambahan Sejalan), and every LAMKOT place, the main destination included, costs the master Tambah Tempat amount.
+ * Returns null when the rule does not apply (a NO LAMKOT order, a NO LAMKOT titik nol, or no added NO LAMKOT place). `stops` are in
+ * visiting order with keys P0 (titik nol), D0 (main destination) and any other key for an added place; `skip` marks a place without charge.
+ */
+export function mixedPlaces(input: { orderTariff: TariffType; stops: readonly { key: string; region?: string | null | undefined; skip?: boolean | undefined }[]; routeFor: (key: string) => RouteType; rates: readonly Rate[]; rules: PricingRules }): { baseKey: string; baseRegion: string | null; amounts: Record<string, number>; routes: Record<string, RouteType> } | null {
+  if (input.orderTariff !== 'LAMKOT') return null;
+  const tariff = (region: string | null | undefined): number | null => {
+    if (!region) return null;
+    try { const info = rateInfo(input.rates, region, undefined); return info.isNoLamkot && info.noLamkot ? info.noLamkot.amount : null; } catch { return null; }
+  };
+  const origin = input.stops.find((stop) => stop.key === 'P0');
+  if (tariff(origin?.region) !== null) return null;
+  const counted = input.stops.filter((stop) => stop.key !== 'P0' && !stop.skip);
+  if (!counted.some((stop) => stop.key !== 'D0' && tariff(stop.region) !== null)) return null;
+  let base: { key: string; region?: string | null | undefined } | null = null;
+  let baseAmount = 0;
+  for (const stop of counted) {
+    const amount = tariff(stop.region);
+    if (amount !== null && amount > baseAmount) { base = stop; baseAmount = amount; }
+  }
+  if (!base) return null;
+  const fixed = input.rules.charges.EXTRA_STOP?.fixedAmount ?? 0;
+  const amounts: Record<string, number> = {};
+  const routes: Record<string, RouteType> = {};
+  for (const stop of counted) {
+    if (stop.key === base.key) continue;
+    const amount = tariff(stop.region);
+    if (amount === null) { amounts[stop.key] = fixed; continue; }
+    const route = input.routeFor(stop.key);
+    routes[stop.key] = route;
+    amounts[stop.key] = ceilToThousand(Math.max(0, routePairAmount(route, baseAmount, amount, input.rules.service) - baseAmount * input.rules.service.fareRatio));
+  }
+  return { baseKey: base.key, baseRegion: base.key === 'D0' ? null : (base.region ?? null), amounts, routes };
+}
+
+/**
  * Ongkir of two NO LAMKOT tariffs on one route, with the service's Pengali already applied (Cak Ed, 22 Nov 2026):
  * Beda arah = (a + b) x pengali; Searah = terbesar x pengali + terkecil x 50% for every service except Ed Car, whose Searah stays
  * (terbesar + 50% terkecil) x pengali; Sejalan = terbesar x pengali + tambahan sejalan. Minimum fare and rounding are the caller's.
@@ -154,15 +193,15 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
     // The route formula carries the Pengali itself (Searah applies it to the larger tariff only, Cak Ed 22 Nov 2026).
     base = routePairAmount(input.route, originRate, destinationRate, rules.service);
     ratio = 1;
+  } else if (input.base_region && rateInfo(rates, input.base_region, undefined).isNoLamkot) {
+    // Order LAMKOT dengan tempat NO LAMKOT: the highest NO LAMKOT added place is the tariff basis (Cak Ed, 22 Nov 2026).
+    base = rateInfo(rates, input.base_region, undefined).selected!.amount;
+    ratio = rules.service.fareRatio;
   } else if (destination.isNoLamkot || origin.isNoLamkot) {
     // One NO LAMKOT side is the tariff basis while the order type stays LAMKOT. Ed Bike pays its Pengali (1,5x) on a NO LAMKOT
     // tariff too (Cak Ed, 22 Nov 2026): before, this path kept Bike at 1x, so a Bike to a NO LAMKOT region cost the bare tariff.
     base = destination.isNoLamkot ? destinationRate : originRate;
     ratio = rules.service.fareRatio;
-  } else if (input.base_region) {
-    // Order campuran: the added NO LAMKOT place is the tariff basis, the same as a LAMKOT order to a NO LAMKOT region.
-    const promoted = rateInfo(rates, input.base_region, undefined);
-    if (promoted.isNoLamkot && promoted.selected && promoted.selected.amount > 0) { base = promoted.selected.amount; ratio = rules.service.fareRatio; }
   }
 
   const regularFee = ceilToThousand(Math.max(rules.service.minimumFare, base * ratio));

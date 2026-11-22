@@ -395,9 +395,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     // Ed Send recipients after the first are extra places too (Owner, 22 Okt 2026).
     const mainDestination = order.destinationSnapshot as { additional?: { stop_amount?: number }[]; base_region?: string; stop_amount?: number } | null;
     const extraDestinations = mainDestination?.additional ?? [];
-    // Order campuran (Cak Ed, 22 Nov 2026): the main destination counts as a LAMKOT place when an added NO LAMKOT place is the ongkir utama.
+    // Order LAMKOT dengan tempat NO LAMKOT (Cak Ed, 22 Nov 2026): the main destination is a charged place when another place is the ongkir utama.
     const baseRegion = mainDestination?.base_region || undefined;
-    const mainAsPlace = baseRegion ? [{ stop_amount: mainDestination?.stop_amount ?? fixedStop }] : [];
+    const mainAsPlace = typeof mainDestination?.stop_amount === 'number' ? [{ stop_amount: mainDestination.stop_amount }] : [];
     const extraCount = (Array.isArray(storedStops) ? storedStops.length : (change.extra_stops ?? base.extra_stops ?? 0)) + extraDestinations.length + mainAsPlace.length;
     const extraAmount = Array.isArray(storedStops) || extraDestinations.length || mainAsPlace.length
       ? [...(storedStops ?? []), ...extraDestinations, ...mainAsPlace].reduce((sum, stop) => sum + (stop.stop_amount ?? fixedStop), 0)
@@ -803,7 +803,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         })
         : null;
       const quote = computeQuote({
-        ...toQuoteInput(input), ...(route ? { order_count: route.order_count, extra_stops: route.extra_stops, extra_stop_amount: route.extra_stop_amount, ...(route.parts ? { parts: route.parts } : {}) } : {}),
+        ...toQuoteInput(input), ...(route ? { order_count: route.order_count, extra_stops: route.extra_stops, extra_stop_amount: route.extra_stop_amount, base_region: route.base_region ?? undefined, ...(route.parts ? { parts: route.parts } : {}) } : {}),
         ...sizesCharge(sizes), ...serviceWindow(context.hours, new Date()),
       }, context.rates, route?.partTiers ? { ...context.rules, partTiers: route.partTiers } : context.rules);
       const billable = quote.deliveryFee + quote.additionalCharge;
@@ -868,12 +868,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           stops: [{ region: pickupRegion, extra: false }, ...input.extra_pickups.map((stop) => ({ region: stop.region_name, extra: true })), { region: input.destination.region_name, extra: false }, ...input.extra_destinations.map((place) => ({ region: place.region_name, extra: true }))],
           quantities: [{ service_code: input.pickup.service_code, quantity: input.pickup.quantity }, ...input.extra_pickups.map((stop) => ({ service_code: stop.service_code, quantity: stop.quantity })), { quantity: input.destination.quantity }, ...input.extra_destinations.map((place) => ({ quantity: place.quantity }))],
         });
-        const totalExtraStops = extraStops + input.extra_destinations.length;
+        const totalExtraStops = extraStops + input.extra_destinations.length + (route.main_stop_amount !== undefined ? 1 : 0);
         const pickupStopAmounts = route.stop_amounts.slice(0, input.extra_pickups.length);
         const destinationStopAmounts = route.stop_amounts.slice(input.extra_pickups.length);
         const quote = computeQuote({
           ...toQuoteInput({ ...input, order_count: route.order_count, extra_stops: totalExtraStops, destination_region: input.destination.region_name }, pickupRegion),
-          ...(input.extra_pickups.length > 0 || input.extra_destinations.length > 0 ? { extra_stop_amount: route.extra_stop_amount } : {}), ...(route.parts ? { parts: route.parts } : {}),
+          ...(input.extra_pickups.length > 0 || input.extra_destinations.length > 0 ? { extra_stop_amount: route.extra_stop_amount, base_region: route.base_region ?? undefined } : {}), ...(route.parts ? { parts: route.parts } : {}),
           ...sizesCharge(sizes), ...serviceWindow(context.hours, new Date()),
         }, context.rates, route.partTiers ? { ...context.rules, partTiers: route.partTiers } : context.rules);
         // Prepaid saldo: the order's commission must be covered before it exists, so completing it can never push the driver below zero.
