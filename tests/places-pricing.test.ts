@@ -83,3 +83,40 @@ describe('Tambah tempat dalam 25 meter (Owner, 8 Nov 2026)', () => {
     expect(view.total).toBe(8000);
   });
 });
+
+describe('Order campuran LAMKOT + NO LAMKOT (Cak Ed, 22 Nov 2026)', () => {
+  it('the first added NO LAMKOT place becomes the ongkir utama and the LAMKOT destination costs Rp4.000', async () => {
+    const { priceRoutePlan, normalizePlan, stopKeys, applyAmounts } = await import('../src/modules/orders/route-plan.js');
+    const pickup = { region_name: 'Lamongan', additional: [{ outlet_name: 'Rocket', region_name: 'Babat' }] };
+    const destination = { region_name: 'Lamongan' };
+    const plan = normalizePlan(undefined, stopKeys(pickup, destination));
+    const view = priceRoutePlan({ pickup, destination, plan, orderTariff: 'LAMKOT', orderRoute: 'BEDA_ARAH', rates, rules: rules() });
+    expect(view.base_region).toBe('Babat');
+    expect(view.amounts).toEqual({ P1: 0, D0: 4000 });
+    expect(view.total).toBe(4000);
+    expect(view.lamkot_count).toBe(1);
+    const saved = applyAmounts(pickup, destination, plan, view.amounts, view.base_region);
+    expect(saved.destination).toMatchObject({ base_region: 'Babat', stop_amount: 4000 });
+    // The quote takes the NO LAMKOT region as its basis: 20.000 x 0,5 = 10.000, plus the LAMKOT destination as one place.
+    const quote = computeQuote({ tariff_type: 'LAMKOT', route: 'BEDA_ARAH', destination_region: 'Lamongan', origin_region: 'Lamongan', base_region: 'Babat', order_count: 0, extra_stops: 1, extra_stop_amount: 4000, waiting_minutes: 0, night: false, rain: false, out_of_operation: false, round_trip: false }, rates, rules());
+    expect(quote.deliveryFee).toBe(10000);
+    expect(quote.deliveryFee + quote.additionalCharge).toBe(14000);
+    // A second LAMKOT place adds another Rp4.000; a later NO LAMKOT place pairs with the promoted one by its Rute.
+    const more = { ...pickup, additional: [...pickup.additional, { outlet_name: 'Toko', region_name: 'Lamongan' }, { outlet_name: 'Jauh', region_name: 'Paciran' }] };
+    const second = priceRoutePlan({ pickup: more, destination, plan: normalizePlan(undefined, stopKeys(more, destination)), orderTariff: 'LAMKOT', orderRoute: 'BEDA_ARAH', rates, rules: rules() });
+    expect(second.amounts).toEqual({ P1: 0, P2: 4000, P3: 25000, D0: 4000 });
+  });
+
+  it('a fully LAMKOT order and the plan without NO LAMKOT places clear the promotion', async () => {
+    const { priceRoutePlan, normalizePlan, stopKeys, applyAmounts } = await import('../src/modules/orders/route-plan.js');
+    const pickup = { region_name: 'Lamongan', additional: [{ outlet_name: 'Toko', region_name: 'Lamongan' }] };
+    const destination = { region_name: 'Lamongan', base_region: 'Babat', stop_amount: 4000 };
+    const plan = normalizePlan(undefined, stopKeys(pickup, destination));
+    const view = priceRoutePlan({ pickup, destination, plan, orderTariff: 'LAMKOT', orderRoute: 'BEDA_ARAH', rates, rules: rules() });
+    expect(view.base_region).toBeNull();
+    expect(view.amounts).toEqual({ P1: 4000 });
+    const saved = applyAmounts(pickup, destination, plan, view.amounts, view.base_region);
+    expect(saved.destination).not.toHaveProperty('base_region');
+    expect(saved.destination).not.toHaveProperty('stop_amount');
+  });
+});
