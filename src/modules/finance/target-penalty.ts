@@ -17,4 +17,4 @@ export function targetPenaltyDue(orders: number, omset: number): boolean {
 }
 
 /** The same rule in words, for the driver's Saldo page and the Admin master. */
-export const TARGET_RULE_TEXT = 'Order 1-3: Bebas Bila Ongkir+Charge Rp150.000. Order 4-5: Bebas Bila Rp50.000. Order 6+: Bebas.';
+export const TARGET_RULE_TEXT = 'Order 6+: Bebas. Order 4-5: Bebas Bila Ongkir+Charge Minimal Rp50.000. Order 1-3: Bebas Bila Ongkir+Charge Minimal Rp150.000.';
