@@ -88,10 +88,12 @@ describe('pricing: additional charges', () => {
     expect(computeQuote(input({ destination_region: 'Babat', order_count: 1 }), RATES, rules()).additionalCharge).toBe(5000);
     expect(computeQuote(input({ order_count: 0 }), RATES, rules()).additionalCharge).toBe(0);
   });
-  it('charges extra stops and waiting time in 30 minute blocks after the first block', () => {
+  it('charges extra stops and waiting time per started 30 minute block after the free first 30 minutes', () => {
     expect(computeQuote(input({ extra_stops: 2 }), RATES, rules()).additionalCharge).toBe(8000);
     const waiting = (minutes: number) => computeQuote(input({ waiting_minutes: minutes }), RATES, rules()).additionalCharge;
-    expect([waiting(0), waiting(29), waiting(30), waiting(59), waiting(60), waiting(95)]).toEqual([0, 0, 0, 0, 5000, 10000]);
+    expect([waiting(0), waiting(29), waiting(30), waiting(31), waiting(59), waiting(60), waiting(61), waiting(95)]).toEqual([0, 0, 0, 5000, 5000, 5000, 10000, 15000]);
+    // Ed Car has no waiting charge (Cak Ed, 22 Nov 2026).
+    expect(computeQuote(input({ waiting_minutes: 95 }), RATES, rules({ code: 'ED_CAR' })).additionalCharge).toBe(0);
   });
   it('applies the night charge only from the ongkir threshold', () => {
     expect(computeQuote(input({ destination_region: 'Paciran', night: true }), RATES, rules()).additionalCharge).toBe(4000);
@@ -112,7 +114,7 @@ describe('pricing: additional charges', () => {
   it('adds everything up for a full order', () => {
     const quote = computeQuote(input({ destination_region: 'Paciran', order_count: 2, extra_stops: 1, waiting_minutes: 95, night: true, rain: true, round_trip: true }), RATES, rules());
     expect(quote.deliveryFee).toBe(20000);
-    expect(quote.additionalCharge).toBe(6000 + 4000 + 10000 + 4000 + 6000 + 10000);
+    expect(quote.additionalCharge).toBe(6000 + 4000 + 15000 + 4000 + 6000 + 10000);
     expect(quote.lines.reduce((sum, line) => sum + line.amount, 0)).toBe(quote.deliveryFee + quote.additionalCharge);
   });
 });

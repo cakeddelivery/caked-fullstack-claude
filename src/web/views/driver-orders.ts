@@ -13,6 +13,7 @@ import { pageSize } from '../ui/paging.js';
 export type OrderRow = {
   id: string; order_code: string; status: string; next_progress: string | null; customer_name: string; destination: { address: string; region_name: string | null }; total_amount: number;
   payment_method: string; payment_status: string; created_at: string; auto_completed?: boolean; my_role?: 'MAIN' | 'BONCENGAN'; invoice: { number: string; status: string } | null;
+  service_code?: string | null; service_name?: string | null;
 };
 
 // An order card that was not on screen in an earlier render of this session slides in and is highlighted for a moment
@@ -32,7 +33,7 @@ export function orderCard(row: OrderRow, open: (id: string) => void): HTMLElemen
   return h('article', { class: 'ce-list-item ce-order-card ce-tappable-row' + (isNewOrder(row.id) ? ' is-new' : ''), role: 'button', tabindex: '0', onClick: () => open(row.id),
       onKeydown: (event: KeyboardEvent) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); open(row.id); } } },
     h('div', { class: 'ce-oc-main' },
-      h('strong', null, row.customer_name),
+      h('div', { class: 'ce-row-wrap' }, h('strong', null, row.customer_name), row.service_name ? badge(row.service_name, 'neutral') : null),
       h('small', null, row.destination.address),
       h('small', null, row.order_code + ' · ' + dateTime(row.created_at) + ' · ' + (PAYMENT_LABEL[row.payment_method] ?? row.payment_method))),
     h('div', { class: 'ce-oc-side' },

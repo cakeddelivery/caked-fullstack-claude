@@ -91,7 +91,10 @@ export function registerOrderRoutes(app: FastifyInstance, db: Database, storage:
     const principal = await authenticate(request);
     const orderId = id(request.params);
     const input = progressSchema.parse(request.body);
-    return idempotent(request, reply, principal, '/driver/orders/' + orderId + '/progress', input, 200, false, () => service.progress(principal, orderId, input, request.id));
+    // `queued` only says the step waited on the phone; the first (lost) attempt of the same step did not carry it, so it stays out of the fingerprint.
+    const { queued, ...fingerprint } = input;
+    void queued;
+    return idempotent(request, reply, principal, '/driver/orders/' + orderId + '/progress', fingerprint, 200, false, () => service.progress(principal, orderId, input, request.id));
   });
   app.post('/api/v1/driver/orders/:order_id/cancel', async (request, reply) => {
     const principal = await authenticate(request);

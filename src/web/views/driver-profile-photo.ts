@@ -81,7 +81,7 @@ export function renderProfilePhoto(host: HTMLElement, options: { onBack: () => v
   }
 
   function drawCamera(): HTMLElement {
-    const video = h('video', { class: 'ce-camera', autoplay: true, playsinline: true, muted: true });
+    const video = h('video', { class: 'ce-camera ce-camera-mirror', autoplay: true, playsinline: true, muted: true });
     const take = button('Ambil Selfie', { icon: 'camera', variant: 'primary', onClick: () => {
       if (!video.videoWidth) { toast('Kamera Belum Siap. Tunggu Sebentar.', 'info'); return; }
       playShutter();

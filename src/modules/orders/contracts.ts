@@ -125,7 +125,7 @@ export const routePlanSchema = z.object({
 }).strict();
 export type RoutePlanInput = z.infer<typeof routePlanSchema>;
 
-export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), over_25m: z.boolean().optional() }).strict();
+export const pickupPlaceSchema = z.object({ service_code: stopService.optional(), outlet_name: text(160).optional(), address: text(500, 5), region_name: text(120, 2).optional(), over_25m: z.boolean().optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracy_m: z.number().int().min(0).max(100_000).optional() }).strict();
 
 /** Boncengan (Owner, 21 Okt 2026): the main driver marks the second driver; null removes the boncengan. */
 export const boncenganSchema = z.object({ driver_id: z.string().uuid().nullable() }).strict();
@@ -140,6 +140,8 @@ export const progressSchema = z
     evidence_photo: photo.optional(),
     expected_version: z.number().int().min(1).optional(),
     pickup_details: pickupDetailsSchema.optional(),
+    /** Set by the driver app when this step was saved on the phone without signal and is sent later; the gap rule does not apply. */
+    queued: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, context) => {

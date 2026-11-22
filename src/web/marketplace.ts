@@ -993,7 +993,7 @@ function marketplaceBottomNav(active: NavTab): HTMLElement {
 
 // ---- Pesanan: own order history, once signed in as a Customer ---------------------------------
 
-type PesananRow = { id: string; order_code: string; status: string; total_amount: number; delivery_fee: number; created_at: string };
+type PesananRow = { id: string; order_code: string; status: string; total_amount: number; delivery_fee: number; created_at: string; service_name?: string | null };
 type CancelReason = { code: string; label: string; fee_percent: number };
 let cancelReasonsCache: CancelReason[] | null = null;
 
@@ -1068,7 +1068,7 @@ async function showPesanan(tab: PesananTab = 'ACTIVE'): Promise<void> {
       if (!rows.length) { mount(list, emptyState('package', tab === 'ACTIVE' ? 'Tidak Ada Pesanan Aktif' : tab === 'DONE' ? 'Belum Ada Pesanan Selesai' : 'Tidak Ada Pesanan Dibatalkan', 'Pesanan Anda Akan Muncul Di Sini.')); return; }
       mount(list, rows.map((row) => h('article', { class: 'ce-mp-order' },
         h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(ORDER_STATUS_LABEL[row.status] ?? row.status, row.status === 'COMPLETED' ? 'success' : row.status === 'CANCELLED' || row.status === 'FAILED' ? 'danger' : 'neutral')),
-        h('small', null, new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })),
+        h('small', null, (row.service_name ? row.service_name + ' · ' : '') + new Date(row.created_at).toLocaleDateString('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' })),
         h('strong', { class: 'ce-money' }, rupiah(row.total_amount)),
         button('Lihat Detail', { variant: 'secondary', icon: 'file', full: true, onClick: (_event, target) => {
           void withBusy(target, async () => { const { data } = await post<{ portal_url: string }>('customer/orders/' + row.id + '/portal-link', {}); window.location.assign(data.portal_url); }, (error) => toast(error.message, 'error'));

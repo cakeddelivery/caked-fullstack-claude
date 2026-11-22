@@ -97,8 +97,11 @@ export function frameToDataUrl(video: HTMLVideoElement, maxSide = 960, quality =
 }
 
 /**
- * Dresscode advisor: the share (0-100) of pixels close to the Cak Ed purple (#51159B, hue ~268 deg) in a photo.
- * Runs on a 96px-wide copy so it stays instant on a phone; it is advice for the Admin, not a security control.
+ * Dresscode advisor: the share (0-100) of pixels close to the Cak Ed purple (#51159B, hue ~268 deg) in the lower half of a photo,
+ * where the jacket is in a check-in selfie (the face and background fill the upper half). Cak Ed, 22 Nov 2026: drivers in the purple
+ * jacket were not detected because the whole frame was measured (about 20-25% purple); the lower half of the same photos is 50%+.
+ * The hue band is a little wider to cover the lighter and the shaded parts of the jacket. Runs on a 96px-wide copy so it stays
+ * instant on a phone; it is advice for the Admin, not a security control.
  */
 export async function purpleShare(dataUrl: string): Promise<number> {
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -108,20 +111,21 @@ export async function purpleShare(dataUrl: string): Promise<number> {
     element.src = dataUrl;
   });
   const width = 96;
-  const height = Math.max(1, Math.round((image.naturalHeight / image.naturalWidth) * width));
+  const height = Math.max(2, Math.round((image.naturalHeight / image.naturalWidth) * width));
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) throw new Error('Peramban tidak dapat menganalisis foto.');
   context.drawImage(image, 0, 0, width, height);
-  const { data } = context.getImageData(0, 0, width, height);
+  const top = Math.floor(height / 2);
+  const { data } = context.getImageData(0, top, width, height - top);
   let purple = 0;
   for (let index = 0; index < data.length; index += 4) {
     const r = data[index]! / 255; const g = data[index + 1]! / 255; const b = data[index + 2]! / 255;
     const max = Math.max(r, g, b); const min = Math.min(r, g, b); const delta = max - min;
-    if (max < 0.15 || delta / max < 0.25) continue;
+    if (max < 0.12 || delta / max < 0.15) continue;
     const hue = max === r ? ((g - b) / delta + 6) % 6 * 60 : max === g ? ((b - r) / delta + 2) * 60 : ((r - g) / delta + 4) * 60;
-    if (hue >= 250 && hue <= 300) purple += 1;
+    if (hue >= 240 && hue <= 320) purple += 1;
   }
-  return Math.round((purple / (width * height)) * 100);
+  return Math.round((purple / (data.length / 4)) * 100);
 }

@@ -30,7 +30,7 @@ import { copyLink, whatsappUrl } from './order-share.js';
 
 type Detail = {
   correction?: { at: string; reason?: string; total_difference?: number; commission_difference?: number; before?: { total_amount: number }; after?: { total_amount: number }; confirmed_at: string | null } | null;
-  cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[];
+  cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[]; progress_wait_seconds?: number;
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
   pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; additional?: (ExtraPlace & { parking_amount?: number })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
@@ -65,6 +65,8 @@ async function tryPosition(): Promise<Position | null> {
   return Promise.race([readPosition().catch(() => null), new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 2500))]);
 }
 
+/** Himbauan progress (Cak Ed, 22 Nov 2026), shown under the step button and when a step comes too soon. */
+const PROGRESS_APPEAL = 'Sesuaikan Progress Dengan Kondisi Lapangan.';
 /** Services a place added to an open order can be (Owner, 1 Nov 2026: Food, Shop and Send mix on one order). */
 const ADD_PLACE_SERVICES = [{ value: 'ED_FOOD', label: 'Ed Food' }, { value: 'ED_SHOP', label: 'Ed Shop' }, { value: 'ED_SEND', label: 'Ed Send' }];
 
@@ -76,6 +78,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   let reasons: Reason[] = [];
   let currentOrder: Detail | null = null;
   let hadQueuedProgress = false;
+  /** performance.now() from which the next progress step may be sent (jeda antar progress, Cak Ed 22 Nov 2026). The length is never shown. */
+  let progressReadyAt = 0;
   /** True while the order on screen is the copy stored on this phone because there is no usable signal. */
   let shownFromCache = false;
   void load();
@@ -96,6 +100,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       const [{ data, fromCache }, form] = await Promise.all([getCached<Detail>('driver/orders/' + orderId), getCached<{ cancel_reasons: Reason[] }>('driver/order-form').catch(() => null)]);
       reasons = form?.data.cancel_reasons ?? [];
       shownFromCache = fromCache;
+      progressReadyAt = fromCache ? 0 : performance.now() + (data.progress_wait_seconds ?? 0) * 1000;
       // A tapped "customer message" notification arrives on #/order/<id>?chat=1: go straight to the conversation (once).
       if (!chatDeepLinkDone && routeQuery('chat') === '1') { chatDeepLinkDone = true; renderChatPage(data); return; }
       if (!chatDeepLinkDone && routeQuery('chat') === 'merchant' && data.has_merchant) { chatDeepLinkDone = true; renderChatPage(data, 'MERCHANT'); return; }
@@ -115,7 +120,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const idempotencyKey = crypto.randomUUID();
     const keep = async (): Promise<'queued' | 'failed'> => {
       try {
-        await enqueue(kind, 'POST', path, body, label, { idempotencyKey, ...options });
+        // A progress step kept on the phone carries `queued`: the server then skips the jeda rule, since the steps are sent back to back.
+        await enqueue(kind, 'POST', path, kind === 'driver-progress' ? { ...(body as Record<string, unknown>), queued: true } : body, label, { idempotencyKey, ...options });
         toast('Tidak Ada Sinyal. Tersimpan Di HP Dan Terkirim Otomatis Saat Online.', 'info');
         draw(order);
         return 'queued';
@@ -156,7 +162,18 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       ...(details ? { pickup_details: details } : {}),
     };
     // A step behind another waiting step of this order asks the server for the then-current version just before it is sent.
-    const result = await sendOrKeep(order, 'driver-progress', progressPath(order), body, order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code), { refreshVersion: waitingProgress(order).length > 0 });
+    const label = order.order_code + ' — ' + nextActionLabel(next, order.service_family, order.service_code);
+    let result: 'sent' | 'queued' | 'failed';
+    try {
+      result = await sendOrKeep(order, 'driver-progress', progressPath(order), body, label, { refreshVersion: waitingProgress(order).length > 0 });
+    } catch (error) {
+      // The screen was older than the order (an invoice, payment or admin change in between, Cak Ed 22 Nov 2026): read the order again
+      // and send the same step once more with the fresh version, so the driver never has to reload by hand.
+      if (!(error instanceof ApiError) || error.code !== 'ORDER_VERSION_CONFLICT') throw error;
+      const { data: fresh } = await get<Detail>('driver/orders/' + order.id);
+      if (fresh.next_progress !== next) { toast('Order Sudah Diperbarui. Periksa Tahap Berikutnya.', 'info'); await load(); return; }
+      result = await sendOrKeep(fresh, 'driver-progress', progressPath(fresh), { ...body, expected_version: fresh.state_version }, label);
+    }
     if (result !== 'sent') return;
     toast(next === 'COMPLETED' ? 'Pesanan Selesai. Invoice Difinalisasi.' : 'Progress Diperbarui.', 'success');
     if (next === 'COMPLETED') celebrate();
@@ -294,15 +311,18 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     attachRegionSuggestion(address, region, () => regions.map((option) => option.name), { quietWhenNone: true });
     const ownService = order.service_code && ADD_PLACE_SERVICES.some((option) => option.value === order.service_code) ? order.service_code : 'ED_FOOD';
     const service = field({ name: 'service_code', label: 'Layanan Tempat Ini', buttons: true, required: true, options: ADD_PLACE_SERVICES, value: ownService });
-    // Owner, 8 Nov 2026: the driver declares whether the place is more than 25 m from the origin/pickup; if not, no charge.
-    const far = switchRow('Jarak Lebih Dari 25 Meter Dari Tempat Awal, Asal, Pembelian, Atau Penjemputan', false);
-    const farHint = h('small', { class: 'ce-hint' }, 'Jika Tidak Lebih Dari 25 Meter, Charge Tempat Rp0. Jika Lebih, Charge Tempat Berlaku Seperti Biasa.');
+    // Owner, 8 Nov 2026: a place within 25 m of the origin/pickup has no charge. Cak Ed, 22 Nov 2026: the charge is on by default;
+    // the driver switches it off only for a place within 25 m.
+    const far = switchRow('Charge Tambah Tempat', true);
+    const farHint = h('small', { class: 'ce-hint' }, 'Aktif: Charge Tempat Berlaku Seperti Biasa. Matikan Hanya Jika Tempat Ini Tidak Lebih Dari 25 Meter Dari Tempat Awal, Asal, Pembelian, Atau Penjemputan (Charge Rp0).');
     const save = button('Tambah ' + word.toLowerCase(), { variant: 'primary', icon: 'plus', full: true });
     const dialog = openDialog({ title: 'Tambah ' + word.toLowerCase(), variant: 'sheet', body: [service.root, name.root, address.root, region.root, far.root, farHint], footer: save });
     save.addEventListener('click', () => {
       if (!address.value().trim()) { address.setError('Isi Alamat ' + word.toLowerCase() + ' ini.'); return; }
       void withBusy(save, async () => {
-        const result = await sendOrKeep(order, 'driver-add-place', 'driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), over_25m: far.on() }, order.order_code + ' — Tambah ' + word);
+        // Charge off = within 25 m: the phone's position goes along so the server can check it against the previous place.
+        const near = far.on() ? null : await tryPosition();
+        const result = await sendOrKeep(order, 'driver-add-place', 'driver/orders/' + order.id + '/pickups', { ...(service.value() ? { service_code: service.value() } : {}), ...(name.value().trim() ? { outlet_name: name.value().trim() } : {}), address: address.value().trim(), ...(region.value().trim() ? { region_name: region.value().trim() } : {}), over_25m: far.on(), ...(near ? { latitude: near.latitude, longitude: near.longitude, accuracy_m: near.accuracy_m } : {}) }, order.order_code + ' — Tambah ' + word);
         if (result === 'failed') return;
         dialog.close();
         if (result !== 'sent') return;
@@ -655,6 +675,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       stepper(order));
   }
 
+  /** The goods row is named after the service (Cak Ed, 22 Nov 2026): Pesanan for Food/Shop, Barang for Send, Penumpang for Bike/Car. */
+  function goodsWord(order: Detail): string {
+    if (order.service_family === 'RIDE' || order.service_code === 'ED_BIKE' || order.service_code === 'ED_CAR') return 'Penumpang';
+    if (order.service_code === 'ED_SEND') return 'Barang';
+    return 'Pesanan';
+  }
+
   /** Barang: the goods of every outlet, e.g. "Geprek Sai - 10 Porsi - Rp30.000"; falls back to the note of the order. */
   function goodsText(order: Detail): Child {
     const rows = (order.purchases ?? []).map((row) => {
@@ -697,7 +724,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('small', { class: 'ce-hint' }, 'Anda Ikut Membonceng. Driver Utama Yang Memperbarui Progress Dan Menyelesaikan Order; Pembagian Tunai Dilakukan Antar Driver.')]),
       boncenganSplitCard(order),
       progressCard(order),
-      card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), ['Barang', goodsText(order)]]), canEditAddress(order) ? button('Ubah Alamat Pembelian', { icon: 'edit', onClick: () => openEditAddress(order) }) : null]),
+      card('Alamat', [keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination), [goodsWord(order), goodsText(order)]]), canEditAddress(order) ? button('Ubah Alamat Pembelian', { icon: 'edit', onClick: () => openEditAddress(order) }) : null]),
       card('Pelanggan', keyValues([['Nama', order.customer_name]]))));
   }
 
@@ -730,10 +757,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       ? badge('Gagal Disinkron — Buka Antrian Offline', 'danger', 'alert')
       : !next ? (waitingAll.length ? badge('Menunggu Koneksi Untuk Mengirim', 'info', 'progress') : h('span'))
       : button(stepLabel(order, next), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
+          if (navigator.onLine && performance.now() < progressReadyAt) { toast(PROGRESS_APPEAL, 'info'); return; }
           if (needsPhotoDialog(next, order.service_family)) openProgress(order, next);
           else void withBusy(target, () => submitProgress(order, next));
         } });
     const actionBar = terminal ? null : h('div', { class: 'ce-sticky-action' },
+      next && !needsReview ? h('small', { class: 'ce-hint ce-progress-appeal' }, PROGRESS_APPEAL) : null,
       h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
@@ -755,7 +784,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://wa.me/' + order.customer_whatsapp.replace(/[^0-9]/g, ''), target: '_blank', rel: 'noopener noreferrer' }, icon('phone', { size: 16 }), 'WhatsApp'),
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute Ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi Dibagikan Pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
-      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), ['Barang', goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
+      card('Alamat', keyValues([[pickupWord(order.service_code, order.service_family), order.pickup.outlet_name ? order.pickup.outlet_name : order.pickup.address + (order.pickup.region_name ? ' (' + order.pickup.region_name + ')' : '')], ...extraPlaceRows(order.pickup, pickupWord(order.service_code, order.service_family), true), [goodsWord(order), goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']])),
       // Tambah tempat stays until Tiba di Customer (Owner, 2 Nov 2026), for Food, Shop and Send orders.
       canAddPlace(order)
         ? h('div', { class: 'ce-actions-row' }, button('Tambah Tempat', { icon: 'plus', onClick: () => void openAddPlace(order) }))

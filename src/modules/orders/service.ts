@@ -65,6 +65,8 @@ const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' 
 
 /** N11: the position sent for the rain check must be within this distance of the last GPS ping, and the ping at most this old. */
 const RAIN_POSITION_TOLERANCE_METERS = 1_000;
+/** A Tambah Tempat place with its charge switched off must be within this distance of the previous place (Cak Ed, 22 Nov 2026). */
+const PLACE_FREE_RADIUS_METERS = 25;
 const RAIN_PING_MAX_AGE_MS = 30 * 60_000;
 
 export type OrderService = ReturnType<typeof createOrderService>;
@@ -593,6 +595,15 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return updated!;
   }
 
+  /** Seconds the driver still has to wait before the next progress step of this order (0 = may go on). */
+  async function progressWaitSeconds(store: Store, orderId: string): Promise<number> {
+    const gap = config.progressGapSeconds ?? 0;
+    if (gap <= 0) return 0;
+    const [last] = await store.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.progress'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+    if (!last) return 0;
+    return Math.max(0, Math.ceil(gap - (Date.now() - new Date(last.at).getTime()) / 1000));
+  }
+
   const summary = (row: typeof orders.$inferSelect, invoice?: { number: string; status: string } | null) => ({
     id: row.id, order_code: row.orderCode, status: row.status, state_version: row.stateVersion, next_progress: nextProgressFor(row) ?? null,
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
@@ -1055,14 +1066,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async list(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined }) {
       const { driver } = await requireOwnDriver(db, principal, 'orders.read.own');
       const cursor = decodeCursor(query.cursor);
-      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id))
+      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, serviceCode: serviceTypes.code, serviceName: serviceTypes.name }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId))
         .where(and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
       const mine = and(or(eq(orders.assignedDriverId, driver.id), eq(orders.boncenganDriverId, driver.id)), isNull(orders.deletedAt));
       const [open] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, notInArray(orders.status, [...TERMINAL])));
       const [closed] = await db.select({ total: sql<number>`count(*)::int` }).from(orders).where(and(mine, inArray(orders.status, [...TERMINAL])));
-      return withStats(pageOf(rows.map((row) => ({ ...summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { active: open?.total ?? 0, history: closed?.total ?? 0 } });
+      return withStats(pageOf(rows.map((row) => ({ ...summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), my_role: row.order.boncenganDriverId === driver.id ? 'BONCENGAN' as const : 'MAIN' as const, service_code: row.serviceCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { active: open?.total ?? 0, history: closed?.total ?? 0 } });
     },
 
     async detail(principal: Principal, orderId: string) {
@@ -1086,7 +1097,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const [confirmedAt] = corrected ? await db.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.correction_confirmed'), gte(orderEvents.occurredAt, corrected.at))).limit(1) : [];
       const correction = corrected ? { at: corrected.at, ...(corrected.metadata as Record<string, unknown>), confirmed_at: confirmedAt?.at ?? null } : null;
       const cancelInfo = { cancel_requested_at: cancelAsked?.at ?? null, cancel_stage: cancelStage(order.status), cancel_no_lamkot: isNoLamkotOrder(order), cancel_regions: await positionRegions(db, order) };
-      const withSplit = { ...base, ...cancelInfo, correction, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
+      const progressWait = isPartner || (TERMINAL as readonly string[]).includes(order.status) ? 0 : await progressWaitSeconds(db, order.id);
+      const withSplit = { ...base, ...cancelInfo, progress_wait_seconds: progressWait, correction, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
       if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
       const myCommission = commissionShares(order).find((item) => item.driverId === driver.id)?.amount ?? 0;
@@ -1107,11 +1119,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async myOrders(principal: Principal, query: { scope: 'active' | 'history'; limit: number; cursor?: string | undefined }) {
       const { customerId } = await requireOwnCustomer(principal, 'orders.read.own');
       const cursor = decodeCursor(query.cursor);
-      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id))
+      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, serviceCode: serviceTypes.code, serviceName: serviceTypes.name }).from(orders).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId))
         .where(and(eq(orders.customerId, customerId), isNull(orders.deletedAt), query.scope === 'active' ? notInArray(orders.status, [...TERMINAL]) : inArray(orders.status, [...TERMINAL]),
           cursor ? or(lt(orders.createdAt, new Date(cursor.t)), and(eq(orders.createdAt, new Date(cursor.t)), lt(orders.id, cursor.id))) : undefined))
         .orderBy(desc(orders.createdAt), desc(orders.id)).limit(query.limit + 1);
-      return pageOf(rows.map((row) => adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), false)), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
+      return pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), false), service_code: row.serviceCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id }));
     },
 
     async myOrderPortalLink(principal: Principal, orderId: string, requestId: string) {
@@ -1248,6 +1260,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const earlierRegions = [(pickup as { region_name?: string | null }).region_name, ...((pickup.additional as { region_name?: string | null }[] | undefined) ?? []).map((earlier) => earlier.region_name)];
         // Owner, 8 Nov 2026: a place within 25 m of the pickup/origin is free (the driver's own declaration); over 25 m is priced as usual.
         const over25 = place.over_25m !== false;
+        // Cak Ed, 22 Nov 2026: switching the charge off means "within 25 m". The phone's position is checked against the driver's last
+        // recorded progress position on this order; GPS error is tolerated up to 25 m more. Without either point the declaration stands.
+        let gapMeters: number | null = null;
+        if (!over25 && place.latitude !== undefined && place.longitude !== undefined) {
+          const [last] = await tx.select({ lat: driverProgressSnapshots.latitude, lng: driverProgressSnapshots.longitude }).from(driverProgressSnapshots).where(eq(driverProgressSnapshots.orderId, order.id)).orderBy(desc(driverProgressSnapshots.recordedAt)).limit(1);
+          if (last) {
+            gapMeters = Math.round(distanceMeters({ lat: place.latitude, lng: place.longitude }, { lat: Number(last.lat), lng: Number(last.lng) }));
+            if (gapMeters > PLACE_FREE_RADIUS_METERS + Math.min(place.accuracy_m ?? 0, PLACE_FREE_RADIUS_METERS)) throw new AppError(422, 'PLACE_OVER_25M', 'Posisi Anda Lebih Dari 25 Meter Dari Tempat Sebelumnya. Nyalakan Charge Tambah Tempat.', { distance_m: gapMeters });
+          }
+        }
         const stopAmount = !over25 ? 0 : extraPlaceAmount({ tariff_type: orderInputs?.tariff_type ?? 'LAMKOT', route: orderInputs?.route ?? 'BEDA_ARAH', previous_regions: earlierRegions, region: place.region_name }, context.rates, context.rules);
         const additional = [...(pickup.additional ?? []), { service_code: place.service_code ?? null, outlet_id: null, outlet_name: place.outlet_name ?? null, address: place.address, region_name: place.region_name ?? null, tariff_type: tariffType, stop_amount: stopAmount, purchase_amount: 0, ...(over25 ? {} : { over_25m: false }) }];
         // Past a pickup, the count of places already picked up is pinned so the new place is still to visit.
@@ -1255,7 +1277,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const nextPickup = { ...pickup, additional, ...(pastPickup ? { picked_stops: pickedStops(order) } : {}) };
         const nextStatus = order.status === 'GOING_TO_CUSTOMER' ? 'PICKED_UP' : order.status;
         await tx.update(orders).set({ pickupSnapshot: nextPickup, status: nextStatus, updatedAt: now }).where(eq(orders.id, order.id));
-        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_added', fromStatus: order.status, toStatus: nextStatus, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { service_code: place.service_code ?? ownService, outlet_name: place.outlet_name ?? null, region_name: place.region_name ?? null, stop_amount: stopAmount, over_25m: over25 } });
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.pickup_added', fromStatus: order.status, toStatus: nextStatus, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { service_code: place.service_code ?? ownService, outlet_name: place.outlet_name ?? null, region_name: place.region_name ?? null, stop_amount: stopAmount, over_25m: over25, ...(over25 ? {} : { distance_m: gapMeters }) } });
         // Every added place is priced again by the route plan, so the new place takes its Rute from where it sits (Owner, 2 Nov 2026).
         const planned = await routePlanOf(tx, { ...order, pickupSnapshot: nextPickup });
         const priced = applyAmounts(planned.pickup, planned.destination, planned.plan, planned.view.amounts);
@@ -1376,7 +1398,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       });
     },
 
-    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined }, requestId: string) {
+    async progress(principal: Principal, orderId: string, input: { progress_type: string; note?: string | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined; evidence_photo?: string | undefined; expected_version?: number | undefined; pickup_details?: PickupDetails | undefined; queued?: boolean | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
@@ -1386,6 +1408,12 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const expected = nextProgressFor(order);
         if (!expected || input.progress_type !== expected) {
           throw new AppError(422, 'ORDER_INVALID_STATE', expected ? 'Tahap berikutnya harus ' + expected + '.' : 'Order sudah berada pada status akhir.', { current_status: order.status, allowed_actions: expected ? [expected] : [] });
+        }
+        // Jeda antar progress (Cak Ed, 22 Nov 2026): the length is never shown to the driver, only the appeal. A step saved on the phone
+        // without signal is exempt: its real time is only known on the phone and the queue sends the steps back to back.
+        if (!input.queued) {
+          const wait = await progressWaitSeconds(tx, order.id);
+          if (wait > 0) throw new AppError(422, 'PROGRESS_TOO_SOON', 'Sesuaikan progress dengan kondisi lapangan.', { retry_after_seconds: wait });
         }
         const now = new Date();
         const evidence = uploaded ? await insertOrderImage(tx, uploaded, order.id, actor.user.id, requestId) : null;

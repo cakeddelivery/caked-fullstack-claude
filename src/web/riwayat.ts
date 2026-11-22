@@ -10,7 +10,7 @@ import { PAYMENT_LABEL, STATUS_ICON, STATUS_LABEL, statusTone } from './views/or
 
 type OrderRow = {
   id: string; order_code: string; status: string; destination: { address: string; region_name: string | null }; total_amount: number;
-  payment_method: string; created_at: string; invoice: { number: string; status: string } | null;
+  payment_method: string; created_at: string; invoice: { number: string; status: string } | null; service_name?: string | null;
 };
 
 const root = document.getElementById('app');
@@ -62,7 +62,7 @@ function orderRow(row: OrderRow, open: (id: string) => void): HTMLElement {
     h('div', null,
       h('div', { class: 'ce-row-between' }, h('strong', null, row.order_code), badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package')),
       h('span', null, row.destination.address),
-      h('small', null, (PAYMENT_LABEL[row.payment_method] ?? row.payment_method) + ' · ' + dateTime(row.created_at))),
+      h('small', null, (row.service_name ? row.service_name + ' · ' : '') + (PAYMENT_LABEL[row.payment_method] ?? row.payment_method) + ' · ' + dateTime(row.created_at))),
     h('strong', { class: 'ce-money' }, rupiah(row.total_amount)));
 }
 
