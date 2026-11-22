@@ -148,7 +148,11 @@ it('keeps parking when another place is added, and edits the purchases and rain 
     expect(detail.charge_flags.parking_amount).toBe(2000);
 
     // After pickup the driver can change the rain flag and the purchase of an outlet.
-    const edited = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { rain: true, purchases: [{ name: 'Outlet 1 — Warung', amount: 50000, quantity: 3, unit: 'Porsi' }] });
+    // Cak Ed, 22 Nov 2026: switching rain on by hand needs a camera photo.
+    const noPhoto = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { rain: true });
+    expect(noPhoto.statusCode).toBe(422);
+    expect(noPhoto.json().error.code).toBe('RAIN_PHOTO_REQUIRED');
+    const edited = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { rain: true, rain_photo: tinyJpeg(33), purchases: [{ name: 'Outlet 1 — Warung', amount: 50000, quantity: 3, unit: 'Porsi' }] });
     expect(edited.statusCode).toBe(200);
     detail = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail;
     expect(detail.charge_flags.rain).toBe(true);

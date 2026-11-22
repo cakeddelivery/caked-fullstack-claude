@@ -20,8 +20,9 @@ describe('Tambah tempat NO LAMKOT (Owner, 22 Okt 2026)', () => {
   it('two NO LAMKOT places in a row are priced between them by the route, not a flat 4.000', () => {
     const base = { tariff_type: 'NO_LAMKOT' as const, previous_regions: ['Babat'], region: 'Paciran' };
     expect(extraPlaceAmount({ ...base, route: 'BEDA_ARAH' }, rates, rules())).toBe(25000);
-    expect(extraPlaceAmount({ ...base, route: 'SEARAH' }, rates, rules())).toBe(20000);
-    expect(extraPlaceAmount({ ...base, route: 'SEJALAN' }, rates, rules())).toBe(17000);
+    // Cak Ed, 22 Nov 2026: Searah = tertinggi x Pengali + terkecil x 50%; Sejalan adds nothing for an added place.
+    expect(extraPlaceAmount({ ...base, route: 'SEARAH' }, rates, rules())).toBe(25000);
+    expect(extraPlaceAmount({ ...base, route: 'SEJALAN' }, rates, rules())).toBe(0);
   });
 
   it('a LAMKOT order with two NO LAMKOT addresses still pairs them (any number of addresses)', () => {

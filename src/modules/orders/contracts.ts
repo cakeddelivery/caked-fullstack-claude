@@ -112,6 +112,8 @@ export const pickupDetailsSchema = z.object({
   purchases_replace: z.boolean().optional(),
   item_description: text(1000).optional(),
   item_check: itemCheckSchema.optional(),
+  /** Charge hujan switched on by hand: a live camera photo of the rain is required (Cak Ed, 22 Nov 2026). */
+  rain_photo: photo.optional(),
   purchases: z.array(z.object({ service_code: stopService.optional(), place_index: z.number().int().min(0).max(20).optional(), name: text(160), amount: purchaseAmount, quantity: z.number().int().min(1).max(10_000).default(1), unit: text(40).optional() }).strict()).max(10).optional(),
 }).strict();
 
@@ -155,7 +157,7 @@ export const completedCorrectionSchema = z.object({
   parking_amount: z.number().int().min(0).max(500_000).optional(),
   reason: text(300, 3),
 }).strict().refine((value) => Object.keys(value).some((key) => key !== 'reason'), { message: 'Tidak ada perubahan.', path: ['delivery_fee'] });
-export const rainCheckSchema = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).strict();
+export const rainCheckSchema = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), apply: z.boolean().optional() }).strict();
 export const rainRequestSchema = z.object({ photo, latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), note: text(300).optional() }).strict();
 export const rainReviewSchema = z.object({ approve: z.boolean(), note: text(300).optional() }).strict();
 export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).strict();

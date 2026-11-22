@@ -63,11 +63,11 @@ const toQuoteInput = (input: Omit<QuoteRequest, 'places' | 'extra_destinations' 
   waiting_minutes: 0, night: false, rain: input.rain, out_of_operation: false, round_trip: input.round_trip, parking_amount: input.parking_amount,
 });
 
-/** N11: the position sent for the rain check must be within this distance of the last GPS ping, and the ping at most this old. */
-const RAIN_POSITION_TOLERANCE_METERS = 1_000;
+/** N11: the position sent for the rain check must be within this distance of the last GPS ping, and the ping at most this old (Cak Ed, 22 Nov 2026: 300 m, 10 menit). */
+const RAIN_POSITION_TOLERANCE_METERS = 300;
 /** A Tambah Tempat place with its charge switched off must be within this distance of the previous place (Cak Ed, 22 Nov 2026). */
 const PLACE_FREE_RADIUS_METERS = 25;
-const RAIN_PING_MAX_AGE_MS = 30 * 60_000;
+const RAIN_PING_MAX_AGE_MS = 10 * 60_000;
 
 export type OrderService = ReturnType<typeof createOrderService>;
 
@@ -593,6 +593,18 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     if (!existingLink) await issuePortalLink(tx, order.id);
     await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order.id, orderCode: order.orderCode, customerName: order.customerNameSnapshot, customerWhatsapp: order.customerWhatsappSnapshot, driverId: driver.id });
     return updated!;
+  }
+
+  /**
+   * Charge hujan switched on by hand (Cak Ed, 22 Nov 2026): it needs a live camera photo, kept on the order with the event
+   * `order.rain_manual` so Admin can check it. Switching it off, or keeping it on, needs nothing.
+   */
+  async function recordManualRain(tx: Transaction, order: typeof orders.$inferSelect, details: PickupDetails, uploaded: Awaited<ReturnType<typeof uploadOrderImage>> | null, actorId: string, requestId: string, now: Date) {
+    if (!details.rain) return;
+    if (((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain) return;
+    if (!uploaded) throw new AppError(422, 'RAIN_PHOTO_REQUIRED', 'Ambil foto kondisi hujan dari kamera untuk menyalakan charge hujan.');
+    const assetId = await insertOrderImage(tx, uploaded, order.id, actorId, requestId);
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_manual', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId, source: 'DRIVER', occurredAt: now, metadata: { asset_id: assetId } });
   }
 
   /** Seconds the driver still has to wait before the next progress step of this order (0 = may go on). */
@@ -1361,12 +1373,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async updatePickupDetails(principal: Principal, orderId: string, details: PickupDetails, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploadedItemCheck = details.item_check ? await uploadOrderImage(details.item_check.photo, 'item_check') : null;
+      const uploadedRain = details.rain && details.rain_photo ? await uploadOrderImage(details.rain_photo, 'rain_photo') : null;
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rincian charge hanya bisa diubah setelah pesanan diambil.', { current_status: order.status });
         const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
         const now = new Date();
+        await recordManualRain(tx, order, details, uploadedRain, actor.user.id, requestId, now);
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
         await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, item_count: details.item_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
         return { order_id: order.id };
@@ -1402,6 +1416,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
+      const uploadedPickupRain = input.pickup_details?.rain && input.pickup_details.rain_photo ? await uploadOrderImage(input.pickup_details.rain_photo, 'rain_photo') : null;
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (input.expected_version !== undefined && input.expected_version !== order.stateVersion) throw new AppError(409, 'ORDER_VERSION_CONFLICT', 'Order sudah berubah. Muat ulang lalu coba lagi.', { current_version: order.stateVersion });
@@ -1433,6 +1448,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         }
         if (input.progress_type === 'PICKED_UP') {
           const details = input.pickup_details;
+          if (details) await recordManualRain(tx, order, details, uploadedPickupRain, actor.user.id, requestId, now);
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
           await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
@@ -1514,14 +1530,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     },
 
     /**
-     * Charge hujan from weather data (Cak Ed, 16 Nov 2026, poin 16): Open-Meteo reports at least 0,5 mm in the last hour at the driver's position,
-     * the rain charge is switched on by itself. When it says dry or is unreachable nothing changes and the driver may ask with a photo.
+     * Charge hujan from weather data (Cak Ed, 16 Nov 2026, poin 16; 22 Nov 2026): the newest 15-minute rain at the driver's position is a
+     * recommendation. `apply` switches the charge on when the reading says rain; otherwise the driver switches it on by hand with a photo.
      */
-    async checkRain(principal: Principal, orderId: string, input: { latitude: number; longitude: number }, requestId: string) {
+    async checkRain(principal: Principal, orderId: string, input: { latitude: number; longitude: number; apply?: boolean | undefined }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       // N11 (audit 21 Nov): the position is only trusted when it matches the driver's last GPS ping on the server, so a driver cannot ask about a rainy place elsewhere.
       const [ping] = await db.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
-      if (!ping || Date.now() - new Date(ping.at).getTime() > RAIN_PING_MAX_AGE_MS) return { order_id: orderId, available: false, raining: false, mm: null, applied: false };
+      if (!ping || Date.now() - new Date(ping.at).getTime() > RAIN_PING_MAX_AGE_MS) return { order_id: orderId, available: false, reason: 'NO_GPS' as const, raining: false, mm: null, mm_per_hour: null, applied: false };
       if (distanceMeters({ lat: input.latitude, lng: input.longitude }, { lat: Number(ping.lat), lng: Number(ping.lng) }) > RAIN_POSITION_TOLERANCE_METERS) throw new AppError(422, 'POSITION_MISMATCH', 'Posisi tidak cocok dengan lokasi GPS Anda. Nyalakan GPS lalu coba lagi.');
       const reading = await readRain(Number(ping.lat), Number(ping.lng));
       return db.transaction(async (tx) => {
@@ -1529,15 +1545,20 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Charge hujan bisa diajukan setelah pesanan diambil.', { current_status: order.status });
         const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
-        if (!reading.available) return { order_id: order.id, available: false, raining: false, mm: null, applied: false };
+        if (!reading.available) {
+          if (input.apply) throw new AppError(422, 'RAIN_DATA_UNAVAILABLE', 'Data cuaca sedang tidak tersedia. Nyalakan charge hujan dengan foto.');
+          return { order_id: order.id, available: false, reason: 'WEATHER_DOWN' as const, raining: false, mm: null, mm_per_hour: null, applied: false };
+        }
         const now = new Date();
         const already = Boolean(((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain);
-        if (reading.raining && !already) {
+        if (input.apply && !reading.raining) throw new AppError(422, 'NOT_RAINING', 'Data cuaca tidak mencatat hujan di lokasi Anda. Nyalakan charge hujan dengan foto.', { mm: reading.mm, mm_per_hour: reading.mm_per_hour });
+        const apply = Boolean(input.apply) && reading.raining && !already;
+        if (apply) {
           await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, rain: true }, null);
-          await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_auto', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'SYSTEM', occurredAt: now, metadata: { mm: reading.mm, latitude: input.latitude, longitude: input.longitude } });
+          await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_auto', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'SYSTEM', occurredAt: now, metadata: { mm: reading.mm, mm_per_hour: reading.mm_per_hour, latitude: input.latitude, longitude: input.longitude } });
           emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
         }
-        return { order_id: order.id, available: true, raining: reading.raining, mm: reading.mm, applied: reading.raining && !already };
+        return { order_id: order.id, available: true, reason: null, raining: reading.raining, mm: reading.mm, mm_per_hour: reading.mm_per_hour, applied: apply };
       });
     },
 

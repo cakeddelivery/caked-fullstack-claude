@@ -103,13 +103,25 @@ export function extraPlaceAmount(input: { tariff_type: TariffType; route: RouteT
   if (here.noLamkot && (input.tariff_type === 'NO_LAMKOT' || here.isNoLamkot)) {
     const earlier = [...(input.previous_regions ?? [])].reverse().map((region) => (region ? rateInfo(rates, region, hint) : null)).find((info) => info?.noLamkot && (input.tariff_type === 'NO_LAMKOT' || info.isNoLamkot));
     if (earlier?.noLamkot) {
-      const from = earlier.noLamkot.amount;
-      const to = here.noLamkot.amount;
-      const base = input.route === 'SEARAH' ? Math.min(from, to) * 0.5 + Math.max(from, to) : input.route === 'SEJALAN' ? Math.max(from, to) + rules.service.sameDirectionSurcharge : from + to;
-      return ceilToThousand(Math.max(rules.service.minimumFare, base * rules.service.fareRatio));
+      // Sejalan: the place is on the way, so it adds nothing (Cak Ed, 22 Nov 2026).
+      if (input.route === 'SEJALAN') return 0;
+      return ceilToThousand(Math.max(rules.service.minimumFare, routePairAmount(input.route, earlier.noLamkot.amount, here.noLamkot.amount, rules.service)));
     }
   }
   return here.isNoLamkot && here.selected ? here.selected.amount : fixed;
+}
+
+/**
+ * Ongkir of two NO LAMKOT tariffs on one route, with the service's Pengali already applied (Cak Ed, 22 Nov 2026):
+ * Beda arah = (a + b) x pengali; Searah = terbesar x pengali + terkecil x 50% for every service except Ed Car, whose Searah stays
+ * (terbesar + 50% terkecil) x pengali; Sejalan = terbesar x pengali + tambahan sejalan. Minimum fare and rounding are the caller's.
+ */
+export function routePairAmount(route: RouteType, a: number, b: number, service: Pick<PricingRules['service'], 'code' | 'fareRatio' | 'sameDirectionSurcharge'>): number {
+  const larger = Math.max(a, b);
+  const smaller = Math.min(a, b);
+  if (route === 'SEARAH') return service.code === 'ED_CAR' ? (larger + smaller * 0.5) * service.fareRatio : larger * service.fareRatio + smaller * 0.5;
+  if (route === 'SEJALAN') return larger * service.fareRatio + service.sameDirectionSurcharge;
+  return (a + b) * service.fareRatio;
 }
 
 function ratioCharge(rule: ChargeRule, deliveryFee: number): number {
@@ -134,13 +146,14 @@ export function computeQuote(input: QuoteInput, rates: readonly Rate[], rules: P
   // Owner, 1 Nov 2026: Ed Bike on a LAMKOT region is the region's tariff as it is (Rp10.000 flat); the Pengali tarif of the other services still applies.
   let ratio = rules.service.code === 'ED_BIKE' ? 1 : rules.service.fareRatio;
   if (input.tariff_type === 'NO_LAMKOT' || (destination.isNoLamkot && origin.isNoLamkot)) {
-    if (input.route === 'SEARAH') base = Math.min(originRate, destinationRate) * 0.5 + Math.max(originRate, destinationRate);
-    else if (input.route === 'SEJALAN') base = Math.max(originRate, destinationRate) + rules.service.sameDirectionSurcharge;
-    else base = originRate + destinationRate;
-    ratio = rules.service.fareRatio;
+    // The route formula carries the Pengali itself (Searah applies it to the larger tariff only, Cak Ed 22 Nov 2026).
+    base = routePairAmount(input.route, originRate, destinationRate, rules.service);
+    ratio = 1;
   } else if (destination.isNoLamkot || origin.isNoLamkot) {
-    // One NO LAMKOT side is the tariff basis while the order type stays LAMKOT.
+    // One NO LAMKOT side is the tariff basis while the order type stays LAMKOT. Ed Bike pays its Pengali (1,5x) on a NO LAMKOT
+    // tariff too (Cak Ed, 22 Nov 2026): before, this path kept Bike at 1x, so a Bike to a NO LAMKOT region cost the bare tariff.
     base = destination.isNoLamkot ? destinationRate : originRate;
+    ratio = rules.service.fareRatio;
   }
 
   const regularFee = ceilToThousand(Math.max(rules.service.minimumFare, base * ratio));

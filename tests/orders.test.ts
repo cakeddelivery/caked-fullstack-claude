@@ -427,7 +427,9 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     const position = { latitude: -7.1167, longitude: 112.4167 };
     // N11: the position must match the driver's last GPS ping on the server.
     await resources.db.insert(driverLocations).values({ driverId: solo.driverId, latitude: '-7.116700', longitude: '112.416700' });
-    const weather = (precipitation: number | null, ok = true) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok, json: async () => ({ current: precipitation === null ? {} : { precipitation } }) })));
+    // Open-Meteo minutely_15: the value is the rain of the 15 minutes before the slot time (local time, here UTC).
+    const slot = () => new Date(Math.floor(Date.now() / 900_000) * 900_000).toISOString().slice(0, 16);
+    const weather = (mmPerHour: number | null, ok = true) => vi.stubGlobal('fetch', vi.fn(async () => ({ ok, json: async () => (mmPerHour === null ? {} : { utc_offset_seconds: 0, minutely_15: { time: [slot()], precipitation: [mmPerHour / 4] } }) })));
     weather(2);
     expect((await call('POST', check, solo.token, { latitude: -7.3, longitude: 112.9 })).json().error.code).toBe('POSITION_MISMATCH');
     expect((await call('POST', check, solo.token, position)).statusCode).toBe(422);
@@ -451,7 +453,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     const wetOrder = (await create(wet.token)).json().data;
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) expect((await progress(wet.token, wetOrder.id, step)).statusCode).toBe(200);
     weather(1.5);
-    expect((await call('POST', '/driver/orders/' + wetOrder.id + '/rain-check', wet.token, position)).json().data).toMatchObject({ available: true, raining: true, applied: true });
+    expect((await call('POST', '/driver/orders/' + wetOrder.id + '/rain-check', wet.token, { ...position, apply: true })).json().data).toMatchObject({ available: true, raining: true, applied: true });
     expect((await call('GET', '/driver/orders/' + wetOrder.id, wet.token)).json().data.charge_flags.rain).toBe(true);
     vi.unstubAllGlobals();
   });
