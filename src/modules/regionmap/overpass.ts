@@ -9,12 +9,21 @@ import type { SourceFeature } from './match.js';
  */
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 
-/** One request per admin level (6 = kecamatan, 7 = desa and kelurahan) keeps each answer small enough for the public servers. */
-export function overpassQuery(kabupaten: string, level: 6 | 7 = 7): string {
+/**
+ * Kecamatan (admin_level 6) of one kabupaten. The kabupaten area is looked up by exact name (indexed, fast) instead of a regex over
+ * every area name, which made the public servers answer 502/504. "Kabupaten X" and "Kota X" both count, OSM uses either.
+ */
+export function overpassQuery(kabupaten: string, level: 6 | 7 = 6): string {
   const name = kabupaten.replace(/[^A-Za-z .'-]/g, '').trim();
   if (name.length < 3) throw new AppError(400, 'VALIDATION_ERROR', 'Nama kabupaten tidak valid.');
-  return '[out:json][timeout:240][maxsize:1073741824];area["boundary"="administrative"]["admin_level"="5"]["name"~"^(Kabupaten |Kota )?' + name + '$",i]->.k;'
-    + 'relation(area.k)["boundary"="administrative"]["admin_level"="' + level + '"];out geom;';
+  const areas = [name, 'Kabupaten ' + name, 'Kota ' + name].map((label) => 'area["boundary"="administrative"]["admin_level"="5"]["name"="' + label + '"];').join('');
+  return '[out:json][timeout:180];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"="' + level + '"];out geom;';
+}
+
+/** Desa and kelurahan (admin_level 7) inside one kecamatan relation: small requests the public servers answer quickly. */
+export function villagesQuery(kecamatanRelationId: number): string {
+  if (!Number.isSafeInteger(kecamatanRelationId) || kecamatanRelationId <= 0) throw new AppError(400, 'VALIDATION_ERROR', 'Kecamatan tidak valid.');
+  return '[out:json][timeout:180];rel(' + kecamatanRelationId + ');map_to_area->.c;relation(area.c)["boundary"="administrative"]["admin_level"="7"];out geom;';
 }
 
 type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
@@ -46,23 +55,35 @@ function reasonOf(error: unknown): string {
   return cause?.code ?? cause?.message ?? own;
 }
 
-export async function fetchOverpass(query: string, fetcher: Fetcher = httpsFetcher, endpoints: readonly string[] = ENDPOINTS): Promise<OverpassElement[]> {
-  const failures: string[] = [];
-  for (const url of endpoints) {
-    const host = new URL(url).host;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 280_000);
-    try {
-      const response = await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'cak-ed-region-import/1.0', accept: 'application/json' }, body: 'data=' + encodeURIComponent(query), signal: controller.signal });
-      const text = await response.text();
-      if (!response.ok) { failures.push(host + ': menolak permintaan (' + response.status + ')'); continue; }
-      let body: { elements?: OverpassElement[]; remark?: string };
-      try { body = JSON.parse(text) as { elements?: OverpassElement[]; remark?: string }; } catch { failures.push(host + ': jawaban bukan JSON ("' + text.slice(0, 80).replace(/\s+/g, ' ') + '")'); continue; }
-      if (body.remark && !body.elements?.length) { failures.push(host + ': ' + body.remark.slice(0, 120)); continue; }
-      return body.elements ?? [];
-    } catch (error) {
-      failures.push(host + ': ' + (error instanceof Error && error.name === 'AbortError' ? 'terlalu lama menjawab' : reasonOf(error)));
-    } finally { clearTimeout(timer); }
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+export type FetchOptions = { rounds?: number; wait?: (ms: number) => Promise<void> };
+
+/**
+ * Asks each server in turn. Public Overpass servers are often busy (429, 502, 504, "timed out"), so after a round where every server
+ * failed it waits (15 s, then 45 s) and tries again before giving up.
+ */
+export async function fetchOverpass(query: string, fetcher: Fetcher = httpsFetcher, endpoints: readonly string[] = ENDPOINTS, options: FetchOptions = {}): Promise<OverpassElement[]> {
+  const rounds = options.rounds ?? 3; const wait = options.wait ?? sleep;
+  let failures: string[] = [];
+  for (let round = 0; round < rounds; round++) {
+    if (round > 0) await wait(15_000 * (2 * round - 1));
+    failures = [];
+    for (const url of endpoints) {
+      const host = new URL(url).host;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 280_000);
+      try {
+        const response = await fetcher(url, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'cak-ed-region-import/1.0', accept: 'application/json' }, body: 'data=' + encodeURIComponent(query), signal: controller.signal });
+        const text = await response.text();
+        if (!response.ok) { failures.push(host + ': menolak permintaan (' + response.status + ')'); continue; }
+        let body: { elements?: OverpassElement[]; remark?: string };
+        try { body = JSON.parse(text) as { elements?: OverpassElement[]; remark?: string }; } catch { failures.push(host + ': jawaban bukan JSON ("' + text.slice(0, 80).replace(/\s+/g, ' ') + '")'); continue; }
+        if (body.remark && !body.elements?.length) { failures.push(host + ': ' + body.remark.slice(0, 120)); continue; }
+        return body.elements ?? [];
+      } catch (error) {
+        failures.push(host + ': ' + (error instanceof Error && error.name === 'AbortError' ? 'terlalu lama menjawab' : reasonOf(error)));
+      } finally { clearTimeout(timer); }
+    }
   }
   throw new AppError(502, 'REGION_SOURCE_UNAVAILABLE', 'Server data peta gagal (' + failures.join('; ') + '). Coba lagi nanti, atau unggah berkas GeoJSON batas desa.');
 }

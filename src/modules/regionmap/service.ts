@@ -5,7 +5,8 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { bboxOf, containsPoint, isGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
 import { kabupatenNames, matchRegions, type RegionRef, type SourceFeature } from './match.js';
-import { fetchOverpass, featuresFromOverpass, overpassQuery } from './overpass.js';
+import { fetchOverpass, featuresFromOverpass, overpassQuery, villagesQuery, type FetchOptions } from './overpass.js';
+import type { OverpassElement } from './geo.js';
 
 /**
  * Peta Region (Cak Ed, 22 Nov 2026, poin 26). The Owner never maps thousands of regions by hand: boundaries are imported from open data and
@@ -68,25 +69,42 @@ export async function applyMatches(db: Database, actorId: string | null, feature
 }
 
 /** Starts the OpenStreetMap import in the background; one run at a time. */
-export function startOsmImport(db: Database, actorId: string, kabupaten: string[] | undefined, requestId: string, fetcher?: Parameters<typeof fetchOverpass>[1]): ImportJob {
+export function startOsmImport(db: Database, actorId: string, kabupaten: string[] | undefined, requestId: string, fetcher?: Parameters<typeof fetchOverpass>[1], options: FetchOptions & { pause?: number } = {}): ImportJob {
   if (job.status === 'running') throw new AppError(409, 'IMPORT_RUNNING', 'Impor sedang berjalan. Tunggu sampai selesai.');
   job = { status: 'running', started_at: new Date().toISOString(), finished_at: null, message: 'Menyiapkan daftar kabupaten.', summary: null };
+  const pause = options.pause ?? 1_000;
+  const get = async (query: string) => {
+    const elements = await fetchOverpass(query, fetcher, undefined, options);
+    if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
+    return elements;
+  };
   void (async () => {
     try {
       const names = kabupaten?.length ? kabupaten : kabupatenNames(await listRegions(db));
       if (names.length === 0) throw new AppError(422, 'NO_KABUPATEN', 'Nama kabupaten tidak terbaca dari nama region. Isi nama kabupaten lalu ulangi.');
       const features: SourceFeature[] = []; let skipped = 0;
+      const failed: string[] = [];
       for (const [index, name] of names.entries()) {
-        job = { ...job, message: 'Mengambil batas kecamatan ' + name + ' (' + (index + 1) + ' dari ' + names.length + ').' };
-        const kecamatan = await fetchOverpass(overpassQuery(name, 6), fetcher);
-        job = { ...job, message: 'Mengambil batas desa ' + name + ' (' + (index + 1) + ' dari ' + names.length + ').' };
-        const found = featuresFromOverpass([...kecamatan, ...(await fetchOverpass(overpassQuery(name, 7), fetcher))], name);
+        const step = ' (kabupaten ' + (index + 1) + ' dari ' + names.length + ')';
+        job = { ...job, message: 'Mengambil batas kecamatan ' + name + step + '.' };
+        let kecamatan: OverpassElement[];
+        try { kecamatan = await get(overpassQuery(name, 6)); } catch { failed.push(name); continue; }
+        const relations = kecamatan.filter((element) => element.type === 'relation' && element.tags?.['admin_level'] === '6');
+        if (relations.length === 0) { failed.push(name + ' (tidak ada di data publik)'); continue; }
+        // One small request per kecamatan; a village on a kecamatan border comes back twice, so keep each relation once.
+        const villages = new Map<number, OverpassElement>();
+        for (const [position, relation] of relations.entries()) {
+          job = { ...job, message: 'Mengambil batas desa Kec. ' + (relation.tags?.['name'] ?? '?') + ', ' + name + ' (' + (position + 1) + ' dari ' + relations.length + ')' + step + '.' };
+          try { for (const element of await get(villagesQuery(relation.id))) villages.set(element.id, element); } catch { failed.push('Kec. ' + (relation.tags?.['name'] ?? relation.id) + ', ' + name); }
+        }
+        const found = featuresFromOverpass([...kecamatan, ...villages.values()], name);
         features.push(...found.features); skipped += found.skipped;
       }
-      if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', 'Data publik tidak memuat batas desa untuk ' + names.join(', ') + '. Coba unggah berkas GeoJSON.');
+      if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', failed.length ? 'Server data peta sedang sibuk, belum ada batas desa yang terambil (' + failed.slice(0, 5).join('; ') + '). Coba lagi beberapa menit lagi.' : 'Data publik tidak memuat batas desa untuk ' + names.join(', ') + '. Coba unggah berkas GeoJSON.');
       job = { ...job, message: 'Mencocokkan ' + features.length + ' batas desa dengan region.' };
       const summary = await applyMatches(db, actorId, features, 'OSM', skipped, requestId);
-      job = { status: 'done', started_at: job.started_at, finished_at: new Date().toISOString(), message: 'Selesai.', summary };
+      const note = failed.length ? ' Belum terambil: ' + failed.slice(0, 8).join('; ') + (failed.length > 8 ? ' dan ' + (failed.length - 8) + ' lainnya' : '') + '. Tekan Impor lagi untuk melengkapi.' : '';
+      job = { status: 'done', started_at: job.started_at, finished_at: new Date().toISOString(), message: 'Selesai.' + note, summary };
     } catch (error) {
       job = { status: 'failed', started_at: job.started_at, finished_at: new Date().toISOString(), message: error instanceof AppError || error instanceof Error ? error.message : 'Impor gagal.', summary: null };
     }
