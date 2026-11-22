@@ -43,6 +43,11 @@ const STOP_LABEL: Record<Family, string> = { RIDE: 'Titik', MARKETPLACE: 'Outlet
 const ADD_STOP_LABEL: Record<Family, string> = { RIDE: 'Tambah Tempat', MARKETPLACE: 'Tambah Outlet/Toko', DELIVERY: 'Tambah Tempat' };
 const OUTLET_LABEL = 'Nama Toko/Resto';
 // An Ed Shop place counts Jumlah Item in its own row, so the driver does not type the count twice (Owner, 2 Nov 2026).
+/** What the driver writes in Catatan, by service (Cak Ed, 22 Nov 2026, poin 1). */
+const NOTES_HINT: Record<string, string> = {
+  ED_FOOD: 'Contoh: Nasi Goreng 2 Porsi Pedas, Es Teh 2', ED_SHOP: 'Contoh: Beras 5 Kg 1 Sak, Minyak Goreng 2 Liter', ED_SEND: 'Contoh: Dokumen 1 Map, Titip Ke Satpam',
+  ED_BIKE: 'Contoh: 1 Penumpang, Baju Merah, Jemput Depan Gerbang', ED_CAR: 'Contoh: 3 Penumpang, Bawa 2 Koper, Jemput Depan Gerbang',
+};
 const COUNT_LABEL: Record<string, string> = { ED_FOOD: 'Jumlah Pesanan', ED_SHOP: 'Jumlah Item', ED_SEND: 'Jumlah Barang', ED_BIKE: 'Jumlah Penumpang', ED_CAR: 'Jumlah Penumpang' };
 // Malam dan luar jam dihitung otomatis dari jam operasional (server); waktu tunggu diukur saat pickup. Hujan dan PP tetap manual.
 const CHARGE_SWITCHES = [{ code: 'RAIN', flag: 'rain', label: 'Charge Hujan' }, { code: 'ROUND_TRIP', flag: 'round_trip', label: 'Pulang-pergi (PP)' }] as const;
@@ -307,7 +312,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const proofCamera = cameraField({ label: 'Bukti Transfer', hint: 'Foto Bukti Transfer Pelanggan (JPG/PNG). Ambil Dari Kamera Atau Pilih Dari Galeri.', allowGallery: true });
     const proofField = proofCamera.root;
     proofField.hidden = true;
-    f.payment_method.input.addEventListener('change', () => { proofField.hidden = f.payment_method.value() !== 'BANK_TRANSFER'; if (proofField.hidden) proofCamera.stop(); });
+
 
     const summary = h('div', { class: 'ce-inline-notice ce-inline-notice-danger', role: 'alert', hidden: true });
     const stats = { pembelian: h('div', { class: 'ce-stat' }), ongkir: h('div', { class: 'ce-stat' }), charge: h('div', { class: 'ce-stat' }), tagihan: h('div', { class: 'ce-stat ce-stat-tagihan' }) };
@@ -441,7 +446,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         stop.service.root.querySelectorAll<HTMLElement>('[data-value]').forEach((choice) => { choice.hidden = !stopServices.includes(choice.dataset['value'] ?? ''); });
         if (stopServices.length && !stopServices.includes(stop.service.value())) { stop.service.input.value = orderCode; stop.service.input.dispatchEvent(new Event('change')); }
         stop.outlet.root.hidden = family !== 'MARKETPLACE';
-        stop.quantity.root.hidden = family !== 'MARKETPLACE';
+        stop.quantity.root.hidden = true;
         const countText = stop.quantity.root.querySelector('label');
         if (countText) countText.firstChild!.textContent = COUNT_LABEL[index === 0 ? orderCode : stop.service.value() || orderCode] ?? 'Jumlah Order';
         const addressLabel = stop.address.root.querySelector('label');
@@ -718,6 +723,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       }
       syncOtherCustomer();
       deliveryFeePayer.root.hidden = !send;
+      paymentCard.hidden = !send;
+      const notesLabel = f.notes.root.querySelector('label');
+      if (notesLabel) notesLabel.firstChild!.textContent = ride ? 'Info Penumpang' : 'Detail Order';
+      f.notes.input.setAttribute('placeholder', NOTES_HINT[code] ?? NOTES_HINT.ED_FOOD!);
       deliveryFeePayer.input.required = send;
       // The recipient's WhatsApp stays optional unless the recipient is the customer who owns the invoice (Owner, 22 Okt 2026).
       recipientName.input.required = send && (customerRole.value() === 'RECIPIENT' || deliveryFeePayer.value() === 'RECIPIENT');
@@ -795,14 +804,21 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const recipientCardBody = recipientCard.querySelector('.ce-card-body')!;
     const pickupCardBody = pickupCard.querySelector('.ce-card-body')!;
     const serviceCard = card('Layanan', [f.service_code.root, f.tariff_type.root, f.route.root]);
+    const paymentCard = card('Pembayaran Ongkir', [deliveryFeePayer.root, f.payment_method.root, proofField]);
     const formNode = h('form', { class: 'ce-form ce-order-form', novalidate: true },
       draftNotice, summary, parserCard,
       customerCard, destinationCard, recipientCard,
       serviceCard,
       pickupCard,
       // Detail pembelian, pembayaran, dan catatan harus terlihat agar hasil parser dapat ditinjau dan dikirim.
-      purchaseCard, chargeCard, extrasFold, card('Pembayaran', [deliveryFeePayer.root, f.payment_method.root, proofField]), card('Catatan', [f.notes.root]),
+      purchaseCard, chargeCard, extrasFold, paymentCard, card('Catatan', [f.notes.root]),
     );
+    // Cak Ed, 22 Nov 2026 (poin 1): the first form only takes who, where and which service. Pembelian, charges, parking, payment and
+    // the jumlah pesanan are filled later in the Pesanan Diambil popup and the order page; the fields stay so the parser and drafts still work.
+    purchaseCard.hidden = true;
+    chargeCard.hidden = true;
+    f.payment_method.root.hidden = true;
+    proofField.hidden = true;
     submit.type = 'button';
     submit.addEventListener('click', () => formNode.requestSubmit());
     const actionBar = h('div', { class: 'ce-sticky-action' },
@@ -853,7 +869,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       for (const item of all) item.setError(null);
       summary.hidden = true;
       const missing = all.filter((item) => item.input.required && !item.root.hidden && !item.root.closest('[hidden]') && item.value() === '');
-      const needsProof = f.payment_method.value() === 'BANK_TRANSFER' && !proofCamera.value();
+      const needsProof = false;
       if (missing.length || needsProof) {
         for (const item of missing) item.setError('Wajib Diisi.');
         summary.hidden = false;
@@ -920,7 +936,8 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
           pickup: stopPayload(first!), extra_pickups: rest.map(stopPayload), items: [],
           destination: { address: f.destination_address.value(), region_name: f.destination_region.value() },
           order_unit: f.order_unit.value() || 'Pcs', ...(f.item_description.value() && !f.item_description.root.hidden ? { item_description: f.item_description.value() } : {}), ...(f.notes.value() ? { notes: f.notes.value() } : {}),
-          payment_method: f.payment_method.value(), ...(f.payment_method.value() === 'BANK_TRANSFER' ? { payment_proof: proofCamera.value() } : {}),
+          // The payment method is chosen on the order page now (poin 1): a new order starts as Tunai.
+          payment_method: 'CASH_COD',
           ...(mainCheck.check && f.service_code.value() === 'ED_SEND' ? { item_check: mainCheck.check } : {}),
           ...(extras.length ? { extra_destinations: extras.map((item) => ({
             address: item.address.value(), region_name: item.region.value(), ...(item.name.value() ? { recipient_name: item.name.value() } : {}),
