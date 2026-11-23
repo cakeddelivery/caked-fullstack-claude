@@ -5,7 +5,7 @@ import type { FileStorage } from '../../adapters/storage.js';
 import { withIdempotency } from '../../shared/idempotency.js';
 import { safeHash } from '../../shared/security.js';
 import type { Principal } from '../auth/service.js';
-import { applicationListQuery, applicationSchema, approveSchema, attendanceListQuery, attendanceSchema, driverListQuery, interviewAnswerSchema, interviewAttendanceSchema, interviewSchema, rejectSchema, statusSchema } from './contracts.js';
+import { applicationListQuery, applicationSchema, approveSchema, attendanceListQuery, attendanceSchema, driverListQuery, interviewAnswerSchema, interviewAttendanceSchema, interviewSchema, jacketRemeasureSchema, rejectSchema, statusSchema } from './contracts.js';
 import { createDriverOperations } from './operations.js';
 import { createInterviewConfirmation } from './interview.js';
 import { createDriverService, type DriverService } from './service.js';
@@ -116,6 +116,15 @@ export function registerDriverRoutes(app: FastifyInstance, db: Database, storage
   app.get('/api/v1/admin/attendance', async (request) => {
     const principal = await authenticate(request);
     return paged(request, await operations.listAttendance(principal, attendanceListQuery.parse(request.query)));
+  });
+
+  app.get('/api/v1/admin/attendance/jacket-remeasure', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await operations.jacketRemeasureList(principal));
+  });
+  app.post('/api/v1/admin/attendance/jacket-remeasure', async (request) => {
+    const principal = await authenticate(request);
+    return envelope(request, await operations.jacketRemeasureApply(principal, jacketRemeasureSchema.parse(request.body).items, request.id));
   });
 
   app.get('/api/v1/driver/profile', async (request) => {

@@ -155,6 +155,22 @@ describe.skipIf(!databaseUrl)('Driver portal revision (28 Sep 2026): multi-outle
     expect((await call('POST', '/driver/attendance', (await createDriver(resources.db, areaId)).token, { type: 'CHECK_IN', photo: tinyJpeg(9), dresscode_purple_percent: 120 }, idem())).statusCode).toBe(400);
   });
 
+  it('lets Admin re-measure stored check-in photos and updates the jacket percent', async () => {
+    const driver = await createDriver(resources.db, areaId, { balanceAmount: 500_000 });
+    expect((await call('POST', '/driver/attendance', driver.token, { type: 'CHECK_IN', photo: tinyJpeg(9), dresscode_purple_percent: 22 }, idem())).statusCode).toBe(201);
+    const list = await call('GET', '/admin/attendance/jacket-remeasure', ops.token);
+    expect(list.statusCode).toBe(200);
+    const [row] = await resources.db.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.driverId), eq(driverAttendance.attendanceType, 'CHECK_IN')));
+    expect(list.json().data.some((item: { id: string }) => item.id === row!.id)).toBe(true);
+    const applied = await call('POST', '/admin/attendance/jacket-remeasure', ops.token, { items: [{ id: row!.id, percent: 58 }] });
+    expect(applied.statusCode).toBe(200);
+    expect(applied.json().data.updated).toBe(1);
+    const [after] = await resources.db.select().from(driverAttendance).where(eq(driverAttendance.id, row!.id));
+    expect(after).toMatchObject({ dresscodePurplePercent: 58, dresscodeStatus: 'MEASURED' });
+    expect((await call('POST', '/admin/attendance/jacket-remeasure', ops.token, { items: [{ id: row!.id, percent: 140 }] })).statusCode).toBe(400);
+    expect((await call('POST', '/admin/attendance/jacket-remeasure', driver.token, { items: [{ id: row!.id, percent: 58 }] })).statusCode).toBe(403);
+  });
+
   it('attaches an optional picture to an announcement that every driver can read', async () => {
     const driver = await createDriver(resources.db, areaId);
     const plain = await call('POST', '/admin/announcements', owner.token, { title: 'Tanpa gambar', body: 'Info biasa.' });
