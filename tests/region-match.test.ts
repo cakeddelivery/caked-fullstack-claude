@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assembleRings, containsPoint, isGeometry, pointInside, relationGeometry, simplifyGeometry, type Geometry } from '../src/modules/regionmap/geo.js';
-import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenGroups, kabupatenNames, matchRegions, parseRegionName, type SourceFeature } from '../src/modules/regionmap/match.js';
-import { featuresFromOverpass, fetchOverpass, overpassQuery, villagesQuery } from '../src/modules/regionmap/overpass.js';
+import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenGroups, kabupatenNames, matchRegions, parseRegionName, regionsForKecamatan, type SourceFeature } from '../src/modules/regionmap/match.js';
+import { featuresFromOverpass, fetchOverpass, overpassQuery, villagesOfKecamatan, villagesQuery } from '../src/modules/regionmap/overpass.js';
 
 const square = (x: number, y: number, size = 0.01): Geometry => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] });
 const feature = (name: string, kecamatan: string | null, kabupaten: string | null, x = 112): SourceFeature => ({ id: name + x, name, kecamatan, kabupaten, geometry: square(x, -7) });
@@ -112,6 +112,12 @@ describe('data OpenStreetMap', () => {
     expect(found.features.map((item) => [item.name, item.kecamatan])).toEqual([['Sukorame', 'Lamongan'], ['Sidorejo', 'Sugio']]);
     expect(found.features[0]!.kabupaten).toBe('Lamongan');
   });
+  it('desa tetangga di perbatasan tidak ikut kecamatan ini; tanpa bentuk kecamatan semua desa dianggap di dalam', () => {
+    const found = villagesOfKecamatan([boundary(1, 'Kecamatan Sugio', '6', 0, 10), boundary(3, 'Kedungbanjar', '7', 2, 2), boundary(4, 'Tetangga', '7', 22, 2)], 'Lamongan', 'Sugio');
+    expect(found.features.map((item) => [item.name, item.kecamatan])).toEqual([['Kedungbanjar', 'Sugio']]);
+    expect(found.skipped).toBe(1);
+    expect(villagesOfKecamatan([boundary(3, 'Kedungbanjar', '7', 2, 2)], 'Lamongan', 'Sugio').features[0]!.kecamatan).toBe('Sugio');
+  });
   it('relasi yang tidak menutup dilewati', () => {
     expect(relationGeometry({ type: 'relation', id: 1, members: [way([[0, 0], [1, 0], [1, 1]])] })).toBeNull();
   });
@@ -124,7 +130,8 @@ describe('data OpenStreetMap', () => {
     const query = overpassQuery('Lamongan');
     expect(query).toContain('["name"="Kabupaten Lamongan"]');
     expect(query).not.toContain('~');
-    expect(villagesQuery(123)).toContain('rel(123);map_to_area');
+    expect(query).toContain('out tags;');
+    expect(villagesQuery(123)).toContain('rel(123)->.r;.r map_to_area');
     expect(() => villagesQuery(-1)).toThrow();
   });
 });
@@ -153,6 +160,8 @@ describe('pengambilan dari server data peta', () => {
   it('mengenali jawaban yang bukan JSON dan catatan galat server', async () => {
     await expect(fetchOverpass('q', ok('<html>Too many requests</html>'), ['https://a.example/api'], fast)).rejects.toThrow('bukan JSON');
     await expect(fetchOverpass('q', ok(JSON.stringify({ elements: [], remark: 'runtime error: Query timed out' })), ['https://a.example/api'], fast)).rejects.toThrow('Query timed out');
+    // Lamongan, 23 Nov 2026: a server that ran out of time sent 3 of 27 kecamatan with a remark; that is a failure, not the list.
+    await expect(fetchOverpass('q', ok(JSON.stringify({ elements: [{ type: 'relation', id: 1 }], remark: 'runtime error: Query run out of memory using about 2048 MB of RAM.' })), ['https://a.example/api'], fast)).rejects.toThrow('out of memory');
   });
   it('mencoba server cadangan dan memakai jawaban yang berhasil', async () => {
     let calls = 0;
@@ -166,5 +175,12 @@ describe('pengambilan dari server data peta', () => {
     expect(waits).toEqual([15_000]);
     const down = async () => ({ ok: false, status: 504, text: async () => '' });
     await expect(fetchOverpass('q', down, ['https://a.example/x'], { rounds: 2, wait: async () => {} })).rejects.toThrow('menolak permintaan (504)');
+  });
+
+  it('matches a region only against its own kecamatan during the step-by-step import', () => {
+    const regions = [{ key: 'a', name: 'Kedungbanjar, Sugio, Lamongan' }, { key: 'b', name: 'Kedungbanjar, Sambeng, Lamongan' }, { key: 'c', name: 'Sidokumpul, Laren Baru, Lamongan' }, { key: 'd', name: 'Sendangrejo' }];
+    const kecamatan = ['Sambeng', 'Sugio', 'Lamongan', 'Paciran'];
+    expect(regionsForKecamatan(regions, 'Sambeng', kecamatan).map((region) => region.key)).toEqual(['b', 'c', 'd']);
+    expect(regionsForKecamatan(regions, 'Kecamatan Sugio', kecamatan).map((region) => region.key)).toEqual(['a', 'c', 'd']);
   });
 });

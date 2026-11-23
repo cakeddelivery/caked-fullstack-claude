@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { downloadFile, get, post, put, del } from '../ui/api.js';
-import { badge, button, card, progressBar, confirmDialog, dataTable, emptyState, errorState, field, friendlyError, skeleton, stat, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, progressBar, confirmDialog, dataTable, openDialog, emptyState, errorState, field, friendlyError, skeleton, stat, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { loadLibrary, type Library, type MapConfig } from '../ui/live-map.js';
 import { pager } from '../ui/pager.js';
@@ -10,7 +10,13 @@ import type { HubSection } from './admin-hub.js';
  * Peta Region (Cak Ed, 22 Nov 2026, poin 26). Boundaries of the Master Ongkir regions come from open data and are matched by name; the
  * Owner only confirms the uncertain ones and draws the ones nobody found. A tap on the map shows which region the point falls in.
  */
-type Summary = { regions: number; mapped: number; pending: number; rejected: number; not_found: number; job: Job };
+type Summary = { regions: number; mapped: number; pending: number; rejected: number; not_found: number; job: Job; research?: Research };
+type ResearchItem = { region_name: string; state: 'waiting' | 'running' | 'mapped' | 'pending' | 'not_found' | 'failed'; note: string | null };
+type Research = { status: 'idle' | 'running' | 'done'; items: ResearchItem[] };
+type Candidate = { area_id: string; region_key: string; region_name: string; boundary_id: string | null; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; uses_this: boolean; reviewed: boolean };
+type Owners = { id: string; desa: string; kecamatan: string | null; bbox: [number, number, number, number]; candidates: Candidate[] };
+const RESEARCH_STATE: Record<ResearchItem['state'], [string, Tone]> = { waiting: ['Antre', 'neutral'], running: ['Dicari', 'info'], mapped: ['Terpetakan', 'success'], pending: ['Menunggu Konfirmasi', 'warning'], not_found: ['Tidak Ada', 'danger'], failed: ['Gagal', 'danger'] };
+const CANDIDATE_STATE: Record<Candidate['status'], [string, Tone]> = { ACTIVE: ['Sudah Dipetakan', 'success'], PENDING: ['Menunggu', 'warning'], NOT_FOUND: ['Belum Dipetakan', 'neutral'] };
 type KabRow = { name: string; regions: number; status: 'waiting' | 'running' | 'done' | 'partial' | 'failed'; kecamatan_total: number; kecamatan_done: number; kecamatan_skipped: number; desa: number; mapped: number; current: string | null; note: string | null };
 type Progress = { kabupaten: KabRow[]; no_kabupaten: number; busy: string | null; busy_until: string | null };
 type Job = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null; progress?: Progress | null };
@@ -55,7 +61,7 @@ function progressView(job: Job): HTMLElement | null {
     h('p', { class: 'ce-hint' }, 'Daftar Kabupaten Diambil Dari Bagian Ketiga Nama Region. Ejaan Yang Hampir Sama Digabung; Kabupaten Dengan Sedikit Region Biasanya Salah Ketik Di Master Ongkir.'));
 }
 type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pending: number; not_found: number; kept: number; features: number; skipped: number };
-type Item = { id: string | null; area_id: string; region_key: string; region_name: string; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; confidence: number; source_name: string | null; note: string | null; bbox: [number, number, number, number] | null };
+type Item = { id: string | null; area_id: string; region_key: string; region_name: string; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; confidence: number; source_name: string | null; source_kecamatan?: string | null; note: string | null; bbox: [number, number, number, number] | null; choose_owner?: boolean };
 type CarrySummary = { items: number; applied: number; reviewed: number; kept: number; unknown: number; invalid: number };
 type Tab = 'pending' | 'not_found' | 'active';
 type Located = { match: 'INSIDE' | 'OVERLAP' | 'NONE'; regions: { region_name: string; confidence: number }[] };
@@ -99,6 +105,8 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
 
   const statHost = h('div', { class: 'ce-stat-grid' });
   const jobHost = h('div', { class: 'ce-stack' });
+  const researchHost = h('div', { class: 'ce-stack' });
+  let researchTimer = 0;
   const listHost = h('div', { class: 'ce-stack' });
   const mapNote = h('p', { class: 'ce-hint', role: 'status' }, 'Ketuk Peta Untuk Melihat Titik Itu Masuk Region Yang Mana.');
   const drawBar = h('div', { class: 'ce-actions', hidden: true });
@@ -110,6 +118,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
 
   async function loadSummary(): Promise<Summary> {
     const { data } = await get<Summary>('admin/region-map/summary');
+    renderResearch(data.research);
     mount(statHost,
       stat('Total Region', String(data.regions)), stat('Sudah Dipetakan', String(data.mapped), data.regions ? Math.round((data.mapped / data.regions) * 100) + ' Persen'  : ''),
       stat('Menunggu Konfirmasi', String(data.pending)), stat('Belum Dipetakan', String(data.not_found)));
@@ -162,6 +171,46 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
       summary ? h('div', { class: 'ce-actions' },
         badge(summary.exact + ' Nama Persis', 'success'), badge(summary.auto_fuzzy + ' Ejaan Mirip Otomatis', 'success'), badge(summary.pending + ' Menunggu Konfirmasi', 'warning'), badge(summary.not_found + ' Tidak Ketemu', 'danger'),
         summary.kept ? badge(summary.kept + ' Sudah Anda Putuskan', 'neutral') : null) : null)));
+  }
+
+  /** Regions that lost a twin village are looked up again in their own kecamatan; shown until the Owner leaves the screen. */
+  function renderResearch(state: Research | undefined): void {
+    window.clearTimeout(researchTimer);
+    if (!state || state.items.length === 0) { mount(researchHost); return; }
+    mount(researchHost, card('Pencarian Ulang Desa Kembar', h('div', { class: 'ce-stack' },
+      h('p', { class: 'ce-hint', role: 'status' }, state.status === 'running' ? 'Region Yang Tidak Terpilih Sedang Dicari Di Data Publik Kecamatannya Sendiri.' : 'Pencarian Ulang Selesai.'),
+      dataTable([{ label: 'Region', title: true }, { label: 'Hasil' }, { label: 'Catatan' }], state.items.map((item) => [item.region_name, badge(RESEARCH_STATE[item.state][0], RESEARCH_STATE[item.state][1]), item.note ?? '-'])))));
+    if (state.status === 'running' && alive()) researchTimer = window.setTimeout(() => { void (async () => { try { const before = state.items.filter((item) => item.state !== 'waiting' && item.state !== 'running').length; const data = await loadSummary(); if ((data.research?.items.filter((item) => item.state !== 'waiting' && item.state !== 'running').length ?? 0) !== before) { await loadList(); void loadBoundaries(); } } catch { /* retried on the next refresh */ } })(); }, 4000);
+  }
+
+  /** Desa kembar: the Owner picks which region owns this public village; the other regions are looked up again automatically. */
+  async function chooseOwner(item: Item): Promise<void> {
+    let owners: Owners;
+    try { owners = (await get<Owners>('admin/region-map/boundaries/' + item.id + '/owners')).data; } catch (error) { toast(friendlyError(error as never), 'error'); return; }
+    flyTo(owners.bbox);
+    const village = 'Desa ' + owners.desa + (owners.kecamatan ? ', Kec. ' + owners.kecamatan : '');
+    const choose = async (target: HTMLButtonElement, body: unknown, label: string) => {
+      await withBusy(target, async () => {
+        const { data } = await post<{ owner: string | null; research: string[] }>('admin/region-map/boundaries/' + owners.id + '/owner', body);
+        dialog.close();
+        toast(label + (data.research.length ? ' ' + data.research.length + ' Region Lain Dicari Ulang Di Data Publik.' : ''), 'success');
+        await refreshAll();
+      }, (error) => toast(friendlyError(error), 'error'));
+    };
+    const dialog = openDialog({
+      title: 'Pilih Pemilik Peta Desa ' + owners.desa,
+      body: h('div', { class: 'ce-stack' },
+        h('p', null, 'Peta Ini Adalah ' + village + ' Dari Data Publik. Pilih Region Yang Memiliki Peta Ini. Region Lain Yang Tidak Terpilih Otomatis Dicari Ulang Di Data Publik Kecamatannya Sendiri.'),
+        dataTable([{ label: 'Region', title: true }, { label: 'Status' }, { label: 'Aksi', action: true }], owners.candidates.map((candidate) => [
+          h('div', null, h('strong', null, candidate.region_name), candidate.uses_this ? h('div', { class: 'ce-hint' }, 'Sekarang Memakai Peta Ini') : candidate.reviewed ? h('div', { class: 'ce-hint' }, 'Batasnya Sudah Anda Putuskan, Akan Diganti Bila Dipilih') : null),
+          badge(CANDIDATE_STATE[candidate.status][0], CANDIDATE_STATE[candidate.status][1]),
+          button('Jadikan Pemilik', { size: 'sm', variant: 'primary', icon: 'check', onClick: (_e, target) => { void choose(target, { area_id: candidate.area_id, region_key: candidate.region_key }, 'Peta ' + owners.desa + ' Milik ' + candidate.region_name + '.'); } }),
+        ]))),
+      footer: [
+        button('Batal', { onClick: () => dialog.close() }),
+        button('Bukan Milik Region Mana Pun', { variant: 'danger', onClick: (_e, target) => { void choose(target, { none: true }, 'Peta ' + owners.desa + ' Dilepas.'); } }),
+      ],
+    });
   }
 
   async function poll(): Promise<void> {
@@ -267,11 +316,12 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
   const rowActions = (item: Item): HTMLElement => {
     const view = item.bbox ? button('Lihat', { size: 'sm', icon: 'eye', onClick: () => { if (item.bbox) flyTo(item.bbox); canvas.scrollIntoView({ block: 'center', behavior: 'smooth' }); } }) : null;
     if (!canWrite) return h('div', { class: 'ce-actions' }, view);
-    if (item.status === 'PENDING') return h('div', { class: 'ce-actions' }, view,
+    const owner = item.choose_owner && item.id ? button('Pilih Pemilik', { size: 'sm', icon: 'pin', onClick: () => { void chooseOwner(item); } }) : null;
+    if (item.status === 'PENDING') return h('div', { class: 'ce-actions' }, view, owner,
       button('Terima', { size: 'sm', variant: 'primary', icon: 'check', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/boundaries/' + item.id + '/accept'); toast(item.region_name + ' Diterima.', 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error')); } }),
       button('Tolak', { size: 'sm', variant: 'danger', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/boundaries/' + item.id + '/reject'); toast('Kecocokan Ditolak. Gambar Batasnya Di Tab Belum Dipetakan.', 'success'); await refreshAll(); }, (error) => toast(friendlyError(error), 'error')); } }));
     if (item.status === 'NOT_FOUND') return h('div', { class: 'ce-actions' }, button('Gambar Batas', { size: 'sm', icon: 'pin', onClick: () => startDrawing(item) }));
-    return h('div', { class: 'ce-actions' }, view,
+    return h('div', { class: 'ce-actions' }, view, owner,
       button('Gambar Ulang', { size: 'sm', onClick: () => startDrawing(item) }),
       button('Hapus', { size: 'sm', variant: 'danger', onClick: () => { void (async () => { if (!item.id || !(await confirmDialog('Hapus Batas Region', 'Batas ' + item.region_name + ' Dihapus Dan Region Kembali Belum Dipetakan.', 'Hapus', true))) return; try { await del('admin/region-map/boundaries/' + item.id); toast('Batas Dihapus.', 'success'); await refreshAll(); } catch (error) { toast(friendlyError(error as never), 'error'); } })(); } }));
   };
@@ -284,7 +334,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
       const columns = tab === 'not_found' ? [{ label: 'Region', title: true }, { label: 'Aksi', action: true }]
         : [{ label: 'Region', title: true }, { label: 'Data Publik' }, { label: 'Keyakinan' }, { label: 'Catatan' }, { label: 'Aksi', action: true }];
       const rows = data.items.map((item) => tab === 'not_found' ? [item.region_name, rowActions(item)]
-        : [item.region_name, item.source_name ?? 'Digambar Owner', badge(item.confidence + '%', confidenceTone(item.confidence)), item.note ?? '-', rowActions(item)]);
+        : [item.region_name, item.source_name ? item.source_name + (item.source_kecamatan ? ' (Kec. ' + item.source_kecamatan + ')' : '') : 'Digambar Owner', badge(item.confidence + '%', confidenceTone(item.confidence)), item.note ?? '-', rowActions(item)]);
       mount(listHost, rows.length ? h('div', { class: 'ce-stack' }, dataTable(columns, rows), paging.root)
         : emptyState('check', tab === 'pending' ? 'Tidak Ada Yang Perlu Dikonfirmasi' : tab === 'not_found' ? 'Semua Region Sudah Dipetakan' : 'Belum Ada Region Yang Dipetakan', search ? 'Tidak Ada Region Yang Cocok Dengan Pencarian.' : 'Jalankan Impor Untuk Mengisi Peta Region.'));
     } catch (error) { mount(listHost, errorState(friendlyError(error as never), () => { void loadList(); })); }
@@ -310,7 +360,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
   try { config = (await get<MapConfig | null>('public/map-config')).data; } catch { config = null; }
 
   mount(host,
-    statHost, jobHost,
+    statHost, jobHost, researchHost,
     card('Peta Batas Region', h('div', { class: 'ce-stack' }, mapNote, drawBar, canvas), { className: 'ce-region-map-card' }),
     card('Daftar Region', h('div', { class: 'ce-stack' }, h('div', { class: 'ce-actions' }, tabs, canWrite ? acceptAll : null), searchBox.root, listHost)));
   void startMap(config);
