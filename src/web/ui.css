@@ -383,6 +383,8 @@ video.ce-camera-mirror { transform: scaleX(-1); }
 .ce-step.is-idle { color: var(--text-tertiary); }
 .ce-step small { display: block; color: var(--text-secondary); }
 .ce-has-sticky { padding-bottom: 96px; }
+/* The driver order action bar (hint + two-line button) is about 210px tall: leave room so the last card is never covered. */
+.ce-shell-driver .ce-has-sticky:not(.ce-chat-page) { padding-bottom: 240px; }
 .ce-sticky-action { position: fixed; z-index: calc(var(--layer-sticky) + 1); right: 0; bottom: calc(var(--bottom-nav-height) + var(--nav-inset)); left: 0; display: grid; gap: var(--space-2); max-width: 480px; margin: 0 auto; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border-default); border-radius: var(--radius-container) var(--radius-container) 0 0; background: var(--surface-card); box-shadow: var(--shadow-overlay); }
 .ce-sticky-action-row { display: grid; grid-template-columns: 1fr 3fr; gap: var(--space-2); align-items: stretch; }
 .ce-sticky-action-row > .ce-btn { height: 100%; }
@@ -2358,6 +2360,9 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-region-map { position: relative; width: 100%; height: 440px; border-radius: var(--radius-control); overflow: hidden; background: var(--surface-section); }
 .ce-region-map .ce-empty { height: 100%; }
 @media (max-width: 767px) { .ce-region-map { height: 340px; } }
+.ce-region-map.ce-region-map-small { height: 280px; }
+.ce-region-picker { border: 1px solid var(--border-default); border-radius: var(--radius-control); padding: 12px; margin: 0; }
+.ce-region-picker legend { font-weight: 600; padding: 0 4px; }
 /* Jeda Progress Driver per layanan (23 Nov 2026): services x steps, seconds. */
 .ce-gap-table th small { display: block; color: var(--text-secondary); font-weight: 500; }
 .ce-gap-wrap { max-width: 100%; overflow-x: auto; }
