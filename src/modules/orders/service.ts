@@ -1,4 +1,4 @@
-import { loadProgressGaps } from '../settings/progress-gaps.js';
+import { loadProgressGaps, loadSameSpotRadius, SAME_SPOT_DEFAULT_METERS } from '../settings/progress-gaps.js';
 import { emit, keys } from '../realtime/hub.js';
 import { PROGRESS_PHRASES } from '../../shared/sound-catalog.js';
 import { listRegionOptions } from '../pricing/regions.js';
@@ -76,11 +76,10 @@ export type OrderService = ReturnType<typeof createOrderService>;
 /** Completion signals: the driver ordering for their own number, and a completion far from where the customer shared their position. Recorded, never blocked. */
 /** Steps that may share one spot (Cak Ed, 23 Nov 2026). */
 const SAME_SPOT_OK = new Set(['ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER']);
-const SAME_SPOT_RADIUS_METERS = 100;
 const PROGRESS_LABELS: Record<string, string> = { GOING_TO_PICKUP: 'Menuju Pickup', ARRIVED_PICKUP: 'Tiba Di Pickup', PICKED_UP: 'Pesanan Diambil', GOING_TO_CUSTOMER: 'Menuju Tujuan', ARRIVED_CUSTOMER: 'Tiba Di Tujuan', COMPLETED: 'Selesai' };
 /** Two neighbouring progress presses at one spot are only fine inside the allowed group; Selesai right after Tiba Di Tujuan is the normal doorstep. */
-export function sameSpotAnomaly(previous: string, current: string, meters: number): boolean {
-  if (meters > SAME_SPOT_RADIUS_METERS) return false;
+export function sameSpotAnomaly(previous: string, current: string, meters: number, radius = SAME_SPOT_DEFAULT_METERS): boolean {
+  if (meters > radius) return false;
   if (SAME_SPOT_OK.has(previous) && SAME_SPOT_OK.has(current)) return false;
   if (previous === 'ARRIVED_CUSTOMER' && current === 'COMPLETED') return false;
   return true;
@@ -1640,7 +1639,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (spot && !multiStop) {
           const [before] = await tx.select({ step: driverProgressSnapshots.progressType, lat: driverProgressSnapshots.latitude, lng: driverProgressSnapshots.longitude }).from(driverProgressSnapshots)
             .where(and(eq(driverProgressSnapshots.orderId, order.id), isNotNull(driverProgressSnapshots.latitude), isNotNull(driverProgressSnapshots.longitude))).orderBy(desc(driverProgressSnapshots.recordedAt)).limit(1);
-          if (before && sameSpotAnomaly(before.step, input.progress_type, distanceMeters({ lat: Number(before.lat), lng: Number(before.lng) }, { lat: Number(spot.lat), lng: Number(spot.lng) }))) {
+          if (before && sameSpotAnomaly(before.step, input.progress_type, distanceMeters({ lat: Number(before.lat), lng: Number(before.lng) }, { lat: Number(spot.lat), lng: Number(spot.lng) }), await loadSameSpotRadius(tx))) {
             await queueAdminNotice(tx, {
               permission: 'orders.correct', template: 'ADMIN_SAME_SPOT', pushTitle: 'Order Anomali: Lokasi Progress Sama', pushBody: 'Order ' + order.orderCode + ': progress berurutan di lokasi yang sama.',
               path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'same-spot:' + order.id + ':' + input.progress_type, entityType: 'order', entityId: order.id,
