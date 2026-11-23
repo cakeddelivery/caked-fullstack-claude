@@ -1,8 +1,8 @@
 import type { AppContext } from '../session.js';
-import { get, type PageInfo } from '../ui/api.js';
-import { badge, dataTable, emptyState, errorState, field, pageHead, skeleton, type Tone } from '../ui/components.js';
+import { ApiError, get, getObjectUrl, post, type PageInfo } from '../ui/api.js';
+import { badge, button, confirmDialog, dataTable, emptyState, errorState, field, friendlyError, pageHead, skeleton, toast, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
-import { authImage } from '../ui/files.js';
+import { authImage, purpleShare } from '../ui/files.js';
 import { clock } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import { pageParam, pager } from '../ui/pager.js';
@@ -51,7 +51,38 @@ export function renderAdminAttendance(host: HTMLElement, _app: AppContext): void
     } catch (error) { mount(list, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.', () => { void load(false); })); }
   }
 
+  const progress = h('small', { class: 'ce-hint' });
+  const remeasure = button('Ukur Ulang Jaket 14 Hari', { icon: 'refresh', onClick: () => { void runRemeasure(); } });
+  /** Re-measures the stored check-in photos of the rating window with the current detector (see jacketRemeasureList on the server). */
+  async function runRemeasure(): Promise<void> {
+    const ok = await confirmDialog('Ukur Ulang Jaket?', 'Foto Absen Masuk 14 Hari Terakhir Diukur Ulang Dengan Pengukur Jaket Terbaru, Lalu Skor Jaket Driver Diperbarui. Biarkan Halaman Ini Terbuka Sampai Selesai.', 'Ya, Ukur Ulang');
+    if (!ok) return;
+    remeasure.disabled = true;
+    try {
+      const { data: items } = await get<{ id: string; photo_file_id: string }[]>('admin/attendance/jacket-remeasure');
+      let done = 0; let failed = 0; let saved = 0;
+      let batch: { id: string; percent: number }[] = [];
+      const flush = async () => { if (batch.length) { const result = await post<{ updated: number }>('admin/attendance/jacket-remeasure', { items: batch }); saved += result.data.updated; batch = []; } };
+      for (const item of items) {
+        progress.textContent = 'Mengukur ' + (done + failed + 1) + ' Dari ' + items.length + '…';
+        try {
+          const url = await getObjectUrl('files/' + item.photo_file_id);
+          try {
+            const bytes = await (await fetch(url)).blob();
+            const dataUrl = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(new Error('read')); reader.readAsDataURL(bytes); });
+            batch.push({ id: item.id, percent: await purpleShare(dataUrl) }); done += 1;
+          } finally { URL.revokeObjectURL(url); }
+        } catch { failed += 1; }
+        if (batch.length >= 50) await flush();
+      }
+      await flush();
+      progress.textContent = '';
+      toast(saved + ' Foto Selesai Diukur Ulang' + (failed ? ', ' + failed + ' Foto Tidak Dapat Dibaca.' : '.'), 'success');
+      void load(false);
+    } catch (error) { progress.textContent = ''; toast(error instanceof ApiError ? friendlyError(error) : 'Pengukuran Ulang Gagal.', 'error'); } finally { remeasure.disabled = false; }
+  }
+
   mount(host, h('div', { class: 'ce-stack' }, pageHead('Riwayat Absensi', 'Absensi Masuk Dan Pulang Driver Pada Tanggal Yang Dipilih.'),
-    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, date.root)), list, more.root));
+    h('div', { class: 'ce-toolbar' }, h('div', { class: 'ce-toolbar-search' }, date.root), remeasure), progress, list, more.root));
   void load(false);
 }

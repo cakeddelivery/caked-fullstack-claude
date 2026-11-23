@@ -84,3 +84,5 @@ export const attendanceSchema = z
 export const attendanceListQuery = z
   .object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), driver_id: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() })
   .strict();
+
+export const jacketRemeasureSchema = z.object({ items: z.array(z.object({ id: z.string().uuid(), percent: z.number().int().min(0).max(100) }).strict()).min(1).max(100) }).strict();

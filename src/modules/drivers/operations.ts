@@ -226,6 +226,34 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
       });
     },
 
+    /**
+     * Cak Ed, 23 Nov 2026: check-ins taken before the 22 Nov jacket-detector fix stored a whole-frame purple share (about 20-25%
+     * for a driver in the jacket), so they count as "no jacket" in the rating. The Admin re-measures the stored photos in the
+     * browser with the current detector (no image library on the server): this lists the check-ins of the rating window.
+     */
+    async jacketRemeasureList(principal: Principal) {
+      await authorize(db, principal.userId, principal.sessionId, 'drivers.manage');
+      const sinceDate = businessDate(new Date(Date.now() - 16 * 24 * 60 * 60 * 1000));
+      return db.select({ id: driverAttendance.id, photo_file_id: driverAttendance.photoAssetId, business_date: driverAttendance.businessDate, purple_percent: driverAttendance.dresscodePurplePercent })
+        .from(driverAttendance)
+        .where(and(eq(driverAttendance.attendanceType, 'CHECK_IN'), gte(driverAttendance.businessDate, sinceDate), isNotNull(driverAttendance.photoAssetId)))
+        .orderBy(desc(driverAttendance.businessDate)).limit(2000);
+    },
+
+    async jacketRemeasureApply(principal: Principal, items: { id: string; percent: number }[], requestId: string) {
+      const actor = await authorize(db, principal.userId, principal.sessionId, 'drivers.manage');
+      let updated = 0;
+      await db.transaction(async (tx) => {
+        for (const item of items) {
+          const rows = await tx.update(driverAttendance).set({ dresscodePurplePercent: item.percent, dresscodeStatus: 'MEASURED' })
+            .where(and(eq(driverAttendance.id, item.id), eq(driverAttendance.attendanceType, 'CHECK_IN'))).returning({ id: driverAttendance.id });
+          updated += rows.length;
+        }
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.jacket_remeasured', entityType: 'driver_attendance', entityId: null, after: { updated } });
+      });
+      return { updated };
+    },
+
     async listAttendance(principal: Principal, query: { date?: string | undefined; driver_id?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'drivers.attendance.read.all');
       const cursor = decodeCursor(query.cursor);
