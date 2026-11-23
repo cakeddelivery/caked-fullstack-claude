@@ -201,11 +201,12 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
       title: 'Pilih Pemilik Peta Desa ' + owners.desa,
       body: h('div', { class: 'ce-stack' },
         h('p', null, 'Peta Ini Adalah ' + village + ' Dari Data Publik. Pilih Region Yang Memiliki Peta Ini. Region Lain Yang Tidak Terpilih Otomatis Dicari Ulang Di Data Publik Kecamatannya Sendiri.'),
-        dataTable([{ label: 'Region', title: true }, { label: 'Status' }, { label: 'Aksi', action: true }], owners.candidates.map((candidate) => [
-          h('div', null, h('strong', null, candidate.region_name), candidate.uses_this ? h('div', { class: 'ce-hint' }, 'Sekarang Memakai Peta Ini') : candidate.reviewed ? h('div', { class: 'ce-hint' }, 'Batasnya Sudah Anda Putuskan, Akan Diganti Bila Dipilih') : null),
-          badge(CANDIDATE_STATE[candidate.status][0], CANDIDATE_STATE[candidate.status][1]),
-          button('Jadikan Pemilik', { size: 'sm', variant: 'primary', icon: 'check', onClick: (_e, target) => { void choose(target, { area_id: candidate.area_id, region_key: candidate.region_key }, 'Peta ' + owners.desa + ' Milik ' + candidate.region_name + '.'); } }),
-        ]))),
+        // One card per region, wrapping instead of a wide table, so the popup never needs sideways scrolling (Cak Ed, 23 Nov 2026).
+        h('div', { class: 'ce-owner-list' }, owners.candidates.map((candidate) => h('div', { class: 'ce-owner-row' },
+          h('div', { class: 'ce-owner-name' }, h('strong', null, candidate.region_name),
+            h('div', { class: 'ce-actions' }, badge(CANDIDATE_STATE[candidate.status][0], CANDIDATE_STATE[candidate.status][1]),
+              candidate.uses_this ? h('span', { class: 'ce-hint' }, 'Sekarang Memakai Peta Ini') : candidate.reviewed ? h('span', { class: 'ce-hint' }, 'Batasnya Sudah Anda Putuskan, Akan Diganti Bila Dipilih') : null)),
+          button('Jadikan Pemilik', { size: 'sm', variant: 'primary', icon: 'check', onClick: (_e, target) => { void choose(target, { area_id: candidate.area_id, region_key: candidate.region_key }, 'Peta ' + owners.desa + ' Milik ' + candidate.region_name + '.'); } }))))),
       footer: [
         button('Batal', { onClick: () => dialog.close() }),
         button('Bukan Milik Region Mana Pun', { variant: 'danger', onClick: (_e, target) => { void choose(target, { none: true }, 'Peta ' + owners.desa + ' Dilepas.'); } }),
