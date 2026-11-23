@@ -6,7 +6,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { isGeometry } from './geo.js';
 import { featuresFromGeoJson } from './match.js';
-import { acceptAll, acceptBoundary, applyMatches, boundariesInBox, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
+import { acceptAll, acceptBoundary, applyMatches, boundariesInBox, exportBoundaries, importExported, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 const uuid = z.string().uuid();
@@ -35,8 +35,8 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
   app.get('/api/v1/admin/region-map/import', async (request) => { await reader(request); return envelope(request, importJob()); });
   app.post('/api/v1/admin/region-map/import', async (request, reply) => {
     const actor = await writer(request);
-    const input = z.object({ kabupaten: z.array(z.string().min(3).max(60)).max(10).optional() }).strict().parse(request.body ?? {});
-    return reply.code(202).send(envelope(request, startOsmImport(db, actor, input.kabupaten, request.id, fetcher)));
+    const input = z.object({ kabupaten: z.array(z.string().min(3).max(60)).max(10).optional(), restart: z.boolean().optional() }).strict().parse(request.body ?? {});
+    return reply.code(202).send(envelope(request, startOsmImport(db, actor, input.kabupaten, request.id, fetcher, { restart: input.restart === true })));
   });
   // A GeoJSON file of village boundaries (OpenStreetMap export, BIG/BPS shapefile converted to GeoJSON, GADM): same matching as the online import.
   app.post('/api/v1/admin/region-map/import-file', { bodyLimit: 80 * 1024 * 1024 }, async (request) => {
@@ -44,6 +44,16 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     const { features, skipped } = featuresFromGeoJson(request.body, isGeometry);
     if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', 'Berkas tidak memuat batas desa yang bisa dibaca. Gunakan GeoJSON FeatureCollection dengan nama desa di properti.');
     return envelope(request, await applyMatches(db, actor, features, 'UPLOAD', skipped, request.id));
+  });
+  // The result as one file, so the slow import is done once on staging and carried to production (Owner only).
+  app.get('/api/v1/admin/region-map/export', async (request, reply) => {
+    await writer(request);
+    const name = 'peta-region-' + new Date().toISOString().slice(0, 10) + '.json';
+    return reply.header('content-type', 'application/json; charset=utf-8').header('content-disposition', 'attachment; filename="' + name + '"').header('cache-control', 'no-store').send(JSON.stringify(await exportBoundaries(db)));
+  });
+  app.post('/api/v1/admin/region-map/import-export', { bodyLimit: 80 * 1024 * 1024 }, async (request) => {
+    const actor = await writer(request);
+    return envelope(request, await importExported(db, actor, request.body, request.id));
   });
   app.post('/api/v1/admin/region-map/boundaries/accept-all', async (request) => {
     const actor = await writer(request);
