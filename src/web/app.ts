@@ -1,5 +1,6 @@
 import { watchForNewVersion } from './ui/auto-update.js';
 import './ui/no-zoom.js';
+import './ui/nav-inset.js';
 import { loadIdentity, shellFor, type AppContext, type Identity } from './session.js';
 import { credentials, get, onSessionExpired, post, refreshSession, restoreSession } from './ui/api.js';
 import { button, card, openDialog, toast } from './ui/components.js';
