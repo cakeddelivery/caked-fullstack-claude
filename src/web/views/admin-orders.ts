@@ -16,7 +16,7 @@ import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { routeQuery } from '../ui/router.js';
 
 export type Row = {
-  id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
+  id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
 type Detail = Row & {
@@ -257,10 +257,11 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
         mount(list, emptyState('package', 'Tidak Ada Order', 'Belum Ada Order Pada Filter Ini.'));
       } else {
         mount(list, dataTable(
-          [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true }, { label: 'Pembelian', num: true }, { label: 'Total Tagihan', num: true }, { label: 'Aksi', action: true }],
+          [{ label: 'Kode Order', title: true }, { label: 'Pelanggan' }, { label: 'Layanan' }, { label: 'Tujuan' }, { label: 'Driver' }, { label: 'Status' }, { label: 'Subtotal Ongkir', num: true }, { label: 'Pembelian', num: true }, { label: 'Total Tagihan', num: true }, { label: 'Aksi', action: true }],
           rows.map((row) => [
             h('strong', null, row.order_code),
             row.customer_name,
+            row.service_name ?? '—',
             h('span', { class: 'ce-cell-clip' }, row.destination.address),
             row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
             h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
