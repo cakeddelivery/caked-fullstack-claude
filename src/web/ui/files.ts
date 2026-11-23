@@ -2,12 +2,13 @@ import { getObjectUrl } from './api.js';
 import { button, openDialog } from './components.js';
 import { h } from './dom.js';
 import { icon } from './icons.js';
+import { zoomableImage } from './zoom-viewer.js';
 
 const urls = new Set<string>();
 
 /**
  * One preview popup for every image or PDF in every portal, so a file never opens in a new browser tab (Owner, 2 Nov 2026).
- * Images are shown whole inside the dialog; a PDF (detected from the blob type) is embedded in a frame.
+ * Images are shown whole inside the dialog and can be zoomed, moved and reset (zoom-viewer.ts); a PDF (detected from the blob type) is embedded in a frame.
  */
 export function openFilePreview(title: string, url: string, alt = title): void {
   const body = h('div', { class: 'ce-file-preview' }, h('div', { class: 'ce-skeleton-line ce-file-preview-loading' }));
@@ -15,7 +16,7 @@ export function openFilePreview(title: string, url: string, alt = title): void {
   const show = (isPdf: boolean): void => {
     body.replaceChildren(isPdf
       ? h('iframe', { class: 'ce-photo-viewer ce-pdf-viewer', src: url, title: alt })
-      : h('img', { class: 'ce-photo-viewer', src: url, alt }));
+      : zoomableImage(url, alt));
   };
   void fetch(url).then((response) => response.blob()).then((blob) => show(blob.type === 'application/pdf'), () => show(false));
 }
