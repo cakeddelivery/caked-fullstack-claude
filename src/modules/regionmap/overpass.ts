@@ -56,7 +56,7 @@ function reasonOf(error: unknown): string {
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-export type FetchOptions = { rounds?: number; wait?: (ms: number) => Promise<void> };
+export type FetchOptions = { rounds?: number; wait?: (ms: number) => Promise<void>; onWait?: (ms: number, reason: string) => void };
 
 /**
  * Asks each server in turn. Public Overpass servers are often busy (429, 502, 504, "timed out"), so after a round where every server
@@ -66,7 +66,7 @@ export async function fetchOverpass(query: string, fetcher: Fetcher = httpsFetch
   const rounds = options.rounds ?? 3; const wait = options.wait ?? sleep;
   let failures: string[] = [];
   for (let round = 0; round < rounds; round++) {
-    if (round > 0) await wait(15_000 * (2 * round - 1));
+    if (round > 0) { const ms = 15_000 * (2 * round - 1); options.onWait?.(ms, failures.join('; ')); await wait(ms); options.onWait?.(0, ''); }
     failures = [];
     for (const url of endpoints) {
       const host = new URL(url).host;

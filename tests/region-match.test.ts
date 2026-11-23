@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assembleRings, containsPoint, isGeometry, pointInside, relationGeometry, simplifyGeometry, type Geometry } from '../src/modules/regionmap/geo.js';
-import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenNames, matchRegions, parseRegionName, type SourceFeature } from '../src/modules/regionmap/match.js';
+import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenGroups, kabupatenNames, matchRegions, parseRegionName, type SourceFeature } from '../src/modules/regionmap/match.js';
 import { featuresFromOverpass, fetchOverpass, overpassQuery, villagesQuery } from '../src/modules/regionmap/overpass.js';
 
 const square = (x: number, y: number, size = 0.01): Geometry => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] });
@@ -21,6 +21,10 @@ describe('nama region', () => {
   });
   it('membaca nama kabupaten dari nama region', () => {
     expect(kabupatenNames([region('A, B, Lamongan'), region('C, D, Lamongan'), region('E, F, Gresik')])).toEqual(['Lamongan', 'Gresik']);
+    // A typo of a bigger kabupaten joins it instead of becoming another kabupaten to import.
+    const grouped = kabupatenGroups([region('A, B, Lamongan'), region('C, D, Lamongan'), region('E, F, Lamogan'), region('G, H, Kab. Gresik'), region('Tanpa Koma')]);
+    expect(grouped.groups.map((group) => [group.label, group.count])).toEqual([['Lamongan', 3], ['Gresik', 1]]);
+    expect(grouped.missing).toBe(1);
   });
 });
 

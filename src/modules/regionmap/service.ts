@@ -4,7 +4,7 @@ import { appSettings, areas, regionBoundaries, setupCharges } from '../../db/sch
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { bboxOf, containsPoint, isGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
-import { fold, kabupatenNames, matchRegions, parseRegionName, type RegionRef, type SourceFeature } from './match.js';
+import { fold, kabupatenGroups, matchRegions, parseRegionName, type RegionRef, type SourceFeature } from './match.js';
 import { fetchOverpass, featuresFromOverpass, overpassQuery, villagesQuery, type FetchOptions } from './overpass.js';
 import type { OverpassElement } from './geo.js';
 
@@ -13,7 +13,10 @@ import type { OverpassElement } from './geo.js';
  * matched by name; only plausible-but-uncertain matches (PENDING) and regions with no boundary need the Owner.
  */
 export type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pending: number; not_found: number; kept: number; features: number; skipped: number; source: string };
-export type ImportJob = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null };
+/** Per kabupaten, so the Owner sees the import moving: kecamatan fetched out of all, villages found, regions mapped. */
+export type KabupatenProgress = { name: string; regions: number; status: 'waiting' | 'running' | 'done' | 'partial' | 'failed'; kecamatan_total: number; kecamatan_done: number; kecamatan_skipped: number; desa: number; mapped: number; current: string | null; note: string | null };
+export type ImportProgress = { kabupaten: KabupatenProgress[]; no_kabupaten: number; busy: string | null; busy_until: string | null };
+export type ImportJob = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null; progress?: ImportProgress | null };
 
 type RegionRow = RegionRef & { areaId: string; tariffLamkot: boolean };
 let job: ImportJob = { status: 'idle', started_at: null, finished_at: null, message: 'Belum pernah dijalankan.', summary: null };
@@ -96,52 +99,77 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
   if (job.status === 'running') throw new AppError(409, 'IMPORT_RUNNING', 'Impor sedang berjalan. Tunggu sampai selesai.');
   job = { status: 'running', started_at: new Date().toISOString(), finished_at: null, message: 'Menyiapkan daftar kabupaten.', summary: null };
   const pause = options.pause ?? 1_000;
+  const fetchOptions: FetchOptions = { ...options };
   const get = async (query: string) => {
-    const elements = await fetchOverpass(query, fetcher, undefined, options);
+    const elements = await fetchOverpass(query, fetcher, undefined, fetchOptions);
     if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause));
     return elements;
   };
   void (async () => {
     try {
       const regions = await listRegions(db);
-      const names = kabupaten?.length ? kabupaten : kabupatenNames(regions);
-      if (names.length === 0) throw new AppError(422, 'NO_KABUPATEN', 'Nama kabupaten tidak terbaca dari nama region. Isi nama kabupaten lalu ulangi.');
+      const { groups: found, missing } = kabupatenGroups(regions);
+      const groups = kabupaten?.length ? kabupaten.map((name) => found.find((group) => group.keys.includes(fold(name))) ?? { label: name, count: 0, keys: [fold(name)] }) : found;
+      if (groups.length === 0) throw new AppError(422, 'NO_KABUPATEN', 'Nama kabupaten tidak terbaca dari nama region. Isi nama kabupaten lalu ulangi.');
+      const rows: KabupatenProgress[] = groups.map((group) => ({ name: group.label, regions: group.count, status: 'waiting', kecamatan_total: 0, kecamatan_done: 0, kecamatan_skipped: 0, desa: 0, mapped: 0, current: null, note: null }));
+      const progressView: ImportProgress = { kabupaten: rows, no_kabupaten: missing, busy: null, busy_until: null };
+      const show = (message: string) => { job = { ...job, message, progress: { ...progressView, kabupaten: rows.map((row) => ({ ...row })) } }; };
+      fetchOptions.onWait = (ms, reason) => {
+        progressView.busy = ms > 0 ? reason : null;
+        progressView.busy_until = ms > 0 ? new Date(Date.now() + ms).toISOString() : null;
+        show(job.message);
+      };
+      show('Menyiapkan ' + groups.length + ' kabupaten.');
       const progress: Progress = options.restart ? { done: {} } : await readProgress(db);
       if (options.restart) await writeProgress(db, progress, actorId);
       let total: ImportSummary = { regions: regions.length, exact: 0, auto_fuzzy: 0, pending: 0, not_found: 0, kept: 0, features: 0, skipped: 0, source: 'OSM' };
       const failed: string[] = []; let reused = 0; let fetched = 0;
-      for (const [index, name] of names.entries()) {
-        const step = ' (kabupaten ' + (index + 1) + ' dari ' + names.length + ')';
-        const ownRegions = regions.filter((region) => fold(parseRegionName(region.name).kabupaten ?? '') === fold(name));
-        job = { ...job, message: 'Mengambil daftar kecamatan ' + name + step + '.' };
+      for (const [index, group] of groups.entries()) {
+        const row = rows[index]!; const name = group.label;
+        const step = 'Kabupaten ' + (index + 1) + ' dari ' + groups.length + ': ' + name;
+        const keys = new Set(group.keys);
+        const ownRegions = regions.filter((region) => keys.has(fold(parseRegionName(region.name).kabupaten ?? '')));
+        row.status = 'running'; row.current = 'daftar kecamatan';
+        show(step + ', mengambil daftar kecamatan.');
         let kecamatan: OverpassElement[];
-        try { kecamatan = await get(overpassQuery(name, 6)); } catch { failed.push(name); continue; }
+        try { kecamatan = await get(overpassQuery(name, 6)); } catch (error) { row.status = 'failed'; row.current = null; row.note = error instanceof Error ? error.message.slice(0, 160) : 'Gagal'; failed.push(name); show(step + ' gagal.'); continue; }
         const relations = kecamatan.filter((element) => element.type === 'relation' && element.tags?.['admin_level'] === '6');
-        if (relations.length === 0) { failed.push(name + ' (tidak ada di data publik)'); continue; }
+        if (relations.length === 0) { row.status = 'failed'; row.current = null; row.note = 'Tidak ada di data publik OpenStreetMap (cek ejaan nama kabupaten).'; failed.push(name + ' (tidak ada di data publik)'); show(step + ' tidak ditemukan.'); continue; }
+        row.kecamatan_total = relations.length;
         const key = fold(name);
         const done = new Set(progress.done[key] ?? []);
         for (const [position, relation] of relations.entries()) {
-          if (done.has(relation.id)) { reused++; continue; }
-          const label = 'Kec. ' + (relation.tags?.['name'] ?? relation.id) + ', ' + name;
-          job = { ...job, message: 'Mengambil batas desa ' + label + ' (' + (position + 1) + ' dari ' + relations.length + ')' + step + '. Hasil langsung tersimpan.' };
+          if (done.has(relation.id)) { reused++; row.kecamatan_skipped++; row.kecamatan_done++; continue; }
+          const kecName = relation.tags?.['name'] ?? String(relation.id);
+          row.current = 'Kec. ' + kecName;
+          show(step + ', kecamatan ' + (position + 1) + ' dari ' + relations.length + ' (' + kecName + ').');
           let villages: OverpassElement[];
-          try { villages = await get(villagesQuery(relation.id)); } catch { failed.push(label); continue; }
+          try { villages = await get(villagesQuery(relation.id)); } catch { failed.push('Kec. ' + kecName + ', ' + name); row.note = 'Belum terambil: Kec. ' + kecName; continue; }
           // The kecamatan polygons tell which kecamatan each village belongs to; a border village of a neighbour is matched once there.
-          const found = featuresFromOverpass([...kecamatan, ...villages], name);
-          if (found.features.length > 0 && ownRegions.length > 0) total = addSummary(total, await applyMatches(db, actorId, found.features, 'OSM', found.skipped, requestId, { regions: ownRegions, incremental: true }));
+          const features = featuresFromOverpass([...kecamatan, ...villages], name);
+          if (features.features.length > 0 && ownRegions.length > 0) {
+            const part = await applyMatches(db, actorId, features.features, 'OSM', features.skipped, requestId, { regions: ownRegions, incremental: true });
+            total = addSummary(total, part);
+            row.mapped += part.exact + part.auto_fuzzy + part.pending;
+          }
+          row.desa += features.features.length; row.kecamatan_done++;
           done.add(relation.id); fetched++;
           progress.done[key] = [...done];
           await writeProgress(db, progress, actorId);
         }
+        row.current = null;
+        row.status = row.kecamatan_done === row.kecamatan_total ? 'done' : 'partial';
+        show(step + ' selesai.');
       }
-      if (fetched === 0 && reused === 0) throw new AppError(422, 'NO_BOUNDARIES', failed.length ? 'Server data peta sedang sibuk, belum ada batas desa yang terambil (' + failed.slice(0, 5).join('; ') + '). Coba lagi beberapa menit lagi.' : 'Data publik tidak memuat batas desa untuk ' + names.join(', ') + '. Coba unggah berkas GeoJSON.');
+      progressView.busy = null; progressView.busy_until = null;
+      if (fetched === 0 && reused === 0) throw new AppError(422, 'NO_BOUNDARIES', failed.length ? 'Server data peta sedang sibuk, belum ada batas desa yang terambil (' + failed.slice(0, 5).join('; ') + '). Coba lagi beberapa menit lagi.' : 'Data publik tidak memuat batas desa untuk ' + groups.map((group) => group.label).join(', ') + '. Coba unggah berkas GeoJSON.');
       const status = await summary(db);
       total = { ...total, not_found: status.not_found };
       const skippedNote = reused ? ' ' + reused + ' kecamatan sudah ada dari impor sebelumnya, dilewati.' : '';
       const note = failed.length ? ' Belum terambil: ' + failed.slice(0, 8).join('; ') + (failed.length > 8 ? ' dan ' + (failed.length - 8) + ' lainnya' : '') + '. Tekan Impor lagi untuk melengkapi, yang sudah ada dilewati.' : '';
-      job = { status: 'done', started_at: job.started_at, finished_at: new Date().toISOString(), message: 'Selesai.' + skippedNote + note, summary: total };
+      job = { status: 'done', started_at: job.started_at, finished_at: new Date().toISOString(), message: 'Selesai.' + skippedNote + note, summary: total, progress: { ...progressView, kabupaten: rows } };
     } catch (error) {
-      job = { status: 'failed', started_at: job.started_at, finished_at: new Date().toISOString(), message: (error instanceof AppError || error instanceof Error ? error.message : 'Impor gagal.') + ' Hasil yang sudah terambil tetap tersimpan.', summary: null };
+      job = { status: 'failed', started_at: job.started_at, finished_at: new Date().toISOString(), message: (error instanceof AppError || error instanceof Error ? error.message : 'Impor gagal.') + ' Hasil yang sudah terambil tetap tersimpan.', summary: null, progress: job.progress ?? null };
     }
   })();
   return job;
