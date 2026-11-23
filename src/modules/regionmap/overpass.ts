@@ -20,6 +20,15 @@ export function overpassQuery(kabupaten: string, level: 6 | 7 = 6): string {
   return '[out:json][timeout:180];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"="' + level + '"];out geom;';
 }
 
+/** One kecamatan (admin_level 6) of a kabupaten by name, tags only: used to look a single region up again. */
+export function kecamatanQuery(kabupaten: string, kecamatan: string): string {
+  const kab = kabupaten.replace(/[^A-Za-z .'-]/g, '').trim();
+  const kec = kecamatan.replace(/^\s*(?:kec(?:amatan)?\.?\s+)/i, '').replace(/[^A-Za-z '-]/g, '').trim();
+  if (kab.length < 3 || kec.length < 3) throw new AppError(400, 'VALIDATION_ERROR', 'Nama kecamatan atau kabupaten tidak valid.');
+  const areas = [kab, 'Kabupaten ' + kab, 'Kota ' + kab].map((label) => 'area["boundary"="administrative"]["admin_level"="5"]["name"="' + label + '"];').join('');
+  return '[out:json][timeout:120];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"="6"]["name"~"^(Kecamatan )?' + kec + '$",i];out tags;';
+}
+
 /** Desa and kelurahan (admin_level 7) inside one kecamatan relation: small requests the public servers answer quickly. */
 export function villagesQuery(kecamatanRelationId: number): string {
   if (!Number.isSafeInteger(kecamatanRelationId) || kecamatanRelationId <= 0) throw new AppError(400, 'VALIDATION_ERROR', 'Kecamatan tidak valid.');

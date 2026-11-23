@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assembleRings, containsPoint, isGeometry, pointInside, relationGeometry, simplifyGeometry, type Geometry } from '../src/modules/regionmap/geo.js';
-import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenGroups, kabupatenNames, matchRegions, parseRegionName, type SourceFeature } from '../src/modules/regionmap/match.js';
+import { compact, featuresFromGeoJson, fold, jaroWinkler, kabupatenGroups, kabupatenNames, matchRegions, parseRegionName, regionsForKecamatan, type SourceFeature } from '../src/modules/regionmap/match.js';
 import { featuresFromOverpass, fetchOverpass, overpassQuery, villagesQuery } from '../src/modules/regionmap/overpass.js';
 
 const square = (x: number, y: number, size = 0.01): Geometry => ({ type: 'Polygon', coordinates: [[[x, y], [x + size, y], [x + size, y + size], [x, y + size], [x, y]]] });
@@ -166,5 +166,12 @@ describe('pengambilan dari server data peta', () => {
     expect(waits).toEqual([15_000]);
     const down = async () => ({ ok: false, status: 504, text: async () => '' });
     await expect(fetchOverpass('q', down, ['https://a.example/x'], { rounds: 2, wait: async () => {} })).rejects.toThrow('menolak permintaan (504)');
+  });
+
+  it('matches a region only against its own kecamatan during the step-by-step import', () => {
+    const regions = [{ key: 'a', name: 'Kedungbanjar, Sugio, Lamongan' }, { key: 'b', name: 'Kedungbanjar, Sambeng, Lamongan' }, { key: 'c', name: 'Sidokumpul, Laren Baru, Lamongan' }, { key: 'd', name: 'Sendangrejo' }];
+    const kecamatan = ['Sambeng', 'Sugio', 'Lamongan', 'Paciran'];
+    expect(regionsForKecamatan(regions, 'Sambeng', kecamatan).map((region) => region.key)).toEqual(['b', 'c', 'd']);
+    expect(regionsForKecamatan(regions, 'Kecamatan Sugio', kecamatan).map((region) => region.key)).toEqual(['a', 'c', 'd']);
   });
 });

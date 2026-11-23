@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { importJob, startOsmImport } from '../src/modules/regionmap/service.js';
+import { applyMatches, chooseOwner, importJob, researchJob, startOsmImport } from '../src/modules/regionmap/service.js';
 import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -166,5 +166,48 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.705', owner.token)).json().data.regions[0].region_name).toBe('Karanggeneng, Karanggeneng, Lamongan');
     // A second upload never overwrites what the Owner decided here.
     expect((await call('POST', '/admin/region-map/import-export', owner.token, { ...file, items: mine })).json().data.kept).toBeGreaterThan(0);
+  });
+
+  it('desa kembar: the Owner picks the region that owns a public village, the others are looked up again in their own kecamatan', async () => {
+    const twins = ['Kedungbanjar, Sugio, Lamongan', 'Kedungbanjar, Paciran, Lamongan'];
+    names.push(...twins);
+    for (const name of twins) await resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType: 'LAMKOT', amount: 10000 });
+    const regions = twins.map((name) => ({ areaId, key: regionKey(name), name, tariffLamkot: true }));
+    const sambeng = { id: 'osm-relation-501', name: 'Kedungbanjar', kecamatan: 'Sambeng', kabupaten: 'Lamongan', geometry: square(112.1, -7.4) as never };
+    await applyMatches(resources.db, owner.userId, [sambeng], 'OSM', 0, 'test-twins', { regions, incremental: true });
+    const pending = (await list('pending', 'Kedungbanjar')).items as unknown as { id: string; region_name: string; choose_owner: boolean; source_kecamatan: string }[];
+    expect(pending).toHaveLength(2);
+    expect(pending.every((item) => item.choose_owner && item.source_kecamatan === 'Sambeng')).toBe(true);
+
+    const options = (await call('GET', '/admin/region-map/boundaries/' + pending[0]!.id + '/owners', ops.token)).json().data as { candidates: { region_name: string; uses_this: boolean }[] };
+    expect(options.candidates.filter((item) => item.uses_this).map((item) => item.region_name).sort()).toEqual([...twins].sort());
+    expect((await call('POST', '/admin/region-map/boundaries/' + pending[0]!.id + '/owner', ops.token, { none: true })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/region-map/boundaries/' + pending[0]!.id + '/owner', owner.token, { area_id: areaId, region_key: 'bukan-kembar' })).statusCode).toBe(422);
+
+    // The public servers: kecamatan Sugio, and the Kedungbanjar inside it.
+    const queries: string[] = [];
+    const fetcher = async (_url: string, init: { body: string }) => {
+      const query = decodeURIComponent(init.body.slice(5)); queries.push(query);
+      const elements = query.includes('out tags') ? [{ type: 'relation', id: 600, tags: { name: 'Sugio', admin_level: '6' } }]
+        : [{ type: 'relation', id: 601, tags: { name: 'Kedungbanjar', admin_level: '7' }, members: [way(112.3, -7.1, 0.01)] }];
+      return { ok: true, status: 200, text: async () => JSON.stringify({ elements }) };
+    };
+    const paciran = pending.find((item) => item.region_name.includes('Paciran'))!;
+    const result = await chooseOwner(resources.db, owner.userId, paciran.id, { area_id: areaId, region_key: regionKey(twins[1]!) }, 'test-owner', fetcher, { wait: async () => undefined });
+    expect(result).toEqual({ owner: twins[1], research: [twins[0]] });
+    for (let attempt = 0; attempt < 100 && researchJob().status === 'running'; attempt++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(researchJob().items.at(-1)).toMatchObject({ region_name: twins[0], state: 'mapped' });
+    expect(queries[0]).toContain('Sugio');
+
+    const rows = await resources.db.select().from(regionBoundaries).where(and(eq(regionBoundaries.areaId, areaId), inArray(regionBoundaries.regionKey, twins.map(regionKey)), isNull(regionBoundaries.deletedAt)));
+    const byName = new Map(rows.map((row) => [row.regionName, row]));
+    expect(byName.get(twins[1]!)).toMatchObject({ status: 'ACTIVE', sourceRef: 'osm-relation-501', confidence: 100 });
+    expect(byName.get(twins[1]!)?.reviewedBy).toBe(owner.userId);
+    expect(byName.get(twins[0]!)).toMatchObject({ status: 'ACTIVE', sourceRef: 'osm-relation-601', matchType: 'EXACT' });
+
+    // The village the Owner gave away is never offered to Sugio again.
+    await resources.db.update(regionBoundaries).set({ deletedAt: new Date() }).where(eq(regionBoundaries.id, byName.get(twins[0]!)!.id));
+    await applyMatches(resources.db, owner.userId, [sambeng], 'OSM', 0, 'test-twins-again', { regions: [regions[0]!], incremental: true });
+    expect((await list('pending', 'Kedungbanjar, Sugio')).items).toHaveLength(0);
   });
 });

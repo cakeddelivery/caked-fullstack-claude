@@ -6,7 +6,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { isGeometry } from './geo.js';
 import { featuresFromGeoJson } from './match.js';
-import { acceptAll, acceptBoundary, applyMatches, boundariesInBox, exportBoundaries, importExported, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
+import { acceptAll, acceptBoundary, applyMatches, chooseOwner, ownerOptions, boundariesInBox, exportBoundaries, importExported, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 const uuid = z.string().uuid();
@@ -62,6 +62,13 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
   });
   app.post('/api/v1/admin/region-map/boundaries/:id/accept', async (request) => { const actor = await writer(request); return envelope(request, await acceptBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
   app.post('/api/v1/admin/region-map/boundaries/:id/reject', async (request) => { const actor = await writer(request); return envelope(request, await rejectBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
+  // Desa kembar: which region owns this public village; the others are looked up again in their own kecamatan.
+  app.get('/api/v1/admin/region-map/boundaries/:id/owners', async (request) => { await reader(request); return envelope(request, await ownerOptions(db, uuid.parse((request.params as { id: string }).id))); });
+  app.post('/api/v1/admin/region-map/boundaries/:id/owner', async (request) => {
+    const actor = await writer(request);
+    const input = z.union([z.object({ area_id: uuid, region_key: z.string().min(1).max(200) }).strict(), z.object({ none: z.literal(true) }).strict()]).parse(request.body ?? {});
+    return envelope(request, await chooseOwner(db, actor, uuid.parse((request.params as { id: string }).id), 'none' in input ? null : input, request.id, fetcher));
+  });
   app.delete('/api/v1/admin/region-map/boundaries/:id', async (request) => { const actor = await writer(request); return envelope(request, await removeBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
   app.put('/api/v1/admin/region-map/manual', async (request) => {
     const actor = await writer(request);
