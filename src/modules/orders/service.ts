@@ -360,7 +360,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
 
     // A new Validasi Barang replaces the old one; without it the stored size charge stands.
     let sizeInput: Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> = { item_size_charge: base.item_size_charge, item_size_label: base.item_size_label };
-    if (change.item_check) {
+    if (change.item_check && serviceCode !== 'ED_SEND') {
+      // Ed Food and Ed Shop (Cak Ed, 23 Nov 2026): Validasi Barang is optional and only recorded, never charged.
+      if (serviceCode !== 'ED_FOOD' && serviceCode !== 'ED_SHOP') throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send, Ed Food, dan Ed Shop.');
+      const size = computeItemSize(await loadItemSizeTiers(tx), change.item_check);
+      const photoAssetId = await insertOrderImage(tx, uploadedItemCheck!, order.id, change.actorId);
+      await tx.delete(orderItemChecks).where(and(eq(orderItemChecks.orderId, order.id), eq(orderItemChecks.recipientIndex, 0)));
+      await tx.insert(orderItemChecks).values({ orderId: order.id, recipientIndex: 0, photoAssetId, sizeClass: change.item_check.size_class, lengthCm: String(change.item_check.length_cm), widthCm: String(change.item_check.width_cm), heightCm: String(change.item_check.height_cm), weightKg: String(change.item_check.weight_kg), volumetricKg: String(size.volumetric_kg), dimensionCharge: 0, weightCharge: 0, chargeAmount: 0 });
+    } else if (change.item_check) {
       const size = await itemSizeFor(tx, serviceCode, change.item_check);
       if (!size) throw new AppError(422, 'ITEM_CHECK_NOT_ALLOWED', 'Validasi barang hanya untuk layanan Ed Send.');
       sizeInput = sizeCharge(size);
