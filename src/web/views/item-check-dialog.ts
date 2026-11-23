@@ -33,7 +33,7 @@ export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: nu
 }
 
 /** Ed Send "Validasi Barang": camera-only photo beside the motorbike, size class, dimensions and weight. */
-export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initial: ItemCheck | null; /** Satuan Dus Karton: its size is standard, so Panjang, Lebar and Tinggi are hidden and only the weight counts (Cak Ed, 23 Nov 2026). */ hideDimensions?: boolean; onSaved: (check: ItemCheck, hint: ItemSizeHint) => void }): void {
+export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initial: ItemCheck | null; /** Any satuan other than Dus Karton: Panjang, Lebar and Tinggi are hidden and only the weight counts (Cak Ed, 23 Nov 2026). */ hideDimensions?: boolean; onSaved: (check: ItemCheck, hint: ItemSizeHint) => void }): void {
   let photo = options.initial?.photo ?? '';
   let sizeClass: SizeClass | '' = options.initial?.size_class ?? '';
   let stream: MediaStream | null = null;
