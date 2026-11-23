@@ -123,6 +123,8 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // Pickup: only the outlet the driver is going to now. Editing shows every outlet.
   const shown = editing || places.length < 2 ? places.map((_place, index) => index) : [Math.min(order.picked ?? 0, places.length - 1)];
   const showSend = isSend && (editing || shown.some((index) => places[index]!.service === 'ED_SEND'));
+  // Validasi Barang: required for Ed Send, optional for Ed Food and Ed Shop, hidden for Bike and Car (Cak Ed, 23 Nov 2026).
+  const showCheck = showSend || (!isSend && !isMarketplace && (code === 'ED_FOOD' || code === 'ED_SHOP'));
   const placeBlocks = shown.map((index) => {
     const place = places[index]!;
     const name = word + ' ' + (index + 1) + ' — ' + place.label;
@@ -194,7 +196,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' },
         isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
         isMarketplace || (isSend && !showSend) ? null : description.root,
-        showSend ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)) : null,
+        showCheck ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)) : null,
     ],
     // The progress appeal stays under the one main button (poin 3 and 4).
     footer: [confirm, h('small', { class: 'ce-hint ce-progress-appeal' }, 'Sesuaikan Progress Dengan Kondisi Lapangan.')],
@@ -236,7 +238,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       ...(showSend ? { order_unit: unitField.value() } : {}),
       ...(editing && hasPlaces ? { purchases_replace: true } : {}),
       ...(!isMarketplace && !(isSend && !showSend) && description.value().trim() ? { item_description: description.value().trim() } : {}),
-      ...(showSend && check ? { item_check: check } : {}),
+      ...(showCheck && check ? { item_check: check } : {}),
       ...(hasPlaces ? { purchases: rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, place_index: row.index, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || (required && !optionalNames.has(row.name))) } : {}),
     };
     void withBusy(confirm, async () => {
