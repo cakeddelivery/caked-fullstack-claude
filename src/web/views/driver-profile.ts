@@ -13,7 +13,7 @@ import { renderProfilePhoto } from './driver-profile-photo.js';
 
 type Profile = {
   id: string; driver_code: string; full_name: string; whatsapp_number: string; email: string | null; area_name: string; status: string; verification_status: string;
-  region_name: string | null; address_text: string | null; bank_name: string | null; bank_account_masked: string | null; joined_at: string; bpjstk_active: boolean;
+  region_name: string | null; address_text: string | null; bank_name: string | null; bank_account_masked: string | null; joined_at: string; bpjstk_active: boolean; bpjstk_monthly_start?: string | null;
   vehicles: { id: string; brand_model: string; plate_number: string; manufacture_year: number | null }[]; documents: { type: string; file_id: string; expires_on: string | null }[];
 };
 const DOC_LABEL: Record<string, string> = { SELFIE: 'Foto Selfie', SIM: 'Foto SIM', STNK: 'Foto STNK', VEHICLE_PHOTO: 'Foto Motor', KTP: 'Foto KTP' };
@@ -77,7 +77,7 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
         ['Nama', app.identity.display_name ?? '—'], ['Jenis Akses', app.identity.user_type ?? '—'],
         ['Peran', app.identity.roles.map((grant) => grant.role).join(', ') || '—'], ['Status Akun', app.identity.status === 'ACTIVE' ? 'Aktif' : (app.identity.status ?? '—')],
         ['WhatsApp', data.whatsapp_number], ['Email', data.email ?? '—'], ['Wilayah', data.region_name ?? '—'], ['Alamat', data.address_text ?? '—'],
-        ['Bergabung', dateOnly(data.joined_at)], ['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Aktif' : 'Tidak Aktif'],
+        ['Bergabung', dateOnly(data.joined_at)], ['BPJS Ketenagakerjaan', data.bpjstk_monthly_start ? 'Aktif, Bulanan (Tiap Tanggal ' + Number(data.bpjstk_monthly_start.slice(8, 10)) + ')' : data.bpjstk_active ? 'Aktif' : 'Tidak Aktif'],
         ['Rekening', data.bank_name ? data.bank_name + ' ' + (data.bank_account_masked ?? '') : '—'],
       ])),
       card('Kendaraan', keyValues(data.vehicles.map((vehicle) => [vehicle.plate_number, vehicle.brand_model + (vehicle.manufacture_year ? ' (' + vehicle.manufacture_year + ')' : '')] as const))),

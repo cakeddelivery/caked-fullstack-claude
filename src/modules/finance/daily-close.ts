@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNotNull, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
 import { dailyCloseRuns, driverFeeRules, driverLeaves, driverRewardLevels, drivers, driverStatusEvents, orders } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
@@ -13,7 +13,7 @@ import { autoCompleteOpenOrders } from '../orders/auto-complete.js';
 import { driverFeesFrom, feesStartDate, firstTopUpDates } from './fee-start.js';
 import { MAX_OFF_FEE_DAYS, offStreakBefore, workedDays } from './off-streak.js';
 import { queueAdminNotice } from '../notifications/triggers.js';
-import { bpjstkChargeFor, bpjstkPaidThisMonth } from './bpjstk-cap.js';
+import { bpjstkChargeFor, bpjstkMonthlyTarget, bpjstkPaidThisMonth, monthlyBpjstkDue } from './bpjstk-cap.js';
 
 /** Jakarta has no daylight saving, so a business day is exactly [00:00, 24:00) at UTC+7. */
 export const dayRange = (date: string) => {
@@ -96,6 +96,20 @@ export async function runDailyClose(db: Database, input: { date?: string | undef
       summary.dues += totals.dues;
       summary.penalties += totals.penalties;
       summary.bpjstk += totals.bpjstk;
+    }
+
+    // Cak Ed, 23 Nov 2026: monthly BPJSTK drivers pay the whole monthly bill on their chosen day, whether or not they were ON BID.
+    // Training drivers are exempt; a minus saldo is allowed like every other deduction. Idempotent per driver and day.
+    const monthlyRule = rule('BPJSTK_DAILY');
+    if (monthlyRule) {
+      const monthly = await db.select().from(drivers).where(and(eq(drivers.status, 'ACTIVE'), isNull(drivers.deletedAt), isNotNull(drivers.bpjstkMonthlyStart), lte(drivers.bpjstkMonthlyStart, date)));
+      const amount = bpjstkMonthlyTarget(monthlyRule);
+      for (const driver of monthly) {
+        if (!monthlyBpjstkDue(driver.bpjstkMonthlyStart, date) || amount <= 0) continue;
+        await db.transaction(async (tx) => {
+          if (await postEntry(tx, { driverId: driver.id, businessDate: date, createdBy: input.runBy, type: 'DAILY_BPJSTK', amount: -amount, description: 'BPJS Ketenagakerjaan bulanan ' + date, metadata: { monthly: true, trigger: input.trigger } })) summary.bpjstk += amount;
+        });
+      }
     }
 
     // Owner, 20 Okt 2026: orders still open at 23:59 are completed by the system before the day's totals, fees and rewards are computed.

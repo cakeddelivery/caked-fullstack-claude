@@ -33,3 +33,14 @@ export async function bpjstkPaidThisMonth(db: Database | Transaction, driverIds:
     .groupBy(driverBalanceEntries.driverId);
   return new Map(rows.map((row) => [row.driverId, Number(row.paid)]));
 }
+
+const lastDayOf = (date: string) => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate();
+
+/**
+ * Monthly BPJSTK drivers (Cak Ed, 23 Nov 2026): the bill falls on the day-of-month of `start`, from `start` onward.
+ * A start day the month does not have (29-31) falls on that month's last day instead.
+ */
+export function monthlyBpjstkDue(start: string | null | undefined, date: string): boolean {
+  if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(start) || date < start) return false;
+  return Number(date.slice(8, 10)) === Math.min(Number(start.slice(8, 10)), lastDayOf(date));
+}

@@ -194,7 +194,10 @@ export const drivers = pgTable('drivers', {
   education: text('education'),
   addressText: text('address_text'),
   regionName: text('region_name'),
+  /** BPJSTK paid through the daily deduction (iuran harian). Mutually exclusive with `bpjstkMonthlyStart`. */
   bpjstkActive: boolean('bpjstk_active').notNull().default(false),
+  /** Cak Ed, 23 Nov 2026: BPJSTK paid once a month instead. YYYY-MM-DD of the first payment; the saldo is charged on that day of every month (clamped to the month's last day). */
+  bpjstkMonthlyStart: text('bpjstk_monthly_start'),
   /** Privilege switches (Cak Ed, 22 Nov 2026, poin 15): free of iuran operasional, and free of every denda (target and bolos). BPJSTK still applies. */
   duesExempt: boolean('dues_exempt').notNull().default(false),
   penaltyExempt: boolean('penalty_exempt').notNull().default(false),

@@ -23,3 +23,24 @@ describe('BPJSTK driver: potongan berhenti saat tagihan bulan ini lunas', () => 
     expect(paid).toBe(28_400);
   });
 });
+
+import { monthlyBpjstkDue } from '../src/modules/finance/bpjstk-cap.js';
+
+describe('BPJSTK bulanan: tanggal potong', () => {
+  it('memotong tiap bulan pada tanggal mulai, bukan sebelum mulai', () => {
+    expect(monthlyBpjstkDue('2026-12-05', '2026-12-05')).toBe(true);
+    expect(monthlyBpjstkDue('2026-12-05', '2027-01-05')).toBe(true);
+    expect(monthlyBpjstkDue('2026-12-05', '2026-12-06')).toBe(false);
+    expect(monthlyBpjstkDue('2026-12-05', '2026-11-05')).toBe(false);
+  });
+  it('tanggal 29-31 jatuh di hari terakhir bulan yang lebih pendek, tepat satu kali', () => {
+    expect(monthlyBpjstkDue('2026-10-31', '2026-11-30')).toBe(true);
+    expect(monthlyBpjstkDue('2026-10-31', '2026-11-29')).toBe(false);
+    expect(monthlyBpjstkDue('2026-12-31', '2027-02-28')).toBe(true);
+    expect(monthlyBpjstkDue('2027-12-30', '2028-02-29')).toBe(true);
+    expect(monthlyBpjstkDue('2026-12-31', '2027-01-31')).toBe(true);
+  });
+  it('tanpa tanggal mulai tidak ada potongan bulanan', () => {
+    expect(monthlyBpjstkDue(null, '2026-12-05')).toBe(false);
+  });
+});
