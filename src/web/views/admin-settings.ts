@@ -82,7 +82,9 @@ type GapService = { code: string; name: string; gaps: Record<GapStep, number> };
  * driver may press that step, counted from the previous progress, in seconds (Cak Ed, 23 Nov 2026).
  */
 async function progressGapsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
-  const { data } = await get<{ services: GapService[]; default_seconds: number; max_seconds: number }>('admin/settings/progress-gaps');
+  const { data } = await get<{ services: GapService[]; default_seconds: number; max_seconds: number; same_spot_radius_m: number; same_spot_min_m: number; same_spot_max_m: number }>('admin/settings/progress-gaps');
+  const radius = numberField('same_spot_radius_m', 'Jarak Lokasi Sama (Meter)', data.same_spot_radius_m, { min: data.same_spot_min_m, max: data.same_spot_max_m, hint: 'Bawaan 100 Meter. Dua Progress Berurutan Yang Jaraknya Tidak Lebih Dari Ini Dianggap Satu Lokasi. Tiba, Pesanan Diambil, Dan Menuju Tujuan Boleh Satu Lokasi; Selain Itu Admin OPS, HRD, Dan Owner Dikabari Lewat WhatsApp.' });
+  if (!canWrite) radius.input.setAttribute('disabled', '');
   const inputs: { code: string; step: GapStep; input: HTMLInputElement }[] = [];
   const cell = (service: GapService, step: GapStep): HTMLElement => {
     const input = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: String(data.max_seconds), step: '1', value: String(service.gaps[step]), 'aria-label': 'Jeda Sebelum ' + PROGRESS_STEPS_LABEL[step] + ' ' + service.name + ' (Detik)' }) as HTMLInputElement;
@@ -97,7 +99,7 @@ async function progressGapsTab(host: HTMLElement, canWrite: boolean): Promise<vo
   mount(host, card('Jeda Progress Driver', h('div', { class: 'ce-form' },
     h('p', { class: 'ce-muted' }, 'Angka Dalam Detik. Setiap Kolom Adalah Waktu Tunggu Sebelum Driver Boleh Menekan Tahap Tersebut, Dihitung Sejak Progress Sebelumnya. Contoh: Jeda Sebelum Tiba Di Alamat Jemput 180 Detik Berarti Driver Baru Bisa Menekan Tiba Di Alamat Jemput 180 Detik (3 Menit) Setelah Menekan Menuju Alamat Jemput.'),
     h('p', { class: 'ce-muted' }, 'Isi 0 Untuk Tanpa Jeda, Maksimal ' + data.max_seconds + ' Detik (' + data.max_seconds / 60 + ' Menit). Driver Tidak Melihat Angkanya, Hanya Himbauan "Sesuaikan Progress Dengan Kondisi Lapangan." Progress Yang Tersimpan Saat Tanpa Sinyal Tidak Ikut Dibatasi.'),
-    table, notice,
+    table, radius.root, notice,
     canWrite ? saveButton('Simpan Jeda Progress', async () => {
       const services: Record<string, Record<GapStep, number>> = {};
       for (const row of inputs) {
@@ -105,7 +107,9 @@ async function progressGapsTab(host: HTMLElement, canWrite: boolean): Promise<vo
         if (!Number.isInteger(value) || value < 0 || value > data.max_seconds) throw new Error('Jeda Harus Angka Bulat 0 Sampai ' + data.max_seconds + ' Detik.');
         (services[row.code] ??= {} as Record<GapStep, number>)[row.step] = value;
       }
-      await put('admin/settings/progress-gaps', { services });
+      const meters = Number(radius.value());
+      if (!Number.isInteger(meters) || meters < data.same_spot_min_m || meters > data.same_spot_max_m) throw new Error('Jarak Lokasi Sama Harus Angka Bulat ' + data.same_spot_min_m + ' Sampai ' + data.same_spot_max_m + ' Meter.');
+      await put('admin/settings/progress-gaps', { services, same_spot_radius_m: meters });
       toast('Jeda Progress Disimpan. Berlaku Untuk Progress Berikutnya.', 'success');
     }, notice) : h('p', { class: 'ce-hint' }, 'Perubahan Pengaturan Hanya Oleh Owner.')), { className: 'ce-settings' }));
 }
