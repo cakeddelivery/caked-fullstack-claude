@@ -1,6 +1,8 @@
+import { cleanPhoneText } from '../../shared/phone-clean.js';
+
 /** Parser-only Indonesian mobile normalization. Form drafts use 08; API records use +62. */
-export function draftWhatsapp(value: string): string | null {
-  const text = value.trim();
+export function draftWhatsapp(input: string): string | null {
+  const text = cleanPhoneText(input);
   if (!/^(?:\+?62|0|\(0)[\d\s().-]+$/.test(text) || /[.-]{2}|[.-]\s*$/.test(text)) return null;
   let opened = false;
   for (const char of text) {

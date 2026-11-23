@@ -33,3 +33,12 @@ describe('formatted Indonesian mobile drafts', () => {
     expect(readFileSync('src/adapters/kelontong-order-parser.ts', 'utf8')).toContain('combo:');
   });
 });
+
+describe('phone pasted from contacts or WhatsApp (typographic dashes, no-break spaces, direction marks)', () => {
+  it.each(['+62 858‑5246‑0376', '+62 858–5246–0376', '+62 858–5246–0376', '‪+62 858-5246-0376‬', '0858−5246−0376'])('accepts %j in the form check and the API normalizer', async phone => {
+    const { draftWhatsapp } = await import('../src/web/ui/whatsapp.js');
+    const { normalizeWhatsapp } = await import('../src/shared/security.js');
+    expect(draftWhatsapp(phone)).toBe('085852460376');
+    expect(normalizeWhatsapp(phone)).toBe('+6285852460376');
+  });
+});

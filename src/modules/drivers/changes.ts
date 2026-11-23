@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { stripPhoneNoise } from '../../shared/phone-clean.js';
 import { and, desc, eq, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -61,7 +62,7 @@ const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INAC
 /** Owner and Admin OPS may correct every data column of an active driver (Cak Ed, 16 Nov 2026). Saldo, status, ratings and documents' photos stay with their own flows. */
 export const driverEditSchema = z.object({
   full_name: text(120, 2).optional(),
-  whatsapp_number: z.string().trim().regex(/^(\+?62|0)\d{8,13}$/, 'Nomor WhatsApp tidak valid.').optional(),
+  whatsapp_number: z.string().transform(stripPhoneNoise).pipe(z.string().regex(/^(\+?62|0)\d{8,13}$/, 'Nomor WhatsApp tidak valid.')).optional(),
   email: z.string().trim().email().max(160).nullable().optional(),
   nik: z.string().regex(/^\d{16}$/, 'NIK terdiri dari 16 digit').optional(),
   gender: z.enum(['L', 'P']).optional(),
