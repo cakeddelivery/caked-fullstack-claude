@@ -129,18 +129,31 @@ export function matchRegions(regions: readonly RegionRef[], features: readonly S
   });
 }
 
-/** Best guess of the kabupaten names a region list covers (third part of "Desa, Kecamatan, Kabupaten"), most used first. */
-export function kabupatenNames(regions: readonly RegionRef[]): string[] {
-  const counts = new Map<string, { label: string; count: number }>();
+export type KabupatenGroup = { label: string; count: number; keys: string[] };
+
+/**
+ * The kabupaten a region list covers (third part of "Desa, Kecamatan, Kabupaten"), most used first. A spelling that differs only a
+ * little from a bigger one ("Lamogan" next to "Lamongan") is a typo of it, not another kabupaten, so it joins that group.
+ */
+export function kabupatenGroups(regions: readonly RegionRef[]): { groups: KabupatenGroup[]; missing: number } {
+  const counts = new Map<string, number>();
+  let missing = 0;
   for (const region of regions) {
-    const label = parseRegionName(region.name).kabupaten;
-    if (!label) continue;
-    const key = fold(label);
-    if (!key) continue;
-    const entry = counts.get(key) ?? { label: key.replace(/\b\w/g, (letter) => letter.toUpperCase()), count: 0 };
-    entry.count++; counts.set(key, entry);
+    const key = fold(parseRegionName(region.name).kabupaten ?? '');
+    if (!key) { missing++; continue; }
+    counts.set(key, (counts.get(key) ?? 0) + 1);
   }
-  return [...counts.values()].sort((a, b) => b.count - a.count).map((entry) => entry.label);
+  const groups: KabupatenGroup[] = [];
+  for (const [key, count] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
+    const home = groups.find((group) => jaroWinkler(compact(group.keys[0]!), compact(key)) >= 0.9);
+    if (home) { home.count += count; home.keys.push(key); continue; }
+    groups.push({ label: key.replace(/\b\w/g, (letter) => letter.toUpperCase()), count, keys: [key] });
+  }
+  return { groups, missing };
+}
+
+export function kabupatenNames(regions: readonly RegionRef[]): string[] {
+  return kabupatenGroups(regions).groups.map((group) => group.label);
 }
 
 // ---- Feature intake -----------------------------------------------------------------------------

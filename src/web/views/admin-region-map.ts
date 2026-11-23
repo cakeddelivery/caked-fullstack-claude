@@ -1,6 +1,6 @@
 import type { AppContext } from '../session.js';
 import { downloadFile, get, post, put, del } from '../ui/api.js';
-import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, friendlyError, skeleton, stat, toast, withBusy, type Tone } from '../ui/components.js';
+import { badge, button, card, progressBar, confirmDialog, dataTable, emptyState, errorState, field, friendlyError, skeleton, stat, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { loadLibrary, type Library, type MapConfig } from '../ui/live-map.js';
 import { pager } from '../ui/pager.js';
@@ -11,7 +11,49 @@ import type { HubSection } from './admin-hub.js';
  * Owner only confirms the uncertain ones and draws the ones nobody found. A tap on the map shows which region the point falls in.
  */
 type Summary = { regions: number; mapped: number; pending: number; rejected: number; not_found: number; job: Job };
-type Job = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null };
+type KabRow = { name: string; regions: number; status: 'waiting' | 'running' | 'done' | 'partial' | 'failed'; kecamatan_total: number; kecamatan_done: number; kecamatan_skipped: number; desa: number; mapped: number; current: string | null; note: string | null };
+type Progress = { kabupaten: KabRow[]; no_kabupaten: number; busy: string | null; busy_until: string | null };
+type Job = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null; progress?: Progress | null };
+const KAB_STATUS: Record<KabRow['status'], [string, Tone]> = { waiting: ['Menunggu', 'neutral'], running: ['Berjalan', 'info'], done: ['Selesai', 'success'], partial: ['Sebagian', 'warning'], failed: ['Gagal', 'danger'] };
+
+/** How long the import has run, as "12 Menit 05 Detik". */
+function elapsed(start: string | null, end: string | null): string {
+  if (!start) return '';
+  const seconds = Math.max(0, Math.round(((end ? Date.parse(end) : Date.now()) - Date.parse(start)) / 1000));
+  const minutes = Math.floor(seconds / 60);
+  return (minutes ? minutes + ' Menit ' : '') + String(seconds % 60).padStart(2, '0') + ' Detik';
+}
+
+/** The import broken down per kabupaten (kecamatan done out of all, villages found, regions mapped), so a long run never looks stuck. */
+function progressView(job: Job): HTMLElement | null {
+  const progress = job.progress;
+  if (!progress || progress.kabupaten.length === 0) return null;
+  const rows = progress.kabupaten;
+  const kecTotal = rows.reduce((sum, row) => sum + row.kecamatan_total, 0);
+  const kecDone = rows.reduce((sum, row) => sum + row.kecamatan_done, 0);
+  const kabDone = rows.filter((row) => row.status === 'done' || row.status === 'partial' || row.status === 'failed').length;
+  const percent = kecTotal ? Math.round(((kabDone / rows.length) * 0.3 + (kecDone / kecTotal) * 0.7) * 100) : Math.round((kabDone / rows.length) * 100);
+  const busyLeft = progress.busy_until ? Math.max(0, Math.round((Date.parse(progress.busy_until) - Date.now()) / 1000)) : 0;
+  return h('div', { class: 'ce-stack' },
+    h('div', { class: 'ce-actions' },
+      badge(kabDone + ' Dari ' + rows.length + ' Kabupaten', 'neutral'),
+      badge(kecDone + (kecTotal ? ' Dari ' + kecTotal : '') + ' Kecamatan', 'neutral'),
+      badge(rows.reduce((sum, row) => sum + row.desa, 0) + ' Desa Ditemukan', 'neutral'),
+      badge(rows.reduce((sum, row) => sum + row.mapped, 0) + ' Region Terpetakan', 'success'),
+      job.started_at ? badge('Waktu ' + elapsed(job.started_at, job.finished_at), 'neutral') : null),
+    job.status === 'running' ? progressBar(percent, 'Kemajuan Impor') : null,
+    progress.busy && job.status === 'running' ? h('p', { class: 'ce-hint' }, 'Server Peta Sedang Sibuk, Dicoba Lagi Otomatis' + (busyLeft ? ' Dalam ' + busyLeft + ' Detik' : '') + '. Impor Tidak Macet.') : null,
+    dataTable([{ label: 'Kabupaten', title: true }, { label: 'Region', num: true }, { label: 'Kecamatan', num: true }, { label: 'Desa Ditemukan', num: true }, { label: 'Region Terpetakan', num: true }, { label: 'Status' }],
+      rows.map((row) => [
+        h('div', null, h('strong', null, row.name), row.current ? h('div', { class: 'ce-hint' }, 'Sedang: ' + row.current) : null, row.note ? h('div', { class: 'ce-hint' }, row.note) : null),
+        String(row.regions),
+        row.kecamatan_total ? row.kecamatan_done + ' / ' + row.kecamatan_total + (row.kecamatan_skipped ? ' (' + row.kecamatan_skipped + ' Sudah Ada)' : '') : '-',
+        String(row.desa), String(row.mapped),
+        badge(KAB_STATUS[row.status][0], KAB_STATUS[row.status][1]),
+      ])),
+    progress.no_kabupaten ? h('p', { class: 'ce-hint' }, progress.no_kabupaten + ' Region Tidak Punya Nama Kabupaten (Format Bukan Desa, Kecamatan, Kabupaten), Jadi Tidak Ikut Impor.') : null,
+    h('p', { class: 'ce-hint' }, 'Daftar Kabupaten Diambil Dari Bagian Ketiga Nama Region. Ejaan Yang Hampir Sama Digabung; Kabupaten Dengan Sedikit Region Biasanya Salah Ketik Di Master Ongkir.'));
+}
 type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pending: number; not_found: number; kept: number; features: number; skipped: number };
 type Item = { id: string | null; area_id: string; region_key: string; region_name: string; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; confidence: number; source_name: string | null; note: string | null; bbox: [number, number, number, number] | null };
 type CarrySummary = { items: number; applied: number; reviewed: number; kept: number; unknown: number; invalid: number };
@@ -116,6 +158,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
         button('Impor Hasil Staging', { icon: 'upload', onClick: () => carryInput.click() }), carryInput) : null,
       canWrite ? h('p', { class: 'ce-hint' }, 'Ekspor Hasil Mengunduh Semua Batas Beserta Keputusan Anda. Unggah Berkas Itu Lewat Impor Hasil Staging Di Produksi Agar Tidak Perlu Impor Ulang.') : null,
       h('p', { class: 'ce-hint', role: 'status' }, job.status === 'idle' ? 'Belum Pernah Dijalankan.' : (job.status === 'failed' ? 'Gagal: ' : '') + job.message),
+      progressView(job),
       summary ? h('div', { class: 'ce-actions' },
         badge(summary.exact + ' Nama Persis', 'success'), badge(summary.auto_fuzzy + ' Ejaan Mirip Otomatis', 'success'), badge(summary.pending + ' Menunggu Konfirmasi', 'warning'), badge(summary.not_found + ' Tidak Ketemu', 'danger'),
         summary.kept ? badge(summary.kept + ' Sudah Anda Putuskan', 'neutral') : null) : null)));

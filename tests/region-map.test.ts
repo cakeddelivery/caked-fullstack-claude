@@ -120,6 +120,8 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect((await call('POST', '/admin/region-map/import', owner.token, { kabupaten: ['Lamongan'], restart: true })).statusCode).toBe(202);
     const job = await finished();
     expect(job.status, job.message).toBe('done');
+    const progress = (job as unknown as { progress: { kabupaten: { name: string; status: string; kecamatan_total: number; kecamatan_done: number; desa: number }[] } }).progress;
+    expect(progress.kabupaten[0]).toMatchObject({ name: 'Lamongan', status: 'done', kecamatan_total: 1, kecamatan_done: 1, desa: 1 });
     expect((await list('active', 'Banjarmendalan')).items[0]?.confidence).toBe(100);
     expect((await call('GET', '/admin/region-map/locate?lat=-7.245&lng=112.855', owner.token)).json().data.regions[0].region_name).toBe('Banjarmendalan, Lamongan, Lamongan');
     // A second run skips the kecamatan already stored instead of starting from zero.
