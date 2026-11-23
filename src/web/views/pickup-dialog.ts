@@ -1,5 +1,5 @@
 import { post } from '../ui/api.js';
-import { button, field, openDialog, toast, withBusy } from '../ui/components.js';
+import { button, field, type Field, openDialog, toast, withBusy } from '../ui/components.js';
 import { cameraField } from '../ui/camera-field.js';
 import { h } from '../ui/dom.js';
 import { rupiah } from '../ui/format.js';
@@ -78,7 +78,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const units = unitsFor(code);
 
   const nota = cameraField({ label: 'Foto Nota', hint: 'Ambil Foto Nota Langsung Dari Kamera.' });
-  const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, value: '' });
+  const count = field({ name: 'order_count', label: COUNT_LABEL[code] ?? 'Jumlah Order', type: 'number', inputmode: 'numeric', min: 0, required: !editing, value: code === 'ED_BIKE' && !editing ? '1' : '' });
   count.input.setAttribute('placeholder', '0');
   // Ed Shop has two counts (Owner, 21 Okt 2026): Jumlah Item = kinds of product bought, charged per item above the master limit.
   const placeServiceCodes = [order.pickup.service_code ?? code, ...(order.pickup.additional ?? []).map((place) => place.service_code ?? code)];
@@ -89,7 +89,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const hasPlaces = isMarketplace || mixedServices;
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
   const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
-  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, value: order.item_description ?? '' });
+  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: order.item_description ?? '' });
 
   // Validasi Barang for Ed Send: the same camera check the form used to show, now done at pickup.
   let check: ItemCheck | null = null;
@@ -207,6 +207,21 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     if (rows.some((row) => touched(row) && incomplete(row))) {
       toast('Lengkapi Jumlah, Satuan, Dan Total Pembelian Untuk Setiap ' + word.toLowerCase() + '.', 'error');
       return;
+    }
+    // Rincian Order is mandatory on every service (Cak Ed, 23 Nov 2026): each empty column is named and focused.
+    if (!editing && hasDetails) {
+      const detailsShown = !(isMarketplace || (isSend && !showSend));
+      const missing = (target: Field, text: string): void => {
+        target.setError(text);
+        toast(text, 'error');
+        target.input.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+        target.input.focus({ preventScroll: true });
+      };
+      count.setError(null); description.setError(null); unitField.setError(null);
+      if (detailsShown && !(Number(count.input.value) >= 1)) return missing(count, (COUNT_LABEL[code] ?? 'Jumlah Order') + ' Wajib Diisi (Minimal 1).');
+      if (detailsShown && isSend && !unitField.value()) return missing(unitField, 'Satuan Wajib Dipilih.');
+      if (detailsShown && !description.value()) return missing(description, 'Deskripsi Barang Wajib Diisi.');
+      if (showSend && !check) { checkSummary.textContent = 'Validasi Barang Wajib Dilakukan.'; toast('Validasi Barang Wajib Dilakukan.', 'error'); checkButton.scrollIntoView?.({ block: 'center', behavior: 'smooth' }); return; }
     }
     // Places not shown keep their saved parkir; the shown ones take the new value.
     const parkingByPlace = places.map((place, index) => placeParking.get(index)?.amount() ?? place.parking);
