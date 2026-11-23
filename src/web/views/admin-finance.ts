@@ -72,6 +72,15 @@ function reviewFailed(_reopen: () => void): (error: ApiError) => void {
   };
 }
 
+/** A WhatsApp notice links straight to one submission (?tab=…&open=<id>): fetch that row, whatever its status, open its review drawer once, then drop the parameter. */
+function openLinked<T>(endpoint: string, open: (row: T) => void): void {
+  const id = routeQuery('open');
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return;
+  const hash = window.location.hash.split('?')[0] || '#/';
+  window.history.replaceState(null, '', hash + '?tab=' + encodeURIComponent(routeQuery('tab') ?? ''));
+  void get<T[]>(endpoint + '?id=' + id + '&limit=1').then(({ data }) => { if (data[0]) open(data[0]); else toast('Pengajuan Tidak Ditemukan.', 'error'); }).catch(() => toast('Pengajuan Tidak Dapat Dibuka.', 'error'));
+}
+
 // ---- Top-up verification --------------------------------------------------------------------
 
 function openDeposit(row: DepositRow, canVerify: boolean, onDecided: () => void): void {
@@ -133,6 +142,7 @@ function depositsTab(host: HTMLElement, canVerify: boolean): void {
   mount(host, pageHead('Top-up Saldo', 'Top-up Driver Yang Menunggu Bukti Transfer Dicek.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
+  openLinked<DepositRow>('admin/finance/deposits', (row) => openDeposit(row, canVerify, () => { void load(false); }));
   // A driver's top-up request shows here the moment it is sent; the 20 s timer only matters while the stream is down.
   liveRefresh(host, ['finance'], () => load(false, true), 20_000);
 }
@@ -226,6 +236,7 @@ function claimsTab(host: HTMLElement, canVerify: boolean): void {
   mount(host, pageHead('Klaim Transfer', 'Pembayaran Pelanggan Lewat Transfer Yang Akan Diteruskan Ke Driver.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
+  openLinked<ClaimRow>('admin/finance/claims', (row) => openClaim(row, canVerify, () => { void load(false); }));
 }
 
 // ---- Refund resign driver (Owner, 12 Okt 2026) -------------------------------------------------
@@ -298,6 +309,7 @@ function refundsTab(host: HTMLElement, canVerify: boolean): void {
   mount(host, pageHead('Refund Resign Driver', 'Driver Yang Resign Mengajukan Pencairan Saldo. Menyetujui Langsung Menonaktifkan Akunnya.'), h('div', { class: 'ce-toolbar' }, tabs), list, more.root);
   drawTabs();
   void load(false);
+  openLinked<RefundRow>('admin/finance/refund-requests', (row) => openRefund(row, canVerify, () => { void load(false); }));
 }
 
 // ---- Balances ---------------------------------------------------------------------------------

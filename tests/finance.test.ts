@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, orders, payments, setupCharges } from '../src/db/schema.js';
+import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, notificationOutbox, orders, payments, setupCharges } from '../src/db/schema.js';
 import { dayRange, runDailyClose } from '../src/modules/finance/daily-close.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
@@ -122,6 +122,24 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(deposit.deposit_number).toMatch(/^TOP-\d{6}-\d{4}$/);
     expect(await balanceOf(driver.driverId)).toBe(-2000);
 
+    // The finance notice names the driver with the username in brackets and links to a page whose preview carries the proof (only while it waits for review).
+    const notice = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.entityId, deposit.id));
+    expect(notice.length).toBeGreaterThan(0);
+    for (const row of notice.filter((item) => item.channel === 'WHATSAPP')) {
+      expect(row.body).toMatch(/dari .+ \(.+\) sebesar/);
+      expect(row.body).toContain('/keuangan/top-up/' + deposit.id);
+    }
+    const share = await app.inject({ method: 'GET', url: '/keuangan/top-up/' + deposit.id });
+    expect(share.statusCode).toBe(200);
+    expect(share.body).toContain('og:image');
+    expect(share.body).toContain('/pratinjau/top-up/' + deposit.id);
+    expect(share.body).toContain('open=' + deposit.id);
+    const preview = await app.inject({ method: 'GET', url: '/pratinjau/top-up/' + deposit.id });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.headers['content-type']).toBe('image/jpeg');
+    // The submission list can be narrowed to one id, for the deep link inside the admin portal.
+    expect((await call('GET', '/admin/finance/deposits?id=' + deposit.id + '&limit=5', finance.token)).json().data).toHaveLength(1);
+
     // The proof is private: its owner and finance can open it, other drivers and ops cannot.
     const stranger = await createDriver(resources.db, areaId);
     expect((await call('GET', '/files/' + deposit.proof_file_id, driver.token)).statusCode).toBe(200);
@@ -140,6 +158,8 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(approved.statusCode).toBe(200);
     expect(approved.json().data.status).toBe('APPROVED');
     expect(await balanceOf(driver.driverId)).toBe(48000);
+    // Once processed, the preview image is gone.
+    expect((await app.inject({ method: 'GET', url: '/pratinjau/top-up/' + deposit.id })).statusCode).toBe(404);
     const again = await call('POST', '/admin/finance/deposits/' + deposit.id + '/review', financeElevated.token, { decision: 'APPROVE' });
     expect(again.statusCode).toBe(409);
     expect(again.json().error.code).toBe('DEPOSIT_ALREADY_REVIEWED');

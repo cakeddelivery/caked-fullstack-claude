@@ -82,6 +82,9 @@ export async function queueDriverAssigned(store: Store, context: { tokenSecret: 
 }
 
 /** Admin-portal address for deep links in admin messages (same host the admin signs in on; falls back to the main origin). */
+/** The address sent to admins for a top-up or claim: a page whose link preview shows the proof of transfer, then forwards to that submission (see app.ts, /keuangan/top-up/:id). */
+export function proofLink(kind: 'top-up' | 'klaim', id: string): string { return adminBase() + '/keuangan/' + kind + '/' + id; }
+
 function adminBase(): string {
   return (process.env.ADMIN_ORIGIN ?? process.env.ALLOWED_ORIGIN ?? '').replace(/\/+$/, '');
 }

@@ -365,11 +365,11 @@ export function friendlyError(error: ApiError): string {
 }
 
 /** A modal form: server validation lands under the right field, success closes and reports. */
-export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string; draftKey?: string; variant?: 'modal' | 'drawer' }): DialogHandle {
+export function formDialog(options: { title: string; fields: readonly Field[]; submitLabel: string; intro?: string; onSubmit: () => Promise<void>; successMessage: string; draftKey?: string; variant?: 'modal' | 'drawer'; extra?: Child; onClose?: () => void }): DialogHandle {
   const submit = button(options.submitLabel, { variant: 'primary', type: 'submit', icon: 'check' });
   const summary = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
-  const form = h('form', { class: 'ce-form', novalidate: true }, options.intro ? h('p', { class: 'ce-muted' }, options.intro) : null, summary, options.fields.map((item) => item.root), h('div', { class: 'ce-dialog-foot' }, submit));
-  const dialog = openDialog({ title: options.title, body: form, variant: options.variant ?? 'modal', ...(options.draftKey ? { draftKey: options.draftKey } : {}) });
+  const form = h('form', { class: 'ce-form', novalidate: true }, options.intro ? h('p', { class: 'ce-muted' }, options.intro) : null, summary, options.fields.map((item) => item.root), options.extra ?? null, h('div', { class: 'ce-dialog-foot' }, submit));
+  const dialog = openDialog({ title: options.title, body: form, variant: options.variant ?? 'modal', ...(options.draftKey ? { draftKey: options.draftKey } : {}), ...(options.onClose ? { onClose: options.onClose } : {}) });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     clearIssues(options.fields);
