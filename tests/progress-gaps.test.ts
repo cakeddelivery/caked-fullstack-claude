@@ -22,7 +22,8 @@ describe.skipIf(!databaseUrl)('Jeda progress per tahap diatur Owner', () => {
   let ops: { userId: string; token: string };
   const call = (method: 'GET' | 'POST' | 'PUT', url: string, token: string, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
-  const gaps = (over: Record<string, number>) => ({ gaps: { GOING_TO_PICKUP: 0, ARRIVED_PICKUP: 0, PICKED_UP: 0, GOING_TO_CUSTOMER: 0, ARRIVED_CUSTOMER: 0, COMPLETED: 0, ...over } });
+  const steps = (over: Record<string, number>) => ({ GOING_TO_PICKUP: 0, ARRIVED_PICKUP: 0, PICKED_UP: 0, GOING_TO_CUSTOMER: 0, ARRIVED_CUSTOMER: 0, COMPLETED: 0, ...over });
+  const gaps = (over: Record<string, number>) => ({ gaps: steps(over) });
 
   beforeAll(async () => {
     await prepareDatabase(resources.db);
@@ -47,7 +48,13 @@ describe.skipIf(!databaseUrl)('Jeda progress per tahap diatur Owner', () => {
     expect(shown.gaps.ARRIVED_PICKUP).toBe(120);
     expect((await call('PUT', '/admin/settings/progress-gaps', ops.token, gaps({}))).statusCode).toBe(403);
     expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, gaps({ ARRIVED_PICKUP: 4000 }))).statusCode).toBe(400);
-    expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, gaps({ ARRIVED_PICKUP: 300 }))).statusCode).toBe(200);
+    // Per service (Cak Ed, 23 Nov 2026): Send waits 5 minutes before Tiba Di Alamat Jemput, Food not at all.
+    expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, { services: { NOPE: steps({}) } })).statusCode).toBe(422);
+    const saved = await call('PUT', '/admin/settings/progress-gaps', owner.token, { ...gaps({}), services: { ED_SEND: steps({ ARRIVED_PICKUP: 300 }), ED_FOOD: steps({}) } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const listed = saved.json().data.services as { code: string; gaps: Record<string, number> }[];
+    expect(listed.find((service) => service.code === 'ED_SEND')?.gaps.ARRIVED_PICKUP).toBe(300);
+    expect(listed.find((service) => service.code === 'ED_FOOD')?.gaps.ARRIVED_PICKUP).toBe(0);
 
     const created = await call('POST', '/driver/orders', driver.token, withDriverParties({
       service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
@@ -62,7 +69,7 @@ describe.skipIf(!databaseUrl)('Jeda progress per tahap diatur Owner', () => {
     expect(early.json().error.details.retry_after_seconds).toBeGreaterThan(200);
     expect((await call('GET', '/driver/orders/' + id, driver.token)).json().data.progress_wait_seconds).toBeGreaterThan(200);
     // The Owner lowers it: the driver may go on at once; the next step has no wait either.
-    expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, gaps({}))).statusCode).toBe(200);
+    expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, { services: { ED_SEND: steps({}) } })).statusCode).toBe(200);
     expect((await step('ARRIVED_PICKUP')).statusCode).toBe(200);
     expect((await step('PICKED_UP')).statusCode).toBe(200);
   });
