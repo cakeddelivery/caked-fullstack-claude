@@ -107,17 +107,27 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect(view.features.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('imports from the online source in the background and matches by name', async () => {
+  it('imports from the online source in the background, stores each kecamatan as it arrives, and continues where it stopped', async () => {
+    const finished = async () => {
+      let job = (await call('GET', '/admin/region-map/import', owner.token)).json().data;
+      for (let attempt = 0; attempt < 150 && job.status === 'running'; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        job = (await call('GET', '/admin/region-map/import', owner.token)).json().data;
+      }
+      return job as { status: string; message: string };
+    };
     expect((await call('POST', '/admin/region-map/import', ops.token, {})).statusCode).toBe(403);
-    expect((await call('POST', '/admin/region-map/import', owner.token, { kabupaten: ['Lamongan'] })).statusCode).toBe(202);
-    let job = (await call('GET', '/admin/region-map/import', owner.token)).json().data;
-    for (let attempt = 0; attempt < 50 && job.status === 'running'; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      job = (await call('GET', '/admin/region-map/import', owner.token)).json().data;
-    }
+    expect((await call('POST', '/admin/region-map/import', owner.token, { kabupaten: ['Lamongan'], restart: true })).statusCode).toBe(202);
+    const job = await finished();
     expect(job.status, job.message).toBe('done');
     expect((await list('active', 'Banjarmendalan')).items[0]?.confidence).toBe(100);
     expect((await call('GET', '/admin/region-map/locate?lat=-7.245&lng=112.855', owner.token)).json().data.regions[0].region_name).toBe('Banjarmendalan, Lamongan, Lamongan');
+    // A second run skips the kecamatan already stored instead of starting from zero.
+    expect((await call('POST', '/admin/region-map/import', owner.token, { kabupaten: ['Lamongan'] })).statusCode).toBe(202);
+    const again = await finished();
+    expect(again.status, again.message).toBe('done');
+    expect(again.message).toContain('dilewati');
+    expect((await list('active', 'Banjarmendalan')).items[0]?.confidence).toBe(100);
   });
   it('carries the finished result to another server as one file, with the Owner decisions', async () => {
     expect((await call('GET', '/admin/region-map/export', ops.token)).statusCode).toBe(403);

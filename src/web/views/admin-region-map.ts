@@ -48,6 +48,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
   let tab: Tab = 'pending';
   let search = '';
   let pollTimer = 0;
+  let pollCount = 0;
   let draw: { item: Item; points: LngLat[] } | null = null;
   let map: MapApi | null = null;
   let lib: Library | null = null;
@@ -108,7 +109,8 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
     mount(jobHost, card('Impor Batas Desa', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, 'Batas Desa Diambil Dari Data Publik Terbuka (OpenStreetMap) Lalu Dicocokkan Otomatis Ke Region Master Ongkir Lewat Nama Desa, Kecamatan, Dan Kabupaten. Anda Hanya Mengecek Yang Ragu-Ragu Dan Menggambar Yang Tidak Ketemu.'),
       canWrite ? h('div', { class: 'ce-actions' },
-        button(running ? 'Impor Berjalan…' : 'Impor Dari OpenStreetMap', { variant: 'primary', icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/import', {}); toast('Impor Dimulai. Bisa Memakan Beberapa Menit.', 'info'); void poll(); }, (error) => toast(friendlyError(error), 'error')); } }),
+        button(running ? 'Impor Berjalan…' : 'Impor Dari OpenStreetMap', { variant: 'primary', icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/import', {}); toast('Impor Dimulai. Kecamatan Yang Sudah Ada Dilewati, Hasil Langsung Tersimpan.', 'info'); void poll(); }, (error) => toast(friendlyError(error), 'error')); } }),
+        running ? null : button('Impor Ulang Dari Awal', { icon: 'refresh', onClick: (_e, target) => { void withBusy(target, async () => { if (!(await confirmDialog('Impor Ulang Dari Awal', 'Semua kecamatan diambil lagi dari OpenStreetMap. Keputusan dan gambar Anda tetap aman.', 'Mulai Ulang'))) return; await post('admin/region-map/import', { restart: true }); toast('Impor Ulang Dimulai.', 'info'); void poll(); }, (error) => toast(friendlyError(error), 'error')); } }),
         button('Unggah Berkas GeoJSON', { icon: 'upload', onClick: () => fileInput.click() }), fileInput,
         button('Ekspor Hasil', { icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await downloadFile('admin/region-map/export', 'peta-region-' + new Date().toISOString().slice(0, 10) + '.json'); }, (error) => toast(friendlyError(error), 'error')); } }),
         button('Impor Hasil Staging', { icon: 'upload', onClick: () => carryInput.click() }), carryInput) : null,
@@ -125,7 +127,11 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
     try {
       const { data } = await get<Job>('admin/region-map/import');
       renderJob(data);
-      if (data.status === 'running') pollTimer = window.setTimeout(() => { void poll(); }, 3000);
+      if (data.status === 'running') {
+        // Each finished kecamatan is stored right away, so the numbers and the list move while the import runs.
+        if (++pollCount % 5 === 0) { void loadSummary(); void loadList(); }
+        pollTimer = window.setTimeout(() => { void poll(); }, 3000);
+      }
       else if (data.status === 'done') await refreshAll();
     } catch { /* a missed poll is retried by the next one */ pollTimer = window.setTimeout(() => { void poll(); }, 6000); }
   }

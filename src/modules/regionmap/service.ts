@@ -1,10 +1,10 @@
 import { and, asc, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { areas, regionBoundaries, setupCharges } from '../../db/schema.js';
+import { appSettings, areas, regionBoundaries, setupCharges } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { bboxOf, containsPoint, isGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
-import { kabupatenNames, matchRegions, type RegionRef, type SourceFeature } from './match.js';
+import { fold, kabupatenNames, matchRegions, parseRegionName, type RegionRef, type SourceFeature } from './match.js';
 import { fetchOverpass, featuresFromOverpass, overpassQuery, villagesQuery, type FetchOptions } from './overpass.js';
 import type { OverpassElement } from './geo.js';
 
@@ -30,12 +30,18 @@ export async function listRegions(db: Database): Promise<RegionRow[]> {
 const box = (geometry: Geometry) => { const b = bboxOf(geometry); return { minLng: b.minLng, minLat: b.minLat, maxLng: b.maxLng, maxLat: b.maxLat }; };
 
 /** Matches the features to the regions and stores the result. Rows the Owner already reviewed, drew, or rejected are never touched. */
-export async function applyMatches(db: Database, actorId: string | null, features: SourceFeature[], source: 'OSM' | 'UPLOAD', skipped: number, requestId: string): Promise<ImportSummary> {
-  const regions = await listRegions(db);
-  const existing = await db.select({ areaId: regionBoundaries.areaId, key: regionBoundaries.regionKey, status: regionBoundaries.status, reviewedBy: regionBoundaries.reviewedBy, source: regionBoundaries.source })
+/**
+ * `incremental` is the step-by-step OSM import: only the given regions are matched, a region with no match keeps what it has, and an
+ * earlier unreviewed match is only replaced by one at least as sure. A whole-file upload replaces every unreviewed row.
+ */
+export async function applyMatches(db: Database, actorId: string | null, features: SourceFeature[], source: 'OSM' | 'UPLOAD', skipped: number, requestId: string, options: { regions?: RegionRow[]; incremental?: boolean } = {}): Promise<ImportSummary> {
+  const regions = options.regions ?? await listRegions(db);
+  const incremental = options.incremental === true;
+  const existing = await db.select({ areaId: regionBoundaries.areaId, key: regionBoundaries.regionKey, status: regionBoundaries.status, reviewedBy: regionBoundaries.reviewedBy, source: regionBoundaries.source, confidence: regionBoundaries.confidence })
     .from(regionBoundaries).where(isNull(regionBoundaries.deletedAt));
   const locked = new Set<string>();
-  for (const row of existing) if (row.reviewedBy || row.source === 'MANUAL' || row.status === 'REJECTED') locked.add(row.areaId + '|' + row.key);
+  const current = new Map<string, number>();
+  for (const row of existing) { if (row.reviewedBy || row.source === 'MANUAL' || row.status === 'REJECTED') locked.add(row.areaId + '|' + row.key); current.set(row.areaId + '|' + row.key, row.confidence); }
   const results = matchRegions(regions, features);
   const byKey = new Map(regions.map((region) => [region.areaId + '|' + region.key, region]));
   const summary: ImportSummary = { regions: regions.length, exact: 0, auto_fuzzy: 0, pending: 0, not_found: 0, kept: 0, features: features.length, skipped, source };
@@ -49,7 +55,8 @@ export async function applyMatches(db: Database, actorId: string | null, feature
     if (seen.has(id)) return; seen.add(id);
     const lock = locked.has(id);
     if (lock) { summary.kept++; return; }
-    if (result.kind === 'NONE' || !result.feature) { summary.not_found++; if (!lock) replace.push(id); return; }
+    if (result.kind === 'NONE' || !result.feature) { summary.not_found++; if (!incremental) replace.push(id); return; }
+    if (incremental && (current.get(id) ?? -1) >= result.confidence) { summary.kept++; return; }
     const active = result.kind === 'EXACT' || result.kind === 'AUTO_FUZZY';
     if (result.kind === 'EXACT') summary.exact++; else if (result.kind === 'AUTO_FUZZY') summary.auto_fuzzy++; else summary.pending++;
     const geometry = simplifyGeometry(result.feature.geometry);
@@ -69,7 +76,23 @@ export async function applyMatches(db: Database, actorId: string | null, feature
 }
 
 /** Starts the OpenStreetMap import in the background; one run at a time. */
-export function startOsmImport(db: Database, actorId: string, kabupaten: string[] | undefined, requestId: string, fetcher?: Parameters<typeof fetchOverpass>[1], options: FetchOptions & { pause?: number } = {}): ImportJob {
+const PROGRESS_KEY = 'regionmap.osm_progress';
+type Progress = { done: Record<string, number[]> };
+async function readProgress(db: Database): Promise<Progress> {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, PROGRESS_KEY));
+  const value = row?.value as Progress | undefined;
+  return value && typeof value.done === 'object' && value.done ? value : { done: {} };
+}
+async function writeProgress(db: Database, progress: Progress, actorId: string): Promise<void> {
+  await db.insert(appSettings).values({ key: PROGRESS_KEY, value: progress, updatedBy: actorId }).onConflictDoUpdate({ target: appSettings.key, set: { value: progress, updatedBy: actorId, updatedAt: new Date() } });
+}
+const addSummary = (total: ImportSummary, part: ImportSummary): ImportSummary => ({ ...total, exact: total.exact + part.exact, auto_fuzzy: total.auto_fuzzy + part.auto_fuzzy, pending: total.pending + part.pending, kept: total.kept + part.kept, features: total.features + part.features, skipped: total.skipped + part.skipped });
+
+/**
+ * Starts the OpenStreetMap import in the background; one run at a time. Each kecamatan is matched and stored as soon as it arrives, and
+ * remembered, so a run that stops halfway (busy server, restart) continues where it stopped. `restart` forgets that and fetches all again.
+ */
+export function startOsmImport(db: Database, actorId: string, kabupaten: string[] | undefined, requestId: string, fetcher?: Parameters<typeof fetchOverpass>[1], options: FetchOptions & { pause?: number; restart?: boolean } = {}): ImportJob {
   if (job.status === 'running') throw new AppError(409, 'IMPORT_RUNNING', 'Impor sedang berjalan. Tunggu sampai selesai.');
   job = { status: 'running', started_at: new Date().toISOString(), finished_at: null, message: 'Menyiapkan daftar kabupaten.', summary: null };
   const pause = options.pause ?? 1_000;
@@ -80,33 +103,45 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
   };
   void (async () => {
     try {
-      const names = kabupaten?.length ? kabupaten : kabupatenNames(await listRegions(db));
+      const regions = await listRegions(db);
+      const names = kabupaten?.length ? kabupaten : kabupatenNames(regions);
       if (names.length === 0) throw new AppError(422, 'NO_KABUPATEN', 'Nama kabupaten tidak terbaca dari nama region. Isi nama kabupaten lalu ulangi.');
-      const features: SourceFeature[] = []; let skipped = 0;
-      const failed: string[] = [];
+      const progress: Progress = options.restart ? { done: {} } : await readProgress(db);
+      if (options.restart) await writeProgress(db, progress, actorId);
+      let total: ImportSummary = { regions: regions.length, exact: 0, auto_fuzzy: 0, pending: 0, not_found: 0, kept: 0, features: 0, skipped: 0, source: 'OSM' };
+      const failed: string[] = []; let reused = 0; let fetched = 0;
       for (const [index, name] of names.entries()) {
         const step = ' (kabupaten ' + (index + 1) + ' dari ' + names.length + ')';
-        job = { ...job, message: 'Mengambil batas kecamatan ' + name + step + '.' };
+        const ownRegions = regions.filter((region) => fold(parseRegionName(region.name).kabupaten ?? '') === fold(name));
+        job = { ...job, message: 'Mengambil daftar kecamatan ' + name + step + '.' };
         let kecamatan: OverpassElement[];
         try { kecamatan = await get(overpassQuery(name, 6)); } catch { failed.push(name); continue; }
         const relations = kecamatan.filter((element) => element.type === 'relation' && element.tags?.['admin_level'] === '6');
         if (relations.length === 0) { failed.push(name + ' (tidak ada di data publik)'); continue; }
-        // One small request per kecamatan; a village on a kecamatan border comes back twice, so keep each relation once.
-        const villages = new Map<number, OverpassElement>();
+        const key = fold(name);
+        const done = new Set(progress.done[key] ?? []);
         for (const [position, relation] of relations.entries()) {
-          job = { ...job, message: 'Mengambil batas desa Kec. ' + (relation.tags?.['name'] ?? '?') + ', ' + name + ' (' + (position + 1) + ' dari ' + relations.length + ')' + step + '.' };
-          try { for (const element of await get(villagesQuery(relation.id))) villages.set(element.id, element); } catch { failed.push('Kec. ' + (relation.tags?.['name'] ?? relation.id) + ', ' + name); }
+          if (done.has(relation.id)) { reused++; continue; }
+          const label = 'Kec. ' + (relation.tags?.['name'] ?? relation.id) + ', ' + name;
+          job = { ...job, message: 'Mengambil batas desa ' + label + ' (' + (position + 1) + ' dari ' + relations.length + ')' + step + '. Hasil langsung tersimpan.' };
+          let villages: OverpassElement[];
+          try { villages = await get(villagesQuery(relation.id)); } catch { failed.push(label); continue; }
+          // The kecamatan polygons tell which kecamatan each village belongs to; a border village of a neighbour is matched once there.
+          const found = featuresFromOverpass([...kecamatan, ...villages], name);
+          if (found.features.length > 0 && ownRegions.length > 0) total = addSummary(total, await applyMatches(db, actorId, found.features, 'OSM', found.skipped, requestId, { regions: ownRegions, incremental: true }));
+          done.add(relation.id); fetched++;
+          progress.done[key] = [...done];
+          await writeProgress(db, progress, actorId);
         }
-        const found = featuresFromOverpass([...kecamatan, ...villages.values()], name);
-        features.push(...found.features); skipped += found.skipped;
       }
-      if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', failed.length ? 'Server data peta sedang sibuk, belum ada batas desa yang terambil (' + failed.slice(0, 5).join('; ') + '). Coba lagi beberapa menit lagi.' : 'Data publik tidak memuat batas desa untuk ' + names.join(', ') + '. Coba unggah berkas GeoJSON.');
-      job = { ...job, message: 'Mencocokkan ' + features.length + ' batas desa dengan region.' };
-      const summary = await applyMatches(db, actorId, features, 'OSM', skipped, requestId);
-      const note = failed.length ? ' Belum terambil: ' + failed.slice(0, 8).join('; ') + (failed.length > 8 ? ' dan ' + (failed.length - 8) + ' lainnya' : '') + '. Tekan Impor lagi untuk melengkapi.' : '';
-      job = { status: 'done', started_at: job.started_at, finished_at: new Date().toISOString(), message: 'Selesai.' + note, summary };
+      if (fetched === 0 && reused === 0) throw new AppError(422, 'NO_BOUNDARIES', failed.length ? 'Server data peta sedang sibuk, belum ada batas desa yang terambil (' + failed.slice(0, 5).join('; ') + '). Coba lagi beberapa menit lagi.' : 'Data publik tidak memuat batas desa untuk ' + names.join(', ') + '. Coba unggah berkas GeoJSON.');
+      const status = await summary(db);
+      total = { ...total, not_found: status.not_found };
+      const skippedNote = reused ? ' ' + reused + ' kecamatan sudah ada dari impor sebelumnya, dilewati.' : '';
+      const note = failed.length ? ' Belum terambil: ' + failed.slice(0, 8).join('; ') + (failed.length > 8 ? ' dan ' + (failed.length - 8) + ' lainnya' : '') + '. Tekan Impor lagi untuk melengkapi, yang sudah ada dilewati.' : '';
+      job = { status: 'done', started_at: job.started_at, finished_at: new Date().toISOString(), message: 'Selesai.' + skippedNote + note, summary: total };
     } catch (error) {
-      job = { status: 'failed', started_at: job.started_at, finished_at: new Date().toISOString(), message: error instanceof AppError || error instanceof Error ? error.message : 'Impor gagal.', summary: null };
+      job = { status: 'failed', started_at: job.started_at, finished_at: new Date().toISOString(), message: (error instanceof AppError || error instanceof Error ? error.message : 'Impor gagal.') + ' Hasil yang sudah terambil tetap tersimpan.', summary: null };
     }
   })();
   return job;

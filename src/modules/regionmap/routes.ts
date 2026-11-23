@@ -35,8 +35,8 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
   app.get('/api/v1/admin/region-map/import', async (request) => { await reader(request); return envelope(request, importJob()); });
   app.post('/api/v1/admin/region-map/import', async (request, reply) => {
     const actor = await writer(request);
-    const input = z.object({ kabupaten: z.array(z.string().min(3).max(60)).max(10).optional() }).strict().parse(request.body ?? {});
-    return reply.code(202).send(envelope(request, startOsmImport(db, actor, input.kabupaten, request.id, fetcher)));
+    const input = z.object({ kabupaten: z.array(z.string().min(3).max(60)).max(10).optional(), restart: z.boolean().optional() }).strict().parse(request.body ?? {});
+    return reply.code(202).send(envelope(request, startOsmImport(db, actor, input.kabupaten, request.id, fetcher, { restart: input.restart === true })));
   });
   // A GeoJSON file of village boundaries (OpenStreetMap export, BIG/BPS shapefile converted to GeoJSON, GADM): same matching as the online import.
   app.post('/api/v1/admin/region-map/import-file', { bodyLimit: 80 * 1024 * 1024 }, async (request) => {
