@@ -18,7 +18,7 @@ import { requireOwnDriver } from '../drivers/access.js';
  */
 export function createAnnouncementService(db: Database, storage: FileStorage) {
   return {
-    async adminList(principal: Principal, query: { limit: number; cursor?: string | undefined }) {
+    async adminList(principal: Principal, query: { limit: number; cursor?: string | undefined; page?: number | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'notifications.manage');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select().from(driverAnnouncements)

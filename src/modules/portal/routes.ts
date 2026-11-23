@@ -22,7 +22,7 @@ export function registerPortalRoutes(app: FastifyInstance, db: Database, config:
   app.get('/api/v1/public/orders/:token', limit, async (request) => envelope(request, await service.view(token.parse(request.params).token)));
   // Order history reached from an invoice link: scoped to that link's customer, with its own tighter limit.
   const historyLimit = { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } };
-  const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), cursor: z.string().max(400).optional() }).strict();
+  const historyQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
   app.get('/api/v1/public/orders/:token/history', historyLimit, async (request) => {
     const result = await service.history(token.parse(request.params).token, historyQuery.parse(request.query), request.id);
     return { data: { current_order_id: result.current_order_id, orders: result.orders }, meta: { request_id: request.id, page: result.page } };
