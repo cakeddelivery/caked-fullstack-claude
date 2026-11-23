@@ -31,6 +31,8 @@ export type PickupOrder = {
   item_count?: number;
 };
 
+/** Dus Karton has a standard size, so its Validasi Barang skips Panjang, Lebar and Tinggi (Cak Ed, 23 Nov 2026). */
+const isDusKarton = (unit: string): boolean => /dus\s*karton/i.test(unit);
 const SERVICE_NAME: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed Shop', ED_SEND: 'Ed Send' };
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal Lain' }];
 const FIXED_PARKING = new Set(['0', '2000', '3000', '5000']);
@@ -95,7 +97,7 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   let check: ItemCheck | null = null;
   const checkSummary = h('small', { class: 'ce-hint' }, 'Belum Divalidasi.');
   const checkButton = button('Validasi Barang', { variant: 'secondary', icon: 'camera', full: true, onClick: () => {
-    openItemCheckDialog({ tiers: options.tiers, initial: check, onSaved: (saved) => {
+    openItemCheckDialog({ tiers: options.tiers, initial: check, hideDimensions: isDusKarton(isSend ? unitField.value() : rows[0]?.unit.value ?? ''), onSaved: (saved) => {
       check = saved;
       checkSummary.textContent = 'Tervalidasi: ' + saved.size_class.toLowerCase() + ' · ' + saved.length_cm + '×' + saved.width_cm + '×' + saved.height_cm + ' cm · ' + saved.weight_kg + ' kg';
       // Gemini's suggestion, shown for comparison only. The measured size above is what gets charged.
