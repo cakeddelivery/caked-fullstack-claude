@@ -1,5 +1,5 @@
 import type { AppContext } from '../session.js';
-import { get, post, put, del } from '../ui/api.js';
+import { downloadFile, get, post, put, del } from '../ui/api.js';
 import { badge, button, card, confirmDialog, dataTable, emptyState, errorState, field, friendlyError, skeleton, stat, toast, withBusy, type Tone } from '../ui/components.js';
 import { h, mount } from '../ui/dom.js';
 import { loadLibrary, type Library, type MapConfig } from '../ui/live-map.js';
@@ -14,6 +14,7 @@ type Summary = { regions: number; mapped: number; pending: number; rejected: num
 type Job = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null };
 type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pending: number; not_found: number; kept: number; features: number; skipped: number };
 type Item = { id: string | null; area_id: string; region_key: string; region_name: string; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; confidence: number; source_name: string | null; note: string | null; bbox: [number, number, number, number] | null };
+type CarrySummary = { items: number; applied: number; reviewed: number; kept: number; unknown: number; invalid: number };
 type Tab = 'pending' | 'not_found' | 'active';
 type Located = { match: 'INSIDE' | 'OVERLAP' | 'NONE'; regions: { region_name: string; confidence: number }[] };
 
@@ -89,11 +90,29 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
         } catch (error) { toast(error instanceof SyntaxError ? 'Berkas Bukan GeoJSON Yang Valid.' : friendlyError(error as never), 'error'); }
       })();
     });
+    // Carry the finished result from staging to production in one file instead of running the slow import twice.
+    const carryInput = h('input', { type: 'file', accept: '.json,application/json', hidden: true, id: 'region-carry-file' });
+    carryInput.addEventListener('change', () => {
+      const file = carryInput.files?.[0]; carryInput.value = '';
+      if (!file) return;
+      void (async () => {
+        try {
+          toast('Membaca Berkas Hasil Staging. Mohon Tunggu.', 'info');
+          const parsed: unknown = JSON.parse(await file.text());
+          const { data } = await post<CarrySummary>('admin/region-map/import-export', parsed, { timeoutMs: 240_000 });
+          toast('Selesai: ' + data.applied + ' Batas Masuk (' + data.reviewed + ' Sudah Diputuskan), ' + data.kept + ' Dibiarkan, ' + data.unknown + ' Region Tidak Ada Di Sini.', 'success');
+          await refreshAll();
+        } catch (error) { toast(error instanceof SyntaxError ? 'Berkas Bukan Hasil Ekspor Yang Valid.' : friendlyError(error as never), 'error'); }
+      })();
+    });
     mount(jobHost, card('Impor Batas Desa', h('div', { class: 'ce-stack' },
       h('p', { class: 'ce-muted' }, 'Batas Desa Diambil Dari Data Publik Terbuka (OpenStreetMap) Lalu Dicocokkan Otomatis Ke Region Master Ongkir Lewat Nama Desa, Kecamatan, Dan Kabupaten. Anda Hanya Mengecek Yang Ragu-Ragu Dan Menggambar Yang Tidak Ketemu.'),
       canWrite ? h('div', { class: 'ce-actions' },
         button(running ? 'Impor Berjalan…' : 'Impor Dari OpenStreetMap', { variant: 'primary', icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await post('admin/region-map/import', {}); toast('Impor Dimulai. Bisa Memakan Beberapa Menit.', 'info'); void poll(); }, (error) => toast(friendlyError(error), 'error')); } }),
-        button('Unggah Berkas GeoJSON', { icon: 'upload', onClick: () => fileInput.click() }), fileInput) : null,
+        button('Unggah Berkas GeoJSON', { icon: 'upload', onClick: () => fileInput.click() }), fileInput,
+        button('Ekspor Hasil', { icon: 'download', onClick: (_e, target) => { void withBusy(target, async () => { await downloadFile('admin/region-map/export', 'peta-region-' + new Date().toISOString().slice(0, 10) + '.json'); }, (error) => toast(friendlyError(error), 'error')); } }),
+        button('Impor Hasil Staging', { icon: 'upload', onClick: () => carryInput.click() }), carryInput) : null,
+      canWrite ? h('p', { class: 'ce-hint' }, 'Ekspor Hasil Mengunduh Semua Batas Beserta Keputusan Anda. Unggah Berkas Itu Lewat Impor Hasil Staging Di Produksi Agar Tidak Perlu Impor Ulang.') : null,
       h('p', { class: 'ce-hint', role: 'status' }, job.status === 'idle' ? 'Belum Pernah Dijalankan.' : (job.status === 'failed' ? 'Gagal: ' : '') + job.message),
       summary ? h('div', { class: 'ce-actions' },
         badge(summary.exact + ' Nama Persis', 'success'), badge(summary.auto_fuzzy + ' Ejaan Mirip Otomatis', 'success'), badge(summary.pending + ' Menunggu Konfirmasi', 'warning'), badge(summary.not_found + ' Tidak Ketemu', 'danger'),

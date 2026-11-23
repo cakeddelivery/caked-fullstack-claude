@@ -1,6 +1,6 @@
 import { and, asc, count, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Database } from '../../db/client.js';
-import { regionBoundaries, setupCharges } from '../../db/schema.js';
+import { areas, regionBoundaries, setupCharges } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { bboxOf, containsPoint, isGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
@@ -110,6 +110,67 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
     }
   })();
   return job;
+}
+
+// ---- Carry the result from staging to production ---------------------------------------------------------------------------
+/**
+ * The import is slow (public servers, one kecamatan at a time), so the Owner finishes it on staging and carries the result to production
+ * as one file. Rows are matched by region key and area name, never by database id, because staging and production ids differ.
+ */
+export const EXPORT_FORMAT = 'cak-ed-region-map';
+export type ExportItem = { area: string; region_key: string; region_name: string; status: string; source: string; match_type: string; confidence: number; source_name: string | null; source_ref: string | null; note: string | null; reviewed: boolean; geometry: Geometry };
+
+export async function exportBoundaries(db: Database) {
+  const rows = await db.select({ row: regionBoundaries, area: areas.name }).from(regionBoundaries).innerJoin(areas, eq(areas.id, regionBoundaries.areaId))
+    .where(isNull(regionBoundaries.deletedAt)).orderBy(asc(regionBoundaries.regionName));
+  const items: ExportItem[] = rows.map(({ row, area }) => ({ area, region_key: row.regionKey, region_name: row.regionName, status: row.status, source: row.source, match_type: row.matchType, confidence: row.confidence, source_name: row.sourceName, source_ref: row.sourceRef, note: row.note, reviewed: row.reviewedBy !== null, geometry: row.geometry }));
+  return { format: EXPORT_FORMAT, version: 1, exported_at: new Date().toISOString(), count: items.length, items };
+}
+
+export type CarrySummary = { items: number; applied: number; reviewed: number; kept: number; unknown: number; invalid: number };
+const STATUSES = new Set(['ACTIVE', 'PENDING', 'REJECTED']); const SOURCES = new Set(['OSM', 'UPLOAD', 'MANUAL']); const MATCHES = new Set(['EXACT', 'AUTO_FUZZY', 'PENDING', 'MANUAL']);
+
+/** Applies an exported file. Rows the Owner already decided here are kept; the Owner's decisions in the file stay decided. */
+export async function importExported(db: Database, actorId: string, body: unknown, requestId: string): Promise<CarrySummary> {
+  const file = body as { format?: unknown; items?: unknown } | null;
+  if (!file || file.format !== EXPORT_FORMAT || !Array.isArray(file.items)) throw new AppError(422, 'INVALID_EXPORT', 'Berkas bukan hasil Ekspor Peta Region. Gunakan tombol Ekspor Hasil di staging.');
+  const regions = await listRegions(db);
+  const areaRows = await db.select({ id: areas.id, name: areas.name }).from(areas);
+  const areaName = new Map(areaRows.map((row) => [row.id, row.name.trim().toLowerCase()]));
+  // Region key alone when it is unique here, otherwise region key plus area name.
+  const byKey = new Map<string, RegionRow[]>();
+  for (const region of regions) byKey.set(region.key, [...(byKey.get(region.key) ?? []), region]);
+  const existing = await db.select({ areaId: regionBoundaries.areaId, key: regionBoundaries.regionKey, status: regionBoundaries.status, reviewedBy: regionBoundaries.reviewedBy, source: regionBoundaries.source })
+    .from(regionBoundaries).where(isNull(regionBoundaries.deletedAt));
+  const locked = new Set(existing.filter((row) => row.reviewedBy || row.source === 'MANUAL' || row.status === 'REJECTED').map((row) => row.areaId + '|' + row.key));
+  const summary: CarrySummary = { items: file.items.length, applied: 0, reviewed: 0, kept: 0, unknown: 0, invalid: 0 };
+  const inserts: (typeof regionBoundaries.$inferInsert)[] = []; const replace: string[] = []; const seen = new Set<string>();
+  const now = new Date();
+  for (const raw of file.items as Partial<ExportItem>[]) {
+    if (!raw || typeof raw.region_key !== 'string' || !STATUSES.has(String(raw.status)) || !SOURCES.has(String(raw.source)) || !MATCHES.has(String(raw.match_type)) || !isGeometry(raw.geometry)) { summary.invalid++; continue; }
+    const candidates = byKey.get(raw.region_key) ?? [];
+    const region = candidates.length === 1 ? candidates[0] : candidates.find((item) => areaName.get(item.areaId) === String(raw.area ?? '').trim().toLowerCase());
+    if (!region) { summary.unknown++; continue; }
+    const id = region.areaId + '|' + region.key;
+    if (seen.has(id)) continue; seen.add(id);
+    if (locked.has(id)) { summary.kept++; continue; }
+    const geometry = raw.geometry as Geometry;
+    const reviewed = raw.reviewed === true;
+    replace.push(id);
+    inserts.push({ areaId: region.areaId, regionKey: region.key, regionName: region.name, geometry, ...box(geometry), status: raw.status!, source: raw.source!, matchType: raw.match_type!, confidence: Math.max(0, Math.min(100, Math.round(Number(raw.confidence) || 0))),
+      sourceName: typeof raw.source_name === 'string' ? raw.source_name.slice(0, 200) : null, sourceRef: typeof raw.source_ref === 'string' ? raw.source_ref.slice(0, 200) : null, note: typeof raw.note === 'string' ? raw.note.slice(0, 500) : null,
+      reviewedBy: reviewed ? actorId : null, reviewedAt: reviewed ? now : null });
+    summary.applied++; if (reviewed) summary.reviewed++;
+  }
+  await db.transaction(async (tx) => {
+    for (let start = 0; start < replace.length; start += 300) {
+      const keys = replace.slice(start, start + 300).map((entry) => entry.split('|'));
+      await tx.update(regionBoundaries).set({ deletedAt: now }).where(and(isNull(regionBoundaries.deletedAt), sql`(${regionBoundaries.areaId}, ${regionBoundaries.regionKey}) in (${sql.join(keys.map(([area, key]) => sql`(${area}::uuid, ${key})`), sql`, `)})`));
+    }
+    for (let start = 0; start < inserts.length; start += 100) await tx.insert(regionBoundaries).values(inserts.slice(start, start + 100));
+    await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.carried', entityType: 'region_boundary', entityId: null, after: summary });
+  });
+  return summary;
 }
 
 export async function summary(db: Database) {

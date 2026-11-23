@@ -119,4 +119,27 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect((await list('active', 'Banjarmendalan')).items[0]?.confidence).toBe(100);
     expect((await call('GET', '/admin/region-map/locate?lat=-7.245&lng=112.855', owner.token)).json().data.regions[0].region_name).toBe('Banjarmendalan, Lamongan, Lamongan');
   });
+  it('carries the finished result to another server as one file, with the Owner decisions', async () => {
+    expect((await call('GET', '/admin/region-map/export', ops.token)).statusCode).toBe(403);
+    const exported = await call('GET', '/admin/region-map/export', owner.token);
+    expect(exported.statusCode).toBe(200);
+    expect(exported.headers['content-disposition']).toContain('peta-region-');
+    const keys = new Set(names.map((name) => regionKey(name)));
+    const file = exported.json() as { format: string; items: { region_key: string; reviewed: boolean; source: string }[] };
+    const mine = file.items.filter((item) => keys.has(item.region_key));
+    expect(mine.some((item) => item.reviewed)).toBe(true);
+    expect(mine.some((item) => item.source === 'MANUAL')).toBe(true);
+    // A fresh production database: no boundaries for these regions yet.
+    await resources.db.update(regionBoundaries).set({ deletedAt: new Date() }).where(eq(regionBoundaries.areaId, areaId));
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.705', owner.token)).json().data.match).toBe('NONE');
+    expect((await call('POST', '/admin/region-map/import-export', owner.token, { type: 'FeatureCollection', features: [] })).statusCode).toBe(422);
+    expect((await call('POST', '/admin/region-map/import-export', ops.token, { ...file, items: mine })).statusCode).toBe(403);
+    const carried = await call('POST', '/admin/region-map/import-export', owner.token, { ...file, items: [...mine, { ...mine[0], region_key: 'tidak-ada' }] });
+    expect(carried.statusCode, carried.body).toBe(200);
+    expect(carried.json().data).toMatchObject({ applied: mine.length, unknown: 1, kept: 0 });
+    expect(carried.json().data.reviewed).toBeGreaterThan(0);
+    expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.705', owner.token)).json().data.regions[0].region_name).toBe('Karanggeneng, Karanggeneng, Lamongan');
+    // A second upload never overwrites what the Owner decided here.
+    expect((await call('POST', '/admin/region-map/import-export', owner.token, { ...file, items: mine })).json().data.kept).toBeGreaterThan(0);
+  });
 });
