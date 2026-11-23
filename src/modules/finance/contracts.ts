@@ -7,7 +7,7 @@ export const depositSchema = z.object({
   note: z.string().trim().max(300).optional(),
 }).strict();
 
-export const depositListQuery = pageQuery.extend({ status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional() });
+export const depositListQuery = pageQuery.extend({ status: z.enum(['PENDING_REVIEW', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional(), id: z.string().uuid().optional() });
 export const ledgerQuery = pageQuery.extend({ type: z.string().max(40).optional() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 export const allEntriesQuery = pageQuery.extend({ date_from: isoDate.optional(), date_to: isoDate.optional(), type: z.string().max(40).optional(), driver_id: z.string().uuid().optional() })

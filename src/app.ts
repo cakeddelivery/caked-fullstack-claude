@@ -5,9 +5,9 @@ import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { and, eq, gte, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull } from 'drizzle-orm';
 import { z, ZodError } from 'zod';
-import { driverApplications, fileAssets } from './db/schema.js';
+import { driverApplications, driverDeposits, drivers, fileAssets, payments, transferClaims, users } from './db/schema.js';
 import type { Config } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { clearHintCookie, clearRefreshCookie, hintCookie, readCookie, REFRESH_COOKIE, refreshCookie } from './modules/auth/cookies.js';
@@ -441,6 +441,47 @@ export async function buildApp(config: Config, options: AppOptions = {}): Promis
     const row = await openApplicant(id);
     if (!row) return reply.code(404).send();
     const [asset] = await resources.db.select({ objectKey: fileAssets.objectKey, mimeType: fileAssets.mimeType }).from(fileAssets).where(eq(fileAssets.id, row.selfie));
+    if (!asset) return reply.code(404).send();
+    return reply.type(asset.mimeType).header('cache-control', 'private, max-age=300').header('x-robots-tag', 'noindex').send(await storage.read(asset.objectKey));
+  });
+  // Top-up and Klaim TF notices to admins carry one address per submission (same idea as the applicant address above): a page whose link
+  // preview shows the proof of transfer, then forwards to that submission's review popup. The id is a random UUID, and the preview exists only
+  // while the submission still waits for review and at most 3 days; once processed both addresses answer 404 and the proof stays behind login.
+  const PROOF_PREVIEW_DAYS = 3;
+  const proofSince = () => new Date(Date.now() - PROOF_PREVIEW_DAYS * 86_400_000);
+  const openDepositProof = async (id: string) => {
+    const [row] = await resources.db.select({ number: driverDeposits.depositNumber, amount: driverDeposits.amount, name: users.displayName, username: drivers.username, code: drivers.driverCode, proof: driverDeposits.proofAssetId })
+      .from(driverDeposits).innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+      .where(and(eq(driverDeposits.id, id), eq(driverDeposits.status, 'PENDING_REVIEW'), gte(driverDeposits.submittedAt, proofSince())));
+    return row && row.proof ? { title: 'Top-up Driver · Cak Ed', description: row.number + ' dari ' + row.name + ' (' + (row.username ?? row.code) + ') sebesar Rp ' + row.amount.toLocaleString('id-ID') + ' menunggu verifikasi.', asset: row.proof, target: '/#/keuangan?tab=deposits&open=' + id } : null;
+  };
+  const openClaimProof = async (id: string) => {
+    const [row] = await resources.db.select({ number: transferClaims.claimNumber, amount: transferClaims.totalAmount, items: transferClaims.items, name: users.displayName, username: drivers.username, code: drivers.driverCode })
+      .from(transferClaims).innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).innerJoin(users, eq(users.id, drivers.userId))
+      .where(and(eq(transferClaims.id, id), eq(transferClaims.status, 'SUBMITTED'), gte(transferClaims.submittedAt, proofSince())));
+    if (!row) return null;
+    const orderIds = (row.items as { order_id: string }[]).map((item) => item.order_id);
+    const [proof] = orderIds.length ? await resources.db.select({ asset: payments.proofAssetId }).from(payments).where(and(inArray(payments.orderId, orderIds), isNotNull(payments.proofAssetId))).limit(1) : [];
+    return proof?.asset ? { title: 'Klaim TF Driver · Cak Ed', description: row.number + ' dari ' + row.name + ' (' + (row.username ?? row.code) + ') sebesar Rp ' + row.amount.toLocaleString('id-ID') + ' menunggu verifikasi.', asset: proof.asset, target: '/#/keuangan?tab=claims&open=' + id } : null;
+  };
+  const proofKinds = { 'top-up': openDepositProof, klaim: openClaimProof } as const;
+  const proofParams = z.object({ kind: z.enum(['top-up', 'klaim']), id: z.string().uuid() });
+  app.get('/keuangan/:kind/:id', async (request, reply) => {
+    const { kind, id } = proofParams.parse(request.params);
+    const portal = portalKindOf(config, request.headers.host);
+    if (portal !== 'admin' && portal !== 'other') return reply.redirect(config.adminOrigin ? config.adminOrigin.replace(/\/+$/, '') + request.url : '/');
+    const row = await proofKinds[kind](id);
+    const target = row?.target ?? '/#/keuangan?tab=' + (kind === 'klaim' ? 'claims' : 'deposits') + '&open=' + id;
+    if (!row) return reply.redirect(target);
+    const face = { title: row.title, description: row.description, image: '/pratinjau/' + kind + '/' + id };
+    return reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').header('x-robots-tag', 'noindex')
+      .send(renderHtml('index.html', portal, request.headers.host, face, `<meta http-equiv="refresh" content="0;url=${target}" />\n    <meta name="robots" content="noindex" />`).replace(/<script\b[^>]*>\s*<\/script>/g, ''));
+  });
+  app.get('/pratinjau/:kind/:id', { config: { rateLimit: { max: 60, timeWindow: '1 hour' } } }, async (request, reply) => {
+    const { kind, id } = proofParams.parse(request.params);
+    const row = await proofKinds[kind](id);
+    if (!row) return reply.code(404).send();
+    const [asset] = await resources.db.select({ objectKey: fileAssets.objectKey, mimeType: fileAssets.mimeType }).from(fileAssets).where(eq(fileAssets.id, row.asset));
     if (!asset) return reply.code(404).send();
     return reply.type(asset.mimeType).header('cache-control', 'private, max-age=300').header('x-robots-tag', 'noindex').send(await storage.read(asset.objectKey));
   });
