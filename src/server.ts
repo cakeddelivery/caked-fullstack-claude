@@ -1,6 +1,5 @@
 import { buildApp } from './app.js';
 import { createWebPushSender, disabledPushSender } from './adapters/push.js';
-import { storageFromConfig } from './adapters/storage.js';
 import { loadConfig } from './config/env.js';
 import { createDatabase } from './db/client.js';
 import { createMessagingSettings } from './modules/settings/messaging.js';
@@ -47,7 +46,7 @@ async function main() {
   const stopInterviewReminders = startInterviewReminderScheduler(database.db, app.log);
   const stopMonthlyReward = startMonthlyRewardScheduler(database.db, createMonthlyRewardService(database.db), app.log);
   const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
-  const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log, storageFromConfig(config));
+  const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
   const stopDispatch = startDispatchWorker(database.db, app.log);
   app.addHook('onClose', async () => { stopDispatch(); stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopQuality(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopMonthlyReward(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;

@@ -112,14 +112,14 @@ export async function staffWith(store: Store, permission: string): Promise<{ id:
  * WhatsApp AND push to every admin who may act on a new request (permission decides who), with a link into the admin portal
  * (Owner, 22 Okt 2026: both channels; push only for admins with an active subscription).
  */
-export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; pushTitle: string; pushBody: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string; link?: string; attachmentAssetId?: string | null }): Promise<void> {
+export async function queueAdminNotice(store: Store, input: { permission: string; template: TemplateCode; path: string; pushTitle: string; pushBody: string; values: Record<string, string>; dedupeKey: string; entityType: string; entityId: string; link?: string }): Promise<void> {
   const recipients = await staffWith(store, input.permission);
   const link = input.link ?? adminBase() + '/#' + input.path;
   if (!recipients.length) return;
   const body = await renderMessage(store, input.template, { usaha: await businessName(store), link, ...input.values });
   const base = { kind: input.template, entityType: input.entityType, entityId: input.entityId, ttlHours: 24 };
   for (const person of recipients) {
-    await enqueueMessage(store, { ...base, recipient: person.phone, body, dedupeKey: input.dedupeKey + ':' + person.id, ...(input.attachmentAssetId ? { attachmentAssetId: input.attachmentAssetId } : {}) });
+    await enqueueMessage(store, { ...base, recipient: person.phone, body, dedupeKey: input.dedupeKey + ':' + person.id });
     if (await hasActivePush(store, 'USER', person.id)) {
       await enqueueMessage(store, { ...base, channel: 'PUSH', recipient: 'user:' + person.id, body: JSON.stringify({ title: input.pushTitle, body: input.pushBody, url: link }), dedupeKey: input.dedupeKey + ':push:' + person.id });
     }

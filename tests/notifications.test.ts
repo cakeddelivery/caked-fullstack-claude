@@ -35,19 +35,6 @@ describe('Fonnte sender and OTP provider', () => {
     await expect(createFonnteSender({ token: 'tok-abcdefgh', fetcher: (async () => { throw new TypeError('offline'); }) as unknown as typeof fetch }).sendText('+6281234567890', 'x')).rejects.toBeInstanceOf(MessageError);
   });
 
-  it('uploads a picture as the Fonnte file with the text as caption, and stays form-encoded without one', async () => {
-    let init: { headers: Record<string, string>; body: unknown } | null = null;
-    const fetcher = (async (_url: string, request: { headers: Record<string, string>; body: unknown }) => { init = request; return new Response(JSON.stringify({ status: true })); }) as unknown as typeof fetch;
-    await createFonnteSender({ token: 'tok-abcdefgh', fetcher }).sendText('+6281234567890', 'Bukti', { bytes: Buffer.from([1, 2, 3]), mimeType: 'image/jpeg', filename: 'bukti-transfer.jpg' });
-    const form = init!.body as FormData;
-    expect(form).toBeInstanceOf(FormData);
-    expect(form.get('target')).toBe('6281234567890');
-    expect(form.get('message')).toBe('Bukti');
-    expect((form.get('file') as File).name).toBe('bukti-transfer.jpg');
-    expect(init!.headers['content-type']).toBeUndefined();
-    expect(init!.headers.authorization).toBe('tok-abcdefgh');
-  });
-
   it('delivers login codes through Fonnte and fails closed when it cannot', async () => {
     const config = { otpProvider: 'fonnte' as const, fonnteToken: 'tok-abcdefgh', nodeEnv: 'production' };
     expect(otpProviderReady(config)).toBe(true);

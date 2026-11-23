@@ -2,11 +2,8 @@
 export interface MessageSender {
   readonly enabled: boolean;
   /** `to` is E.164 (+62...). Throws MessageError when the provider does not accept the message. */
-  sendText(to: string, message: string, attachment?: MessageAttachment): Promise<void>;
+  sendText(to: string, message: string): Promise<void>;
 }
-
-/** A picture sent together with the text (Fonnte: uploaded as the message's file, so no public link to the picture ever exists). */
-export type MessageAttachment = { bytes: Buffer; mimeType: string; filename: string };
 
 export class MessageError extends Error {
   constructor(readonly code: 'DISABLED' | 'TIMEOUT' | 'PROVIDER_ERROR' | 'REJECTED' | 'INVALID_TARGET', message: string) { super(message); }
@@ -26,22 +23,16 @@ export function createFonnteSender(options: { token: string; fetcher?: typeof fe
   const url = (options.baseUrl ?? 'https://api.fonnte.com') + '/send';
   return {
     enabled: true,
-    async sendText(to, message, attachment) {
+    async sendText(to, message) {
       const target = to.replace(/^\+/, '');
       if (!/^\d{8,15}$/.test(target)) throw new MessageError('INVALID_TARGET', 'Nomor tujuan tidak valid.');
       let response: Response;
       try {
-        // With a picture the request is multipart (Fonnte `file`) and the text becomes the caption; the fetch call sets the multipart boundary itself.
-        const form = attachment ? new FormData() : null;
-        if (form && attachment) {
-          form.set('target', target); form.set('message', message); form.set('countryCode', '62');
-          form.set('file', new Blob([new Uint8Array(attachment.bytes)], { type: attachment.mimeType }), attachment.filename);
-        }
         response = await fetcher(url, {
           method: 'POST',
-          headers: form ? { authorization: options.token } : { authorization: options.token, 'content-type': 'application/x-www-form-urlencoded' },
-          body: form ?? new URLSearchParams({ target, message, countryCode: '62' }).toString(),
-          signal: AbortSignal.timeout(attachment ? 30_000 : 15_000),
+          headers: { authorization: options.token, 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ target, message, countryCode: '62' }).toString(),
+          signal: AbortSignal.timeout(15_000),
         });
       } catch (error) {
         throw new MessageError(error instanceof DOMException && error.name === 'TimeoutError' ? 'TIMEOUT' : 'PROVIDER_ERROR', 'Fonnte tidak dapat dihubungi.');

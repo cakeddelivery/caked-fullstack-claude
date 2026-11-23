@@ -59,7 +59,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
     async submit(principal: Principal, input: { order_ids: string[] }, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'settlements.claim.own');
       return db.transaction(async (tx) => {
-        const rows = await tx.select({ orderId: orders.id, orderCode: orders.orderCode, status: orders.status, driverId: orders.assignedDriverId, delivery: orders.deliveryFeeAmount, additional: orders.additionalChargeAmount, products: orders.subtotalAmount, method: payments.method, claim: payments.claimStatus, paymentId: payments.id, proofAssetId: payments.proofAssetId })
+        const rows = await tx.select({ orderId: orders.id, orderCode: orders.orderCode, status: orders.status, driverId: orders.assignedDriverId, delivery: orders.deliveryFeeAmount, additional: orders.additionalChargeAmount, products: orders.subtotalAmount, method: payments.method, claim: payments.claimStatus, paymentId: payments.id })
           .from(orders).innerJoin(payments, eq(payments.orderId, orders.id)).where(inArray(orders.id, input.order_ids)).for('update', { of: payments });
         const invalid = input.order_ids.filter((id) => {
           const row = rows.find((item) => item.orderId === id);
@@ -73,7 +73,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
         await tx.update(payments).set({ claimStatus: 'SUBMITTED', claimId: claim!.id, updatedAt: new Date() }).where(inArray(payments.id, rows.map((row) => row.paymentId)));
         emit('finance', [keys.staff, keys.driver(driver.id)]);
         emit('cue_finance_claim', [keys.staff], { text: 'Ada pengajuan klaim TF baru dari Driver ' + (driver.username ?? driver.driverCode) });
-        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_CLAIM', pushTitle: 'Klaim TF Menunggu', pushBody: 'Pengajuan klaim TF baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=claims', dedupeKey: 'admin-claim:' + claim!.id, entityType: 'transfer_claim', entityId: claim!.id, attachmentAssetId: rows.find((row) => row.proofAssetId)?.proofAssetId ?? null, values: { nama: actor.user.displayName + ' (' + (driver.username ?? driver.driverCode) + ')', nomor: number, nominal: idr(total) } });
+        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_CLAIM', pushTitle: 'Klaim TF Menunggu', pushBody: 'Pengajuan klaim TF baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=claims', dedupeKey: 'admin-claim:' + claim!.id, entityType: 'transfer_claim', entityId: claim!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(total) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.claim.submitted', entityType: 'transfer_claim', entityId: claim!.id, after: { claim_number: number, total, orders: items.length } });
         return view(claim!);
       });

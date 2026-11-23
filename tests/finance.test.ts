@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, notificationOutbox, orders, payments, setupCharges } from '../src/db/schema.js';
+import { dailyCloseRuns, driverBalanceEntries, driverFeeRules, driverStatusEvents, drivers, orders, payments, setupCharges } from '../src/db/schema.js';
 import { dayRange, runDailyClose } from '../src/modules/finance/daily-close.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg, uniquePhone, withDriverParties } from './helpers.js';
@@ -121,14 +121,6 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     expect(deposit).toMatchObject({ status: 'PENDING_REVIEW', amount: 50000 });
     expect(deposit.deposit_number).toMatch(/^TOP-\d{6}-\d{4}$/);
     expect(await balanceOf(driver.driverId)).toBe(-2000);
-
-    // The finance notice names the driver with the username in brackets and carries the proof as a private attachment (no public link).
-    const notice = await resources.db.select().from(notificationOutbox).where(eq(notificationOutbox.entityId, deposit.id));
-    expect(notice.length).toBeGreaterThan(0);
-    for (const row of notice) {
-      expect(row.attachmentAssetId).toBe(deposit.proof_file_id);
-      expect(row.body).toMatch(/dari .+ \(.+\) sebesar/);
-    }
 
     // The proof is private: its owner and finance can open it, other drivers and ops cannot.
     const stranger = await createDriver(resources.db, areaId);
