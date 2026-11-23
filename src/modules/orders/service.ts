@@ -697,14 +697,16 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
   }
 
   /** Seconds the driver still has to wait before the next progress step of this order (0 = may go on). */
-  async function progressWaitSeconds(store: Store, orderId: string, step: string | undefined): Promise<number> {
+  async function progressWaitSeconds(store: Store, order: typeof orders.$inferSelect, step: string | undefined): Promise<number> {
     // Cak Ed, 22 Nov 2026: the Owner sets the wait per step (Master Data > Jeda Progress Driver); the server default fills the rest.
     // PROGRESS_GAP_SECONDS=0 switches the whole rule off on that server (tests and local runs), whatever is stored.
     if ((config.progressGapSeconds ?? 0) <= 0) return 0;
-    const gaps = await loadProgressGaps(store, config.progressGapSeconds ?? 0);
+    // Per service since 23 Nov 2026 (Cak Ed): Food, Send, Shop, Bike, Car each have their own waits.
+    const serviceCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null;
+    const gaps = await loadProgressGaps(store, config.progressGapSeconds ?? 0, serviceCode);
     const gap = step && step in gaps ? gaps[step as keyof typeof gaps] : 0;
     if (gap <= 0) return 0;
-    const [last] = await store.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.progress'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+    const [last] = await store.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.progress'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
     if (!last) return 0;
     return Math.max(0, Math.ceil(gap - (Date.now() - new Date(last.at).getTime()) / 1000));
   }
@@ -1218,7 +1220,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const [confirmedAt] = corrected ? await db.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.eventType, 'order.correction_confirmed'), gte(orderEvents.occurredAt, corrected.at))).limit(1) : [];
       const correction = corrected ? { at: corrected.at, ...(corrected.metadata as Record<string, unknown>), confirmed_at: confirmedAt?.at ?? null } : null;
       const cancelInfo = { cancel_requested_at: cancelAsked?.at ?? null, cancel_stage: cancelStage(order.status), cancel_no_lamkot: isNoLamkotOrder(order), cancel_regions: await positionRegions(db, order) };
-      const progressWait = isPartner || (TERMINAL as readonly string[]).includes(order.status) ? 0 : await progressWaitSeconds(db, order.id, nextProgressFor(order));
+      const progressWait = isPartner || (TERMINAL as readonly string[]).includes(order.status) ? 0 : await progressWaitSeconds(db, order, nextProgressFor(order));
       const withSplit = { ...base, ...cancelInfo, progress_wait_seconds: progressWait, correction, boncengan_split: split, customer_rating: rated ? { score: rated.score, review: rated.review } : null };
       if (!isPartner) return withSplit;
       // The partner sees their own share only: no customer phone number, no chat, no actions.
@@ -1558,7 +1560,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // Jeda antar progress (Cak Ed, 22 Nov 2026): the length is never shown to the driver, only the appeal. A step saved on the phone
         // without signal is exempt: its real time is only known on the phone and the queue sends the steps back to back.
         if (!input.queued) {
-          const wait = await progressWaitSeconds(tx, order.id, input.progress_type);
+          const wait = await progressWaitSeconds(tx, order, input.progress_type);
           if (wait > 0) throw new AppError(422, 'PROGRESS_TOO_SOON', 'Sesuaikan progress dengan kondisi lapangan.', { retry_after_seconds: wait });
         }
         const now = new Date();
