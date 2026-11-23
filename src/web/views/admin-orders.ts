@@ -17,7 +17,7 @@ import { routeQuery } from '../ui/router.js';
 
 export type Row = {
   id: string; order_code: string; status: string; customer_name: string; destination: { address: string; region_name: string | null; additional?: ExtraDestination[] }; service_name?: string | null; total_amount: number; delivery_fee?: number; additional_charge?: number; product_subtotal?: number; promo_discount?: number; reward_discount?: number; payment_method: string; payment_status: string;
-  created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
+  created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
 type Detail = Row & {
   customer_whatsapp: string; pickup: { address: string; region_name: string | null; additional?: ExtraPlace[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
@@ -263,7 +263,8 @@ export function renderAdminOrders(host: HTMLElement, app: AppContext): void {
             row.customer_name,
             row.service_name ?? '—',
             h('span', { class: 'ce-cell-clip' }, row.destination.address),
-            row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
+            // Nama Stay (the driver's login username) in the table, the full name stays in the order detail (Cak Ed, 23 Nov 2026).
+            row.driver_username ?? row.driver_name ?? h('span', { class: 'ce-muted' }, 'Tanpa Driver'),
             h('div', { class: 'ce-badges' }, badge(STATUS_LABEL[row.status] ?? row.status, statusTone(row.status), STATUS_ICON[row.status] ?? 'package'), row.auto_completed ? badge('Selesai Otomatis', 'warning') : null, row.requested?.driver_id ? badge('Driver Dipilih Pelanggan', 'info') : null, badge(PAYMENT_STATUS_LABEL[row.payment_status] ?? row.payment_status, row.payment_status === 'VERIFIED' ? 'success' : 'neutral', 'wallet')),
             rupiah((row.delivery_fee ?? 0) + (row.additional_charge ?? 0)),
             rupiah(row.product_subtotal ?? 0),
