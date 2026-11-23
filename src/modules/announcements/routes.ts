@@ -7,7 +7,7 @@ import { createAnnouncementService } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 const createSchema = z.object({ title: z.string().trim().min(1).max(120), body: z.string().trim().min(1).max(2000), image: z.string().min(64).max(700_000).optional() }).strict();
-const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), cursor: z.string().optional() }).strict();
+const listQuery = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20), cursor: z.string().optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
 export function registerAnnouncementRoutes(app: FastifyInstance, db: Database, storage: FileStorage, authenticate: Authenticate) {
   const service = createAnnouncementService(db, storage);

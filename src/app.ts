@@ -107,7 +107,7 @@ const customerRegisterCompleteSchema = customerRegisterRequestSchema.extend({ ch
 const emailOtpRequestSchema = z.object({ email: z.string().trim().toLowerCase().email().max(200) }).strict();
 const emailOtpVerifySchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
 const guestConvertSchema = z.object({ challenge_id: z.string().uuid(), otp: z.string().regex(/^\d{6}$/), device: z.object({ name: z.string().trim().min(1).max(100), platform: z.string().trim().min(1).max(30) }).strict() }).strict();
-const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional() }).strict();
+const pagingSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(500).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 
 export type AppOptions = { orderParser?: OrderParser; financeAdvisor?: FinanceAdvisor | null; messaging?: MessagingSettings; googleFetcher?: typeof fetch; emailFetcher?: typeof fetch; monitoring?: Monitoring; overpassFetcher?: Parameters<typeof registerRegionMapRoutes>[3] };
 

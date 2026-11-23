@@ -24,7 +24,7 @@ const updateBranchSchema = z.object({ name: z.string().trim().min(1).max(120).op
 const createProductSchema = z.object({ branch_id: z.string().uuid(), name: z.string().trim().min(1).max(160), price: z.number().int().min(0), category: z.string().trim().max(80).optional(), description: z.string().trim().max(1000).optional(), sort_order: z.number().int().min(0).optional() }).strict();
 const updateProductSchema = z.object({ name: z.string().trim().min(1).max(160).optional(), price: z.number().int().min(0).optional(), category: z.string().trim().max(80).optional(), description: z.string().trim().max(1000).optional(), sort_order: z.number().int().min(0).optional(), status: z.enum(['ACTIVE', 'INACTIVE']).optional() }).strict();
 const listProductsQuery = z.object({ branch_id: z.string().uuid().optional() }).strict();
-const adminListBranchesQuery = z.object({ needs_region: z.enum(['true', 'false']).transform((value) => value === 'true').optional(), q: z.string().trim().min(1).max(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() }).strict();
+const adminListBranchesQuery = z.object({ needs_region: z.enum(['true', 'false']).transform((value) => value === 'true').optional(), q: z.string().trim().min(1).max(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 const setBranchRegionSchema = z.object({ region_name: z.string().trim().min(1).max(120), tariff_type: z.enum(['LAMKOT', 'NO_LAMKOT']) }).strict();
 const listOrdersQuery = z.object({ scope: z.enum(['active', 'history']).default('active'), limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional(), ...orderFilterFields }).strict();
 const rejectOrderSchema = z.object({ reason: z.string().trim().min(3).max(300) }).strict();
@@ -33,7 +33,7 @@ const setBranchHoursSchema = z.object({
     .refine((hours) => new Set(hours.map((h) => h.day_of_week)).size === hours.length, { message: 'Setiap hari hanya boleh diatur sekali.' }),
 }).strict();
 const financeSummaryQuery = z.object({ branch_id: z.string().uuid().optional(), days: z.coerce.number().int().min(1).max(90).default(30) }).strict();
-const settlementsQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional() }).strict();
+const settlementsQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(20), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() }).strict();
 const promoBase = { name: z.string().trim().min(1).max(120), discount_type: z.enum(['PERCENT', 'FIXED', 'FREE_ONGKIR']), discount_percent: z.number().int().min(1).max(100).optional(), discount_amount: z.number().int().min(1).optional(), max_discount_amount: z.number().int().min(1).optional(), min_subtotal_amount: z.number().int().min(0).optional(), product_ids: z.array(z.string().uuid()).max(200).optional(), starts_at: z.string().datetime().optional(), ends_at: z.string().datetime().optional() };
 // FREE_ONGKIR (Owner decision, 27 Sep 2026): nominal gratis ongkir minimal Rp1000, sama seperti FIXED tapi
 // memotong ongkir saat checkout (orders/service.ts findBestPromo), bukan subtotal produk.

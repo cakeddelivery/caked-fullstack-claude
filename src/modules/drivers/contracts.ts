@@ -49,7 +49,7 @@ export const applicationSchema = z
 export type ApplicationInput = z.infer<typeof applicationSchema>;
 
 export const applicationListQuery = z
-  .object({ status: z.enum(['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED']).default('PENDING'), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
+  .object({ status: z.enum(['PENDING', 'INTERVIEW', 'APPROVED', 'REJECTED']).default('PENDING'), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() })
   .strict();
 
 export const approveSchema = z.object({ area_id: z.string().uuid(), note: text(500).optional(), initial_status: z.enum(['ACTIVE', 'TRAINING']).default('ACTIVE'),
@@ -60,7 +60,7 @@ export const interviewSchema = z.object({ scheduled_at: z.string().datetime({ of
 export const rejectSchema = z.object({ note: text(500, 3) }).strict();
 
 export const driverListQuery = z
-  .object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), q: text(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
+  .object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), q: text(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() })
   .strict();
 
 export const statusSchema = z.object({ bid_status: z.enum(['ON_BID', 'BREAK', 'OFF_BID']), reason: text(200).optional() }).strict();
@@ -82,5 +82,5 @@ export const attendanceSchema = z
   });
 
 export const attendanceListQuery = z
-  .object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), driver_id: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional() })
+  .object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), driver_id: z.string().uuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() })
   .strict();
