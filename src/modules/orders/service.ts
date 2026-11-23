@@ -684,16 +684,48 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return updated!;
   }
 
+  /** The weather reading kept when the order was processed (Cak Ed, 23 Nov 2026), newest first; null when none was taken. */
+  type RainIdentified = { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: Date };
+  async function latestRainIdentified(store: Store, orderId: string): Promise<RainIdentified | null> {
+    const [row] = await store.select({ at: orderEvents.occurredAt, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, orderId), eq(orderEvents.eventType, 'order.rain_identified'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
+    if (!row) return null;
+    const meta = (row.metadata ?? {}) as { available?: boolean; raining?: boolean; mm?: number | null; mm_per_hour?: number | null };
+    return { available: Boolean(meta.available), raining: Boolean(meta.raining), mm: meta.mm ?? null, mm_per_hour: meta.mm_per_hour ?? null, at: row.at };
+  }
+
   /**
-   * Charge hujan switched on by hand (Cak Ed, 22 Nov 2026): it needs a live camera photo, kept on the order with the event
-   * `order.rain_manual` so Admin can check it. Switching it off, or keeping it on, needs nothing.
+   * Right after PROSES ORDER the server reads the rain at the driver's last GPS ping and keeps it on the order as the identification
+   * the driver and Admin see as a hint (Cak Ed, 23 Nov 2026). It never blocks or fails the order.
    */
-  async function recordManualRain(tx: Transaction, order: typeof orders.$inferSelect, details: PickupDetails, uploaded: Awaited<ReturnType<typeof uploadOrderImage>> | null, actorId: string, requestId: string, now: Date) {
-    if (!details.rain) return;
-    if (((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain) return;
-    if (!uploaded) throw new AppError(422, 'RAIN_PHOTO_REQUIRED', 'Ambil foto kondisi hujan dari kamera untuk menyalakan charge hujan.');
+  async function identifyRain(orderId: string, driverId: string, status: string): Promise<void> {
+    try {
+      const [ping] = await db.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driverId));
+      const reading = ping && Date.now() - new Date(ping.at).getTime() <= RAIN_PING_MAX_AGE_MS ? await readRain(Number(ping.lat), Number(ping.lng)) : ({ available: false } as const);
+      const metadata = reading.available ? { available: true, raining: reading.raining, mm: reading.mm, mm_per_hour: reading.mm_per_hour } : { available: false, raining: false, mm: null, mm_per_hour: null };
+      await db.insert(orderEvents).values({ orderId, eventType: 'order.rain_identified', fromStatus: status, toStatus: status, actorType: 'SYSTEM', actorId: null, source: 'SYSTEM', occurredAt: new Date(), metadata });
+    } catch { /* the hint is optional */ }
+  }
+
+  const rainIdentifiedText = (found: RainIdentified | null) => !found || !found.available ? 'data cuaca tidak tersedia'
+    : (found.raining ? 'hujan terdeteksi' : 'tidak hujan') + ' (' + String(found.mm_per_hour ?? 0).replace('.', ',') + ' mm/jam)';
+
+  /**
+   * Charge hujan changed by the driver (Cak Ed, 22 and 23 Nov 2026): switching it on OR off needs a live camera photo, kept on the order with the
+   * event `order.rain_manual`. Each such change counts as an anomalous order, so HRD, Ops Admin and Owner get a WhatsApp to check it.
+   */
+  async function recordManualRain(tx: Transaction, order: typeof orders.$inferSelect, details: PickupDetails, uploaded: Awaited<ReturnType<typeof uploadOrderImage>> | null, driver: { id: string; username: string | null; driverCode: string }, actorId: string, requestId: string, now: Date) {
+    if (details.rain === undefined) return;
+    const current = Boolean(((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain);
+    if (details.rain === current) return;
+    if (!uploaded) throw new AppError(422, 'RAIN_PHOTO_REQUIRED', 'Ambil foto kondisi cuaca dari kamera untuk mengubah charge hujan.');
     const assetId = await insertOrderImage(tx, uploaded, order.id, actorId, requestId);
-    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_manual', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId, source: 'DRIVER', occurredAt: now, metadata: { asset_id: assetId } });
+    const identified = await latestRainIdentified(tx, order.id);
+    await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_manual', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId, source: 'DRIVER', occurredAt: now, metadata: { asset_id: assetId, rain: details.rain, identified: identified ? { available: identified.available, raining: identified.raining, mm_per_hour: identified.mm_per_hour } : null } });
+    await queueAdminNotice(tx, {
+      permission: 'orders.correct', template: 'ADMIN_RAIN_ANOMALY', pushTitle: 'Order Anomali: Charge Hujan', pushBody: 'Order ' + order.orderCode + ' charge hujan diubah driver.',
+      path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'rain-anomaly:' + order.id + ':' + now.getTime(), entityType: 'order', entityId: order.id,
+      values: { nama: driver.username ?? driver.driverCode, kode_order: order.orderCode, arah: details.rain ? 'menyalakan' : 'mematikan', identifikasi: rainIdentifiedText(identified) },
+    });
   }
 
   /** Seconds the driver still has to wait before the next progress step of this order (0 = may go on). */
@@ -830,7 +862,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       // Recipient 0 is the order's own Validasi Barang; Ed Send recipients after it each bring their own.
       const itemChecks = [input.item_check, ...input.extra_destinations.map((place) => place.item_check)];
       const uploadedItemChecks = await Promise.all(itemChecks.map((check) => (check ? uploadOrderImage(check.photo, 'item_check') : null)));
-      return db.transaction(async (tx) => {
+      const created = await db.transaction(async (tx) => {
         const [driver] = await tx.select().from(drivers).where(eq(drivers.id, preflight.id)).for('update');
         if (!driver || !isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Order hanya dapat dibuat oleh driver yang aktif dan terverifikasi.');
         if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Aktifkan status ON BID sebelum menambah order.', { bid_status: driver.bidStatus });
@@ -954,6 +986,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         await queueDriverAssigned(tx, { tokenSecret: config.tokenSecret, baseUrl: config.allowedOrigin }, { id: order!.id, orderCode, customerName: order!.customerNameSnapshot, customerWhatsapp: order!.customerWhatsappSnapshot, driverId: driver.id });
         return { ...summary(createdOrder, { number: invoiceNumber, status: 'DRAFT' }), lines: createdLines, portal_url: '/portal/' + link.token, portal_link: portalLink(link.token), portal_message: await portalMessage(tx, order!, link.token), portal_expires_at: link.expiresAt };
       });
+      await identifyRain(created.id, preflight.id, created.status);
+      return created;
     },
 
     // ---- Marketplace (Customer checkout) -------------------------------------------------------------
@@ -1484,14 +1518,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     async updatePickupDetails(principal: Principal, orderId: string, details: PickupDetails, requestId: string) {
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploadedItemCheck = details.item_check ? await uploadOrderImage(details.item_check.photo, 'item_check') : null;
-      const uploadedRain = details.rain && details.rain_photo ? await uploadOrderImage(details.rain_photo, 'rain_photo') : null;
+      const uploadedRain = details.rain_photo ? await uploadOrderImage(details.rain_photo, 'rain_photo') : null;
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Rincian charge hanya bisa diubah setelah pesanan diambil.', { current_status: order.status });
         const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
         if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
         const now = new Date();
-        await recordManualRain(tx, order, details, uploadedRain, actor.user.id, requestId, now);
+        await recordManualRain(tx, order, details, uploadedRain, driver, actor.user.id, requestId, now);
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
         await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, item_count: details.item_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
         return { order_id: order.id };
@@ -1549,7 +1583,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const { actor, driver } = await requireOwnDriver(db, principal, 'orders.progress.own');
       const uploaded = input.evidence_photo ? await uploadOrderImage(input.evidence_photo, 'evidence_photo') : null;
       const uploadedPickupItemCheck = input.pickup_details?.item_check ? await uploadOrderImage(input.pickup_details.item_check.photo, 'item_check') : null;
-      const uploadedPickupRain = input.pickup_details?.rain && input.pickup_details.rain_photo ? await uploadOrderImage(input.pickup_details.rain_photo, 'rain_photo') : null;
+      const uploadedPickupRain = input.pickup_details?.rain_photo ? await uploadOrderImage(input.pickup_details.rain_photo, 'rain_photo') : null;
       return db.transaction(async (tx) => {
         const order = await ownOrder(tx, orderId, driver.id, true);
         if (input.expected_version !== undefined && input.expected_version !== order.stateVersion) throw new AppError(409, 'ORDER_VERSION_CONFLICT', 'Order sudah berubah. Muat ulang lalu coba lagi.', { current_version: order.stateVersion });
@@ -1581,7 +1615,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         }
         if (input.progress_type === 'PICKED_UP') {
           const details = input.pickup_details;
-          if (details) await recordManualRain(tx, order, details, uploadedPickupRain, actor.user.id, requestId, now);
+          if (details) await recordManualRain(tx, order, details, uploadedPickupRain, driver, actor.user.id, requestId, now);
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
           await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
@@ -1715,6 +1749,36 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         });
         emit('orders', [keys.order(order.id), keys.driver(driver.id), keys.staff]);
         return { order_id: order.id, status: 'PENDING' };
+      });
+    },
+
+    /**
+     * HRD, Ops Admin and Owner switch the charge hujan of a running order on or off, with a reason (Cak Ed, 23 Nov 2026). Finished orders
+     * keep using the 7-day correction; the order is re-priced and the driver is told.
+     */
+    async adminSetRain(principal: Principal, orderId: string, input: { rain: boolean; reason: string }, requestId: string) {
+      return db.transaction(async (tx) => {
+        const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
+        const [order] = await tx.select().from(orders).where(and(eq(orders.id, orderId), isNull(orders.deletedAt))).for('update');
+        if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
+        if (!chargesOpen(order)) throw new AppError(422, 'ORDER_INVALID_STATE', 'Charge hujan hanya bisa diubah setelah pesanan diambil dan sebelum selesai. Untuk order selesai gunakan Koreksi Order Selesai.', { current_status: order.status });
+        const [invoice] = await tx.select({ status: invoices.status }).from(invoices).where(eq(invoices.orderId, order.id));
+        if (invoice?.status === 'FINAL') throw new AppError(422, 'INVOICE_FINAL', 'Invoice sudah final dan tidak bisa diubah.');
+        const current = Boolean(((order.pricingSnapshot as { inputs?: { rain?: boolean } } | null)?.inputs)?.rain);
+        if (current === input.rain) throw new AppError(422, 'RAIN_UNCHANGED', 'Charge hujan sudah ' + (input.rain ? 'aktif' : 'tidak aktif') + ' di order ini.');
+        const now = new Date();
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, rain: input.rain, keep_window: true }, null);
+        await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.rain_admin', fromStatus: order.status, toStatus: order.status, actorType: 'ADMIN', actorId: actor.user.id, source: 'ADMIN', occurredAt: now, metadata: { rain: input.rain, reason: input.reason } });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'order.rain_admin', entityType: 'order', entityId: order.id, before: { rain: current }, after: { rain: input.rain, reason: input.reason } });
+        if (order.assignedDriverId) {
+          const [target] = await tx.select({ id: users.id, phone: users.whatsappNumber }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId));
+          if (target) await notify(tx, { type: 'USER', id: target.id, phone: target.phone }, {
+            kind: 'RAIN_REVIEWED', dedupeKey: 'rain-admin:' + order.id + ':' + now.getTime(), whatsappBody: 'Charge hujan order ' + order.orderCode + (input.rain ? ' dinyalakan' : ' dimatikan') + ' oleh admin. Alasan: ' + input.reason,
+            pushTitle: input.rain ? 'Charge Hujan Dinyalakan' : 'Charge Hujan Dimatikan', pushBody: 'Order ' + order.orderCode, pushUrl: '/#/order/' + order.id, pushTag: 'rain-admin:' + order.id, entityType: 'order', entityId: order.id, ttlHours: 72,
+          });
+        }
+        emit('orders', [keys.order(order.id), keys.driver(order.assignedDriverId ?? ''), keys.staff]);
+        return { order_id: order.id, rain: input.rain };
       });
     },
 
@@ -1882,7 +1946,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       ? await store.select({ name: orderItems.nameSnapshot, quantity: orderItems.quantity, amount: orderItems.subtotal }).from(orderItems).where(and(eq(orderItems.orderId, order.id), ne(orderItems.productType, 'PURCHASE')))
       : [];
     const events = await store.select({ id: orderEvents.id, event_type: orderEvents.eventType, from_status: orderEvents.fromStatus, to_status: orderEvents.toStatus, actor_type: orderEvents.actorType, occurred_at: orderEvents.occurredAt, metadata: orderEvents.metadata })
-      .from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
+      .from(orderEvents).where(and(eq(orderEvents.orderId, order.id), ne(orderEvents.eventType, 'order.rain_identified'))).orderBy(orderEvents.occurredAt);
     const [payment] = await store.select({ status: payments.status, method: payments.method, proof_file_id: payments.proofAssetId, claim_status: payments.claimStatus }).from(payments).where(eq(payments.orderId, order.id));
     const [service] = await store.select({ service_family: serviceTypes.serviceFamily }).from(serviceTypes).where(eq(serviceTypes.id, order.serviceTypeId));
     const base = summary(order, invoice ? { number: invoice.invoiceNumber, status: invoice.status } : null);
@@ -1902,6 +1966,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const planCode = (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code;
     const routePlan = planCode === 'ED_BIKE' || planCode === 'ED_CAR' ? null : await routePlanOf(store, order).then(({ view }) => view, () => null);
     const rainRequest = await latestRainRequest(store, order.id);
-    return { ...shaped, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
+    const rainIdentified = await latestRainIdentified(store, order.id);
+    const rainChangeRows = await store.select({ at: orderEvents.occurredAt, type: orderEvents.eventType, metadata: orderEvents.metadata }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), inArray(orderEvents.eventType, ['order.rain_manual', 'order.rain_admin']))).orderBy(desc(orderEvents.occurredAt)).limit(10);
+    const rainChanges = rainChangeRows.map((row) => { const meta = (row.metadata ?? {}) as { asset_id?: string | null; rain?: boolean; reason?: string | null }; return { by: row.type === 'order.rain_admin' ? 'ADMIN' as const : 'DRIVER' as const, rain: Boolean(meta.rain), photo_file_id: meta.asset_id ?? null, reason: meta.reason ?? null, at: row.at }; });
+    return { ...shaped, rain_identified: rainIdentified, rain_changes: rainChanges, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
 }

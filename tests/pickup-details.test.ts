@@ -179,6 +179,17 @@ it('keeps parking when another place is added, and edits the purchases and rain 
     expect(detail.charge_flags.rain).toBe(true);
     expect(detail.lines.find((line) => line.label === 'Parkir')?.amount).toBe(2000);
     expect(detail.purchases).toEqual([expect.objectContaining({ quantity: 3, amount: 50000 })]);
+
+    // Cak Ed, 23 Nov 2026: switching it off needs a photo too; the change is reported to staff as an anomalous order.
+    const offNoPhoto = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { rain: false });
+    expect(offNoPhoto.json().error.code).toBe('RAIN_PHOTO_REQUIRED');
+    const off = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { rain: false, rain_photo: tinyJpeg(34) });
+    expect(off.statusCode).toBe(200);
+    const withChanges = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as Detail & { rain_changes: { by: string; rain: boolean }[] };
+    expect(withChanges.charge_flags.rain).toBe(false);
+    expect(withChanges.rain_changes.map((entry) => entry.rain)).toEqual([false, true]);
+    // Unchanged rain needs no photo.
+    expect((await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { rain: false, parking_amount: 2000 })).statusCode).toBe(200);
   });
 it('does not count a purchase twice when the pickup popup confirms an outlet typed at order creation (Owner, 1 Nov 2026)', async () => {
     const res = await call('POST', '/driver/orders', driver.token, { ...body('ED_FOOD'), pickup: { address: 'Jl. Pertama 1', outlet_name: 'Warung', purchase_amount: 40000, quantity: 3 }, extra_pickups: [{ address: 'Jl. Kedua 2', outlet_name: 'Kedai', purchase_amount: 25000, quantity: 4 }] });
