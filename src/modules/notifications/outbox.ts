@@ -1,8 +1,9 @@
 import { and, asc, eq, gt, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
-import { disabledSender, MessageError, type MessageSender } from '../../adapters/messaging.js';
+import { disabledSender, MessageError, type MessageAttachment, type MessageSender } from '../../adapters/messaging.js';
 import { PushGone, type PushPayload, type PushSender } from '../../adapters/push.js';
 import type { Database, Transaction } from '../../db/client.js';
-import { notificationOutbox, pushSubscriptions, users } from '../../db/schema.js';
+import { fileAssets, notificationOutbox, pushSubscriptions, users } from '../../db/schema.js';
+import type { FileStorage } from '../../adapters/storage.js';
 
 type Store = Database | Transaction;
 
@@ -17,12 +18,14 @@ export type EnqueueInput = {
   entityType?: string;
   entityId?: string;
   ttlHours?: number;
+  /** WhatsApp only: a file_assets picture sent with the text. */
+  attachmentAssetId?: string;
 };
 
 /** Queue a message. Call it inside the transaction that produced the event, so the message exists if and only if the event does. */
 export async function enqueueMessage(store: Store, input: EnqueueInput): Promise<boolean> {
   const rows = await store.insert(notificationOutbox).values({
-    kind: input.kind, recipient: input.recipient, channel: input.channel ?? 'WHATSAPP', body: input.body, dedupeKey: input.dedupeKey, entityType: input.entityType ?? null, entityId: input.entityId ?? null,
+    kind: input.kind, recipient: input.recipient, channel: input.channel ?? 'WHATSAPP', body: input.body, dedupeKey: input.dedupeKey, entityType: input.entityType ?? null, entityId: input.entityId ?? null, attachmentAssetId: input.attachmentAssetId ?? null,
     expiresAt: new Date(Date.now() + (input.ttlHours ?? 48) * 60 * 60 * 1000),
   }).onConflictDoNothing({ target: notificationOutbox.dedupeKey }).returning({ id: notificationOutbox.id });
   // A push is not paced like WhatsApp, so do not make the phone wait for the next 5 second pass. The short delay lets the caller's transaction commit.
@@ -52,6 +55,17 @@ async function fallbackToPush(db: Database, message: { id: string; kind: string;
 }
 
 const MAX_ATTEMPTS = 5;
+/** From this attempt on the picture is dropped and only the text goes out, so a picture the gateway keeps refusing cannot block the notice. */
+const TEXT_ONLY_FROM_ATTEMPT = 4;
+
+async function loadAttachment(db: Database, storage: FileStorage | undefined, message: { attachmentAssetId: string | null; attempts: number }): Promise<MessageAttachment | undefined> {
+  if (!message.attachmentAssetId || !storage || message.attempts >= TEXT_ONLY_FROM_ATTEMPT) return undefined;
+  try {
+    const [asset] = await db.select({ objectKey: fileAssets.objectKey, mimeType: fileAssets.mimeType }).from(fileAssets).where(and(eq(fileAssets.id, message.attachmentAssetId), isNull(fileAssets.deletedAt)));
+    if (!asset) return undefined;
+    return { bytes: await storage.read(asset.objectKey), mimeType: asset.mimeType, filename: 'bukti-transfer.' + (asset.mimeType === 'image/png' ? 'png' : 'jpg') };
+  } catch { return undefined; }
+}
 const BACKOFF_MINUTES = [1, 5, 30, 120];
 const LEASE_MS = 3 * 60 * 1000;
 const KEEP_FAILED_BODY_MS = 7 * 24 * 60 * 60 * 1000;
@@ -81,7 +95,7 @@ async function sendPush(db: Database, pushSender: PushSender, recipient: string,
  * One delivery pass. A message is leased (next attempt pushed out) before it is sent, so two workers never send the same one,
  * and a crash mid-send only delays it. `pace` spaces WhatsApp messages out: gateways ban numbers that burst. Push has no such limit.
  */
-export async function runOutboxOnce(db: Database, sender: MessageSender, pushSender: PushSender, options: { limit?: number; pace?: () => Promise<void>; now?: Date; only?: 'PUSH' } = {}): Promise<OutboxRun> {
+export async function runOutboxOnce(db: Database, sender: MessageSender, pushSender: PushSender, options: { limit?: number; pace?: () => Promise<void>; now?: Date; only?: 'PUSH'; storage?: FileStorage } = {}): Promise<OutboxRun> {
   const now = options.now ?? new Date();
   const result: OutboxRun = { sent: 0, retrying: 0, failed: 0, expired: 0 };
 
@@ -105,7 +119,7 @@ export async function runOutboxOnce(db: Database, sender: MessageSender, pushSen
     if (index > 0 && message.channel === 'WHATSAPP' && options.pace) await options.pace();
     try {
       if (message.channel === 'PUSH') await sendPush(db, pushSender, message.recipient, message.body);
-      else await sender.sendText(message.recipient, message.body);
+      else await sender.sendText(message.recipient, message.body, await loadAttachment(db, options.storage, message));
       await db.update(notificationOutbox).set({ status: 'SENT', sentAt: new Date(), body: '', lastError: null }).where(eq(notificationOutbox.id, message.id));
       result.sent += 1;
     } catch (error) {
@@ -129,14 +143,14 @@ export async function runOutboxOnce(db: Database, sender: MessageSender, pushSen
 const jitter = (min: number, max: number) => new Promise<void>((resolve) => setTimeout(resolve, min + Math.random() * (max - min)));
 
 /** Polls every 5 seconds. WhatsApp messages go out 2–6 seconds apart, which looks like a person rather than a script to the gateway; push has no such pacing need. */
-export function startOutboxWorker(db: Database, source: MessageSender | (() => Promise<MessageSender>), pushSource: PushSender | (() => Promise<PushSender>), log: { error: (message: string) => void }): () => void {
+export function startOutboxWorker(db: Database, source: MessageSender | (() => Promise<MessageSender>), pushSource: PushSender | (() => Promise<PushSender>), log: { error: (message: string) => void }, storage?: FileStorage): () => void {
   let busy = false;
   const timer = setInterval(() => {
     if (busy) return;
     busy = true;
     // A function source is re-read on every pass, so a token saved in Settings takes effect without a restart.
     Promise.all([Promise.resolve(typeof source === 'function' ? source() : source), Promise.resolve(typeof pushSource === 'function' ? pushSource() : pushSource)])
-      .then(([sender, pushSender]) => runOutboxOnce(db, sender, pushSender, { pace: () => jitter(2000, 6000) }))
+      .then(([sender, pushSender]) => runOutboxOnce(db, sender, pushSender, { pace: () => jitter(2000, 6000), ...(storage ? { storage } : {}) }))
       .catch((error: unknown) => log.error('Outbox pass failed: ' + (error instanceof Error ? error.message : 'unknown'))).finally(() => { busy = false; });
   }, 5000);
   timer.unref();

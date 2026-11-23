@@ -1554,6 +1554,8 @@ export const notificationOutbox = pgTable('notification_outbox', {
   dedupeKey: text('dedupe_key').notNull().unique(),
   entityType: text('entity_type'),
   entityId: uuid('entity_id'),
+  /** A private picture (file_assets row) sent with the WhatsApp text, e.g. proof of transfer. Read from storage at send time; never a public link. */
+  attachmentAssetId: uuid('attachment_asset_id').references(() => fileAssets.id),
   status: text('status').notNull().default('PENDING'),
   attempts: integer('attempts').notNull().default(0),
   nextAttemptAt: time('next_attempt_at').notNull().defaultNow(),
