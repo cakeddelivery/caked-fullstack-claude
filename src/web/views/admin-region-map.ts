@@ -212,6 +212,7 @@ async function renderRegionMap(host: HTMLElement, canWrite: boolean): Promise<vo
         button('Bukan Milik Region Mana Pun', { variant: 'danger', onClick: (_e, target) => { void choose(target, { none: true }, 'Peta ' + owners.desa + ' Dilepas.'); } }),
       ],
     });
+    dialog.root.classList.add('ce-owner-dialog'); // wide enough that the button stays beside the region name
   }
 
   async function poll(): Promise<void> {
