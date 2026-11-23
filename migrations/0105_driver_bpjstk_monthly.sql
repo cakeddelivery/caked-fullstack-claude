@@ -1,0 +1,1 @@
+ALTER TABLE "drivers" ADD COLUMN "bpjstk_monthly_start" text;

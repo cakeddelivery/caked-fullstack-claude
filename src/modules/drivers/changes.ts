@@ -55,7 +55,8 @@ export type ChangeRequestInput = z.infer<typeof changeRequestSchema>;
 
 const listQuery = pageQuery.extend({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).default('PENDING') });
 const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), note: text(500).optional() }).strict().refine((value) => value.decision === 'APPROVE' || (value.note?.length ?? 0) >= 3, { message: 'Alasan penolakan wajib diisi.', path: ['note'] });
-const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), bpjstk_active: z.boolean().optional(), username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nama Stay 3-30 karakter: huruf, angka, titik, atau garis bawah.').nullable().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined || value.username !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] });
+const driverPatchSchema = z.object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), bpjstk_active: z.boolean().optional(), bpjstk_monthly_start: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Tanggal mulai BPJSTK bulanan harus berformat YYYY-MM-DD.').nullable().optional(), username: z.string().trim().regex(/^[A-Za-z0-9_.]{3,30}$/, 'Nama Stay 3-30 karakter: huruf, angka, titik, atau garis bawah.').nullable().optional(), reason: text(300, 3) }).strict().refine((value) => value.status !== undefined || value.bpjstk_active !== undefined || value.bpjstk_monthly_start !== undefined || value.username !== undefined, { message: 'Tidak ada perubahan.', path: ['status'] })
+  .refine((value) => !(value.bpjstk_active && value.bpjstk_monthly_start), { message: 'BPJSTK harian dan bulanan tidak bisa dipilih bersamaan.', path: ['bpjstk_monthly_start'] });
 
 /** Owner and Admin OPS may correct every data column of an active driver (Cak Ed, 16 Nov 2026). Saldo, status, ratings and documents' photos stay with their own flows. */
 export const driverEditSchema = z.object({
@@ -231,7 +232,7 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
     },
 
     /** Account status and BPJSTK enrolment. Suspending also ends the shift so a blocked driver cannot stay ON BID. */
-    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | 'BLACKLISTED' | undefined; bpjstk_active?: boolean | undefined; username?: string | null | undefined; reason: string }, requestId: string) {
+    async manageDriver(principal: Principal, driverId: string, input: { status?: 'ACTIVE' | 'TRAINING' | 'INACTIVE' | 'SUSPENDED' | 'BLACKLISTED' | undefined; bpjstk_active?: boolean | undefined; bpjstk_monthly_start?: string | null | undefined; username?: string | null | undefined; reason: string }, requestId: string) {
       // Elevated (fresh Google re-login) when actually suspending/deactivating — cuts the driver's income and
       // force-ends their shift, comparable impact to the money-moving actions that already require it
       // (settlements.adjust, reviewDeposit, claims.review, refunds.review). Reactivating (status: ACTIVE) and a
@@ -251,6 +252,13 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
         const patch: Partial<typeof drivers.$inferInsert> = { updatedAt: new Date() };
         if (input.status) patch.status = input.status;
         if (input.bpjstk_active !== undefined) patch.bpjstkActive = input.bpjstk_active;
+        // Cak Ed, 23 Nov 2026: BPJSTK is either daily, monthly (with a start date) or off, never two at once.
+        if (input.bpjstk_monthly_start !== undefined) {
+          if (input.bpjstk_monthly_start && Number.isNaN(new Date(input.bpjstk_monthly_start + 'T00:00:00Z').getTime())) throw new AppError(422, 'VALIDATION_FAILED', 'Tanggal mulai BPJSTK bulanan tidak valid.');
+          patch.bpjstkMonthlyStart = input.bpjstk_monthly_start;
+          if (input.bpjstk_monthly_start) patch.bpjstkActive = false;
+        }
+        if (input.bpjstk_active) patch.bpjstkMonthlyStart = null;
         // Nama Stay doubles as the driver's login username, so it must be unique (case-insensitive) among live drivers.
         if (input.username !== undefined && input.username !== driver.username) {
           if (input.username) {
@@ -283,8 +291,8 @@ export function createDriverChangeService(db: Database, storage: FileStorage) {
           }
         }
         if (input.status && input.status !== 'ACTIVE' && driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driverId, 'OFF_BID', { source: 'ADMIN', actorId: actor.user.id, requestId, reason: 'Akun ' + input.status + ': ' + input.reason });
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.managed', entityType: 'driver', entityId: driverId, before: { status: driver.status, bpjstk_active: driver.bpjstkActive, username: driver.username }, after: { status: updated!.status, bpjstk_active: updated!.bpjstkActive, username: updated!.username, reason: input.reason } });
-        return { id: updated!.id, status: updated!.status, bpjstk_active: updated!.bpjstkActive, username: updated!.username };
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.managed', entityType: 'driver', entityId: driverId, before: { status: driver.status, bpjstk_active: driver.bpjstkActive, bpjstk_monthly_start: driver.bpjstkMonthlyStart, username: driver.username }, after: { status: updated!.status, bpjstk_active: updated!.bpjstkActive, bpjstk_monthly_start: updated!.bpjstkMonthlyStart, username: updated!.username, reason: input.reason } });
+        return { id: updated!.id, status: updated!.status, bpjstk_active: updated!.bpjstkActive, bpjstk_monthly_start: updated!.bpjstkMonthlyStart, username: updated!.username };
       });
     },
 

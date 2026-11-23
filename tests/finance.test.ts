@@ -245,6 +245,25 @@ describe.skipIf(!databaseUrl)('Finance: balance ledger, commission, top-up, nigh
     await resources.db.update(driverFeeRules).set({ amount: 1000, status: 'ACTIVE', monthlyCap: 28400 }).where(eq(driverFeeRules.code, 'BPJSTK_DAILY'));
   });
 
+  it('charges monthly-BPJSTK drivers the full monthly bill once on their chosen day, never daily, and spares Training drivers', async () => {
+    const monthly = await createDriver(resources.db, areaId, { bpjstkMonthlyStart: '2021-05-05', balanceAmount: 1_000_000 });
+    const onBid = await createDriver(resources.db, areaId, { bpjstkMonthlyStart: '2021-04-30', balanceAmount: 1_000_000 });
+    const trainee = await createDriver(resources.db, areaId, { status: 'TRAINING', bpjstkMonthlyStart: '2021-05-05', balanceAmount: 1_000_000 });
+    const days = ['2021-05-04', '2021-05-05', '2021-05-06'];
+    for (const date of days) await resources.db.delete(dailyCloseRuns).where(eq(dailyCloseRuns.businessDate, date));
+    for (const date of days) {
+      await resources.db.insert(driverStatusEvents).values({ driverId: onBid.driverId, fromState: 'OFF_BID', toState: 'ON_BID', source: 'SYSTEM', occurredAt: dayRange(date).start });
+      await runDailyClose(resources.db, { date, trigger: 'MANUAL', runBy: null, requestId: 'test-bpjstk-monthly-' + date });
+    }
+    const bpjstk = async (driverId: string) => (await entriesOf(driverId)).filter((row) => row.entryType === 'DAILY_BPJSTK');
+    // Monthly bill = BPJSTK target in master (Rp28.400), charged only on the 5th.
+    expect((await bpjstk(monthly.driverId)).map((row) => [row.businessDate, -row.amount])).toEqual([['2021-05-05', 28_400]]);
+    expect(await balanceOf(monthly.driverId)).toBe(1_000_000 - 28_400);
+    // Start day 30 is due on the 30th only, so nothing falls in 4-6 Mei, and ON BID days add no daily BPJSTK.
+    expect(await bpjstk(onBid.driverId)).toHaveLength(0);
+    expect(await bpjstk(trainee.driverId)).toHaveLength(0);
+  }, 60_000);
+
   it('adjusts balances only with verification and a reason, and keeps rule changes verified', async () => {
     const driver = await createDriver(resources.db, areaId, { balanceAmount: 0 });
     expect((await call('POST', '/admin/finance/drivers/' + driver.driverId + '/adjustments', finance.token, { amount: 5000, kind: 'SALAH_CATAT', reason: 'Koreksi salah hitung' }, idem())).statusCode).toBe(403);
