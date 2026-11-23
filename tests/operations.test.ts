@@ -44,7 +44,7 @@ describe.skipIf(!databaseUrl)('Operations: driver location, live tracking, opera
     app.inject({ method, url: '/api/v1' + url, headers: { ...(token ? authHeader(token) : {}), ...headers, ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   const live = async (token = ops.token) => (await call('GET', '/admin/operations/live?area_id=' + areaId, token)).json().data as {
     counts: Record<string, number>; stages: Record<string, number>; center: { radius_m: number } | null;
-    drivers: { id: string; driver_code: string; operational_state: string; queue_position: number | null; stay_minutes: number | null; break_minutes: number | null; order: { order_code: string; status: string; minutes_in_status: number } | null; location: { stale: boolean; latitude: number } | null }[];
+    drivers: { id: string; driver_code: string; operational_state: string; queue_position: number | null; stay_minutes: number | null; break_minutes: number | null; order: { order_code: string; status: string; minutes_in_status: number } | null; orders: { id: string; order_code: string; status: string }[]; location: { stale: boolean; latitude: number } | null }[];
   };
   const placeOrder = async (driver: { token: string }) => (await call('POST', '/driver/orders', driver.token, withDriverParties({
     service_code: 'ED_SEND', customer_name: 'Bu Sari', customer_whatsapp: uniquePhone(), pickup: { address: 'Toko Berkah, Jl. Lamongrejo 12' },
@@ -133,6 +133,9 @@ describe.skipIf(!databaseUrl)('Operations: driver location, live tracking, opera
     const busy = data.drivers.find((driver) => driver.id === first.driverId)!;
     expect(busy).toMatchObject({ operational_state: 'ON_PROGRESS', queue_position: null, stay_minutes: null });
     expect(busy.order).toMatchObject({ status: 'ASSIGNED' });
+    // The pin on the map counts these and its popup lists them, each opening the order detail.
+    expect(busy.orders).toHaveLength(1);
+    expect(busy.orders[0]).toMatchObject({ order_code: busy.order!.order_code, status: 'ASSIGNED' });
     expect(data.stages).toMatchObject({ ASSIGNED: 1 });
     expect(data.counts).toMatchObject({ stay: 2, on_progress: 1, on_bid: 3 });
     expect(data.drivers.filter((driver) => driver.operational_state === 'STAY').map((driver) => driver.id)).toEqual([second.driverId, third.driverId]);
