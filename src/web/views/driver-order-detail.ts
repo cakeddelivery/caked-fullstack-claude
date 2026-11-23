@@ -830,14 +830,14 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const otherName = order.boncengan_driver ? order.boncengan_driver.name : 'Driver Lain';
     const line = (title: string, part: { gross: number; commission: number; net: number }, percent: number) => [
       [title + ' (' + percent + '%)', rupiah(part.gross)] as const,
-      ['Komisi ' + title.toLowerCase(), '− ' + rupiah(part.commission)] as const,
+      ['Setoran ' + title.toLowerCase(), '− ' + rupiah(part.commission)] as const,
       ['Bersih ' + title.toLowerCase(), rupiah(part.net)] as const,
     ];
     const mainTitle = mine === 'main' ? 'Anda' : otherName;
     const partnerTitle = mine === 'partner' ? 'Anda' : otherName;
     return card('Pembagian Boncengan', [
       keyValues([...line(mainTitle, split.main, split.main_percent), ...line(partnerTitle, split.partner, 100 - split.main_percent)]),
-      h('small', { class: 'ce-hint' }, 'Ongkir Dan Charge Dibagi ' + split.main_percent + ':' + (100 - split.main_percent) + ' Sebelum Komisi. Omset Masing-masing Driver Mengikuti Bagiannya. Pembagian Uang Tunai Dilakukan Antar Driver.')]);
+      h('small', { class: 'ce-hint' }, 'Ongkir Dan Charge Dibagi ' + split.main_percent + ':' + (100 - split.main_percent) + ' Sebelum Setoran. Omset Masing-masing Driver Mengikuti Bagiannya. Pembagian Uang Tunai Dilakukan Antar Driver.')]);
   }
 
   /** Read-only view for the second driver of a Boncengan order (Owner, 21 Okt 2026): progress, route and their own share, nothing to press. */
@@ -847,7 +847,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-row-between' }, button('Kembali', { variant: 'ghost', icon: 'back', onClick: () => navigate('/riwayat') }), badge(statusLabel(order.status, order.service_family, order.service_code), statusTone(order.status), STATUS_ICON[order.status] ?? 'package')),
       h('div', { class: 'ce-row-between' }, h('h1', { class: 'ce-page-title' }, order.order_code), badge('Boncengan', 'info', 'user')),
       card('Boncengan', [
-        keyValues([['Driver Utama', order.boncengan_driver ? order.boncengan_driver.name + ' (' + order.boncengan_driver.code + ')' : '—'], ['Bagian Anda', share ? share.percent + '% Dari Ongkir Dan Charge = ' + rupiah(share.delivery_fee) : '—'], ['Komisi Anda', rupiah(share?.commission_amount ?? 0)]]),
+        keyValues([['Driver Utama', order.boncengan_driver ? order.boncengan_driver.name + ' (' + order.boncengan_driver.code + ')' : '—'], ['Bagian Anda', share ? share.percent + '% Dari Ongkir Dan Charge = ' + rupiah(share.delivery_fee) : '—'], ['Setoran Anda', rupiah(share?.commission_amount ?? 0)]]),
         h('small', { class: 'ce-hint' }, 'Anda Ikut Membonceng. Driver Utama Yang Memperbarui Progress Dan Menyelesaikan Order; Pembagian Tunai Dilakukan Antar Driver.')]),
       boncenganSplitCard(order),
       progressCard(order),
@@ -899,7 +899,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       shownFromCache ? h('small', { class: 'ce-hint' }, 'Tidak Ada Sinyal. Ini Data Order Terakhir Yang Tersimpan Di HP; Perubahan Anda Disimpan Dan Terkirim Otomatis.') : null,
       waitingAll.length ? card('Menunggu Sinkron', h('div', { class: 'ce-list' }, waitingAll.map((item) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, item.label), h('br', null), h('small', { class: item.status === 'conflict' ? 'ce-hint-danger' : 'ce-hint' }, item.status === 'conflict' ? item.error ?? 'Gagal Disinkronkan.' : 'Disimpan ' + dateTime(new Date(item.queuedAt).toISOString()) + ' · Menunggu Koneksi')))))) : null,
       order.correction && !order.correction.confirmed_at ? card('Order Dikoreksi Admin', h('div', { class: 'ce-stack' },
-        h('p', null, 'Total Pelanggan Berubah Dari ' + rupiah(order.correction.before?.total_amount ?? 0) + ' Menjadi ' + rupiah(order.correction.after?.total_amount ?? 0) + (order.correction.reason ? ' (' + order.correction.reason + ')' : '') + '. Selisihnya Diselesaikan Langsung Dengan Pelanggan; Komisi Di Saldo Anda Sudah Disesuaikan.'),
+        h('p', null, 'Total Pelanggan Berubah Dari ' + rupiah(order.correction.before?.total_amount ?? 0) + ' Menjadi ' + rupiah(order.correction.after?.total_amount ?? 0) + (order.correction.reason ? ' (' + order.correction.reason + ')' : '') + '. Selisihnya Diselesaikan Langsung Dengan Pelanggan; Setoran Di Saldo Anda Sudah Disesuaikan.'),
         button('Konfirmasi Koreksi', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => { void withBusy(target, async () => { await post('driver/orders/' + order.id + '/correction-confirm', {}); toast('Koreksi Dikonfirmasi.', 'success'); await load(); }); } }))) : null,
       order.cancel_requested_at && !terminal ? card('Pelanggan Minta Batal', h('div', { class: 'ce-stack' }, h('p', null, 'Pelanggan Meminta Pembatalan. Konfirmasi Dengan Memilih Posisi Terakhir Anda; Pelanggan Ditagih Menurut Region Itu.'), button('Konfirmasi Pembatalan', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(order, 'CUSTOMER_CHANGED_MIND') }))) : null,
       progressCard(order),
@@ -929,8 +929,8 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       card('Tagihan Pelanggan', [
         keyValues([['Total', rupiah(order.status === 'CANCELLED' ? order.cancellation_fee : order.total_amount)]]),
         h('small', { class: 'ce-hint' }, order.boncengan
-          ? 'Boncengan Dengan ' + (order.boncengan_driver?.name ?? 'Driver Lain') + ': Ongkir 2,5x Dibagi ' + order.boncengan.main_percent + ':' + (100 - order.boncengan.main_percent) + '. Komisi Anda ' + order.commission_percent + '% Dari Bagian Anda = ' + rupiah(order.commission_amount - Math.round(order.commission_amount * (100 - order.boncengan.main_percent) / 100)) + '.'
-          : 'Komisi Anda ' + order.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(order.commission_amount) + '.'),
+          ? 'Boncengan Dengan ' + (order.boncengan_driver?.name ?? 'Driver Lain') + ': Ongkir 2,5x Dibagi ' + order.boncengan.main_percent + ':' + (100 - order.boncengan.main_percent) + '. Setoran Anda ' + order.commission_percent + '% Dari Bagian Anda = ' + rupiah(order.commission_amount - Math.round(order.commission_amount * (100 - order.boncengan.main_percent) / 100)) + '.'
+          : 'Setoran Anda ' + order.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(order.commission_amount) + '.'),
         !['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)
           ? (order.boncengan ? button('Batalkan Boncengan', { variant: 'secondary', full: true, onClick: (_event, target) => { void removeBoncengan(order, target); } }) : button('Tandai Boncengan', { variant: 'secondary', icon: 'user', full: true, onClick: () => void openBoncenganDialog(order) }))
           : null,

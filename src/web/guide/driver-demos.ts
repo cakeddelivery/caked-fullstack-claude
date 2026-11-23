@@ -52,7 +52,7 @@ const offerScreen = () => withLayers([
   home(true),
   k.overlay(
     k.row(k.strong('Order Masuk!'), k.pill('42 detik', 'warn')),
-    k.card(k.small('Ongkir'), k.strong('Rp 12.000'), k.small('Komisi Rp 2.000 · Bersih Rp 10.000')),
+    k.card(k.small('Ongkir'), k.strong('Rp 12.000'), k.small('Setoran Rp 2.000 · Bersih Rp 10.000')),
     k.row(k.small('Layanan'), k.strong('Ed Food')),
     k.row(k.small('Alamat Ambil / Jemput'), k.strong('Warung Bu Tini · 0,8 km')),
     k.row(k.small('Alamat Tujuan / Pengantaran'), k.strong('Jl. Kusuma Bangsa 12')),
@@ -69,7 +69,7 @@ export const offerDemo: DemoSpec = {
       k.card(k.row(k.strong('Order Aktif'), k.pill('Order Diterima', 'info')), k.small('Warung Bu Tini → Jl. Kusuma Bangsa 12'), k.button('Mulai Menuju Alamat Outlet'))), driverNav('r')), k.toast('Order diterima. Selamat bekerja!')]),
   },
   steps: [
-    { screen: 'offer', target: 'terima', title: 'Ketuk Terima Order', text: 'Waktu terbatas. Rincian ongkir, komisi, alamat, dan pembayaran terlihat sebelum Anda memutuskan.' },
+    { screen: 'offer', target: 'terima', title: 'Ketuk Terima Order', text: 'Waktu terbatas. Rincian ongkir, setoran, alamat, dan pembayaran terlihat sebelum Anda memutuskan.' },
     { screen: 'done', title: 'Order menjadi milik Anda', text: 'Anda langsung dibawa ke detail order. Lanjutkan dengan tombol progres.', hold: 2400 },
   ],
 };
@@ -80,7 +80,7 @@ const saldoPage = (pending: boolean) => k.page(k.bar(), k.body(
   pending ? k.notice('1 Top-up (Rp 50.000) Menunggu Verifikasi Admin Keuangan.') : null,
   k.card(k.strong('Aturan Potongan Saldo'), k.small('Ketuk untuk membuka')),
   k.row(k.chip('Mutasi', undefined, true), k.chip('Top-up'), k.chip('Klaim TF'), k.chip('Simulasi')),
-  k.row(k.small('Komisi Order · 15 Nov'), k.strong('+Rp 12.000')),
+  k.row(k.small('Setoran Order · 15 Nov'), k.strong('+Rp 12.000')),
   k.row(k.small('Iuran Operasional · 14 Nov'), k.strong('−Rp 3.000'))), driverNav('s'));
 
 const topupSheet = (selected: boolean, proof: boolean) => k.overlay(

@@ -64,7 +64,7 @@ export const driverGuide: Guide = {
         { kind: 'p', text: 'Saldo, status, dan antrian diperbarui otomatis, jadi Anda tidak perlu menarik layar untuk memuat ulang.' },
       ],
       faq: [
-        { q: 'Apa arti angka di samping ikon dompet?', a: 'Itu saldo Anda. Saldo dipakai untuk komisi order dan potongan harian. Ketuk untuk membuka halaman Saldo.' },
+        { q: 'Apa arti angka di samping ikon dompet?', a: 'Itu saldo Anda. Saldo dipakai untuk setoran order dan potongan harian. Ketuk untuk membuka halaman Saldo.' },
         { q: 'Kenapa kartu Order Mitra atau Collect Data tidak muncul?', a: 'Kartu itu hanya tampil untuk driver yang ditunjuk Admin. Hubungi Admin bila Anda merasa seharusnya punya akses.' },
         { q: 'Apa itu Antrian Stay?', a: 'Daftar driver ON BID yang sedang menunggu order di area Anda, yang paling lama menunggu ada di urutan pertama. Posisi Anda ditandai "Anda".' },
         { q: 'Titik merah di lonceng itu apa?', a: 'Ada informasi dari Admin yang belum Anda buka. Ketuk lonceng, lalu ketuk informasinya sampai terbaca.' },
@@ -110,13 +110,13 @@ export const driverGuide: Guide = {
     },
     {
       id: 'penawaran', title: 'Menerima Penawaran Order', summary: 'Popup order masuk, batas waktu, Terima, dan Tolak.', routes: ['/penawaran'], checked: '2026-11-15',
-      features: ['Popup penawaran memenuhi layar', 'Bunyi dan getar', 'Hitungan mundur', 'Rincian ongkir, komisi, bersih', 'Alamat, pembayaran, pesanan, catatan, jadwal', 'Terima Order', 'Tolak dan konfirmasinya', 'Penawaran habis waktu', 'Pelanggan Memilih Anda', 'Urutan penawaran', 'Driver Gacor'],
+      features: ['Popup penawaran memenuhi layar', 'Bunyi dan getar', 'Hitungan mundur', 'Rincian ongkir, setoran, bersih', 'Alamat, pembayaran, pesanan, catatan, jadwal', 'Terima Order', 'Tolak dan konfirmasinya', 'Penawaran habis waktu', 'Pelanggan Memilih Anda', 'Urutan penawaran', 'Driver Gacor'],
       blocks: [
         { kind: 'p', text: 'Bila Admin mengaktifkan pembagian order otomatis, order dikirim ke Anda sebagai penawaran. Layar Anda langsung tertutup oleh kartu penawaran, berbunyi dan bergetar, sampai Anda menjawab atau waktu habis.' },
         { kind: 'demo', id: 'penawaran' },
         { kind: 'list', title: 'Isi kartu penawaran', items: [
           'Order Masuk! dan hitungan mundur dalam detik.',
-          'Ongkir, lalu komisi dan penghasilan bersih Anda.',
+          'Ongkir, lalu setoran dan penghasilan bersih Anda.',
           'Layanan dan kode order, outlet atau toko, alamat ambil atau jemput (dengan jarak dari posisi Anda), alamat tujuan.',
           'Pembayaran: Tunai (COD) atau Transfer Bank, talangan belanja bila ada, dan total tagihan.',
           'Pesanan, catatan, dan jadwal jemput bila ada.',
@@ -157,7 +157,7 @@ export const driverGuide: Guide = {
         { kind: 'list', title: 'Ongkir dan tempat tambahan', items: [
           'Tipe Tarif ada dua: LAMKOT dan NO LAMKOT. LAMKOT memakai Tambah Tempat dengan biaya tambahan per tempat. NO LAMKOT memakai ongkir dari region.',
           'NO LAMKOT dengan beberapa tempat memakai Rute: Beda Arah (ongkir dijumlahkan), Searah, atau Sejalan. Urutan tempat bisa dinaikkan atau diturunkan lalu Simpan Rute. Tagihan ikut diperbarui.',
-          'Tambah Tempat menambah outlet atau toko (Ed Food dan Ed Shop) atau penerima dan alamat asal (Ed Send). Tiap tempat punya layanan, jumlah, dan total pembelian sendiri; total semua tempat ditagihkan ke pelanggan, komisi tetap dari ongkos kirim.',
+          'Tambah Tempat menambah outlet atau toko (Ed Food dan Ed Shop) atau penerima dan alamat asal (Ed Send). Tiap tempat punya layanan, jumlah, dan total pembelian sendiri; total semua tempat ditagihkan ke pelanggan, setoran tetap dari ongkos kirim.',
           'Ongkir dihitung server dari Master Data. Tanpa sinyal, aplikasi memakai tarif terakhir yang tersimpan dan harga final dihitung saat order terkirim.',
         ] },
         { kind: 'list', title: 'Validasi Barang', items: [
@@ -258,7 +258,7 @@ export const driverGuide: Guide = {
       id: 'saldo', title: 'Saldo, Top-up, Dan Potongan', summary: 'Top-up, mutasi, klaim transfer, aturan potongan, dan simulasi penutupan hari.', routes: ['/saldo'], checked: '2026-11-15',
       features: ['Saldo Aktif', 'Peringatan saldo minim', 'Tombol Top Up', 'Nominal cepat, QRIS, bukti transfer, catatan', 'Status top-up', 'Draf top-up pulih', 'Tab Mutasi', 'Tab Top-up', 'Tab Klaim TF', 'Tab Simulasi', 'Jenis mutasi', 'Aturan Potongan Saldo', 'Kartu Hari Ini', 'Klaim Order Transfer', 'Reward harian', 'Tombol Klasemen Bulanan dan Hadiah Saya'],
       blocks: [
-        { kind: 'p', text: 'Saldo adalah uang Anda di Cak Ed. Komisi order masuk ke saldo, potongan harian keluar dari saldo. Buka lewat chip dompet di Beranda atau menu Saldo di bar bawah.' },
+        { kind: 'p', text: 'Saldo adalah uang Anda di Cak Ed. Setoran order masuk ke saldo, potongan harian keluar dari saldo. Buka lewat chip dompet di Beranda atau menu Saldo di bar bawah.' },
         { kind: 'demo', id: 'topup' },
         { kind: 'steps', title: 'Top-up saldo', items: [
           'Di Saldo ketuk Top Up.',
@@ -274,7 +274,7 @@ export const driverGuide: Guide = {
           'Klaim TF: klaim untuk order yang dibayar transfer.',
           'Simulasi: perkiraan reward dan potongan penutupan hari pukul 23:59 WIB, berubah mengikuti order Anda hari ini.',
         ] },
-        { kind: 'list', title: 'Jenis mutasi yang bisa muncul', items: ['Komisi Order', 'Iuran Operasional', 'Denda Target', 'BPJS Ketenagakerjaan', 'Reward Harian', 'Hadiah Bulanan', 'Denda Bolos', 'Top-up Saldo', 'Penyesuaian', 'Refund Saldo (Resign)', 'Fee Collector Data Outlet'] },
+        { kind: 'list', title: 'Jenis mutasi yang bisa muncul', items: ['Setoran Order', 'Iuran Operasional', 'Denda Target', 'BPJS Ketenagakerjaan', 'Reward Harian', 'Hadiah Bulanan', 'Denda Bolos', 'Top-up Saldo', 'Penyesuaian', 'Refund Saldo (Resign)', 'Fee Collector Data Outlet'] },
         { kind: 'list', title: 'Aturan Potongan Saldo (ketuk kartunya di Saldo)', items: [
           'Hari ON BID: Iuran Operasional, BPJS bila Anda peserta, dan Denda Target bila target order dan omset sama-sama tidak tercapai sampai 23:59.',
           'Hari OFF penuh (seharian tidak ON BID): OFF pertama tiap minggu (Senin sampai Minggu) gratis. OFF kedua dan seterusnya per hari dikenai Denda Bolos, Iuran Operasional, dan BPJS. Tidak ada Denda Target di hari OFF.',
@@ -289,7 +289,7 @@ export const driverGuide: Guide = {
           'Di Saldo, cari kartu Klaim Order Transfer lalu ketuk Ajukan Klaim Transfer.',
           'Status Menunggu Pembayaran berarti Admin Keuangan sedang memproses. Pesan sukses: "Klaim Terkirim. Admin Keuangan Akan Memproses Pembayaran."',
         ] },
-        { kind: 'note', tone: 'info', title: 'Hari Ini', text: 'Kartu Hari Ini menampilkan order selesai, omset (ongkir dan charge), dan komisi hari ini.' },
+        { kind: 'note', tone: 'info', title: 'Hari Ini', text: 'Kartu Hari Ini menampilkan order selesai, omset (ongkir dan charge), dan setoran hari ini.' },
       ],
       faq: [
         { q: 'Kenapa saldo saya terpotong?', a: 'Saldo berubah karena potongan harian (Iuran Operasional, BPJS, Denda Target) atau potongan hari OFF (Denda Bolos). Lihat tab Mutasi untuk nama potongan dan tanggalnya, dan kartu Aturan Potongan Saldo untuk aturannya.' },
@@ -359,7 +359,7 @@ export const driverGuide: Guide = {
           'Pilih mitra dan tujuan. Ongkir tampil sesuai tujuan: "Pilih Tujuan Untuk Melihat Ongkir."',
           'Mulai order. Muncul "Order Dimulai. Laporkan Tiap Tempat."',
           'Di tiap tempat pilih Ada atau Kosong. Bila Ada, ambil foto bukti langsung dari kamera. Kosong tidak perlu foto.',
-          'Isi parkir bila ada. Parkir tidak dihitung komisi.',
+          'Isi parkir bila ada. Parkir tidak dihitung setoran.',
           'Salin Teks WhatsApp bila perlu mengirim laporan. Bila gagal menyalin, salin teks yang tampil.',
           'Lihat riwayat di Riwayat Order Mitra.',
         ] },

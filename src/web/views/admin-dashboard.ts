@@ -9,6 +9,7 @@ import { liveRefresh } from '../ui/realtime.js';
 import { renderHub, type HubSection } from './admin-hub.js';
 import { kpiCard, kpiGrid } from './admin-kpi.js';
 import { livePins, plot, renderAdminLive, type Live } from './admin-live.js';
+import { openOrder, type Row } from './admin-orders.js';
 import { renderAdminOperations } from './admin-operations.js';
 import { STATUS_LABEL, statusTone } from './order-meta.js';
 
@@ -221,6 +222,7 @@ export function renderAdminDashboard(host: HTMLElement, app: AppContext, navigat
           // A tile fetch failing AFTER the map is already showing (flaky connection — tiles are never cached by
           // the PWA service worker) used to leave a silent blank canvas with no clue it was a network hiccup, not
           // the server (Owner report, 13 Okt 2026).
+          controller?.onOrderClick((orderId) => { openOrder({ id: orderId, order_code: '…' } as Row, app, () => undefined); });
           controller?.onTileError((message) => { mapNote.hidden = !message; mapNote.textContent = message ?? ''; });
           paint(live);
           // Pins and the numbers refresh at once on a server signal; the timer is the slow fallback. The map is freed once this section leaves the page.
