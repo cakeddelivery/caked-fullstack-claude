@@ -5,7 +5,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { bboxOf, containsPoint, isGeometry, relationGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
 import { compact, fold, jaroWinkler, kabupatenGroups, matchRegions, parseRegionName, regionsForKecamatan, sameName, type MatchResult, type RegionRef, type SourceFeature } from './match.js';
-import { fetchOverpass, kabupatenBoundsQuery, kecamatanInBoxQuery, kecamatanQuery, nameSearchQuery, overpassQuery, villagesOfKecamatan, villagesQuery, type FetchOptions } from './overpass.js';
+import { desaInBoxQuery, featuresFromOverpass, fetchOverpass, kabupatenBoundsQuery, kecamatanInBoxQuery, kecamatanQuery, nameSearchQuery, overpassQuery, villagesOfKecamatan, villagesQuery, type FetchOptions } from './overpass.js';
 import { regionKey } from '../master/region.js';
 import type { OverpassElement } from './geo.js';
 
@@ -38,7 +38,7 @@ const box = (geometry: Geometry) => { const b = bboxOf(geometry); return { minLn
  * `incremental` is the step-by-step OSM import: only the given regions are matched, a region with no match keeps what it has, and an
  * earlier unreviewed match is only replaced by one at least as sure. A whole-file upload replaces every unreviewed row.
  */
-export async function applyMatches(db: Database, actorId: string | null, features: SourceFeature[], source: 'OSM' | 'UPLOAD', skipped: number, requestId: string, options: { regions?: RegionRow[]; incremental?: boolean } = {}): Promise<ImportSummary> {
+export async function applyMatches(db: Database, actorId: string | null, features: SourceFeature[], source: 'OSM' | 'UPLOAD', skipped: number, requestId: string, options: { regions?: RegionRow[]; incremental?: boolean; confirm?: string } = {}): Promise<ImportSummary> {
   const regions = options.regions ?? await listRegions(db);
   const incremental = options.incremental === true;
   const existing = await db.select({ areaId: regionBoundaries.areaId, key: regionBoundaries.regionKey, status: regionBoundaries.status, reviewedBy: regionBoundaries.reviewedBy, source: regionBoundaries.source, confidence: regionBoundaries.confidence })
@@ -65,11 +65,13 @@ export async function applyMatches(db: Database, actorId: string | null, feature
     if (lock) { summary.kept++; return; }
     if (result.kind === 'NONE' || !result.feature) { summary.not_found++; if (!incremental) replace.push(id); return; }
     if (incremental && (current.get(id) ?? -1) >= result.confidence) { summary.kept++; return; }
-    const active = result.kind === 'EXACT' || result.kind === 'AUTO_FUZZY';
-    if (result.kind === 'EXACT') summary.exact++; else if (result.kind === 'AUTO_FUZZY') summary.auto_fuzzy++; else summary.pending++;
+    // `confirm`: a match whose kecamatan could not be checked always waits for the Owner, below the "Terima Semua" line.
+    const active = !options.confirm && (result.kind === 'EXACT' || result.kind === 'AUTO_FUZZY');
+    if (!active) summary.pending++; else if (result.kind === 'EXACT') summary.exact++; else summary.auto_fuzzy++;
     const geometry = simplifyGeometry(result.feature.geometry);
     replace.push(id);
-    inserts.push({ areaId: region.areaId, regionKey: region.key, regionName: byKey.get(id)!.name, geometry, ...box(geometry), status: active ? 'ACTIVE' : 'PENDING', source, matchType: result.kind, confidence: result.confidence, sourceName: result.feature.name, sourceRef: result.feature.id, note: result.reason });
+    inserts.push({ areaId: region.areaId, regionKey: region.key, regionName: byKey.get(id)!.name, geometry, ...box(geometry), status: active ? 'ACTIVE' : 'PENDING', source, matchType: options.confirm ? 'PENDING' : result.kind,
+      confidence: options.confirm ? Math.min(result.confidence, 80) : result.confidence, sourceName: result.feature.name, sourceRef: result.feature.id, note: options.confirm ? options.confirm + ' ' + result.reason : result.reason });
   });
   await db.transaction(async (tx) => {
     // Rows created by an earlier import are replaced by this run's result (or removed when the region no longer matches).
@@ -133,6 +135,11 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
       let total: ImportSummary = { regions: regions.length, exact: 0, auto_fuzzy: 0, pending: 0, not_found: 0, kept: 0, features: 0, skipped: 0, source: 'OSM' };
       const failed: string[] = []; let reused = 0; let fetched = 0;
       const knownKecamatan = new Map<string, string>();
+      const boxes = new Map<string, OverpassElement['bounds'] | null>();
+      const boundsOf = async (kab: string) => {
+        if (!boxes.has(kab)) boxes.set(kab, (await get(kabupatenBoundsQuery(kab))).find((element) => element.bounds)?.bounds ?? null);
+        return boxes.get(kab) ?? undefined;
+      };
       for (const [index, group] of groups.entries()) {
         const row = rows[index]!; const name = group.label;
         const step = 'Kabupaten ' + (index + 1) + ' dari ' + groups.length + ': ' + name;
@@ -158,7 +165,7 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
         const missing = wanted.filter((item) => !relations.some((relation) => sameName(relation.tags?.['name'], item)));
         if (missing.length > 0 && (lastError === null || relations.length === 0)) {
           try {
-            const bounds = (await get(kabupatenBoundsQuery(name))).find((element) => element.bounds)?.bounds;
+            const bounds = await boundsOf(name);
             if (bounds) {
               const extra = (await get(kecamatanInBoxQuery(missing, bounds))).filter((element) => element.type === 'relation' && missing.some((item) => sameName(element.tags?.['name'], item)) && !relations.some((relation) => relation.id === element.id));
               relations = [...relations, ...extra];
@@ -200,6 +207,34 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
         row.current = null;
         row.status = row.kecamatan_done === row.kecamatan_total ? 'done' : 'partial';
         show(step + ' selesai.');
+      }
+      // Last pass (Cak Ed, 23 Nov 2026: every region mapped): regions still without a boundary are looked up by desa name anywhere in
+      // their kabupaten, which finds a desa whose kecamatan is spelled differently in Master Ongkir or drawn in another kecamatan in
+      // OpenStreetMap. The kecamatan is not checked there, so these always wait for the Owner.
+      const mappedKeys = new Set((await db.select({ areaId: regionBoundaries.areaId, key: regionBoundaries.regionKey }).from(regionBoundaries)
+        .where(and(isNull(regionBoundaries.deletedAt), inArray(regionBoundaries.status, ['ACTIVE', 'PENDING'])))).map((row) => row.areaId + '|' + row.key));
+      for (const [index, group] of groups.entries()) {
+        const row = rows[index]!;
+        if (row.status === 'failed' && row.kecamatan_total === 0) continue;
+        const keys = new Set(group.keys);
+        const left = regions.filter((region) => keys.has(fold(parseRegionName(region.name).kabupaten ?? '')) && !mappedKeys.has(region.areaId + '|' + region.key));
+        if (left.length === 0) continue;
+        let bounds: OverpassElement['bounds'];
+        try { bounds = await boundsOf(group.label); } catch { continue; }
+        if (!bounds) continue;
+        for (let start = 0; start < left.length; start += 30) {
+          const batch = left.slice(start, start + 30);
+          row.current = 'putaran akhir: ' + Math.min(start + 30, left.length) + ' dari ' + left.length + ' region belum terpetakan';
+          show('Putaran akhir ' + group.label + ': mencari ' + left.length + ' region lewat nama desa.');
+          try {
+            const found = featuresFromOverpass(await get(desaInBoxQuery(batch.map((region) => parseRegionName(region.name).desa), bounds)), group.label);
+            if (found.features.length === 0) continue;
+            const part = await applyMatches(db, actorId, found.features, 'OSM', found.skipped, requestId, { regions: batch, incremental: true, confirm: 'Ditemukan lewat nama desa di ' + group.label + ', kecamatannya belum pasti: cek di peta.' });
+            total = addSummary(total, part); row.mapped += part.pending;
+          } catch { /* the next Impor tries again */ }
+        }
+        row.current = null;
+        show(group.label + ': putaran akhir selesai.');
       }
       progressView.busy = null; progressView.busy_until = null;
       if (fetched === 0 && reused === 0) throw new AppError(422, 'NO_BOUNDARIES', failed.length ? 'Server data peta sedang sibuk, belum ada batas desa yang terambil (' + failed.slice(0, 5).join('; ') + '). Coba lagi beberapa menit lagi.' : 'Data publik tidak memuat batas desa untuk ' + groups.map((group) => group.label).join(', ') + '. Coba unggah berkas GeoJSON.');

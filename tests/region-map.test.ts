@@ -152,13 +152,20 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
       if (query.includes('out bb')) return reply([{ type: 'relation', id: 50, bounds: { minlat: -7.4, minlon: 112.0, maxlat: -6.8, maxlon: 112.6 } }]);
       if (query.includes('["name"~"^(Kecamatan )?(')) return reply([{ type: 'relation', id: 900, tags: { name: 'Karanggeneng', admin_level: '6' } }]);
       if (query.includes('rel(900)')) return reply([{ type: 'relation', id: 901, tags: { name: 'Karanggeneng', admin_level: '7' }, members: [way(112.5, -7.05, 0.01)] }]);
+      if (query.includes('((Desa|Kelurahan) )?(')) return reply(query.includes('Desaku') ? [{ type: 'relation', id: 950, tags: { name: 'Desa Desaku', admin_level: '7' }, members: [way(112.55, -7.15, 0.01)] }] : []);
       return overpass(url, init);
     };
+    // A region whose kecamatan is spelled differently from any kecamatan: found in the last pass by its desa name, and waits for the Owner.
+    const odd = 'Desaku, Kecamatan Salah Tulis, Lamongan';
+    names.push(odd);
+    await resources.db.insert(setupCharges).values({ areaId, regionName: odd, regionKey: regionKey(odd), tariffType: 'LAMKOT', amount: 10000 });
     startOsmImport(resources.db, owner.userId, ['Lamongan'], 'test-missing-kecamatan', partial, { restart: true, pause: 0, wait: async () => undefined });
     for (let attempt = 0; attempt < 100 && importJob().status === 'running'; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
     expect(importJob().status, importJob().message).toBe('done');
     expect(importJob().progress?.kabupaten[0]).toMatchObject({ kecamatan_total: 2, kecamatan_done: 2 });
     expect(queries.some((query) => query.includes('Karanggeneng') && query.includes('(-7.42000,111.98000,-6.78000,112.62000)'))).toBe(true);
+    const last = (await list('pending', 'Desaku')).items[0];
+    expect(last).toMatchObject({ region_name: odd, confidence: 80, status: 'PENDING' });
   });
   it('carries the finished result to another server as one file, with the Owner decisions', async () => {
     expect((await call('GET', '/admin/region-map/export', ops.token)).statusCode).toBe(403);
