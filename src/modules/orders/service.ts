@@ -1836,7 +1836,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const cursor = decodeCursor(query.cursor);
       const term = query.q ? '%' + query.q.replace(/[%_\\]/g, '\\$&') + '%' : null;
       const statusFilter = query.status === 'ACTIVE' ? notInArray(orders.status, [...TERMINAL]) : query.status ? eq(orders.status, query.status) : undefined;
-      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, driverName: users.displayName, driverCode: drivers.driverCode, serviceName: serviceTypes.name })
+      const rows = await db.select({ order: orders, invoiceNumber: invoices.invoiceNumber, invoiceStatus: invoices.status, driverName: users.displayName, driverUsername: drivers.username, driverCode: drivers.driverCode, serviceName: serviceTypes.name })
         .from(orders).innerJoin(serviceTypes, eq(serviceTypes.id, orders.serviceTypeId)).leftJoin(invoices, eq(invoices.orderId, orders.id)).leftJoin(drivers, eq(drivers.id, orders.assignedDriverId)).leftJoin(users, eq(users.id, drivers.userId))
         .where(and(isNull(orders.deletedAt), statusFilter, orderFilterSql(query), query.driver_id ? eq(orders.assignedDriverId, query.driver_id) : undefined, query.customer_id ? eq(orders.customerId, query.customer_id) : undefined,
           term ? or(ilike(orders.orderCode, term), ilike(orders.customerNameSnapshot, term)) : undefined,
@@ -1847,7 +1847,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const byStatus = await countByColumn(db, orders, orders.status, scope);
       const sum = (keys: readonly string[]) => keys.reduce((total, key) => total + (byStatus[key] ?? 0), 0);
       const all = Object.keys(byStatus).reduce((total, key) => total + (byStatus[key] ?? 0), 0);
-      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_code: row.driverCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
+      return withStats(pageOf(rows.map((row) => ({ ...adminShape(summary(row.order, row.invoiceNumber ? { number: row.invoiceNumber, status: row.invoiceStatus! } : null), finance), driver_name: row.driverName, driver_username: row.driverUsername, driver_code: row.driverCode, service_name: row.serviceName })), query.limit, (row) => ({ t: new Date(row.created_at).toISOString(), id: row.id })), { counts: { ACTIVE: all - sum(TERMINAL), COMPLETED: sum(['COMPLETED']), CANCELLED: sum(['CANCELLED']), ALL: all } });
     },
 
     async adminDetail(principal: Principal, orderId: string) {
