@@ -43,9 +43,9 @@ export const signed = (value: number): string => (value > 0 ? '+' : value < 0 ? 
 /** One thin line per mutation (Owner decision, 4 Okt 2026: the three-line card felt too tall for a list that can
  * run long) — label and date on the left, the signed amount on the right. The description and running balance
  * that used to show here are still in the API response and in the detail dialog, just not on this summary line. */
-export function entryRow(entry: Entry): HTMLElement {
+export function entryRow(entry: Entry, driverView = false): HTMLElement {
   return h('div', { class: 'ce-ledger-line', title: entry.description + ' · Saldo ' + rupiah(entry.balance_after) },
-    h('span', null, ENTRY_LABEL[entry.type] ?? entry.type, h('small', { class: 'ce-muted' }, ' · ' + dateOnly(entry.created_at))),
+    h('span', null, (driverView && entry.type === 'ORDER_COMMISSION' ? 'Setoran Order' : ENTRY_LABEL[entry.type] ?? entry.type), h('small', { class: 'ce-muted' }, ' · ' + dateOnly(entry.created_at))),
     h('strong', { class: entry.amount >= 0 ? 'ce-money-in' : 'ce-money-out' }, signed(entry.amount)));
 }
 
@@ -72,7 +72,7 @@ function openTopUp(onDone: () => void): void {
   const key = crypto.randomUUID();
   const dialog = formDialog({ draftKey: 'driver-topup',
     title: 'Top-up Saldo', fields: [amount, proof, note], submitLabel: 'Kirim Untuk Diverifikasi', successMessage: 'Top-up Terkirim. Saldo Bertambah Setelah Admin Keuangan Memverifikasi.',
-    intro: 'Saldo Dipakai Untuk Komisi Order Dan Potongan Harian. Top-up Dicatat Setelah Diverifikasi Admin Keuangan.',
+    intro: 'Saldo Dipakai Untuk Setoran Order Dan Potongan Harian. Top-up Dicatat Setelah Diverifikasi Admin Keuangan.',
     onSubmit: async () => {
       const value = Number(amount.value());
       if (!Number.isInteger(value) || value < 10000) throw new ApiError('Isi Nominal Minimal Rp 10.000.', 400, 'VALIDATION_ERROR', [{ field: 'amount', code: 'too_small' }]);
@@ -147,8 +147,8 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
       if (tab === 'ledger') {
         const result = await get<Entry[]>('driver/wallet/ledger' + query);
         mount(list);
-        if (!result.data.length) list.append(emptyState('wallet', 'Belum Ada Mutasi', 'Komisi Order, Potongan Harian, Dan Top-up Muncul Di Sini.'));
-        for (const entry of result.data) list.append(entryRow(entry));
+        if (!result.data.length) list.append(emptyState('wallet', 'Belum Ada Mutasi', 'Setoran Order, Potongan Harian, Dan Top-up Muncul Di Sini.'));
+        for (const entry of result.data) list.append(entryRow(entry, true));
         // Newest reward entry not seen on this device yet: a small celebration (Owner, 12 Nov 2026).
         const newestReward = !append ? result.data.find((entry) => entry.type === 'DAILY_REWARD') : undefined;
         if (newestReward && celebrateNewReward(newestReward.id)) toast('Reward Diterima: ' + rupiah(newestReward.amount), 'success');
@@ -193,7 +193,7 @@ export function renderDriverWallet(host: HTMLElement, _app: AppContext): void {
         data.blocked ? h('div', { class: 'ce-inline-notice', role: 'alert' }, icon('alert', { size: 18 }), h('span', null, 'Saldo Di Bawah ' + rupiah(data.min_on_bid_balance) + '. Anda Tidak Dapat ON BID Sampai Top-up Terverifikasi.')) : null,
         card('Hari Ini', [
           h('div', { class: 'ce-two' }, h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Order Selesai'), h('strong', { class: 'ce-stat-value' }, String(data.today.completed_orders))), h('div', { class: 'ce-stat' }, h('span', { class: 'ce-stat-label' }, 'Omset (Ongkir + Charge)'), h('strong', { class: 'ce-stat-value' }, rupiah(data.today.omset)))),
-          keyValues([['Komisi Hari Ini', rupiah(data.today.commission)]]),
+          keyValues([['Setoran Hari Ini', rupiah(data.today.commission)]]),
         ]));
     } catch (error) { mount(summary, errorState(error instanceof Error ? error.message : 'Saldo Tidak Dapat Dimuat.', () => { void loadSummary(); })); }
   }

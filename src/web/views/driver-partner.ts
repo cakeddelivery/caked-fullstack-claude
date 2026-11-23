@@ -105,7 +105,7 @@ export function renderDriverPartner(host: HTMLElement, _app: AppContext, navigat
     let camera: CameraField | null = null;
     const photoHost = h('div', { class: 'ce-stack' });
     const photoField = (): CameraField => cameraField({ label: 'Foto Bukti ' + next.label, hint: 'Ambil Foto Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: !adaKosong });
-    const parking = last && order.allow_parking ? field({ name: 'parking', label: 'Parkir (Rp)', type: 'number', inputmode: 'numeric', min: '0', max: '50000', value: '0', hint: 'Isi Jika Ada Parkir. Tidak Dihitung Komisi.' }) : null;
+    const parking = last && order.allow_parking ? field({ name: 'parking', label: 'Parkir (Rp)', type: 'number', inputmode: 'numeric', min: '0', max: '50000', value: '0', hint: 'Isi Jika Ada Parkir. Tidak Dihitung Setoran.' }) : null;
     const choiceNode = adaKosong ? h('div', { class: 'ce-tabs', role: 'group' }, (['ADA', 'KOSONG'] as const).map((value) => h('button', {
       type: 'button', class: 'ce-tab', 'aria-pressed': 'false',
       onClick: (event: Event) => {

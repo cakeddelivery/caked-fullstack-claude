@@ -47,7 +47,7 @@ export function watchOrderOffers(host: HTMLElement, navigate: (path: string) => 
     const overlay = h('div', { class: 'ce-offer', role: 'alertdialog', 'aria-modal': 'true', 'aria-label': 'Penawaran Order Masuk' },
       h('div', { class: 'ce-offer-head' }, h('span', { class: 'ce-offer-title' }, offer.requested_by_customer ? 'Pelanggan Memilih Anda!' : 'Order Masuk!'), h('span', { class: 'ce-offer-timer' }, seconds, ' detik')),
       h('div', { class: 'ce-offer-body' },
-        h('div', { class: 'ce-offer-fee' }, h('span', null, 'Ongkir'), h('strong', null, rupiah(offer.delivery_fee)), h('small', null, 'Komisi ' + rupiah(offer.commission_amount) + ' · Bersih ' + rupiah(offer.net_income))),
+        h('div', { class: 'ce-offer-fee' }, h('span', null, 'Ongkir'), h('strong', null, rupiah(offer.delivery_fee)), h('small', null, 'Setoran ' + rupiah(offer.commission_amount) + ' · Bersih ' + rupiah(offer.net_income))),
         row('Layanan', offer.service_name, offer.order_code),
         row('Outlet / Toko', offer.outlet_name),
         row('Alamat Ambil / Jemput', offer.pickup_address, [offer.pickup_region, offer.distance_to_pickup_m !== null ? distance(offer.distance_to_pickup_m) + ' dari posisi Anda' : null, offer.pickup_notes].filter(Boolean).join(' · ') || null),
