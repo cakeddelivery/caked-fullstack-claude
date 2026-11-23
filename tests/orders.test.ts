@@ -224,7 +224,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect(detail.completed_at).toBeTruthy();
     expect(detail.events.map((event: { to_status: string }) => event.to_status)).toEqual(['ASSIGNED', ...chain]);
     expect(detail.events.find((event: { to_status: string }) => event.to_status === 'PICKED_UP').metadata.note).toBe('Barang diterima');
-    expect((await resources.db.select().from(driverProgressSnapshots).where(eq(driverProgressSnapshots.orderId, order.id)))[0]).toMatchObject({ progressType: 'PICKED_UP', accuracyM: 9 });
+    expect((await resources.db.select().from(driverProgressSnapshots).where(and(eq(driverProgressSnapshots.orderId, order.id), eq(driverProgressSnapshots.progressType, 'PICKED_UP'))))[0]).toMatchObject({ progressType: 'PICKED_UP', accuracyM: 9 });
     expect((await progress(solo.token, order.id, 'COMPLETED')).json().error.code).toBe('ORDER_INVALID_STATE');
     const state = await stateOf(solo.driverId);
     expect(state.currentActiveOrderCount).toBe(0);

@@ -5,7 +5,7 @@ import { listRegionOptions } from '../pricing/regions.js';
 import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
 import { randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database, Transaction } from '../../db/client.js';
@@ -74,6 +74,18 @@ const RAIN_PING_MAX_AGE_MS = 10 * 60_000;
 export type OrderService = ReturnType<typeof createOrderService>;
 
 /** Completion signals: the driver ordering for their own number, and a completion far from where the customer shared their position. Recorded, never blocked. */
+/** Steps that may share one spot (Cak Ed, 23 Nov 2026). */
+const SAME_SPOT_OK = new Set(['ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER']);
+const SAME_SPOT_RADIUS_METERS = 100;
+const PROGRESS_LABELS: Record<string, string> = { GOING_TO_PICKUP: 'Menuju Pickup', ARRIVED_PICKUP: 'Tiba Di Pickup', PICKED_UP: 'Pesanan Diambil', GOING_TO_CUSTOMER: 'Menuju Tujuan', ARRIVED_CUSTOMER: 'Tiba Di Tujuan', COMPLETED: 'Selesai' };
+/** Two neighbouring progress presses at one spot are only fine inside the allowed group; Selesai right after Tiba Di Tujuan is the normal doorstep. */
+export function sameSpotAnomaly(previous: string, current: string, meters: number): boolean {
+  if (meters > SAME_SPOT_RADIUS_METERS) return false;
+  if (SAME_SPOT_OK.has(previous) && SAME_SPOT_OK.has(current)) return false;
+  if (previous === 'ARRIVED_CUSTOMER' && current === 'COMPLETED') return false;
+  return true;
+}
+
 async function flagCompletion(tx: Transaction, order: typeof orders.$inferSelect, driverId: string, actorId: string, input: { latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined }, requestId: string): Promise<void> {
   if (await isSelfOrder(tx, order.id)) await raiseFraudFlag(tx, { kind: 'SELF_ORDER', requestId, actorId, entityType: 'order', entityId: order.id, driverId, details: { order_code: order.orderCode } });
   // Poin 23 (Cak Ed, 16 Nov 2026): no hard limit, only a "Dicurigai" marker when the same customer keeps landing on the same driver. Recorded once per further order, payout never blocked.
@@ -1428,7 +1440,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         // recorded progress position on this order; GPS error is tolerated up to 25 m more. Without either point the declaration stands.
         let gapMeters: number | null = null;
         if (!over25 && place.latitude !== undefined && place.longitude !== undefined) {
-          const [last] = await tx.select({ lat: driverProgressSnapshots.latitude, lng: driverProgressSnapshots.longitude }).from(driverProgressSnapshots).where(eq(driverProgressSnapshots.orderId, order.id)).orderBy(desc(driverProgressSnapshots.recordedAt)).limit(1);
+          const [last] = await tx.select({ lat: driverProgressSnapshots.latitude, lng: driverProgressSnapshots.longitude }).from(driverProgressSnapshots).where(and(eq(driverProgressSnapshots.orderId, order.id), isNotNull(driverProgressSnapshots.latitude), isNotNull(driverProgressSnapshots.longitude))).orderBy(desc(driverProgressSnapshots.recordedAt)).limit(1);
           if (last) {
             gapMeters = Math.round(distanceMeters({ lat: place.latitude, lng: place.longitude }, { lat: Number(last.lat), lng: Number(last.lng) }));
             if (gapMeters > PLACE_FREE_RADIUS_METERS + Math.min(place.accuracy_m ?? 0, PLACE_FREE_RADIUS_METERS)) throw new AppError(422, 'PLACE_OVER_25M', 'Posisi Anda Lebih Dari 25 Meter Dari Tempat Sebelumnya. Nyalakan Charge Tambah Tempat.', { distance_m: gapMeters });
@@ -1617,9 +1629,26 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         if (completed) emit('cue_order_completed', [keys.driver(order.assignedDriverId ?? ''), keys.staff]);
         if (input.progress_type in PROGRESS_PHRASES) emit('cue_driver_progress', [keys.staff], { key: input.progress_type, text: 'Driver ' + (driver.username ?? driver.driverCode) + ' ' + PROGRESS_PHRASES[input.progress_type as keyof typeof PROGRESS_PHRASES] });
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: 'order.progress', fromStatus: order.status, toStatus: input.progress_type, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { note: input.note ?? null, evidence_file_id: evidence, ...(multiStop ? { stop: pickupNames(order.pickupSnapshot as PickupSnapshot)[doneBeforeStop] ?? null } : {}) } });
-        if (input.latitude !== undefined && input.longitude !== undefined) {
-          await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: input.latitude.toFixed(6), longitude: input.longitude.toFixed(6), accuracyM: input.accuracy_m ?? null, evidenceAssetId: evidence, recordedAt: now });
+        // Cak Ed, 23 Nov 2026: every progress press keeps the driver's position for Admin to check; the driver is never told and a missing GPS never blocks the step.
+        // No fix from the phone: the last location ping (5 minutes at most) stands in, else the row is kept without a point ("lokasi tidak tersedia").
+        let spot: { lat: string; lng: string; accuracy: number | null; source: string } | null = input.latitude !== undefined && input.longitude !== undefined ? { lat: input.latitude.toFixed(6), lng: input.longitude.toFixed(6), accuracy: input.accuracy_m ?? null, source: 'DRIVER' } : null;
+        if (!spot) {
+          const [ping] = await tx.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, accuracy: driverLocations.accuracyM, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
+          if (ping && now.getTime() - new Date(ping.at).getTime() <= 5 * 60_000) spot = { lat: String(ping.lat), lng: String(ping.lng), accuracy: ping.accuracy ?? null, source: 'LAST_PING' };
         }
+        // Cak Ed, 23 Nov 2026: Tiba, Pesanan Diambil and Menuju Tujuan may share one spot; any other neighbouring pair at one spot (e.g. Menuju Pickup and Tiba) is an anomaly for Admin OPS, HRD and Owner.
+        if (spot && !multiStop) {
+          const [before] = await tx.select({ step: driverProgressSnapshots.progressType, lat: driverProgressSnapshots.latitude, lng: driverProgressSnapshots.longitude }).from(driverProgressSnapshots)
+            .where(and(eq(driverProgressSnapshots.orderId, order.id), isNotNull(driverProgressSnapshots.latitude), isNotNull(driverProgressSnapshots.longitude))).orderBy(desc(driverProgressSnapshots.recordedAt)).limit(1);
+          if (before && sameSpotAnomaly(before.step, input.progress_type, distanceMeters({ lat: Number(before.lat), lng: Number(before.lng) }, { lat: Number(spot.lat), lng: Number(spot.lng) }))) {
+            await queueAdminNotice(tx, {
+              permission: 'orders.correct', template: 'ADMIN_SAME_SPOT', pushTitle: 'Order Anomali: Lokasi Progress Sama', pushBody: 'Order ' + order.orderCode + ': progress berurutan di lokasi yang sama.',
+              path: '/order?q=' + encodeURIComponent(order.orderCode), dedupeKey: 'same-spot:' + order.id + ':' + input.progress_type, entityType: 'order', entityId: order.id,
+              values: { nama: driver.username ?? driver.driverCode, kode_order: order.orderCode, progress_sebelum: PROGRESS_LABELS[before.step] ?? before.step, progress_sesudah: PROGRESS_LABELS[input.progress_type] ?? input.progress_type },
+            });
+          }
+        }
+        await tx.insert(driverProgressSnapshots).values({ orderId: order.id, driverId: driver.id, progressType: input.progress_type, latitude: spot?.lat ?? null, longitude: spot?.lng ?? null, accuracyM: spot?.accuracy ?? null, evidenceAssetId: evidence, source: spot?.source ?? 'UNAVAILABLE', recordedAt: now });
         if (input.progress_type === 'PICKED_UP') {
           const details = input.pickup_details;
           if (details) await recordManualRain(tx, order, details, uploadedPickupRain, driver, actor.user.id, requestId, now);
@@ -1927,9 +1956,23 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       if (!order) throw new AppError(404, 'NOT_FOUND', 'Order tidak ditemukan.');
       const detail = await orderDetail(db, order, await seesFinance(db, actor.user.id, principal.sessionId));
       const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName, code: drivers.driverCode }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
-      return { ...detail, driver_name: driver?.name ?? null, driver_code: driver?.code ?? null };
+      return { ...detail, driver_name: driver?.name ?? null, driver_code: driver?.code ?? null, progress_locations: await progressLocations(db, order) };
     },
   };
+
+  /** Where the driver stood at each progress press (Cak Ed, 23 Nov 2026). Staff-only: never part of the driver's own order view. The reference point is the outlet (when it has coordinates) for pickup steps and the customer's shared location for delivery steps. */
+  async function progressLocations(store: Store, order: typeof orders.$inferSelect) {
+    const rows = await store.select({ id: driverProgressSnapshots.id, step: driverProgressSnapshots.progressType, lat: driverProgressSnapshots.latitude, lng: driverProgressSnapshots.longitude, accuracy: driverProgressSnapshots.accuracyM, source: driverProgressSnapshots.source, at: driverProgressSnapshots.recordedAt })
+      .from(driverProgressSnapshots).where(eq(driverProgressSnapshots.orderId, order.id)).orderBy(driverProgressSnapshots.recordedAt);
+    const pickup = order.pickupSnapshot as { latitude?: number | null; longitude?: number | null } | null;
+    const outlet = pickup?.latitude != null && pickup?.longitude != null ? { label: 'Outlet Pickup', latitude: Number(pickup.latitude), longitude: Number(pickup.longitude) } : null;
+    const customer = order.customerSharedAt && order.customerSharedLat !== null && order.customerSharedLng !== null ? { label: 'Lokasi Dibagikan Pelanggan', latitude: Number(order.customerSharedLat), longitude: Number(order.customerSharedLng) } : null;
+    return rows.map((row) => {
+      const point = row.lat !== null && row.lng !== null ? { latitude: Number(row.lat), longitude: Number(row.lng) } : null;
+      const reference = ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP'].includes(row.step) ? outlet : ['GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED'].includes(row.step) ? customer : null;
+      return { id: row.id, progress_type: row.step, recorded_at: row.at, latitude: point?.latitude ?? null, longitude: point?.longitude ?? null, accuracy_m: row.accuracy, source: row.source, reference, distance_m: point && reference ? Math.round(distanceMeters({ lat: point.latitude, lng: point.longitude }, { lat: reference.latitude, lng: reference.longitude })) : null };
+    });
+  }
 
   async function seesFinance(store: Store, userId: string, sessionId: string): Promise<boolean> {
     const context = await accessContext(store, userId, sessionId);

@@ -25,6 +25,7 @@ type Detail = Row & {
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
   route_plan?: RoutePlanView | null;
+  progress_locations?: { id: string; progress_type: string; recorded_at: string; latitude: number | null; longitude: number | null; accuracy_m: number | null; source: string; reference: { label: string; latitude: number; longitude: number } | null; distance_m: number | null }[];
   completed_at?: string | null; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; photo_file_id: string | null; requested_at: string } | null;
   rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; rain_changes?: { by: 'DRIVER' | 'ADMIN'; rain: boolean; photo_file_id: string | null; reason: string | null; at: string }[];
 };
@@ -249,6 +250,16 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         data.status === 'COMPLETED' && app.identity.permissions.includes('orders.correct') && data.completed_at && Date.now() - new Date(data.completed_at).getTime() <= 7 * 86_400_000
           ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) }), button('Ganti Outlet / Alamat', { icon: 'edit', onClick: () => openPlaceChange(data, () => { dialog.close(); onChanged(); }) })))
           : null,
+        data.progress_locations?.length ? card('Lokasi Driver Saat Progress', h('div', { class: 'ce-list' }, data.progress_locations.map((row) => {
+          const near = row.distance_m === null ? null : row.distance_m <= 150 ? 'success' : row.distance_m <= 500 ? 'warning' : 'danger';
+          return h('article', { class: 'ce-list-item' }, h('div', null,
+            h('strong', null, STATUS_LABEL[row.progress_type] ?? row.progress_type),
+            h('small', null, dateTime(row.recorded_at) + (row.source === 'LAST_PING' ? ' · Dari Ping Terakhir' : '')),
+            row.latitude === null || row.longitude === null
+              ? h('small', { class: 'ce-muted' }, 'Lokasi Tidak Tersedia')
+              : h('small', null, h('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + row.latitude + ',' + row.longitude, target: '_blank', rel: 'noopener noreferrer' }, row.latitude.toFixed(5) + ', ' + row.longitude.toFixed(5)), row.accuracy_m !== null ? ' · ±' + row.accuracy_m + ' m' : ''),
+            row.distance_m !== null && row.reference ? h('div', { class: 'ce-badges' }, badge(row.distance_m + ' m Dari ' + row.reference.label, near ?? 'info')) : null));
+        }))) : null,
         card('Riwayat', h('div', { class: 'ce-list' }, data.events.map((event) => h('article', { class: 'ce-list-item' }, h('div', null, h('strong', null, event.to_status ? (STATUS_LABEL[event.to_status] ?? event.to_status) : event.event_type), h('small', null, dateTime(event.occurred_at) + ' · ' + event.actor_type), event.metadata.note ? h('small', null, event.metadata.note) : null))))));
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Order Tidak Dapat Dimuat.')); }
   })();
