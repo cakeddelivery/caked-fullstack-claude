@@ -79,32 +79,31 @@ type GapService = { code: string; name: string; gaps: Record<GapStep, number> };
 
 /**
  * Jeda Progress Driver per layanan (Cak Ed, 23 Nov 2026): one row per service, one column per step. Each column is the wait BEFORE the
- * driver may press that step, counted from the previous progress, in minutes.
+ * driver may press that step, counted from the previous progress, in seconds (Cak Ed, 23 Nov 2026).
  */
 async function progressGapsTab(host: HTMLElement, canWrite: boolean): Promise<void> {
   const { data } = await get<{ services: GapService[]; default_seconds: number; max_seconds: number }>('admin/settings/progress-gaps');
-  const maxMinutes = data.max_seconds / 60;
   const inputs: { code: string; step: GapStep; input: HTMLInputElement }[] = [];
   const cell = (service: GapService, step: GapStep): HTMLElement => {
-    const input = h('input', { type: 'number', inputmode: 'decimal', min: '0', max: String(maxMinutes), step: '0.5', value: String(Math.round((service.gaps[step] / 60) * 100) / 100), 'aria-label': 'Jeda Sebelum ' + PROGRESS_STEPS_LABEL[step] + ' ' + service.name + ' (Menit)' }) as HTMLInputElement;
+    const input = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: String(data.max_seconds), step: '1', value: String(service.gaps[step]), 'aria-label': 'Jeda Sebelum ' + PROGRESS_STEPS_LABEL[step] + ' ' + service.name + ' (Detik)' }) as HTMLInputElement;
     if (!canWrite) input.setAttribute('disabled', '');
     inputs.push({ code: service.code, step, input });
     return h('td', null, h('span', { class: 'ce-field ce-gap-cell' }, input));
   };
   const table = h('div', { class: 'ce-table-wrap ce-gap-wrap' }, h('table', { class: 'ce-table ce-gap-table' },
-    h('thead', null, h('tr', null, h('th', null, 'Layanan', h('small', null, 'Dalam Menit')), ...GAP_STEPS.map((step) => h('th', null, h('small', null, 'Jeda Sebelum'), h('span', null, PROGRESS_STEPS_LABEL[step]))))),
+    h('thead', null, h('tr', null, h('th', null, 'Layanan', h('small', null, 'Dalam Detik')), ...GAP_STEPS.map((step) => h('th', null, h('small', null, 'Jeda Sebelum'), h('span', null, PROGRESS_STEPS_LABEL[step]))))),
     h('tbody', null, ...data.services.map((service) => h('tr', null, h('th', { scope: 'row' }, service.name), ...GAP_STEPS.map((step) => cell(service, step)))))));
   const notice = h('div', { class: 'ce-inline-notice', role: 'alert', hidden: true });
   mount(host, card('Jeda Progress Driver', h('div', { class: 'ce-form' },
-    h('p', { class: 'ce-muted' }, 'Angka Dalam Menit. Setiap Kolom Adalah Waktu Tunggu Sebelum Driver Boleh Menekan Tahap Tersebut, Dihitung Sejak Progress Sebelumnya. Contoh: Jeda Sebelum Tiba Di Alamat Jemput 3 Menit Berarti Driver Baru Bisa Menekan Tiba Di Alamat Jemput 3 Menit Setelah Menekan Menuju Alamat Jemput.'),
-    h('p', { class: 'ce-muted' }, 'Isi 0 Untuk Tanpa Jeda, Boleh Setengah Menit (0,5), Maksimal ' + maxMinutes + ' Menit. Driver Tidak Melihat Angkanya, Hanya Himbauan "Sesuaikan Progress Dengan Kondisi Lapangan." Progress Yang Tersimpan Saat Tanpa Sinyal Tidak Ikut Dibatasi.'),
+    h('p', { class: 'ce-muted' }, 'Angka Dalam Detik. Setiap Kolom Adalah Waktu Tunggu Sebelum Driver Boleh Menekan Tahap Tersebut, Dihitung Sejak Progress Sebelumnya. Contoh: Jeda Sebelum Tiba Di Alamat Jemput 180 Detik Berarti Driver Baru Bisa Menekan Tiba Di Alamat Jemput 180 Detik (3 Menit) Setelah Menekan Menuju Alamat Jemput.'),
+    h('p', { class: 'ce-muted' }, 'Isi 0 Untuk Tanpa Jeda, Maksimal ' + data.max_seconds + ' Detik (' + data.max_seconds / 60 + ' Menit). Driver Tidak Melihat Angkanya, Hanya Himbauan "Sesuaikan Progress Dengan Kondisi Lapangan." Progress Yang Tersimpan Saat Tanpa Sinyal Tidak Ikut Dibatasi.'),
     table, notice,
     canWrite ? saveButton('Simpan Jeda Progress', async () => {
       const services: Record<string, Record<GapStep, number>> = {};
       for (const row of inputs) {
-        const minutes = Number(row.input.value.replace(',', '.'));
-        if (!Number.isFinite(minutes) || minutes < 0 || minutes > maxMinutes) throw new Error('Jeda Harus 0 Sampai ' + maxMinutes + ' Menit.');
-        (services[row.code] ??= {} as Record<GapStep, number>)[row.step] = Math.round(minutes * 60);
+        const value = Number(row.input.value);
+        if (!Number.isInteger(value) || value < 0 || value > data.max_seconds) throw new Error('Jeda Harus Angka Bulat 0 Sampai ' + data.max_seconds + ' Detik.');
+        (services[row.code] ??= {} as Record<GapStep, number>)[row.step] = value;
       }
       await put('admin/settings/progress-gaps', { services });
       toast('Jeda Progress Disimpan. Berlaku Untuk Progress Berikutnya.', 'success');

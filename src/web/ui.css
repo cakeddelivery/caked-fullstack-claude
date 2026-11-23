@@ -2356,7 +2356,7 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-region-map { position: relative; width: 100%; height: 440px; border-radius: var(--radius-control); overflow: hidden; background: var(--surface-section); }
 .ce-region-map .ce-empty { height: 100%; }
 @media (max-width: 767px) { .ce-region-map { height: 340px; } }
-/* Jeda Progress Driver per layanan (23 Nov 2026): services x steps, minutes. */
+/* Jeda Progress Driver per layanan (23 Nov 2026): services x steps, seconds. */
 .ce-gap-table th small { display: block; color: var(--text-secondary); font-weight: 500; }
 .ce-gap-wrap { max-width: 100%; overflow-x: auto; }
 .ce-gap-table { width: 100%; }
