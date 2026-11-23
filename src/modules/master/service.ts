@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, ilike, isNull, lt, or } from 'drizzle-orm';
 import type { Database, Transaction } from '../../db/client.js';
-import { additionalCharges, areas, commissionRules, geofenceConfigs, itemSizeTiers, merchantFeeRules, operatingHours, serviceQuantityTiers, serviceTypes, serviceUnits, setupCharges } from '../../db/schema.js';
+import { additionalCharges, areas, commissionRules, customerAddresses, customers, geofenceConfigs, itemSizeTiers, merchantBranches, merchantFeeRules, operatingHours, outlets, regionBoundaries, serviceQuantityTiers, serviceTypes, serviceUnits, setupCharges } from '../../db/schema.js';
 import { normalizeName } from '../catalog/service.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
@@ -135,7 +135,9 @@ export function createMasterService(db: Database) {
             .where(and(eq(setupCharges.areaId, row.areaId), eq(setupCharges.regionKey, key), eq(setupCharges.tariffType, row.tariffType), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
           if (clash && clash.id !== chargeId) throw new AppError(409, 'TARIFF_ALREADY_EXISTS', 'Tarif aktif untuk region dan tipe ini sudah ada.');
         }
+        if (!key) throw new AppError(400, 'VALIDATION_ERROR', 'Nama region tidak valid.', [{ field: 'region_name', code: 'invalid_string' }]);
         const [updated] = await tx.update(setupCharges).set({ ...next, regionKey: key, updatedAt: new Date(), ...(next.status === 'INACTIVE' && row.status === 'ACTIVE' ? { effectiveEnd: new Date() } : {}) }).where(eq(setupCharges.id, chargeId)).returning();
+        if (key !== row.regionKey) await renameRegionReferences(tx, row.areaId, row.regionKey, next.regionName, key);
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'master.setup_charge.updated', entityType: 'setup_charge', entityId: chargeId, ...changed({ regionName: row.regionName, amount: row.amount, status: row.status }, next) });
         return setupView(updated!);
       });
@@ -349,4 +351,22 @@ export function createMasterService(db: Database) {
 export async function loadActiveMerchantFee(store: Database | Transaction): Promise<number> {
   const [row] = await store.select({ amount: merchantFeeRules.amount }).from(merchantFeeRules).where(eq(merchantFeeRules.status, 'ACTIVE'));
   return row?.amount ?? 0;
+}
+
+/**
+ * Cak Ed, 23 Nov 2026: fixing a misspelt region name in Master Ongkir must not orphan what points at it. Once no tariff uses the old name any
+ * more, saved addresses, outlets and merchant branches follow the new name, and the Peta Region boundary moves along (unless the new name
+ * already has one). Orders keep their snapshot.
+ */
+async function renameRegionReferences(tx: Transaction, areaId: string, oldKey: string, newName: string, newKey: string): Promise<void> {
+  const [stillUsed] = await tx.select({ id: setupCharges.id }).from(setupCharges).where(and(eq(setupCharges.areaId, areaId), eq(setupCharges.regionKey, oldKey), isNull(setupCharges.deletedAt))).limit(1);
+  if (stillUsed) return;
+  const hint = '%' + oldKey.split(' ')[0]!.replace(/[%_\\]/g, '') + '%';
+  for (const table of [customers, customerAddresses, outlets, merchantBranches] as const) {
+    const rows = await tx.select({ id: table.id, name: table.regionName }).from(table).where(ilike(table.regionName, hint));
+    const ids = rows.filter((item) => item.name && regionKey(item.name) === oldKey).map((item) => item.id);
+    for (const rowId of ids) await tx.update(table).set({ regionName: newName }).where(eq(table.id, rowId));
+  }
+  const [taken] = await tx.select({ id: regionBoundaries.id }).from(regionBoundaries).where(and(eq(regionBoundaries.areaId, areaId), eq(regionBoundaries.regionKey, newKey), isNull(regionBoundaries.deletedAt))).limit(1);
+  if (!taken) await tx.update(regionBoundaries).set({ regionKey: newKey, regionName: newName }).where(and(eq(regionBoundaries.areaId, areaId), eq(regionBoundaries.regionKey, oldKey), isNull(regionBoundaries.deletedAt)));
 }

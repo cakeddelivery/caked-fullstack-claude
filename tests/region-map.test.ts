@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { regionBoundaries, setupCharges } from '../src/db/schema.js';
+import { customers, regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
 import { applyMatches, chooseOwner, importJob, researchJob, startOsmImport, suggestBoundaries } from '../src/modules/regionmap/service.js';
 import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
@@ -22,7 +22,7 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
   let areaId: string;
   let owner: { userId: string; token: string };
   let ops: { userId: string; token: string };
-  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', url: string, token: string, payload?: unknown) =>
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, token: string, payload?: unknown) =>
     app.inject({ method, url: '/api/v1' + url, headers: { ...authHeader(token), ...idem(), ...(payload === undefined ? {} : { 'content-type': 'application/json' }) }, ...(payload === undefined ? {} : { payload: JSON.stringify(payload) }) });
   // Only this test's own area: the shared test database also holds regions of other test files (and of earlier runs).
   const list = async (status: string, q: string) => {
@@ -260,5 +260,20 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     const drawn = await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: name, geometry: square(112.0, -7.0) });
     expect(drawn.statusCode, drawn.body).toBe(200);
     expect((await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: 'Tidak Ada, Di, Master', geometry: square(112.0, -7.0) })).statusCode).toBe(404);
+  });
+
+  it('a misspelt region name is corrected in Master Ongkir; customers and its map follow the new name', async () => {
+    const wrong = 'Desaku, Deket, Deket'; const right = 'Desaku, Deket, Lamongan';
+    names.push(wrong, right);
+    const [charge] = await resources.db.insert(setupCharges).values({ areaId, regionName: wrong, regionKey: regionKey(wrong), tariffType: 'LAMKOT', amount: 10000 }).returning();
+    const [customer] = await resources.db.insert(customers).values({ whatsappNumber: '62899' + String(Date.now()).slice(-8), name: 'Pelanggan Deket', regionName: 'desaku, deket, deket' }).returning();
+    expect((await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: wrong, geometry: square(112.3, -7.0) })).statusCode).toBe(200);
+    const renamed = await call('PATCH', '/admin/setup-charges/' + charge!.id, owner.token, { region_name: right });
+    expect(renamed.statusCode, renamed.body).toBe(200);
+    expect(renamed.json().data.region_name).toBe(right);
+    expect((await resources.db.select().from(customers).where(eq(customers.id, customer!.id)))[0]!.regionName).toBe(right);
+    const boundary = await resources.db.select().from(regionBoundaries).where(and(eq(regionBoundaries.areaId, areaId), eq(regionBoundaries.regionKey, regionKey(right)), isNull(regionBoundaries.deletedAt)));
+    expect(boundary.map((row) => row.regionName)).toEqual([right]);
+    await resources.db.delete(customers).where(eq(customers.id, customer!.id));
   });
 });

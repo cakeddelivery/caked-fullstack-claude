@@ -60,9 +60,15 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
   search.input.addEventListener('input', () => { window.clearTimeout(timer); timer = window.setTimeout(() => { more.reset(); void load(false); }, 300); });
 
   function editTariff(row: Tariff): void {
+    // Cak Ed, 23 Nov 2026: the name can be corrected here (e.g. kecamatan written as kabupaten); addresses, outlets and the map follow it.
+    const name = field({ name: 'region_name', label: 'Nama Region', required: true, maxlength: 120, value: row.region_name, hint: 'Format: Desa, Kecamatan, Kabupaten. Alamat, Outlet, Dan Peta Region Ikut Nama Baru.', capitalize: true });
     const amount = field({ name: 'amount', label: 'Ongkir Dasar (Rp)', type: 'number', min: 1, required: true, value: String(row.amount) });
-    drawerForm({ title: 'Ubah Tarif · ' + row.region_name, fields: [amount], submitLabel: 'Simpan', successMessage: 'Tarif Diperbarui.', variant: 'drawer',
-      onSubmit: async () => { await patch('admin/setup-charges/' + row.id, { amount: Number(amount.value()) }); await load(false); } });
+    drawerForm({ title: 'Ubah Tarif · ' + row.region_name, fields: [name, amount], submitLabel: 'Simpan', successMessage: 'Tarif Diperbarui.', variant: 'drawer',
+      onSubmit: async () => {
+        const renamed = name.value().trim() !== row.region_name;
+        await patch('admin/setup-charges/' + row.id, { amount: Number(amount.value()), ...(renamed ? { region_name: name.value().trim() } : {}) });
+        await load(false);
+      } });
   }
   async function toggleTariff(row: Tariff, target: HTMLButtonElement): Promise<void> {
     await withBusy(target, async () => { await patch('admin/setup-charges/' + row.id, { status: row.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' }); toast(row.status === 'ACTIVE' ? 'Tarif Dinonaktifkan.' : 'Tarif Diaktifkan Kembali.', 'success'); await load(false); }, (error) => toast(error.message, 'error'));
