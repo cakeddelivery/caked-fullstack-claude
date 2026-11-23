@@ -80,6 +80,7 @@ export async function applyMatches(db: Database, actorId: string | null, feature
 
 /** Starts the OpenStreetMap import in the background; one run at a time. */
 const PROGRESS_KEY = 'regionmap.osm_progress';
+const sleepMs = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 type Progress = { done: Record<string, number[]> };
 async function readProgress(db: Database): Promise<Progress> {
   const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, PROGRESS_KEY));
@@ -124,6 +125,7 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
       if (options.restart) await writeProgress(db, progress, actorId);
       let total: ImportSummary = { regions: regions.length, exact: 0, auto_fuzzy: 0, pending: 0, not_found: 0, kept: 0, features: 0, skipped: 0, source: 'OSM' };
       const failed: string[] = []; let reused = 0; let fetched = 0;
+      const knownKecamatan = new Map<string, string>();
       for (const [index, group] of groups.entries()) {
         const row = rows[index]!; const name = group.label;
         const step = 'Kabupaten ' + (index + 1) + ' dari ' + groups.length + ': ' + name;
@@ -131,10 +133,25 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
         const ownRegions = regions.filter((region) => keys.has(fold(parseRegionName(region.name).kabupaten ?? '')));
         row.status = 'running'; row.current = 'daftar kecamatan';
         show(step + ', mengambil daftar kecamatan.');
-        let kecamatan: OverpassElement[];
-        try { kecamatan = await get(overpassQuery(name, 6)); } catch (error) { row.status = 'failed'; row.current = null; row.note = error instanceof Error ? error.message.slice(0, 160) : 'Gagal'; failed.push(name); show(step + ' gagal.'); continue; }
-        const relations = kecamatan.filter((element) => element.type === 'relation' && element.tags?.['admin_level'] === '6');
-        if (relations.length === 0) { row.status = 'failed'; row.current = null; row.note = 'Tidak ada di data publik OpenStreetMap (cek ejaan nama kabupaten).'; failed.push(name + ' (tidak ada di data publik)'); show(step + ' tidak ditemukan.'); continue; }
+        // A name used by only a few regions that is a kecamatan of a kabupaten already read is a typo in Master Ongkir, not a kabupaten.
+        const asKecamatan = group.count <= 3 ? knownKecamatan.get(fold(name)) : undefined;
+        if (asKecamatan) { row.status = 'failed'; row.current = null; row.note = 'Ini nama kecamatan di ' + asKecamatan + ', bukan kabupaten. Perbaiki nama region di Master Ongkir menjadi Desa, Kecamatan, Kabupaten.'; show(step + ' dilewati.'); continue; }
+        let kecamatan: OverpassElement[] = [];
+        let relations: OverpassElement[] = [];
+        let lastError: string | null = null;
+        // The public server sometimes answers an empty list for a kabupaten it answered a minute ago (one of its back ends is behind),
+        // so an empty answer is asked again before the kabupaten is called missing.
+        for (let attempt = 0; attempt < 3 && relations.length === 0; attempt++) {
+          if (attempt > 0) { const ms = attempt === 1 ? 20_000 : 60_000; fetchOptions.onWait?.(ms, 'jawaban kosong untuk ' + name); await (options.wait ?? sleepMs)(ms); fetchOptions.onWait?.(0, ''); }
+          try { kecamatan = await get(overpassQuery(name, 6)); lastError = null; } catch (error) { lastError = error instanceof Error ? error.message.slice(0, 160) : 'Gagal'; continue; }
+          relations = kecamatan.filter((element) => element.type === 'relation' && element.tags?.['admin_level'] === '6');
+        }
+        if (relations.length === 0) {
+          row.status = 'failed'; row.current = null;
+          row.note = lastError ?? (group.count <= 3 ? 'Tidak ada kabupaten bernama ini. Kemungkinan salah tulis di Master Ongkir.' : 'Server peta belum memberi daftar kecamatan. Tekan Impor lagi nanti, yang sudah tersimpan dilewati.');
+          failed.push(name); show(step + ' gagal.'); continue;
+        }
+        for (const relation of relations) if (relation.tags?.['name']) knownKecamatan.set(fold(relation.tags['name']), name);
         row.kecamatan_total = relations.length;
         const key = fold(name);
         const done = new Set(progress.done[key] ?? []);
