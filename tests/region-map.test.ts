@@ -7,6 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
+import { importJob, startOsmImport } from '../src/modules/regionmap/service.js';
 import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -130,6 +131,18 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect(again.status, again.message).toBe('done');
     expect(again.message).toContain('dilewati');
     expect((await list('active', 'Banjarmendalan')).items[0]?.confidence).toBe(100);
+  });
+  it('asks again when the server answers an empty kecamatan list instead of calling the kabupaten missing', async () => {
+    let emptyFirst = true; const waits: number[] = [];
+    const flaky = async (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => {
+      if (emptyFirst && init.body.includes('admin_level%22%3D%226%22')) { emptyFirst = false; return { ok: true, status: 200, text: async () => JSON.stringify({ elements: [] }) }; }
+      return overpass(url, init);
+    };
+    startOsmImport(resources.db, owner.userId, ['Lamongan'], 'test-empty', flaky, { restart: true, pause: 0, wait: async (ms) => { waits.push(ms); } });
+    for (let attempt = 0; attempt < 100 && importJob().status === 'running'; attempt++) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(importJob().status, importJob().message).toBe('done');
+    expect(waits).toEqual([20_000]);
+    expect(importJob().progress?.kabupaten[0]).toMatchObject({ status: 'done', kecamatan_done: 1 });
   });
   it('carries the finished result to another server as one file, with the Owner decisions', async () => {
     expect((await call('GET', '/admin/region-map/export', ops.token)).statusCode).toBe(403);
