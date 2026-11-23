@@ -716,7 +716,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     customer_name: row.customerNameSnapshot, customer_whatsapp: row.customerWhatsappSnapshot,
     pickup: row.pickupSnapshot, destination: row.destinationSnapshot, item_description: row.itemDescription, notes: row.notes,
     payment_method: row.paymentMethod, payment_status: row.paymentStatus,
-    delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, total_amount: row.totalAmount,
+    delivery_fee: money(row.deliveryFeeAmount), additional_charge: row.additionalChargeAmount, promo_discount: row.promoDiscountAmount, reward_discount: row.rewardDiscountAmount, product_subtotal: row.subtotalAmount, total_amount: row.totalAmount,
     commission_percent: Number(row.commissionPercent), commission_amount: row.commissionAmount,
     requested: row.requestedDriverId || row.requestedGender ? { driver_id: row.requestedDriverId, gender: row.requestedGender } : null,
     boncengan: row.boncenganDriverId ? { driver_id: row.boncenganDriverId, main_percent: row.boncenganMainPercent } : null,

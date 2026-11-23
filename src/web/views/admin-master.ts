@@ -7,6 +7,7 @@ import { dateTime, rupiah } from '../ui/format.js';
 import { pageSize } from '../ui/paging.js';
 import type { HubSection } from './admin-hub.js';
 import { pager } from '../ui/pager.js';
+import { regionPicker } from '../ui/region-picker.js';
 
 type Area = { id: string; code: string; name: string; status: string };
 type Tariff = { id: string; area_id: string; region_name: string; tariff_type: 'LAMKOT' | 'NO_LAMKOT'; amount: number; status: string };
@@ -72,8 +73,18 @@ async function renderTariffs(host: HTMLElement, canWrite: boolean): Promise<void
     const name = field({ name: 'region_name', label: 'Nama Region Tujuan', required: true, maxlength: 120, hint: 'Contoh: Lamongan Kota. Penulisan Huruf Besar/Kecil Dan Tanda Baca Tidak Membedakan Region.', capitalize: true });
     const kind = field({ name: 'tariff_type', label: 'Tipe Tarif', required: true, options: [{ value: 'LAMKOT', label: 'LAMKOT' }, { value: 'NO_LAMKOT', label: 'NO LAMKOT' }] });
     const amount = field({ name: 'amount', label: 'Ongkir Dasar (Rp)', type: 'number', min: 1, required: true });
-    drawerForm({ title: 'Tambah Tarif Ongkir', fields: [area, name, kind, amount], submitLabel: 'Tambah Tarif', successMessage: 'Tarif Ditambahkan.', variant: 'drawer',
-      onSubmit: async () => { await post('admin/setup-charges', { area_id: area.value(), region_name: name.value(), tariff_type: kind.value(), amount: Number(amount.value()) }, { idempotent: true }); await load(false); } });
+    // Cak Ed, 23 Nov 2026: a new region gets its map right away (public data suggestion, or drawn by hand).
+    const picker = regionPicker(() => name.value());
+    drawerForm({ title: 'Tambah Tarif Ongkir', fields: [area, name, kind, amount], extra: picker.root, onClose: () => picker.destroy(), submitLabel: 'Tambah Tarif', successMessage: 'Tarif Ditambahkan.', variant: 'drawer',
+      onSubmit: async () => {
+        await post('admin/setup-charges', { area_id: area.value(), region_name: name.value(), tariff_type: kind.value(), amount: Number(amount.value()) }, { idempotent: true });
+        const chosen = picker.value();
+        if (chosen) {
+          try { await put('admin/region-map/by-name', { area_id: area.value(), region_name: name.value(), geometry: chosen.geometry, source_ref: chosen.source_ref, source_name: chosen.source_name }); }
+          catch (error) { toast('Tarif Tersimpan, Tetapi Peta Gagal Disimpan (' + friendlyError(error as never) + '). Gambar Di Peta Region.', 'error'); }
+        }
+        await load(false);
+      } });
   }
 
   async function load(append: boolean): Promise<void> {

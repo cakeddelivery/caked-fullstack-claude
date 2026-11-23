@@ -58,6 +58,26 @@ export function jaroWinkler(left: string, right: string): number {
   return jaro + prefix * 0.1 * (1 - jaro);
 }
 
+/** Same administrative name, allowing small spelling differences ("Sugio" and "Kec. Sugio", "Glagah" and "Glagahh"). */
+export function sameName(left: string | null | undefined, right: string | null | undefined): boolean {
+  if (!left || !right) return false;
+  const a = compact(left); const b = compact(right);
+  return Boolean(a && b) && (a === b || jaroWinkler(a, b) >= 0.88);
+}
+
+/**
+ * The regions to match against the villages of one kecamatan during the step-by-step import. A region that names another kecamatan of
+ * the same kabupaten waits for its own kecamatan, so "Kedungbanjar, Sugio" is never tied to the Kedungbanjar of Sambeng just because
+ * Sambeng was fetched first. A region whose kecamatan is unknown or not a kecamatan of the kabupaten (a typo) is matched everywhere.
+ */
+export function regionsForKecamatan<T extends RegionRef>(regions: readonly T[], kecamatan: string, kecamatanOfKabupaten: readonly string[]): T[] {
+  return regions.filter((region) => {
+    const own = parseRegionName(region.name).kecamatan;
+    if (!own || sameName(own, kecamatan)) return true;
+    return !kecamatanOfKabupaten.some((name) => sameName(name, own));
+  });
+}
+
 type Relation = 'equal' | 'close' | 'unknown' | 'differs';
 function relate(left: string | null, right: string | null): Relation {
   if (!left || !right) return 'unknown';

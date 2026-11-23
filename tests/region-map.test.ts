@@ -2,12 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { importJob, startOsmImport } from '../src/modules/regionmap/service.js';
+import { applyMatches, chooseOwner, importJob, researchJob, startOsmImport, suggestBoundaries } from '../src/modules/regionmap/service.js';
 import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -166,5 +166,76 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     expect((await call('GET', '/admin/region-map/locate?lat=-7.195&lng=112.705', owner.token)).json().data.regions[0].region_name).toBe('Karanggeneng, Karanggeneng, Lamongan');
     // A second upload never overwrites what the Owner decided here.
     expect((await call('POST', '/admin/region-map/import-export', owner.token, { ...file, items: mine })).json().data.kept).toBeGreaterThan(0);
+  });
+
+  it('desa kembar: the Owner picks the region that owns a public village, the others are looked up again in their own kecamatan', async () => {
+    const twins = ['Kedungbanjar, Sugio, Lamongan', 'Kedungbanjar, Paciran, Lamongan'];
+    names.push(...twins);
+    for (const name of twins) await resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType: 'LAMKOT', amount: 10000 });
+    const regions = twins.map((name) => ({ areaId, key: regionKey(name), name, tariffLamkot: true }));
+    const sambeng = { id: 'osm-relation-501', name: 'Kedungbanjar', kecamatan: 'Sambeng', kabupaten: 'Lamongan', geometry: square(112.1, -7.4) as never };
+    await applyMatches(resources.db, owner.userId, [sambeng], 'OSM', 0, 'test-twins', { regions, incremental: true });
+    const pending = (await list('pending', 'Kedungbanjar')).items as unknown as { id: string; region_name: string; choose_owner: boolean; source_kecamatan: string }[];
+    expect(pending).toHaveLength(2);
+    expect(pending.every((item) => item.choose_owner && item.source_kecamatan === 'Sambeng')).toBe(true);
+
+    const options = (await call('GET', '/admin/region-map/boundaries/' + pending[0]!.id + '/owners', ops.token)).json().data as { candidates: { region_name: string; uses_this: boolean }[] };
+    expect(options.candidates.filter((item) => item.uses_this).map((item) => item.region_name).sort()).toEqual([...twins].sort());
+    expect((await call('POST', '/admin/region-map/boundaries/' + pending[0]!.id + '/owner', ops.token, { none: true })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/region-map/boundaries/' + pending[0]!.id + '/owner', owner.token, { area_id: areaId, region_key: 'bukan-kembar' })).statusCode).toBe(422);
+
+    // The public servers: kecamatan Sugio, and the Kedungbanjar inside it.
+    const queries: string[] = [];
+    const fetcher = async (_url: string, init: { body: string }) => {
+      const query = decodeURIComponent(init.body.slice(5)); queries.push(query);
+      const elements = query.includes('out tags') ? [{ type: 'relation', id: 600, tags: { name: 'Sugio', admin_level: '6' } }]
+        : [{ type: 'relation', id: 601, tags: { name: 'Kedungbanjar', admin_level: '7' }, members: [way(112.3, -7.1, 0.01)] }];
+      return { ok: true, status: 200, text: async () => JSON.stringify({ elements }) };
+    };
+    const paciran = pending.find((item) => item.region_name.includes('Paciran'))!;
+    const result = await chooseOwner(resources.db, owner.userId, paciran.id, { area_id: areaId, region_key: regionKey(twins[1]!) }, 'test-owner', fetcher, { wait: async () => undefined });
+    expect(result).toEqual({ owner: twins[1], research: [twins[0]] });
+    for (let attempt = 0; attempt < 100 && researchJob().status === 'running'; attempt++) await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(researchJob().items.at(-1)).toMatchObject({ region_name: twins[0], state: 'mapped' });
+    expect(queries[0]).toContain('Sugio');
+
+    const rows = await resources.db.select().from(regionBoundaries).where(and(eq(regionBoundaries.areaId, areaId), inArray(regionBoundaries.regionKey, twins.map(regionKey)), isNull(regionBoundaries.deletedAt)));
+    const byName = new Map(rows.map((row) => [row.regionName, row]));
+    expect(byName.get(twins[1]!)).toMatchObject({ status: 'ACTIVE', sourceRef: 'osm-relation-501', confidence: 100 });
+    expect(byName.get(twins[1]!)?.reviewedBy).toBe(owner.userId);
+    expect(byName.get(twins[0]!)).toMatchObject({ status: 'ACTIVE', sourceRef: 'osm-relation-601', matchType: 'EXACT' });
+
+    // The village the Owner gave away is never offered to Sugio again.
+    await resources.db.update(regionBoundaries).set({ deletedAt: new Date() }).where(eq(regionBoundaries.id, byName.get(twins[0]!)!.id));
+    await applyMatches(resources.db, owner.userId, [sambeng], 'OSM', 0, 'test-twins-again', { regions: [regions[0]!], incremental: true });
+    expect((await list('pending', 'Kedungbanjar, Sugio')).items).toHaveLength(0);
+  });
+
+  it('a new region gets its map while it is added: public suggestions (desa first, kecamatan as fallback) or a drawing', async () => {
+    const fetcher = async (_url: string, init: { body: string }) => {
+      const query = decodeURIComponent(init.body.slice(5));
+      const elements = query.includes('out tags') ? [{ type: 'relation', id: 700, tags: { name: 'Glagah', admin_level: '6' } }]
+        : query.includes('rel(700)') ? [{ type: 'relation', id: 700, tags: { name: 'Glagah', admin_level: '6' }, members: [way(112.0, -7.0, 0.2)] }, { type: 'relation', id: 701, tags: { name: 'Wedoro', admin_level: '7' }, members: [way(112.05, -6.95, 0.01)] }, { type: 'relation', id: 702, tags: { name: 'Tetangga', admin_level: '7' }, members: [way(113.0, -6.95, 0.01)] }]
+        : [{ type: 'relation', id: 800, tags: { name: 'Kecamatan Lamongan Kota', admin_level: '6' }, members: [way(112.4, -7.1, 0.05)] }];
+      return { ok: true, status: 200, text: async () => JSON.stringify({ elements }) };
+    };
+    const desa = await suggestBoundaries(resources.db, 'Wedoro, Glagah, Lamongan', fetcher, { wait: async () => undefined });
+    expect(desa.items.map((item) => [item.level, item.name, item.score])).toEqual([['Desa', 'Wedoro', 100], ['Kecamatan', 'Glagah', 50]]);
+    // Not a desa: a named area is looked up by name in the kabupaten.
+    const area = await suggestBoundaries(resources.db, 'Lamongan Kota, , Lamongan', fetcher, { wait: async () => undefined });
+    expect(area.items[0]).toMatchObject({ level: 'Kecamatan', source_ref: 'osm-relation-800' });
+
+    const name = 'Wedoro Baru, Glagah, Lamongan';
+    names.push(name);
+    await resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType: 'LAMKOT', amount: 10000 });
+    expect((await call('GET', '/admin/region-map/suggest?name=Wedoro', ops.token)).statusCode).toBe(403);
+    const body = { area_id: areaId, region_name: 'wedoro baru, glagah, lamongan', geometry: desa.items[0]!.geometry, source_ref: desa.items[0]!.source_ref, source_name: 'Wedoro' };
+    expect((await call('PUT', '/admin/region-map/by-name', ops.token, body)).statusCode).toBe(403);
+    const saved = await call('PUT', '/admin/region-map/by-name', owner.token, body);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await list('active', 'Wedoro Baru')).items[0]).toMatchObject({ region_name: name, confidence: 100 });
+    const drawn = await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: name, geometry: square(112.0, -7.0) });
+    expect(drawn.statusCode, drawn.body).toBe(200);
+    expect((await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: 'Tidak Ada, Di, Master', geometry: square(112.0, -7.0) })).statusCode).toBe(404);
   });
 });

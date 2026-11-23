@@ -3,9 +3,10 @@ import type { Database } from '../../db/client.js';
 import { appSettings, areas, regionBoundaries, setupCharges } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { bboxOf, containsPoint, isGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
-import { fold, kabupatenGroups, matchRegions, parseRegionName, type RegionRef, type SourceFeature } from './match.js';
-import { fetchOverpass, featuresFromOverpass, overpassQuery, villagesQuery, type FetchOptions } from './overpass.js';
+import { bboxOf, containsPoint, isGeometry, relationGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
+import { compact, fold, jaroWinkler, kabupatenGroups, matchRegions, parseRegionName, regionsForKecamatan, sameName, type MatchResult, type RegionRef, type SourceFeature } from './match.js';
+import { fetchOverpass, kecamatanQuery, nameSearchQuery, overpassQuery, villagesOfKecamatan, villagesQuery, type FetchOptions } from './overpass.js';
+import { regionKey } from '../master/region.js';
 import type { OverpassElement } from './geo.js';
 
 /**
@@ -45,7 +46,11 @@ export async function applyMatches(db: Database, actorId: string | null, feature
   const locked = new Set<string>();
   const current = new Map<string, number>();
   for (const row of existing) { if (row.reviewedBy || row.source === 'MANUAL' || row.status === 'REJECTED') locked.add(row.areaId + '|' + row.key); current.set(row.areaId + '|' + row.key, row.confidence); }
-  const results = matchRegions(regions, features);
+  // A public village the Owner said is not a region's (Pilih Pemilik) is never offered to that region again.
+  const excluded = await readExcluded(db);
+  const results: MatchResult[] = regions.some((region) => excluded[region.areaId + '|' + region.key]?.length)
+    ? regions.map((region) => { const skip = new Set(excluded[region.areaId + '|' + region.key] ?? []); return matchRegions([region], skip.size ? features.filter((item) => !skip.has(item.id)) : features)[0]!; })
+    : matchRegions(regions, features);
   const byKey = new Map(regions.map((region) => [region.areaId + '|' + region.key, region]));
   const summary: ImportSummary = { regions: regions.length, exact: 0, auto_fuzzy: 0, pending: 0, not_found: 0, kept: 0, features: features.length, skipped, source };
   const inserts: (typeof regionBoundaries.$inferInsert)[] = [];
@@ -152,6 +157,7 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
           failed.push(name); show(step + ' gagal.'); continue;
         }
         for (const relation of relations) if (relation.tags?.['name']) knownKecamatan.set(fold(relation.tags['name']), name);
+        const kecamatanNames = relations.map((relation) => relation.tags?.['name'] ?? '').filter(Boolean);
         row.kecamatan_total = relations.length;
         const key = fold(name);
         const done = new Set(progress.done[key] ?? []);
@@ -163,9 +169,10 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
           let villages: OverpassElement[];
           try { villages = await get(villagesQuery(relation.id)); } catch { failed.push('Kec. ' + kecName + ', ' + name); row.note = 'Belum terambil: Kec. ' + kecName; continue; }
           // The kecamatan polygons tell which kecamatan each village belongs to; a border village of a neighbour is matched once there.
-          const features = featuresFromOverpass([...kecamatan, ...villages], name);
-          if (features.features.length > 0 && ownRegions.length > 0) {
-            const part = await applyMatches(db, actorId, features.features, 'OSM', features.skipped, requestId, { regions: ownRegions, incremental: true });
+          const features = villagesOfKecamatan(villages, name, kecName);
+          const batch = regionsForKecamatan(ownRegions, kecName, kecamatanNames);
+          if (features.features.length > 0 && batch.length > 0) {
+            const part = await applyMatches(db, actorId, features.features, 'OSM', features.skipped, requestId, { regions: batch, incremental: true });
             total = addSummary(total, part);
             row.mapped += part.exact + part.auto_fuzzy + part.pending;
           }
@@ -258,7 +265,7 @@ export async function summary(db: Database) {
   const rows = await db.select({ status: regionBoundaries.status, total: count() }).from(regionBoundaries).where(isNull(regionBoundaries.deletedAt)).groupBy(regionBoundaries.status);
   const by = (status: string) => rows.find((row) => row.status === status)?.total ?? 0;
   const mapped = by('ACTIVE'); const pending = by('PENDING'); const rejected = by('REJECTED');
-  return { regions: regions.length, mapped, pending, rejected, not_found: Math.max(0, regions.length - mapped - pending), job };
+  return { regions: regions.length, mapped, pending, rejected, not_found: Math.max(0, regions.length - mapped - pending), job, research };
 }
 
 export type RegionListStatus = 'pending' | 'not_found' | 'active';
@@ -276,7 +283,17 @@ export async function listBoundaries(db: Database, status: RegionListStatus, sea
   const where = and(isNull(regionBoundaries.deletedAt), eq(regionBoundaries.status, status === 'pending' ? 'PENDING' : 'ACTIVE'), term ? sql`${regionBoundaries.regionName} ilike ${term}` : undefined);
   const [totalRow] = await db.select({ total: count() }).from(regionBoundaries).where(where);
   const rows = await db.select().from(regionBoundaries).where(where).orderBy(asc(regionBoundaries.confidence), asc(regionBoundaries.regionName)).limit(limit).offset(offset);
-  return { total: totalRow?.total ?? 0, items: rows.map((row) => ({ id: row.id, area_id: row.areaId, region_key: row.regionKey, region_name: row.regionName, status: row.status, confidence: row.confidence, source_name: row.sourceName, note: row.note, match_type: row.matchType, source: row.source, bbox: [row.minLng, row.minLat, row.maxLng, row.maxLat] })) };
+  // How many Master Ongkir regions carry the same desa name, so the screen offers "Pilih Pemilik" for twins.
+  const desaCount = new Map<string, number>();
+  if (rows.length) for (const region of await listRegions(db)) { const key = compact(parseRegionName(region.name).desa); desaCount.set(key, (desaCount.get(key) ?? 0) + 1); }
+  return { total: totalRow?.total ?? 0, items: rows.map((row) => {
+    const sourceKecamatan = sourceKecamatanOf(row);
+    const ownKecamatan = parseRegionName(row.regionName).kecamatan;
+    const twins = Math.max(desaCount.get(compact(parseRegionName(row.regionName).desa)) ?? 0, row.sourceName ? desaCount.get(compact(row.sourceName)) ?? 0 : 0);
+    const elsewhere = Boolean(sourceKecamatan && ownKecamatan && !sameName(sourceKecamatan, ownKecamatan));
+    return { id: row.id, area_id: row.areaId, region_key: row.regionKey, region_name: row.regionName, status: row.status, confidence: row.confidence, source_name: row.sourceName, source_kecamatan: sourceKecamatan, note: row.note, match_type: row.matchType, source: row.source, bbox: [row.minLng, row.minLat, row.maxLng, row.maxLat],
+      twins, choose_owner: row.source !== 'MANUAL' && row.sourceRef !== null && (elsewhere || (row.status === 'PENDING' && (twins > 1 || /kecamatan/i.test(row.note ?? '')))) };
+  }) };
 }
 
 /** Boundaries inside a viewport, for the map (ACTIVE and PENDING). */
@@ -347,4 +364,209 @@ export async function removeBoundary(db: Database, actorId: string, id: string, 
     await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.removed', entityType: 'region_boundary', entityId: id, before: { region: row.regionName, status: row.status } });
   });
   return { id };
+}
+
+// ---- Desa kembar: the Owner picks which region owns a public village (Cak Ed, 23 Nov 2026) -------------------------------------
+/**
+ * One desa name can exist in several kecamatan or kabupaten ("Sidokumpul" of Sambeng, Paciran and Lamongan). When a public village was
+ * tied to a region of another kecamatan, the Owner picks the region that really owns it; every other region with that name loses this
+ * village, never gets it offered again, and is looked up again in the public data of its own kecamatan so its map still gets drawn.
+ */
+const EXCLUDED_KEY = 'regionmap.excluded';
+type Excluded = Record<string, string[]>;
+async function readExcluded(db: Database): Promise<Excluded> {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, EXCLUDED_KEY));
+  const value = row?.value as { items?: Excluded } | undefined;
+  return value && typeof value.items === 'object' && value.items ? value.items : {};
+}
+
+/** The kecamatan of the public village, as the match note recorded it (exact matches sit in the region's own kecamatan). */
+function sourceKecamatanOf(row: { note: string | null; matchType: string; regionName: string }): string | null {
+  const noted = row.note?.match(/kecamatan (?:berbeda \("|")([^"]+)"/i)?.[1];
+  if (noted) return noted;
+  return row.matchType === 'EXACT' || row.matchType === 'AUTO_FUZZY' ? parseRegionName(row.regionName).kecamatan : null;
+}
+
+export type OwnerCandidate = { area_id: string; region_key: string; region_name: string; boundary_id: string | null; status: 'ACTIVE' | 'PENDING' | 'NOT_FOUND'; uses_this: boolean; reviewed: boolean };
+async function ownerCandidates(db: Database, row: typeof regionBoundaries.$inferSelect): Promise<OwnerCandidate[]> {
+  const names = new Set([compact(parseRegionName(row.regionName).desa), row.sourceName ? compact(row.sourceName) : ''].filter(Boolean));
+  const regions = (await listRegions(db)).filter((region) => names.has(compact(parseRegionName(region.name).desa)));
+  if (!regions.some((region) => region.areaId === row.areaId && region.key === row.regionKey)) regions.push({ areaId: row.areaId, key: row.regionKey, name: row.regionName, tariffLamkot: false });
+  const boundaries = await db.select().from(regionBoundaries).where(and(isNull(regionBoundaries.deletedAt), inArray(regionBoundaries.status, ['ACTIVE', 'PENDING']), inArray(regionBoundaries.regionKey, regions.map((region) => region.key))));
+  return regions.map((region) => {
+    const boundary = boundaries.find((item) => item.areaId === region.areaId && item.regionKey === region.key);
+    return { area_id: region.areaId, region_key: region.key, region_name: region.name, boundary_id: boundary?.id ?? null, status: (boundary?.status ?? 'NOT_FOUND') as OwnerCandidate['status'], uses_this: Boolean(boundary && boundary.sourceRef === row.sourceRef), reviewed: Boolean(boundary?.reviewedBy) || boundary?.source === 'MANUAL' };
+  }).sort((a, b) => Number(b.uses_this) - Number(a.uses_this) || a.region_name.localeCompare(b.region_name));
+}
+
+async function boundaryForOwner(db: Database, id: string) {
+  const [row] = await db.select().from(regionBoundaries).where(and(eq(regionBoundaries.id, id), isNull(regionBoundaries.deletedAt)));
+  if (!row) throw new AppError(404, 'NOT_FOUND', 'Batas region tidak ditemukan.');
+  if (row.source === 'MANUAL' || !row.sourceRef) throw new AppError(409, 'NOT_PUBLIC', 'Batas ini digambar Owner, bukan dari data publik.');
+  return row;
+}
+
+export async function ownerOptions(db: Database, id: string) {
+  const row = await boundaryForOwner(db, id);
+  return { id: row.id, desa: row.sourceName ?? parseRegionName(row.regionName).desa, kecamatan: sourceKecamatanOf(row), bbox: [row.minLng, row.minLat, row.maxLng, row.maxLat], candidates: await ownerCandidates(db, row) };
+}
+
+/** `owner` null means the village belongs to none of these regions. Returns the regions that are looked up again. */
+export async function chooseOwner(db: Database, actorId: string, id: string, owner: { area_id: string; region_key: string } | null, requestId: string, fetcher?: Parameters<typeof fetchOverpass>[1], options: FetchOptions = {}) {
+  const row = await boundaryForOwner(db, id);
+  const candidates = await ownerCandidates(db, row);
+  const chosen = owner ? candidates.find((item) => item.area_id === owner.area_id && item.region_key === owner.region_key) : null;
+  if (owner && !chosen) throw new AppError(422, 'NOT_A_CANDIDATE', 'Region itu tidak bernama desa yang sama.');
+  const ref = row.sourceRef!;
+  const losers = candidates.filter((item) => item !== chosen);
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    const excluded = await readExcluded(tx as unknown as Database);
+    // Every other region that holds this village loses it, and is never offered it again.
+    for (const item of losers) {
+      const key = item.area_id + '|' + item.region_key;
+      if (item.uses_this) {
+        excluded[key] = [...new Set([...(excluded[key] ?? []), ref])];
+        await tx.update(regionBoundaries).set({ deletedAt: now }).where(and(eq(regionBoundaries.areaId, item.area_id), eq(regionBoundaries.regionKey, item.region_key), isNull(regionBoundaries.deletedAt)));
+      }
+    }
+    if (chosen) {
+      const key = chosen.area_id + '|' + chosen.region_key;
+      if (excluded[key]) { excluded[key] = excluded[key]!.filter((item) => item !== ref); if (excluded[key]!.length === 0) delete excluded[key]; }
+      await tx.update(regionBoundaries).set({ deletedAt: now }).where(and(eq(regionBoundaries.areaId, chosen.area_id), eq(regionBoundaries.regionKey, chosen.region_key), isNull(regionBoundaries.deletedAt)));
+      await tx.insert(regionBoundaries).values({ areaId: chosen.area_id, regionKey: chosen.region_key, regionName: chosen.region_name, geometry: row.geometry, minLng: row.minLng, minLat: row.minLat, maxLng: row.maxLng, maxLat: row.maxLat, status: 'ACTIVE', source: row.source, matchType: row.matchType,
+        confidence: 100, sourceName: row.sourceName, sourceRef: ref, note: 'Dipilih Owner sebagai pemilik desa ' + (row.sourceName ?? '') + (sourceKecamatanOf(row) ? ' (Kec. ' + sourceKecamatanOf(row) + ')' : '') + '.', reviewedBy: actorId, reviewedAt: now });
+    }
+    await tx.insert(appSettings).values({ key: EXCLUDED_KEY, value: { items: excluded }, updatedBy: actorId }).onConflictDoUpdate({ target: appSettings.key, set: { value: { items: excluded }, updatedBy: actorId, updatedAt: now } });
+    await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.owner_chosen', entityType: 'region_boundary', entityId: id, after: { village: row.sourceName, source_ref: ref, owner: chosen?.region_name ?? null, released: losers.filter((item) => item.uses_this).map((item) => item.region_name) } });
+  });
+  // Regions left without a boundary (the ones that lost the village, and same-name regions never found) are looked up again.
+  const again = losers.filter((item) => item.uses_this || item.status === 'NOT_FOUND');
+  const regions = (await listRegions(db)).filter((region) => again.some((item) => item.area_id === region.areaId && item.region_key === region.key));
+  if (regions.length) startResearch(db, actorId, regions, requestId, fetcher, options);
+  return { owner: chosen?.region_name ?? null, research: regions.map((region) => region.name) };
+}
+
+export type ResearchItem = { region_name: string; state: 'waiting' | 'running' | 'mapped' | 'pending' | 'not_found' | 'failed'; note: string | null };
+export type ResearchJob = { status: 'idle' | 'running' | 'done'; items: ResearchItem[] };
+let research: ResearchJob = { status: 'idle', items: [] };
+const researchQueue: { region: RegionRow; item: ResearchItem }[] = [];
+export const researchJob = (): ResearchJob => research;
+export const resetResearch = (): void => { research = { status: 'idle', items: [] }; researchQueue.length = 0; };
+
+/**
+ * Looks regions up again in the public data of their own kecamatan, one at a time in the background (the Overpass servers are slow).
+ * Regions added while it runs join the queue.
+ */
+function startResearch(db: Database, actorId: string, regions: RegionRow[], requestId: string, fetcher?: Parameters<typeof fetchOverpass>[1], options: FetchOptions = {}): void {
+  if (research.status !== 'running') research = { status: 'running', items: [] };
+  for (const region of regions) {
+    const item: ResearchItem = { region_name: region.name, state: 'waiting', note: null };
+    research.items.push(item); researchQueue.push({ region, item });
+  }
+  if (researchQueue.length !== regions.length) return; // a loop is already working through the queue
+  void (async () => {
+    const villages = new Map<string, { features: SourceFeature[]; skipped: number } | string>();
+    while (researchQueue.length) {
+      const { region, item } = researchQueue[0]!;
+      item.state = 'running';
+      try {
+        const parsed = parseRegionName(region.name);
+        if (!parsed.kecamatan || !parsed.kabupaten) { item.state = 'not_found'; item.note = 'Nama region bukan format Desa, Kecamatan, Kabupaten.'; }
+        else {
+          const cacheKey = fold(parsed.kabupaten) + '|' + fold(parsed.kecamatan);
+          let found = villages.get(cacheKey);
+          if (!found) {
+            const kecamatan = (await fetchOverpass(kecamatanQuery(parsed.kabupaten, parsed.kecamatan), fetcher, undefined, options)).find((element) => element.type === 'relation');
+            if (!kecamatan) found = 'Kecamatan ' + parsed.kecamatan + ' tidak ada di data publik ' + parsed.kabupaten + '. Gambar batasnya manual.';
+            else {
+              found = villagesOfKecamatan(await fetchOverpass(villagesQuery(kecamatan.id), fetcher, undefined, options), parsed.kabupaten, kecamatan.tags?.['name'] ?? parsed.kecamatan);
+            }
+            villages.set(cacheKey, found);
+          }
+          if (typeof found === 'string') { item.state = 'not_found'; item.note = found; }
+          else {
+            await applyMatches(db, actorId, found.features, 'OSM', found.skipped, requestId, { regions: [region], incremental: true });
+            const [row] = await db.select({ status: regionBoundaries.status, sourceName: regionBoundaries.sourceName }).from(regionBoundaries).where(and(eq(regionBoundaries.areaId, region.areaId), eq(regionBoundaries.regionKey, region.key), isNull(regionBoundaries.deletedAt)));
+            if (row?.status === 'ACTIVE') { item.state = 'mapped'; item.note = 'Terpetakan dari desa ' + (row.sourceName ?? '') + ', Kec. ' + parsed.kecamatan + '.'; }
+            else if (row?.status === 'PENDING') { item.state = 'pending'; item.note = 'Ada kandidat (' + (row.sourceName ?? '') + '), menunggu konfirmasi Anda.'; }
+            else { item.state = 'not_found'; item.note = 'Desa ini tidak ada di data publik Kec. ' + parsed.kecamatan + '. Gambar batasnya manual.'; }
+          }
+        }
+      } catch (error) {
+        item.state = 'failed'; item.note = (error instanceof Error ? error.message.slice(0, 160) : 'Gagal') + ' Pilih pemilik lagi atau jalankan Impor nanti.';
+      }
+      researchQueue.shift();
+    }
+    research = { ...research, status: 'done' };
+  })();
+}
+
+// ---- A new region in Master Ongkir: its map is looked up right away (Cak Ed, 23 Nov 2026) -------------------------------------
+/**
+ * A region is not always a desa: it can be a kecamatan or a named area. The admin types the name and gets the public boundaries that fit
+ * (the desa in its kecamatan first, then the kecamatan itself), picks one, or draws the boundary by hand.
+ */
+export type Suggestion = { source_ref: string; name: string; level: 'Desa' | 'Kecamatan'; kecamatan: string | null; kabupaten: string | null; score: number; geometry: Geometry };
+export async function suggestBoundaries(db: Database, name: string, fetcher?: Parameters<typeof fetchOverpass>[1], options: FetchOptions = {}): Promise<{ items: Suggestion[]; searched: string }> {
+  const parsed = parseRegionName(name);
+  const desa = compact(parsed.desa);
+  if (desa.length < 3) throw new AppError(422, 'VALIDATION_ERROR', 'Tulis nama region dulu, minimal 3 huruf.');
+  const items: Suggestion[] = [];
+  const score = (candidate: string) => { const c = compact(candidate); return c === desa ? 100 : Math.round(jaroWinkler(c, desa) * 100); };
+  const shape = (geometry: Geometry) => simplifyGeometry(geometry);
+  let searched = '';
+  // Desa, Kecamatan, Kabupaten: the villages of that kecamatan, and the kecamatan itself as a fallback.
+  if (parsed.kecamatan && parsed.kabupaten) {
+    searched = 'Kec. ' + parsed.kecamatan + ', ' + parsed.kabupaten;
+    const kecamatan = (await fetchOverpass(kecamatanQuery(parsed.kabupaten, parsed.kecamatan), fetcher, undefined, options)).find((element) => element.type === 'relation');
+    if (kecamatan) {
+      const elements = await fetchOverpass(villagesQuery(kecamatan.id), fetcher, undefined, options);
+      const kecName = kecamatan.tags?.['name'] ?? parsed.kecamatan;
+      for (const feature of villagesOfKecamatan(elements, parsed.kabupaten, kecName).features) {
+        const value = score(feature.name);
+        if (value >= 85) items.push({ source_ref: feature.id, name: feature.name, level: 'Desa', kecamatan: kecName, kabupaten: parsed.kabupaten, score: value, geometry: shape(feature.geometry) });
+      }
+      const own = elements.find((element) => element.type === 'relation' && element.id === kecamatan.id);
+      const geometry = own ? relationGeometry(own) : null;
+      if (geometry && isGeometry(geometry)) items.push({ source_ref: 'osm-relation-' + kecamatan.id, name: kecName, level: 'Kecamatan', kecamatan: kecName, kabupaten: parsed.kabupaten, score: Math.max(50, score(kecName)), geometry: shape(geometry) });
+    }
+  }
+  // Any other name: a desa or kecamatan of that name in the kabupaten named, else in the kabupaten Master Ongkir already uses.
+  if (!items.some((item) => item.level === 'Desa')) {
+    const kabupaten = parsed.kabupaten ? [parsed.kabupaten] : kabupatenGroups(await listRegions(db)).groups.filter((group) => group.count > 3).map((group) => group.label);
+    if (kabupaten.length) {
+      searched = searched || 'Kab. ' + kabupaten.join(', ');
+      const elements = await fetchOverpass(nameSearchQuery(kabupaten, parsed.desa), fetcher, undefined, options);
+      for (const element of elements) {
+        if (element.type !== 'relation' || !element.tags?.['name'] || items.some((item) => item.source_ref === 'osm-relation-' + element.id)) continue;
+        const geometry = relationGeometry(element);
+        if (!geometry || !isGeometry(geometry)) continue;
+        const level = element.tags['admin_level'] === '6' ? 'Kecamatan' : 'Desa';
+        items.push({ source_ref: 'osm-relation-' + element.id, name: element.tags['name'], level, kecamatan: level === 'Kecamatan' ? element.tags['name'] : null, kabupaten: parsed.kabupaten, score: score(element.tags['name']), geometry: shape(geometry) });
+      }
+    }
+  }
+  items.sort((a, b) => Number(a.level === 'Kecamatan') - Number(b.level === 'Kecamatan') || b.score - a.score);
+  return { items: items.slice(0, 8), searched };
+}
+
+/** Stores the boundary chosen (or drawn) while adding a region; the region is found by its name, as Master Ongkir keys it. */
+export async function saveForRegionName(db: Database, actorId: string, input: { area_id: string; region_name: string; geometry: unknown; source_ref?: string | null | undefined; source_name?: string | null | undefined }, requestId: string) {
+  const key = regionKey(input.region_name);
+  const ref = input.source_ref;
+  if (!ref) return saveManual(db, actorId, { area_id: input.area_id, region_key: key, geometry: input.geometry }, requestId);
+  if (!isGeometry(input.geometry)) throw new AppError(422, 'INVALID_GEOMETRY', 'Bentuk batas tidak valid.');
+  const geometry = simplifyGeometry(input.geometry);
+  const [region] = await db.select({ name: sql<string>`min(${setupCharges.regionName})` }).from(setupCharges)
+    .where(and(eq(setupCharges.areaId, input.area_id), eq(setupCharges.regionKey, key), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
+  if (!region?.name) throw new AppError(404, 'NOT_FOUND', 'Region tidak ditemukan di Master Ongkir.');
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx.update(regionBoundaries).set({ deletedAt: now }).where(and(eq(regionBoundaries.areaId, input.area_id), eq(regionBoundaries.regionKey, key), isNull(regionBoundaries.deletedAt)));
+    await tx.insert(regionBoundaries).values({ areaId: input.area_id, regionKey: key, regionName: region.name, geometry, ...box(geometry), status: 'ACTIVE', source: 'OSM', matchType: 'EXACT', confidence: 100,
+      sourceName: input.source_name?.slice(0, 200) ?? null, sourceRef: ref.slice(0, 200), note: 'Dipilih saat menambah region.', reviewedBy: actorId, reviewedAt: now });
+    await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.chosen_on_create', entityType: 'region_boundary', entityId: null, after: { region: region.name, source_ref: ref } });
+  });
+  return { region_name: region.name };
 }
