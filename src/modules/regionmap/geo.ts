@@ -130,7 +130,7 @@ export function distanceMeters(a: Position, b: Position): number {
 // ---- OpenStreetMap relations ------------------------------------------------------------------
 
 export type OverpassMember = { type: string; ref?: number; role?: string; geometry?: { lat: number; lon: number }[] };
-export type OverpassElement = { type: string; id: number; tags?: Record<string, string>; members?: OverpassMember[] };
+export type OverpassElement = { type: string; id: number; tags?: Record<string, string>; members?: OverpassMember[]; bounds?: { minlat: number; minlon: number; maxlat: number; maxlon: number } };
 
 const samePoint = (a: Position, b: Position): boolean => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
 

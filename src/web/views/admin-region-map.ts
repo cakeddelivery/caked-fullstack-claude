@@ -17,7 +17,7 @@ type Candidate = { area_id: string; region_key: string; region_name: string; bou
 type Owners = { id: string; desa: string; kecamatan: string | null; bbox: [number, number, number, number]; candidates: Candidate[] };
 const RESEARCH_STATE: Record<ResearchItem['state'], [string, Tone]> = { waiting: ['Antre', 'neutral'], running: ['Dicari', 'info'], mapped: ['Terpetakan', 'success'], pending: ['Menunggu Konfirmasi', 'warning'], not_found: ['Tidak Ada', 'danger'], failed: ['Gagal', 'danger'] };
 const CANDIDATE_STATE: Record<Candidate['status'], [string, Tone]> = { ACTIVE: ['Sudah Dipetakan', 'success'], PENDING: ['Menunggu', 'warning'], NOT_FOUND: ['Belum Dipetakan', 'neutral'] };
-type KabRow = { name: string; regions: number; status: 'waiting' | 'running' | 'done' | 'partial' | 'failed'; kecamatan_total: number; kecamatan_done: number; kecamatan_skipped: number; desa: number; mapped: number; current: string | null; note: string | null };
+type KabRow = { name: string; regions: number; samples?: string[]; status: 'waiting' | 'running' | 'done' | 'partial' | 'failed'; kecamatan_total: number; kecamatan_done: number; kecamatan_skipped: number; desa: number; mapped: number; current: string | null; note: string | null };
 type Progress = { kabupaten: KabRow[]; no_kabupaten: number; busy: string | null; busy_until: string | null };
 type Job = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null; progress?: Progress | null };
 const KAB_STATUS: Record<KabRow['status'], [string, Tone]> = { waiting: ['Menunggu', 'neutral'], running: ['Berjalan', 'info'], done: ['Selesai', 'success'], partial: ['Sebagian', 'warning'], failed: ['Gagal', 'danger'] };
@@ -51,7 +51,7 @@ function progressView(job: Job): HTMLElement | null {
     progress.busy && job.status === 'running' ? h('p', { class: 'ce-hint' }, 'Server Peta Sedang Sibuk, Dicoba Lagi Otomatis' + (busyLeft ? ' Dalam ' + busyLeft + ' Detik' : '') + '. Impor Tidak Macet.') : null,
     dataTable([{ label: 'Kabupaten', title: true }, { label: 'Region', num: true }, { label: 'Kecamatan', num: true }, { label: 'Desa Ditemukan', num: true }, { label: 'Region Terpetakan', num: true }, { label: 'Status' }],
       rows.map((row) => [
-        h('div', null, h('strong', null, row.name), row.current ? h('div', { class: 'ce-hint' }, 'Sedang: ' + row.current) : null, row.note ? h('div', { class: 'ce-hint' }, row.note) : null),
+        h('div', null, h('strong', null, row.name), row.current ? h('div', { class: 'ce-hint' }, 'Sedang: ' + row.current) : null, row.note ? h('div', { class: 'ce-hint' }, row.note) : null, row.samples?.length ? h('div', { class: 'ce-hint' }, 'Region: ' + row.samples.join(' · ')) : null),
         String(row.regions),
         row.kecamatan_total ? row.kecamatan_done + ' / ' + row.kecamatan_total + (row.kecamatan_skipped ? ' (' + row.kecamatan_skipped + ' Sudah Ada)' : '') : '-',
         String(row.desa), String(row.mapped),

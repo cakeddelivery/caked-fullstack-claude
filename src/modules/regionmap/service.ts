@@ -5,7 +5,7 @@ import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
 import { bboxOf, containsPoint, isGeometry, relationGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
 import { compact, fold, jaroWinkler, kabupatenGroups, matchRegions, parseRegionName, regionsForKecamatan, sameName, type MatchResult, type RegionRef, type SourceFeature } from './match.js';
-import { fetchOverpass, kecamatanQuery, nameSearchQuery, overpassQuery, villagesOfKecamatan, villagesQuery, type FetchOptions } from './overpass.js';
+import { fetchOverpass, kabupatenBoundsQuery, kecamatanInBoxQuery, kecamatanQuery, nameSearchQuery, overpassQuery, villagesOfKecamatan, villagesQuery, type FetchOptions } from './overpass.js';
 import { regionKey } from '../master/region.js';
 import type { OverpassElement } from './geo.js';
 
@@ -15,7 +15,7 @@ import type { OverpassElement } from './geo.js';
  */
 export type ImportSummary = { regions: number; exact: number; auto_fuzzy: number; pending: number; not_found: number; kept: number; features: number; skipped: number; source: string };
 /** Per kabupaten, so the Owner sees the import moving: kecamatan fetched out of all, villages found, regions mapped. */
-export type KabupatenProgress = { name: string; regions: number; status: 'waiting' | 'running' | 'done' | 'partial' | 'failed'; kecamatan_total: number; kecamatan_done: number; kecamatan_skipped: number; desa: number; mapped: number; current: string | null; note: string | null };
+export type KabupatenProgress = { name: string; regions: number; samples?: string[]; status: 'waiting' | 'running' | 'done' | 'partial' | 'failed'; kecamatan_total: number; kecamatan_done: number; kecamatan_skipped: number; desa: number; mapped: number; current: string | null; note: string | null };
 export type ImportProgress = { kabupaten: KabupatenProgress[]; no_kabupaten: number; busy: string | null; busy_until: string | null };
 export type ImportJob = { status: 'idle' | 'running' | 'done' | 'failed'; started_at: string | null; finished_at: string | null; message: string; summary: ImportSummary | null; progress?: ImportProgress | null };
 
@@ -117,7 +117,9 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
       const { groups: found, missing } = kabupatenGroups(regions);
       const groups = kabupaten?.length ? kabupaten.map((name) => found.find((group) => group.keys.includes(fold(name))) ?? { label: name, count: 0, keys: [fold(name)] }) : found;
       if (groups.length === 0) throw new AppError(422, 'NO_KABUPATEN', 'Nama kabupaten tidak terbaca dari nama region. Isi nama kabupaten lalu ulangi.');
-      const rows: KabupatenProgress[] = groups.map((group) => ({ name: group.label, regions: group.count, status: 'waiting', kecamatan_total: 0, kecamatan_done: 0, kecamatan_skipped: 0, desa: 0, mapped: 0, current: null, note: null }));
+      // A kabupaten with only a few regions is usually a typo: its region names are shown so the Owner can fix them in Master Ongkir.
+      const samplesOf = (group: { keys: string[]; count: number }) => group.count > 5 ? undefined : regions.filter((region) => group.keys.includes(fold(parseRegionName(region.name).kabupaten ?? ''))).map((region) => region.name).slice(0, 5);
+      const rows: KabupatenProgress[] = groups.map((group) => ({ name: group.label, regions: group.count, ...(samplesOf(group) ? { samples: samplesOf(group)! } : {}), status: 'waiting', kecamatan_total: 0, kecamatan_done: 0, kecamatan_skipped: 0, desa: 0, mapped: 0, current: null, note: null }));
       const progressView: ImportProgress = { kabupaten: rows, no_kabupaten: missing, busy: null, busy_until: null };
       const show = (message: string) => { job = { ...job, message, progress: { ...progressView, kabupaten: rows.map((row) => ({ ...row })) } }; };
       fetchOptions.onWait = (ms, reason) => {
@@ -150,6 +152,20 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
           if (attempt > 0) { const ms = attempt === 1 ? 20_000 : 60_000; fetchOptions.onWait?.(ms, 'jawaban kosong untuk ' + name); await (options.wait ?? sleepMs)(ms); fetchOptions.onWait?.(0, ''); }
           try { kecamatan = await get(overpassQuery(name, 6)); lastError = null; } catch (error) { lastError = error instanceof Error ? error.message.slice(0, 160) : 'Gagal'; continue; }
           relations = kecamatan.filter((element) => element.type === 'relation' && element.tags?.['admin_level'] === '6');
+        }
+        // Kecamatan that Master Ongkir names but the list lacks are looked up by name inside the kabupaten's box.
+        const wanted = [...new Set(ownRegions.map((region) => parseRegionName(region.name).kecamatan).filter((item): item is string => Boolean(item)))];
+        const missing = wanted.filter((item) => !relations.some((relation) => sameName(relation.tags?.['name'], item)));
+        if (missing.length > 0 && (lastError === null || relations.length === 0)) {
+          try {
+            const bounds = (await get(kabupatenBoundsQuery(name))).find((element) => element.bounds)?.bounds;
+            if (bounds) {
+              const extra = (await get(kecamatanInBoxQuery(missing, bounds))).filter((element) => element.type === 'relation' && missing.some((item) => sameName(element.tags?.['name'], item)) && !relations.some((relation) => relation.id === element.id));
+              relations = [...relations, ...extra];
+              const still = missing.filter((item) => !extra.some((element) => sameName(element.tags?.['name'], item)));
+              if (still.length) row.note = 'Kecamatan tidak ada di data publik (cek ejaan di Master Ongkir): ' + still.slice(0, 8).join(', ') + (still.length > 8 ? ' dan ' + (still.length - 8) + ' lainnya' : '') + '.';
+            }
+          } catch { /* the kecamatan the list gave are still imported */ }
         }
         if (relations.length === 0) {
           row.status = 'failed'; row.current = null;
