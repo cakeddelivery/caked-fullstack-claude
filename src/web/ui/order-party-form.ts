@@ -36,7 +36,7 @@ function recipientContact(contact: PartyContact | undefined, whatsappRequired: b
   const names = { name: 'recipient_name', whatsapp: 'recipient_whatsapp' };
   if (whatsappRequired) return requireContact(contact, 'penerima', names);
   if (!contact.name.trim()) throw new PartyFieldError('Nama Penerima Wajib Diisi.', names.name);
-  if (contact.whatsapp.trim() && !draftWhatsapp(contact.whatsapp)) throw new PartyFieldError('Nomor WhatsApp Penerima Tidak Valid.', names.whatsapp);
+  if (contact.whatsapp.trim() && !draftWhatsapp(contact.whatsapp)) throw new PartyFieldError('Nomor WhatsApp Penerima Tidak Valid. Contoh: 0812-3456-7890. Kosongkan Bila Tidak Ada.', names.whatsapp);
   return { name: contact.name.trim(), whatsapp: contact.whatsapp.trim() };
 }
 
