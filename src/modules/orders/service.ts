@@ -670,7 +670,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const [driver] = await tx.select().from(drivers).where(eq(drivers.id, driverId)).for('update');
     if (!driver || !isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(422, 'DRIVER_NOT_ACTIVE', 'Driver harus aktif dan terverifikasi untuk ditugaskan.');
     if (driver.bidStatus !== 'ON_BID') throw new AppError(422, 'DRIVER_NOT_ON_BID', 'Driver harus berstatus ON BID untuk ditugaskan order.', { bid_status: driver.bidStatus });
-    if (driver.balanceAmount < order.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver tidak cukup untuk komisi order ini.', { balance: driver.balanceAmount, required: order.commissionAmount });
+    if (driver.balanceAmount < order.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver tidak cukup untuk setoran order ini.', { balance: driver.balanceAmount, required: order.commissionAmount });
     const now = new Date();
     const [updated] = await tx.update(orders).set({ assignedDriverId: driver.id, status: 'ASSIGNED', stateVersion: order.stateVersion + 1, updatedAt: now }).where(eq(orders.id, order.id)).returning();
     emit('orders', [keys.driver(driver.id), keys.order(order.id), keys.staff]);
@@ -879,7 +879,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           ...sizesCharge(sizes), ...serviceWindow(context.hours, new Date()),
         }, context.rates, route.partTiers ? { ...context.rules, partTiers: route.partTiers } : context.rules);
         // Prepaid saldo: the order's commission must be covered before it exists, so completing it can never push the driver below zero.
-        if (driver.balanceAmount < quote.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo tidak cukup untuk komisi order ini. Top-up saldo terlebih dahulu.', { balance: driver.balanceAmount, required: quote.commissionAmount });
+        if (driver.balanceAmount < quote.commissionAmount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo tidak cukup untuk setoran order ini. Top-up saldo terlebih dahulu.', { balance: driver.balanceAmount, required: quote.commissionAmount });
         let [customer] = await tx.select().from(customers).where(and(eq(customers.whatsappNumber, selectedCustomer.whatsapp), isNull(customers.deletedAt)));
         if (!customer) {
           [customer] = await tx.insert(customers).values({ whatsappNumber: selectedCustomer.whatsapp, name: selectedCustomer.name }).returning();
@@ -1470,7 +1470,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const [priced] = await tx.select().from(orders).where(eq(orders.id, order.id));
         if (partner) {
           const share = commissionShares(priced!).find((item) => item.role === 'BONCENGAN')!;
-          if (partner.balanceAmount < share.amount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver boncengan tidak cukup untuk komisi bagiannya.', { balance: partner.balanceAmount, required: share.amount });
+          if (partner.balanceAmount < share.amount) throw new AppError(422, 'INSUFFICIENT_BALANCE', 'Saldo driver boncengan tidak cukup untuk setoran bagiannya.', { balance: partner.balanceAmount, required: share.amount });
         }
         await tx.insert(orderEvents).values({ orderId: order.id, eventType: partner ? 'order.boncengan_set' : 'order.boncengan_removed', fromStatus: order.status, toStatus: order.status, actorType: 'DRIVER', actorId: actor.user.id, source: 'DRIVER', occurredAt: now, metadata: { boncengan_driver_id: partner?.id ?? null, previous_driver_id: previous } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: partner ? 'order.boncengan_set' : 'order.boncengan_removed', entityType: 'order', entityId: order.id, before: { boncengan_driver_id: previous }, after: { boncengan_driver_id: partner?.id ?? null, delivery_fee: priced!.deliveryFeeAmount } });

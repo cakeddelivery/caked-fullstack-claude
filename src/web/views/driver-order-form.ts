@@ -442,7 +442,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     const addStopButton = button('Tambah Tempat', { icon: 'plus', full: true, onClick: () => { if (stops.length >= MAX_STOPS) { toast('Maksimal ' + MAX_STOPS + ' Tempat Per Order.', 'info'); return; } addStop(); paintStops(); scheduleQuote(); saveNow(); } });
     const pickupCardTitle = h('h3', null, PICKUP_LABEL.RIDE);
     const pickupCard = h('section', { class: 'ce-card' }, h('header', { class: 'ce-card-head' }, pickupCardTitle), h('div', { class: 'ce-card-body' }, stopsHost, addStopButton));
-    const purchaseCard = card('Pembelian', h('div', { class: 'ce-stack' }, purchaseList, purchaseTotalRow, h('small', { class: 'ce-hint' }, 'Total Pembelian Semua Outlet Ditagihkan Ke Pelanggan. Komisi Tetap Dari Ongkos Kirim.')));
+    const purchaseCard = card('Pembelian', h('div', { class: 'ce-stack' }, purchaseList, purchaseTotalRow, h('small', { class: 'ce-hint' }, 'Total Pembelian Semua Outlet Ditagihkan Ke Pelanggan. Setoran Tetap Dari Ongkos Kirim.')));
 
     function paintStops(): void {
       const family = familyNow();
@@ -566,7 +566,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         statBlock(stats.tagihan, 'Tagihan', rupiah(quote.total_amount));
         mount(box, ...quote.lines.map((line) => h('div', { class: 'ce-quote-line' }, h('span', null, lineLabel(line)), h('strong', null, rupiah(line.amount)))),
           h('div', { class: 'ce-quote-total' }, h('span', null, 'Total Tagihan Pelanggan'), h('strong', null, rupiah(quote.total_amount))),
-          h('small', { class: 'ce-hint' }, 'Komisi Anda ' + quote.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(quote.commission_amount) + '. Angka final dihitung ulang server saat order dibuat.'));
+          h('small', { class: 'ce-hint' }, 'Setoran Anda ' + quote.commission_percent + '% Dari Ongkos Kirim = ' + rupiah(quote.commission_amount) + '. Angka final dihitung ulang server saat order dibuat.'));
         for (const [code, node] of switchAmount) { const line = quote.lines.find((item) => item.code === code); node.textContent = line ? '+' + rupiah(line.amount) : '—'; }
       } else mount(box, h('div', { class: 'ce-quote-error' }, icon('alert', { size: 16 }), quote.message));
     }
