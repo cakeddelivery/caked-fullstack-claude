@@ -962,6 +962,19 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         revealProblem(first, missing.find((item) => item.root === first));
         return;
       }
+      // The server needs an address of at least 5 characters and a region of at least 2: say so on the field instead of a bare server error.
+      const tooShort: Array<{ item: Field; message: string }> = [];
+      const checkLength = (item: Field, minimum: number, message: string): void => { const value = item.value(); if (value && value.length < minimum && !item.root.hidden) tooShort.push({ item, message }); };
+      for (const stop of stops) { checkLength(stop.address, 5, 'Alamat Minimal 5 Huruf.'); checkLength(stop.region, 2, 'Region Minimal 2 Huruf.'); }
+      checkLength(f.destination_address, 5, 'Alamat Tujuan Minimal 5 Huruf.'); checkLength(f.destination_region, 2, 'Region Tujuan Minimal 2 Huruf.');
+      for (const item of activeRecipients()) { checkLength(item.address, 5, 'Alamat Tujuan Minimal 5 Huruf.'); checkLength(item.region, 2, 'Region Tujuan Minimal 2 Huruf.'); }
+      if (tooShort.length) {
+        for (const problem of tooShort) problem.item.setError(problem.message);
+        summary.hidden = false; summary.textContent = 'Perbaiki ' + tooShort.length + ' Isian Yang Ditandai Merah.';
+        const first = tooShort.map((problem) => problem.item).sort((left, right) => (left.root.compareDocumentPosition(right.root) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0]!;
+        revealProblem(first.root, first);
+        return;
+      }
       let partyPayload: ReturnType<typeof driverOrderPartyPayload>;
       try {
         const send = f.service_code.value() === 'ED_SEND';
@@ -1072,13 +1085,38 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         }
       }, (error) => {
         // Server field names use dots (destination.address); match them to the labelled inputs.
-        if (showIssues(all, error)) {
+        // Server paths that do not equal an input's name (Penerima 2, extra pickups, the parties block) are matched here.
+        const resolveIssue = (path: string): Field | undefined => {
+          const part = /^(extra_destinations|extra_pickups)\.(\d+)\.(\w+)$/.exec(path);
+          if (part) {
+            const index = Number(part[2]);
+            if (part[1] === 'extra_destinations') {
+              const item = activeRecipients()[index];
+              return item ? { address: item.address, region_name: item.region, recipient_name: item.name, recipient_whatsapp: item.phone }[part[3] as 'address'] : undefined;
+            }
+            const stop = stops[index + 1];
+            return stop ? (part[3] === 'address' ? stop.address : part[3] === 'region_name' ? stop.region : undefined) : undefined;
+          }
+          if (path === 'pickup.address') return stops[0]?.address;
+          if (path === 'pickup.region_name') return stops[0]?.region;
+          if (/^parties\.service_recipient\.whatsapp$/.test(path)) return recipientPhone;
+          if (/^parties\.service_recipient\.name$/.test(path)) return recipientName;
+          if (/^parties\.sender\.whatsapp$/.test(path)) return customerPhone;
+          if (/^parties\.sender\.name$/.test(path)) return f.customer_name;
+          if (/^parties\.other_customer\.whatsapp$/.test(path)) return otherPhone;
+          if (/^parties\.other_customer\.name$/.test(path)) return otherName;
+          return undefined;
+        };
+        if (showIssues(all, error, resolveIssue)) {
           summary.hidden = false; summary.textContent = 'Periksa Isian Yang Ditandai Merah.';
           const bad = formNode.querySelector<HTMLElement>('[aria-invalid="true"]');
           if (bad) revealProblem(bad.closest<HTMLElement>('.ce-field') ?? bad);
           return;
         }
-        summary.hidden = false; summary.textContent = error.message;
+        // No input matched: name the server's fields so the driver is not left with a bare "Input tidak valid".
+        const named = [...new Set(error.issues.map((issue) => issue.field).filter(Boolean))];
+        summary.hidden = false; summary.textContent = error.code === 'VALIDATION_ERROR' && named.length ? error.message + ' Periksa: ' + named.join(', ') + '.' : error.message;
+        summary.scrollIntoView({ block: 'center', behavior: 'smooth' });
       });
     });
 

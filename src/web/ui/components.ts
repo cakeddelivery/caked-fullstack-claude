@@ -271,11 +271,11 @@ const ISSUE_TEXT: Record<string, string> = {
 };
 
 /** Puts server validation messages under the matching field and returns whether any field matched. */
-export function showIssues(fields: readonly Field[], error: ApiError): boolean {
+export function showIssues(fields: readonly Field[], error: ApiError, resolve?: (path: string) => Field | undefined): boolean {
   for (const item of fields) item.setError(null);
   let first: Field | null = null;
   for (const issue of error.issues) {
-    const match = fields.find((item) => item.name === issue.field);
+    const match = fields.find((item) => item.name === issue.field) ?? resolve?.(issue.field);
     if (!match) continue;
     match.setError(ISSUE_TEXT[issue.code] ?? 'Periksa Kembali Isian Ini.');
     first ??= match;
