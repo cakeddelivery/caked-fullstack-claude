@@ -47,6 +47,13 @@ describe.skipIf(!databaseUrl)('Jeda progress per tahap diatur Owner', () => {
     expect(shown.default_seconds).toBe(120);
     expect(shown.gaps.ARRIVED_PICKUP).toBe(120);
     expect((await call('PUT', '/admin/settings/progress-gaps', ops.token, gaps({}))).statusCode).toBe(403);
+    // Jarak lokasi sama (Cak Ed, 23 Nov 2026): 100 m by default, the Owner changes it, and saving the waits alone keeps it.
+    expect(shown.same_spot_radius_m).toBe(100);
+    expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, { same_spot_radius_m: 5 })).statusCode).toBe(400);
+    const radiusSaved = await call('PUT', '/admin/settings/progress-gaps', owner.token, { same_spot_radius_m: 250 });
+    expect(radiusSaved.json().data.same_spot_radius_m).toBe(250);
+    expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, gaps({}))).json().data.same_spot_radius_m).toBe(250);
+    expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, { same_spot_radius_m: 100 })).json().data.same_spot_radius_m).toBe(100);
     expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, gaps({ ARRIVED_PICKUP: 4000 }))).statusCode).toBe(400);
     // Per service (Cak Ed, 23 Nov 2026): Send waits 5 minutes before Tiba Di Alamat Jemput, Food not at all.
     expect((await call('PUT', '/admin/settings/progress-gaps', owner.token, { services: { NOPE: steps({}) } })).statusCode).toBe(422);

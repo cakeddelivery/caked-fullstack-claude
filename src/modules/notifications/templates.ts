@@ -162,6 +162,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'arah', 'identifikasi', 'link', 'usaha'] as const,
     body: 'ORDER ANOMALI: {nama} {arah} charge hujan pada order {kode_order}. Hasil identifikasi cuaca saat order diproses: {identifikasi}. Mohon cek foto bukti dan ubah charge hujan bila perlu.\nBuka order: {link}\n— {usaha}',
   },
+  ADMIN_SAME_SPOT: {
+    label: 'Order anomali: dua progress berurutan di lokasi yang sama (ke HRD, Ops Admin, Owner, untuk dicek)',
+    placeholders: ['nama', 'kode_order', 'progress_sebelum', 'progress_sesudah', 'link', 'usaha'] as const,
+    body: 'ORDER ANOMALI: {nama} menekan {progress_sebelum} dan {progress_sesudah} di lokasi yang sama pada order {kode_order}. Mohon cek lokasi tiap progress di detail order.\nBuka order: {link}\n— {usaha}',
+  },
   SUPPORT_REPLY: {
     label: 'Balasan keluhan (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'nomor', 'kode_order', 'link', 'usaha'] as const,

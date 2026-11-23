@@ -21,14 +21,25 @@ export type ProgressGaps = Record<ProgressGapType, number>;
 
 const seconds = z.number().int().min(0).max(PROGRESS_GAP_MAX_SECONDS);
 const gapsSchema = z.object(Object.fromEntries(PROGRESS_TYPES.map((type) => [type, seconds])) as Record<ProgressGapType, typeof seconds>).strict();
-const updateSchema = z.object({ gaps: gapsSchema.optional(), services: z.record(z.string().min(1).max(40), gapsSchema).optional() }).strict();
+/** Jarak lokasi sama (Cak Ed, 23 Nov 2026): two neighbouring progress presses closer than this (metres) count as one spot; the Owner can change it. */
+export const SAME_SPOT_DEFAULT_METERS = 100;
+export const SAME_SPOT_MIN_METERS = 10;
+export const SAME_SPOT_MAX_METERS = 2000;
+const radius = z.number().int().min(SAME_SPOT_MIN_METERS).max(SAME_SPOT_MAX_METERS);
+const updateSchema = z.object({ gaps: gapsSchema.optional(), services: z.record(z.string().min(1).max(40), gapsSchema).optional(), same_spot_radius_m: radius.optional() }).strict();
 
 type Store = Pick<Database, 'select'>;
-type Stored = { gaps?: Record<string, unknown>; services?: Record<string, Record<string, unknown>> };
+type Stored = { gaps?: Record<string, unknown>; services?: Record<string, Record<string, unknown>>; same_spot_radius_m?: unknown };
 
 async function stored(store: Store): Promise<Stored> {
   const [row] = await store.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, PROGRESS_GAPS_KEY));
   return (row?.value ?? {}) as Stored;
+}
+
+/** The distance (metres) under which neighbouring progress presses count as one spot. */
+export async function loadSameSpotRadius(store: Store): Promise<number> {
+  const parsed = radius.safeParse((await stored(store)).same_spot_radius_m);
+  return parsed.success ? parsed.data : SAME_SPOT_DEFAULT_METERS;
 }
 
 function fill(values: Record<string, unknown> | undefined, base: (type: ProgressGapType) => number): ProgressGaps {
@@ -52,6 +63,7 @@ export function registerProgressGapSettings(app: FastifyInstance, db: Database, 
     const shared = fill(value.gaps, () => fallback);
     const services = await db.select({ code: serviceTypes.code, name: serviceTypes.name }).from(serviceTypes).where(eq(serviceTypes.status, 'ACTIVE')).orderBy(asc(serviceTypes.sortOrder), asc(serviceTypes.name));
     return {
+      same_spot_radius_m: await loadSameSpotRadius(db), same_spot_min_m: SAME_SPOT_MIN_METERS, same_spot_max_m: SAME_SPOT_MAX_METERS,
       gaps: shared, default_seconds: fallback, max_seconds: PROGRESS_GAP_MAX_SECONDS,
       services: services.map((service) => ({ code: service.code, name: service.name, gaps: fill(value.services?.[service.code], (type) => shared[type]) })),
     };
@@ -69,7 +81,7 @@ export function registerProgressGapSettings(app: FastifyInstance, db: Database, 
     const unknown = Object.keys(input.services ?? {}).filter((code) => !known.has(code));
     if (unknown.length) throw new AppError(422, 'VALIDATION_ERROR', 'Layanan tidak dikenal: ' + unknown.join(', ') + '.');
     const before = await stored(db);
-    const next = { gaps: input.gaps ?? fill(before.gaps, () => fallback), services: { ...(before.services ?? {}), ...(input.services ?? {}) } };
+    const next = { gaps: input.gaps ?? fill(before.gaps, () => fallback), services: { ...(before.services ?? {}), ...(input.services ?? {}) }, same_spot_radius_m: input.same_spot_radius_m ?? (await loadSameSpotRadius(db)) };
     await db.transaction(async (tx) => {
       await tx.insert(appSettings).values({ key: PROGRESS_GAPS_KEY, value: next, updatedBy: actor.user.id })
         .onConflictDoUpdate({ target: appSettings.key, set: { value: next, updatedBy: actor.user.id, updatedAt: new Date() } });
