@@ -14,7 +14,7 @@ import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
 import { authorize } from '../rbac/policy.js';
 import { dayRange } from './daily-close.js';
-import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
+import { idr, proofLink, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { minOnBidBalance } from './min-balance.js';
 import { driverFeesFrom, feesStartDate } from './fee-start.js';
 import { attendanceAddDays } from './attendance-fees.js';
@@ -155,7 +155,7 @@ export function createFinanceService(db: Database, storage: FileStorage) {
         const [updated] = await tx.update(driverDeposits).set({ proofAssetId: asset!.id }).where(eq(driverDeposits.id, created!.id)).returning();
         emit('finance', [keys.staff, keys.driver(driver.id)]);
         emit('cue_finance_topup', [keys.staff], { text: 'Ada pengajuan top up baru dari Driver ' + (driver.username ?? driver.driverCode) });
-        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_DEPOSIT', pushTitle: 'Top-up Menunggu', pushBody: 'Pengajuan top-up baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=deposits', dedupeKey: 'admin-deposit:' + created!.id, entityType: 'driver_deposit', entityId: created!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(input.amount) } });
+        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_DEPOSIT', pushTitle: 'Top-up Menunggu', pushBody: 'Pengajuan top-up baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=deposits&open=' + created!.id, link: proofLink('top-up', created!.id), dedupeKey: 'admin-deposit:' + created!.id, entityType: 'driver_deposit', entityId: created!.id, values: { nama: actor.user.displayName + ' (' + (driver.username ?? driver.driverCode) + ')', nomor: number, nominal: idr(input.amount) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.deposit.submitted', entityType: 'driver_deposit', entityId: created!.id, after: { deposit_number: number, amount: input.amount } });
         return depositView(updated!);
       });
@@ -171,12 +171,12 @@ export function createFinanceService(db: Database, storage: FileStorage) {
     },
 
     // ---- Finance admin ------------------------------------------------------------------------------
-    async listDeposits(principal: Principal, query: Page & { status?: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | undefined; driver_id?: string | undefined }) {
+    async listDeposits(principal: Principal, query: Page & { status?: 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED' | undefined; driver_id?: string | undefined; id?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({ row: driverDeposits, driver_code: drivers.driverCode, full_name: users.displayName }).from(driverDeposits)
         .innerJoin(drivers, eq(drivers.id, driverDeposits.driverId)).innerJoin(users, eq(users.id, drivers.userId))
-        .where(and(query.status ? eq(driverDeposits.status, query.status) : undefined, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined,
+        .where(and(query.id ? eq(driverDeposits.id, query.id) : undefined, query.status ? eq(driverDeposits.status, query.status) : undefined, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined,
           cursor ? or(lt(driverDeposits.submittedAt, new Date(cursor.t)), and(eq(driverDeposits.submittedAt, new Date(cursor.t)), lt(driverDeposits.id, cursor.id))) : undefined))
         .orderBy(desc(driverDeposits.submittedAt), desc(driverDeposits.id)).limit(query.limit + 1).offset(pageOffset(query));
       return withStats(pageOf(rows.map((item) => ({ ...depositView(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverDeposits, driverDeposits.status, query.driver_id ? eq(driverDeposits.driverId, query.driver_id) : undefined) });

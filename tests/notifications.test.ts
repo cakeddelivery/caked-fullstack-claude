@@ -150,7 +150,7 @@ describe.skipIf(!databaseUrl)('Notification outbox', () => {
     const id = submitted.json().data.id as string;
     const row = await rowFor('admin-deposit:' + id + ':' + finance.userId);
     expect(row).toMatchObject({ kind: 'ADMIN_NEW_DEPOSIT', channel: 'WHATSAPP', status: 'PENDING' });
-    expect(row.body).toContain('/#/keuangan?tab=deposits');
+    expect(row.body).toContain('/keuangan/top-up/' + id);
     expect(row.body).toContain('Rp 50.000');
     // The result to the driver carries a link to the Saldo page.
     expect((await call('POST', '/admin/finance/deposits/' + id + '/review', finance.token, { decision: 'APPROVE' })).statusCode).toBe(200);

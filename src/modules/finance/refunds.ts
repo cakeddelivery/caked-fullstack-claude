@@ -25,7 +25,7 @@ const reviewSchema = z.object({ decision: z.enum(['APPROVE', 'REJECT']), proof: 
     if (value.decision === 'APPROVE' && !value.proof) context.addIssue({ code: 'custom', path: ['proof'], message: 'Bukti transfer ke rekening driver wajib diunggah.' });
     if (value.decision === 'REJECT' && (value.note?.length ?? 0) < 3) context.addIssue({ code: 'custom', path: ['note'], message: 'Alasan penolakan wajib diisi.' });
   });
-const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'CANCELLED', 'APPROVED', 'REJECTED']).optional() });
+const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'CANCELLED', 'APPROVED', 'REJECTED']).optional(), id: z.string().uuid().optional() });
 
 export function createRefundService(db: Database, storage: FileStorage) {
   const view = (row: typeof driverRefundRequests.$inferSelect) => ({
@@ -58,7 +58,7 @@ export function createRefundService(db: Database, storage: FileStorage) {
         emit('finance', [keys.staff, keys.driver(driver.id)]);
         emit('cue_finance_resign', [keys.staff], { text: 'Driver ' + (driver.username ?? driver.driverCode) + ' mengajukan resign dan refund saldo' });
         if (driver.bidStatus !== 'OFF_BID') await applyBidStatus(tx, driver.id, 'OFF_BID', { source: 'DRIVER', actorId: actor.user.id, requestId, reason: 'Mengajukan resign dan refund saldo ' + number });
-        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_REFUND', pushTitle: 'Refund Menunggu', pushBody: 'Pengajuan refund baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=refunds', dedupeKey: 'admin-refund:' + row!.id, entityType: 'driver_refund_request', entityId: row!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(driver.balanceAmount) } });
+        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_REFUND', pushTitle: 'Refund Menunggu', pushBody: 'Pengajuan refund baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=refunds&open=' + row!.id, dedupeKey: 'admin-refund:' + row!.id, entityType: 'driver_refund_request', entityId: row!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(driver.balanceAmount) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.refund.submitted', entityType: 'driver_refund_request', entityId: row!.id, after: { request_number: number, amount: driver.balanceAmount } });
         return view(row!);
       });
@@ -86,12 +86,12 @@ export function createRefundService(db: Database, storage: FileStorage) {
       });
     },
 
-    async list(principal: Principal, query: { status?: 'SUBMITTED' | 'CANCELLED' | 'APPROVED' | 'REJECTED' | undefined; limit: number; cursor?: string | undefined }) {
+    async list(principal: Principal, query: { status?: 'SUBMITTED' | 'CANCELLED' | 'APPROVED' | 'REJECTED' | undefined; id?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({ row: driverRefundRequests, driver_code: drivers.driverCode, full_name: users.displayName, bank_name: drivers.bankName, bank_account_number: drivers.bankAccountNumber }).from(driverRefundRequests)
         .innerJoin(drivers, eq(drivers.id, driverRefundRequests.driverId)).innerJoin(users, eq(users.id, drivers.userId))
-        .where(and(query.status ? eq(driverRefundRequests.status, query.status) : undefined, cursor ? or(lt(driverRefundRequests.submittedAt, new Date(cursor.t)), and(eq(driverRefundRequests.submittedAt, new Date(cursor.t)), lt(driverRefundRequests.id, cursor.id))) : undefined))
+        .where(and(query.id ? eq(driverRefundRequests.id, query.id) : undefined, query.status ? eq(driverRefundRequests.status, query.status) : undefined, cursor ? or(lt(driverRefundRequests.submittedAt, new Date(cursor.t)), and(eq(driverRefundRequests.submittedAt, new Date(cursor.t)), lt(driverRefundRequests.id, cursor.id))) : undefined))
         .orderBy(desc(driverRefundRequests.submittedAt), desc(driverRefundRequests.id)).limit(query.limit + 1).offset(pageOffset(query));
       return withStats(pageOf(rows.map((item) => ({ ...view(item.row), driver_id: item.row.driverId, driver_code: item.driver_code, full_name: item.full_name, bank_name: item.bank_name, bank_account_number: item.bank_account_number })), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id })), { counts: await countByColumn(db, driverRefundRequests, driverRefundRequests.status) });
     },

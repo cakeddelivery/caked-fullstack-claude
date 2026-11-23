@@ -13,7 +13,7 @@ import { countByColumn, decodeCursor, pageOf, pageQuery, withStats, pageOffset }
 import { businessDate } from '../../shared/time.js';
 import type { Principal } from '../auth/service.js';
 import { requireOwnDriver } from '../drivers/access.js';
-import { idr, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
+import { idr, proofLink, queueAdminNotice, queueDriverNotice } from '../notifications/triggers.js';
 import { authorize } from '../rbac/policy.js';
 import { postAccountEntry } from './accounts.js';
 
@@ -27,7 +27,7 @@ const reviewSchema = z.object({ decision: z.enum(['PAY', 'REJECT']), proof: z.st
     if (value.decision === 'PAY' && !value.account_id) context.addIssue({ code: 'custom', path: ['account_id'], message: 'Pilih rekening yang menerima transfer pelanggan ini.' });
     if (value.decision === 'REJECT' && (value.note?.length ?? 0) < 3) context.addIssue({ code: 'custom', path: ['note'], message: 'Alasan penolakan wajib diisi.' });
   });
-const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'PAID_OUT', 'REJECTED']).optional() });
+const listQuery = pageQuery.extend({ status: z.enum(['SUBMITTED', 'PAID_OUT', 'REJECTED']).optional(), id: z.string().uuid().optional() });
 
 /** What Cak Ed owes the driver for a transfer order: delivery fee, charges and the goods the driver bought. Commission was already taken from the saldo at completion. */
 const payout = (row: { delivery: number; additional: number; products: number }) => row.delivery + row.additional + row.products;
@@ -73,7 +73,7 @@ export function createClaimService(db: Database, storage: FileStorage) {
         await tx.update(payments).set({ claimStatus: 'SUBMITTED', claimId: claim!.id, updatedAt: new Date() }).where(inArray(payments.id, rows.map((row) => row.paymentId)));
         emit('finance', [keys.staff, keys.driver(driver.id)]);
         emit('cue_finance_claim', [keys.staff], { text: 'Ada pengajuan klaim TF baru dari Driver ' + (driver.username ?? driver.driverCode) });
-        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_CLAIM', pushTitle: 'Klaim TF Menunggu', pushBody: 'Pengajuan klaim TF baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=claims', dedupeKey: 'admin-claim:' + claim!.id, entityType: 'transfer_claim', entityId: claim!.id, values: { nama: actor.user.displayName, nomor: number, nominal: idr(total) } });
+        await queueAdminNotice(tx, { permission: 'settlements.verify', template: 'ADMIN_NEW_CLAIM', pushTitle: 'Klaim TF Menunggu', pushBody: 'Pengajuan klaim TF baru dari ' + actor.user.displayName + '.', path: '/keuangan?tab=claims&open=' + claim!.id, link: proofLink('klaim', claim!.id), dedupeKey: 'admin-claim:' + claim!.id, entityType: 'transfer_claim', entityId: claim!.id, values: { nama: actor.user.displayName + ' (' + (driver.username ?? driver.driverCode) + ')', nomor: number, nominal: idr(total) } });
         await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'finance.claim.submitted', entityType: 'transfer_claim', entityId: claim!.id, after: { claim_number: number, total, orders: items.length } });
         return view(claim!);
       });
@@ -87,12 +87,12 @@ export function createClaimService(db: Database, storage: FileStorage) {
       return pageOf(rows.map(view), query.limit, (row) => ({ t: row.submitted_at.toISOString(), id: row.id }));
     },
 
-    async list(principal: Principal, query: { status?: 'SUBMITTED' | 'PAID_OUT' | 'REJECTED' | undefined; limit: number; cursor?: string | undefined }) {
+    async list(principal: Principal, query: { status?: 'SUBMITTED' | 'PAID_OUT' | 'REJECTED' | undefined; id?: string | undefined; limit: number; cursor?: string | undefined }) {
       await authorize(db, principal.userId, principal.sessionId, 'settlements.read.all');
       const cursor = decodeCursor(query.cursor);
       const rows = await db.select({ row: transferClaims, driver_code: drivers.driverCode, full_name: users.displayName, bank_name: drivers.bankName, bank_account_number: drivers.bankAccountNumber }).from(transferClaims)
         .innerJoin(drivers, eq(drivers.id, transferClaims.driverId)).innerJoin(users, eq(users.id, drivers.userId))
-        .where(and(query.status ? eq(transferClaims.status, query.status) : undefined, cursor ? or(lt(transferClaims.submittedAt, new Date(cursor.t)), and(eq(transferClaims.submittedAt, new Date(cursor.t)), lt(transferClaims.id, cursor.id))) : undefined))
+        .where(and(query.id ? eq(transferClaims.id, query.id) : undefined, query.status ? eq(transferClaims.status, query.status) : undefined, cursor ? or(lt(transferClaims.submittedAt, new Date(cursor.t)), and(eq(transferClaims.submittedAt, new Date(cursor.t)), lt(transferClaims.id, cursor.id))) : undefined))
         .orderBy(desc(transferClaims.submittedAt), desc(transferClaims.id)).limit(query.limit + 1).offset(pageOffset(query));
       // The customer's own transfer proof lives on each order's payment, never copied into the claim snapshot — looked
       // up here so Finance can check it against the mutasi bank before paying (Owner, 11 Okt 2026: was missing entirely).
