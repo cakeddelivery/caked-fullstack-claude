@@ -40,6 +40,35 @@ export function nameSearchQuery(kabupaten: readonly string[], name: string): str
   return '[out:json][timeout:120];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"~"^(6|7)$"]["name"~"^((Desa|Kelurahan|Kecamatan) )?' + clean + '$",i];out geom;';
 }
 
+/** The bounding box of a kabupaten relation: available even when the server's area for it is incomplete. */
+export function kabupatenBoundsQuery(kabupaten: string): string {
+  const name = kabupaten.replace(/[^A-Za-z .'-]/g, '').trim();
+  if (name.length < 3) throw new AppError(400, 'VALIDATION_ERROR', 'Nama kabupaten tidak valid.');
+  const rels = [name, 'Kabupaten ' + name, 'Kota ' + name].map((label) => 'rel["boundary"="administrative"]["admin_level"="5"]["name"="' + label + '"];').join('');
+  return '[out:json][timeout:60];(' + rels + ');out bb;';
+}
+
+/**
+ * Kecamatan by name inside a box (Lamongan, 23 Nov 2026: the server's area for the kabupaten held only 3 of its 27 kecamatan, so
+ * kecamatan that Master Ongkir names but the area query missed are looked up by name within the kabupaten's box).
+ */
+export function kecamatanInBoxQuery(names: readonly string[], box: { minlat: number; minlon: number; maxlat: number; maxlon: number }): string {
+  const clean = [...new Set(names.map((item) => item.replace(/^\s*(?:kec(?:amatan)?\.?\s+)/i, '').replace(/[^A-Za-z '-]/g, '').trim()).filter((item) => item.length >= 3))].slice(0, 60);
+  if (clean.length === 0 || ![box.minlat, box.minlon, box.maxlat, box.maxlon].every(Number.isFinite)) throw new AppError(400, 'VALIDATION_ERROR', 'Nama kecamatan tidak valid.');
+  const pad = 0.02;
+  const bbox = [box.minlat - pad, box.minlon - pad, box.maxlat + pad, box.maxlon + pad].map((value) => value.toFixed(5)).join(',');
+  return '[out:json][timeout:120];relation["boundary"="administrative"]["admin_level"="6"]["name"~"^(Kecamatan )?(' + clean.join('|') + ')$",i](' + bbox + ');out tags;';
+}
+
+/** Desa and kelurahan by name inside a box: the last pass for regions the kecamatan-by-kecamatan import did not map. */
+export function desaInBoxQuery(names: readonly string[], box: { minlat: number; minlon: number; maxlat: number; maxlon: number }): string {
+  const clean = [...new Set(names.map((item) => item.replace(/^\s*(?:desa|kelurahan|kel\.?|ds\.?)\s+/i, '').replace(/[^A-Za-z '-]/g, '').trim()).filter((item) => item.length >= 3))].slice(0, 40);
+  if (clean.length === 0 || ![box.minlat, box.minlon, box.maxlat, box.maxlon].every(Number.isFinite)) throw new AppError(400, 'VALIDATION_ERROR', 'Nama desa tidak valid.');
+  const pad = 0.02;
+  const bbox = [box.minlat - pad, box.minlon - pad, box.maxlat + pad, box.maxlon + pad].map((value) => value.toFixed(5)).join(',');
+  return '[out:json][timeout:180];relation["boundary"="administrative"]["admin_level"="7"]["name"~"^((Desa|Kelurahan) )?(' + clean.join('|') + ')$",i](' + bbox + ');out geom;';
+}
+
 /** Desa and kelurahan (admin_level 7) inside one kecamatan relation: small requests the public servers answer quickly. */
 export function villagesQuery(kecamatanRelationId: number): string {
   if (!Number.isSafeInteger(kecamatanRelationId) || kecamatanRelationId <= 0) throw new AppError(400, 'VALIDATION_ERROR', 'Kecamatan tidak valid.');
