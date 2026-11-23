@@ -1,4 +1,4 @@
-import { and, avg, count, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, avg, count, desc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
 import type { Config } from '../../config/env.js';
 import type { Database } from '../../db/client.js';
@@ -85,7 +85,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       if (!order) throw notFound();
       const [invoice] = await db.select().from(invoices).where(eq(invoices.orderId, order.id));
       const lines = invoice ? await db.select({ kind: invoiceItems.kind, label: invoiceItems.label, amount: invoiceItems.amount }).from(invoiceItems).where(eq(invoiceItems.invoiceId, invoice.id)).orderBy(invoiceItems.sortOrder) : [];
-      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt, stop: sql<string | null>`${orderEvents.metadata}->>'stop'` }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt);
+      const events = await db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt, stop: sql<string | null>`${orderEvents.metadata}->>'stop'` }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), ne(orderEvents.eventType, 'order.rain_identified'))).orderBy(orderEvents.occurredAt);
       const [payment] = await db.select({ status: payments.status, method: payments.method }).from(payments).where(eq(payments.orderId, order.id));
       const [driver] = order.assignedDriverId ? await db.select({ name: users.displayName }).from(drivers).innerJoin(users, eq(users.id, drivers.userId)).where(eq(drivers.id, order.assignedDriverId)) : [];
       const [merchant] = order.merchantBranchId ? await db.select({ name: merchants.name }).from(merchantBranches).innerJoin(merchants, eq(merchants.id, merchantBranches.merchantId)).where(eq(merchantBranches.id, order.merchantBranchId)) : [];
@@ -108,7 +108,7 @@ export function createPortalService(db: Database, config: Config, storage: FileS
       // path (opened straight from a WhatsApp link) and had ~10 round trips chained sequentially.
       const [[invoice], events, [payment], [driver], [vehicle], [rated], [merchant], reward, [unread]] = await Promise.all([
         db.select().from(invoices).where(eq(invoices.orderId, order.id)),
-        db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(eq(orderEvents.orderId, order.id)).orderBy(orderEvents.occurredAt),
+        db.select({ status: orderEvents.toStatus, occurred_at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), ne(orderEvents.eventType, 'order.rain_identified'))).orderBy(orderEvents.occurredAt),
         db.select({ status: payments.status, method: payments.method, proofAssetId: payments.proofAssetId }).from(payments).where(eq(payments.orderId, order.id)),
         // Owner decision, 25 Sep 2026 (AGENTS.md §6.6/§8.4): the assigned driver's own WhatsApp number is shown on
         // this customer's own order invoice, as the one exception to the usual "never expose Driver phone number"
