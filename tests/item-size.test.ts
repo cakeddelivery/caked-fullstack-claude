@@ -23,6 +23,11 @@ describe('Ed Send item size charge (Owner tiers, 28 Sep 2026)', () => {
     expect(computeItemSize(tiers, { length_cm: 60, width_cm: 50, height_cm: 40, weight_kg: 1 }).dimension_charge).toBe(10000);
   });
 
+  it('skips the charge when any side reaches 150 cm (Cak Ed, 23 Nov 2026)', () => {
+    expect(computeItemSize(tiers, { length_cm: 150, width_cm: 40, height_cm: 40, weight_kg: 25 })).toMatchObject({ dimension_charge: 0, weight_charge: 0, charge: 0, basis: 'NONE' });
+    expect(computeItemSize(tiers, { length_cm: 149, width_cm: 40, height_cm: 40, weight_kg: 25 }).weight_charge).toBe(10000);
+  });
+
   it('takes the larger of the dimension and weight charge', () => {
     expect(computeItemSize(tiers, { length_cm: 40, width_cm: 30, height_cm: 60, weight_kg: 25 })).toMatchObject({ dimension_charge: 5000, weight_charge: 10000, charge: 10000, basis: 'WEIGHT' });
     expect(computeItemSize(tiers, { length_cm: 20, width_cm: 20, height_cm: 20, weight_kg: 1 })).toMatchObject({ charge: 0, basis: 'NONE' });

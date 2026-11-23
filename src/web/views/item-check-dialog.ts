@@ -18,6 +18,8 @@ const SIZE_CLASSES: { value: SizeClass; label: string; hint: string }[] = [
 /** Mirrors computeItemSize in src/modules/pricing/item-size.ts: the server recomputes and is the only source of the real charge. */
 export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: number; width_cm: number; height_cm: number; weight_kg: number }): ItemSizeHint {
   const volumetric = Math.round(((values.length_cm * values.width_cm * values.height_cm) / VOLUMETRIC_DIVISOR) * 100) / 100;
+  // A side of 150 cm or more skips the dimension/weight charge (Cak Ed, 23 Nov 2026); Biaya jumlah order still applies.
+  if (Math.max(values.length_cm, values.width_cm, values.height_cm) >= 150) return { volumetric_kg: volumetric, dimension_charge: 0, weight_charge: 0, charge: 0, basis: 'NONE', error: null };
   const find = (kind: SizeTier['kind'], value: number): { amount: number; error: string | null } => {
     const own = tiers.filter((tier) => tier.kind === kind);
     if (!own.length) return { amount: 0, error: null };
