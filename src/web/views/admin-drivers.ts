@@ -20,7 +20,7 @@ type ApplicationDetail = ApplicationRow & {
 };
 type DriverRow = { id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; status: string; verification_status: string; bid_status: string; operational_state: string | null; joined_at: string };
 type DriverDetail = DriverRow & {
-  bpjstk_active?: boolean; dues_exempt?: boolean; penalty_exempt?: boolean;
+  bpjstk_active?: boolean; bpjstk_monthly_start?: string | null; dues_exempt?: boolean; penalty_exempt?: boolean;
   email: string | null; gender: string | null; birth_date: string | null; education: string | null; address_text: string | null; region_name: string | null; bank_name: string | null; bank_account_masked: string | null;
   vehicles: { id: string; brand_model: string; plate_number: string; manufacture_year: number | null }[]; documents: Doc[];
 };
@@ -207,16 +207,27 @@ function openManage(row: DriverDetail, onDone: () => void): void {
   const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, hint: 'Tercatat Di Audit Log.', capitalize: true });
   const status = field({ name: 'status', label: 'Status Akun', required: true, options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'TRAINING', label: 'Training (Tahap Awal, Tetap Bisa Bekerja)' }, { value: 'INACTIVE', label: 'Nonaktif' }, { value: 'SUSPENDED', label: 'Ditangguhkan (Suspend)' }, { value: 'BLACKLISTED', label: 'Blacklist (Kabur, Tidak Bisa Diaktifkan Lagi)' }] });
   status.input.value = row.status;
-  const bpjs = field({ name: 'bpjstk_active', label: 'BPJS Ketenagakerjaan', required: true, options: [{ value: 'true', label: 'Terdaftar (Iuran Harian Dipotong)' }, { value: 'false', label: 'Tidak Terdaftar' }] });
-  bpjs.input.value = String(Boolean(row.bpjstk_active));
+  // Cak Ed, 23 Nov 2026: BPJSTK is daily, monthly (saldo charged on a chosen day of every month) or not enrolled.
+  const bpjs = field({ name: 'bpjstk_mode', label: 'BPJS Ketenagakerjaan', required: true, options: [{ value: 'DAILY', label: 'Terdaftar (Iuran Harian Dipotong)' }, { value: 'MONTHLY', label: 'Terdaftar (Dibayar Bulanan, Saldo Dipotong Sesuai Tanggal)' }, { value: 'NONE', label: 'Tidak Terdaftar' }] });
+  const currentMode = row.bpjstk_monthly_start ? 'MONTHLY' : row.bpjstk_active ? 'DAILY' : 'NONE';
+  bpjs.input.value = currentMode;
+  const monthlyStart = field({ name: 'bpjstk_monthly_start', label: 'Mulai Bayar BPJSTK Bulanan', type: 'date', value: row.bpjstk_monthly_start ?? '', hint: 'Saldo Driver Dipotong Otomatis Pada Tanggal Ini Setiap Bulan Sebesar Nilai BPJSTK Di Master Data (Per Bulan). Bila Bulan Itu Tidak Punya Tanggal Tersebut, Dipotong Pada Hari Terakhir Bulan.' });
+  const syncMonthly = () => { monthlyStart.root.hidden = bpjs.value() !== 'MONTHLY'; };
+  bpjs.input.addEventListener('change', syncMonthly);
+  syncMonthly();
   const stayName = field({ name: 'username', label: 'Nama Stay', maxlength: 30, value: row.username ?? '', hint: 'Tampil Di Antrean Stay Dan Bisa Dipakai Sebagai Username Login. Huruf, Angka, Titik, Atau Garis Bawah; Kosongkan Untuk Memakai Nama Lengkap.' });
   formDialog({
-    title: 'Kelola Akun ' + row.driver_code, fields: [stayName, status, bpjs, reason], submitLabel: 'Simpan', successMessage: 'Akun Driver Diperbarui.',
+    title: 'Kelola Akun ' + row.driver_code, fields: [stayName, status, bpjs, monthlyStart, reason], submitLabel: 'Simpan', successMessage: 'Akun Driver Diperbarui.',
     intro: 'Menonaktifkan Atau Menangguhkan Akun Otomatis Mengubah Status Driver Menjadi OFF BID. Driver Dengan Order Aktif Tidak Dapat Dinonaktifkan.',
     onSubmit: async () => {
       const body: Record<string, string | boolean | null> = { reason: reason.value() };
       if (status.value() !== row.status) body.status = status.value();
-      if ((bpjs.value() === 'true') !== Boolean(row.bpjstk_active)) body.bpjstk_active = bpjs.value() === 'true';
+      const mode = bpjs.value();
+      if (mode === 'MONTHLY' && !monthlyStart.value()) { monthlyStart.setError('Pilih Tanggal Mulai Bayar.'); throw new Error('Pilih tanggal mulai bayar BPJSTK bulanan.'); }
+      if (mode !== currentMode || (mode === 'MONTHLY' && monthlyStart.value() !== (row.bpjstk_monthly_start ?? ''))) {
+        if (mode === 'MONTHLY') body.bpjstk_monthly_start = monthlyStart.value();
+        else { body.bpjstk_active = mode === 'DAILY'; body.bpjstk_monthly_start = null; }
+      }
       if (stayName.value().trim() !== (row.username ?? '')) body.username = stayName.value().trim() || null;
       await patch('admin/drivers/' + row.id, body);
       onDone();
@@ -313,7 +324,7 @@ function openDriver(row: DriverRow, canManage: boolean, canEdit: boolean, onChan
               onChanged();
             });
           })();
-        } }) : null, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_active ? 'Terdaftar' : 'Tidak Terdaftar']]), button('Ubah Status Atau BPJSTK', { icon: 'sliders', onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null,
+        } }) : null, keyValues([['BPJS Ketenagakerjaan', data.bpjstk_monthly_start ? 'Terdaftar, Bulanan (Mulai ' + data.bpjstk_monthly_start + ', Tiap Tanggal ' + Number(data.bpjstk_monthly_start.slice(8, 10)) + ')' : data.bpjstk_active ? 'Terdaftar' : 'Tidak Terdaftar']]), button('Ubah Status Atau BPJSTK', { icon: 'sliders', onClick: () => openManage(data, () => { dialog.close(); onChanged(); }) }))) : null,
         canManage || canVerify ? card('Izin Dan Hak Khusus', privilegeBlock(data, canManage, canVerify)) : null);
     } catch (error) { mount(body, errorState(error instanceof Error ? error.message : 'Data Tidak Dapat Dimuat.')); }
   })();

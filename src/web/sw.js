@@ -6,7 +6,7 @@
  * once already didn't get bumped in time (audit finding, 13 Okt 2026). Edit this file, never public/sw.js. */
 const CACHE = 'ce-shell-__BUILD_HASH__';
 // Scripts and styles are requested under a versioned, immutable prefix (/assets/v<hash>/...), so they are cached on first use below, not listed here.
-const SHELL = ['/', '/fonts/plus-jakarta-sans-latin.woff2', '/manifest.webmanifest', '/icons/icon-192.png'];
+const SHELL = ['/', '/fonts/plus-jakarta-sans-latin.woff2', '/manifest.webmanifest', '/icons/icon-192.png', '/boot-guard.js'];
 const NETWORK_WAIT_MS = 3500;
 
 self.addEventListener('install', (event) => {
@@ -29,7 +29,7 @@ async function cacheFirst(request) {
   return response;
 }
 
-const isStatic = (url) => url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/fonts/') || url.pathname === '/manifest.webmanifest';
+const isStatic = (url) => url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/fonts/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/boot-guard.js';
 
 /** Fresh when the network answers quickly, cached when it does not (offline, 3G, captive portals). */
 async function networkFirst(request, fallbackKey) {

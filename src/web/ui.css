@@ -258,8 +258,8 @@ button.ce-list-item:hover { background: var(--surface-section); }
 .ce-auth-wide .ce-auth-card { width: min(100%, 560px); }
 .ce-auth-body .ce-card { box-shadow: none; }
 .ce-photo-preview { max-width: 100%; max-height: 180px; border: 1px solid var(--border-default); border-radius: var(--radius-control); object-fit: cover; }
-.ce-dialog:has(.ce-photo-viewer) { width: 80vw; max-width: 900px; max-height: 90vh; }
-.ce-dialog:has(.ce-photo-viewer) .ce-dialog-body { max-height: 80vh; }
+.ce-dialog:has(.ce-photo-viewer, .ce-zoom) { width: 80vw; max-width: 900px; max-height: 90vh; }
+.ce-dialog:has(.ce-photo-viewer, .ce-zoom) .ce-dialog-body { max-height: 80vh; }
 .ce-photo-viewer { width: 100%; max-height: calc(80vh - 24px); object-fit: contain; border-radius: var(--radius-control); background: var(--surface-section); }
 .ce-doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-3); }
 .ce-doc { display: grid; gap: var(--space-2); margin: 0; }
@@ -2367,3 +2367,15 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-gap-table tbody th { white-space: nowrap; text-align: left; }
 .ce-gap-cell { display: block; min-width: 64px; }
 .ce-gap-cell input { text-align: center; padding-left: var(--space-2); padding-right: var(--space-2); }
+
+/* Zoomable photo viewer (zoom-viewer.ts) */
+.ce-zoom { display: grid; gap: var(--space-2, 8px); width: 100%; }
+.ce-zoom-frame { position: relative; overflow: hidden; width: 100%; height: min(62vh, 640px); border-radius: var(--radius-control); background: var(--surface-section); touch-action: none; user-select: none; -webkit-user-select: none; cursor: zoom-in; outline-offset: 2px; }
+.ce-zoom-frame.ce-zoomed { cursor: grab; }
+.ce-zoom-frame:active.ce-zoomed { cursor: grabbing; }
+.ce-zoom-stage { position: absolute; inset: 0; display: grid; place-items: center; transform-origin: 0 0; will-change: transform; }
+.ce-zoom-img { max-width: 100%; max-height: 100%; object-fit: contain; pointer-events: none; -webkit-user-drag: none; }
+.ce-zoom-toolbar { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.ce-zoom-level { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.ce-zoom-btn { min-width: 44px; min-height: 44px; }
+.ce-zoom-hint { text-align: center; }
