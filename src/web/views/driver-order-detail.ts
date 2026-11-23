@@ -37,7 +37,7 @@ type Detail = {
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
-  lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
+  lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; from_status?: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number; has_merchant?: boolean; unread_merchant_messages?: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
@@ -736,6 +736,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
+  /** Only events that moved the order to a new step count as progress. Rain, route, charge and correction events carry the current
+   * status as to_status and would otherwise be read as an extra step (e.g. a 2nd "Pesanan Diambil" before the 2nd outlet was reached). */
+  function progressEvents(order: Detail): Detail['events'] {
+    return order.events.filter((event) => event.event_type === 'order.progress' || (event.from_status !== event.to_status && event.event_type !== 'order.pickup_added'));
+  }
+
   /** Progress steps. An order with several pickup places repeats the pickup steps for each outlet, so every stop is recorded
    * (Owner, 6 Okt 2026). An order with one place keeps the plain list. */
   function stepper(order: Detail): HTMLElement {
@@ -764,7 +770,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // Each status in the events list is matched by its occurrence: the 2nd GOING_TO_PICKUP is the 2nd outlet's step.
     const seen = new Map<string, number>();
     const eventsByStatus = new Map<string, Detail['events']>();
-    for (const event of order.events) {
+    for (const event of progressEvents(order)) {
       if (!event.to_status) continue;
       const list = eventsByStatus.get(event.to_status) ?? [];
       list.push(event);
@@ -788,7 +794,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   function plainStepper(order: Detail): HTMLElement {
-    const reached = new Map(order.events.filter((event) => event.to_status).map((event) => [event.to_status!, event]));
+    const reached = new Map(progressEvents(order).filter((event) => event.to_status).map((event) => [event.to_status!, event]));
     const steps: readonly string[] = order.service_family === 'RIDE' ? RIDE_STEPS : STEPS;
     const currentIndex = steps.indexOf(order.status);
     return h('ol', { class: 'ce-steps' }, steps.map((step, index) => {
