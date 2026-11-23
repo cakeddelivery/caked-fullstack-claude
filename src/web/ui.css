@@ -970,6 +970,7 @@ button.ce-alert:hover { filter: brightness(.97); }
 .ce-data .is-action { width: 1%; text-align: right; white-space: nowrap; }
 .ce-data .ce-actions { flex-wrap: nowrap; justify-content: flex-end; }
 .ce-data .ce-cell-clip { display: block; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ce-data .ce-total-cell { display: grid; justify-items: end; gap: 2px; }
 .ce-dialog-drawer .ce-form { display: flex; flex-direction: column; gap: var(--space-4); min-height: 100%; }
 .ce-dialog-drawer .ce-form > .ce-dialog-foot { margin-top: auto; }
 @media (max-width: 767px) {
@@ -984,6 +985,7 @@ button.ce-alert:hover { filter: brightness(.97); }
   .ce-data td { display: flex; flex-wrap: wrap; grid-column: 1 / -1; align-items: baseline; gap: var(--space-3); min-width: 0; padding: 2px 0; border: 0; text-align: left; }
   .ce-data td::before { flex: 0 0 76px; content: attr(data-label); color: var(--text-tertiary); font-size: var(--text-caption); font-weight: 700; text-align: left; }
   .ce-data .is-num { text-align: left; white-space: normal; }
+  .ce-data .ce-total-cell { justify-items: start; }
   .ce-data td.is-title { display: block; grid-column: 1; padding: 0; font-size: var(--text-body); }
   .ce-data td.is-title::before, .ce-data td.is-action::before { display: none; }
   /* The desktop rule above sets `.is-action` to `width: 1%` (a table-cell auto-width trick) and `white-space: nowrap` —
