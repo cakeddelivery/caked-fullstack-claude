@@ -7,7 +7,7 @@ import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
 import { regionBoundaries, setupCharges } from '../src/db/schema.js';
 import { regionKey } from '../src/modules/master/region.js';
-import { applyMatches, chooseOwner, importJob, researchJob, startOsmImport } from '../src/modules/regionmap/service.js';
+import { applyMatches, chooseOwner, importJob, researchJob, startOsmImport, suggestBoundaries } from '../src/modules/regionmap/service.js';
 import { authHeader, createActor, createArea, idem, prepareDatabase, requireTestDatabase, testConfig } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -209,5 +209,33 @@ describe.skipIf(!databaseUrl)('Peta Region', () => {
     await resources.db.update(regionBoundaries).set({ deletedAt: new Date() }).where(eq(regionBoundaries.id, byName.get(twins[0]!)!.id));
     await applyMatches(resources.db, owner.userId, [sambeng], 'OSM', 0, 'test-twins-again', { regions: [regions[0]!], incremental: true });
     expect((await list('pending', 'Kedungbanjar, Sugio')).items).toHaveLength(0);
+  });
+
+  it('a new region gets its map while it is added: public suggestions (desa first, kecamatan as fallback) or a drawing', async () => {
+    const fetcher = async (_url: string, init: { body: string }) => {
+      const query = decodeURIComponent(init.body.slice(5));
+      const elements = query.includes('out tags') ? [{ type: 'relation', id: 700, tags: { name: 'Glagah', admin_level: '6' } }]
+        : query.includes('rel(700)') ? [{ type: 'relation', id: 700, tags: { name: 'Glagah', admin_level: '6' }, members: [way(112.0, -7.0, 0.2)] }, { type: 'relation', id: 701, tags: { name: 'Wedoro', admin_level: '7' }, members: [way(112.05, -6.95, 0.01)] }, { type: 'relation', id: 702, tags: { name: 'Tetangga', admin_level: '7' }, members: [way(113.0, -6.95, 0.01)] }]
+        : [{ type: 'relation', id: 800, tags: { name: 'Kecamatan Lamongan Kota', admin_level: '6' }, members: [way(112.4, -7.1, 0.05)] }];
+      return { ok: true, status: 200, text: async () => JSON.stringify({ elements }) };
+    };
+    const desa = await suggestBoundaries(resources.db, 'Wedoro, Glagah, Lamongan', fetcher, { wait: async () => undefined });
+    expect(desa.items.map((item) => [item.level, item.name, item.score])).toEqual([['Desa', 'Wedoro', 100], ['Kecamatan', 'Glagah', 50]]);
+    // Not a desa: a named area is looked up by name in the kabupaten.
+    const area = await suggestBoundaries(resources.db, 'Lamongan Kota, , Lamongan', fetcher, { wait: async () => undefined });
+    expect(area.items[0]).toMatchObject({ level: 'Kecamatan', source_ref: 'osm-relation-800' });
+
+    const name = 'Wedoro Baru, Glagah, Lamongan';
+    names.push(name);
+    await resources.db.insert(setupCharges).values({ areaId, regionName: name, regionKey: regionKey(name), tariffType: 'LAMKOT', amount: 10000 });
+    expect((await call('GET', '/admin/region-map/suggest?name=Wedoro', ops.token)).statusCode).toBe(403);
+    const body = { area_id: areaId, region_name: 'wedoro baru, glagah, lamongan', geometry: desa.items[0]!.geometry, source_ref: desa.items[0]!.source_ref, source_name: 'Wedoro' };
+    expect((await call('PUT', '/admin/region-map/by-name', ops.token, body)).statusCode).toBe(403);
+    const saved = await call('PUT', '/admin/region-map/by-name', owner.token, body);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await list('active', 'Wedoro Baru')).items[0]).toMatchObject({ region_name: name, confidence: 100 });
+    const drawn = await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: name, geometry: square(112.0, -7.0) });
+    expect(drawn.statusCode, drawn.body).toBe(200);
+    expect((await call('PUT', '/admin/region-map/by-name', owner.token, { area_id: areaId, region_name: 'Tidak Ada, Di, Master', geometry: square(112.0, -7.0) })).statusCode).toBe(404);
   });
 });

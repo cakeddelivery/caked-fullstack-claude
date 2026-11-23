@@ -6,7 +6,7 @@ import type { Principal } from '../auth/service.js';
 import { authorize } from '../rbac/policy.js';
 import { isGeometry } from './geo.js';
 import { featuresFromGeoJson } from './match.js';
-import { acceptAll, acceptBoundary, applyMatches, chooseOwner, ownerOptions, boundariesInBox, exportBoundaries, importExported, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
+import { acceptAll, acceptBoundary, applyMatches, chooseOwner, ownerOptions, saveForRegionName, suggestBoundaries, boundariesInBox, exportBoundaries, importExported, importJob, listBoundaries, locate, rejectBoundary, removeBoundary, saveManual, startOsmImport, summary } from './service.js';
 
 type Authenticate = (request: FastifyRequest) => Promise<Principal>;
 const uuid = z.string().uuid();
@@ -70,6 +70,17 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     return envelope(request, await chooseOwner(db, actor, uuid.parse((request.params as { id: string }).id), 'none' in input ? null : input, request.id, fetcher));
   });
   app.delete('/api/v1/admin/region-map/boundaries/:id', async (request) => { const actor = await writer(request); return envelope(request, await removeBoundary(db, actor, uuid.parse((request.params as { id: string }).id), request.id)); });
+  // A new region in Master Ongkir: public boundaries that fit its name, and the one the admin picked (or drew).
+  app.get('/api/v1/admin/region-map/suggest', async (request) => {
+    await writer(request);
+    const q = z.object({ name: z.string().trim().min(3).max(120) }).parse(request.query);
+    return envelope(request, await suggestBoundaries(db, q.name, fetcher));
+  });
+  app.put('/api/v1/admin/region-map/by-name', async (request) => {
+    const actor = await writer(request);
+    const input = z.object({ area_id: uuid, region_name: z.string().trim().min(1).max(120), geometry: z.unknown(), source_ref: z.string().max(200).nullish(), source_name: z.string().max(200).nullish() }).strict().parse(request.body);
+    return envelope(request, await saveForRegionName(db, actor, input, request.id));
+  });
   app.put('/api/v1/admin/region-map/manual', async (request) => {
     const actor = await writer(request);
     const input = z.object({ area_id: uuid, region_key: z.string().min(1).max(200), geometry: z.unknown() }).strict().parse(request.body);

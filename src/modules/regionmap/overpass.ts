@@ -17,7 +17,9 @@ export function overpassQuery(kabupaten: string, level: 6 | 7 = 6): string {
   const name = kabupaten.replace(/[^A-Za-z .'-]/g, '').trim();
   if (name.length < 3) throw new AppError(400, 'VALIDATION_ERROR', 'Nama kabupaten tidak valid.');
   const areas = [name, 'Kabupaten ' + name, 'Kota ' + name].map((label) => 'area["boundary"="administrative"]["admin_level"="5"]["name"="' + label + '"];').join('');
-  return '[out:json][timeout:180];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"="' + level + '"];out geom;';
+  // Kecamatan come as names only: with their shapes a big kabupaten (Lamongan, 27 kecamatan) made the server stop halfway and send
+  // only the first few (3 of 27). Each kecamatan's shape comes with its own villages instead.
+  return '[out:json][timeout:180];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"="' + level + '"];' + (level === 6 ? 'out tags;' : 'out geom;');
 }
 
 /** One kecamatan (admin_level 6) of a kabupaten by name, tags only: used to look a single region up again. */
@@ -29,10 +31,19 @@ export function kecamatanQuery(kabupaten: string, kecamatan: string): string {
   return '[out:json][timeout:120];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"="6"]["name"~"^(Kecamatan )?' + kec + '$",i];out tags;';
 }
 
+/** Desa or kecamatan of the given kabupaten whose name is this name (with or without "Desa", "Kelurahan", "Kecamatan"): for a new region. */
+export function nameSearchQuery(kabupaten: readonly string[], name: string): string {
+  const clean = name.replace(/^\s*(?:desa|kelurahan|kel\.?|kecamatan|kec\.?)\s+/i, '').replace(/[^A-Za-z '-]/g, '').trim();
+  const kabs = kabupaten.map((item) => item.replace(/[^A-Za-z .'-]/g, '').trim()).filter((item) => item.length >= 3).slice(0, 12);
+  if (clean.length < 3 || kabs.length === 0) throw new AppError(400, 'VALIDATION_ERROR', 'Nama region atau kabupaten tidak valid.');
+  const areas = kabs.flatMap((kab) => [kab, 'Kabupaten ' + kab, 'Kota ' + kab]).map((label) => 'area["boundary"="administrative"]["admin_level"="5"]["name"="' + label + '"];').join('');
+  return '[out:json][timeout:120];(' + areas + ')->.k;relation(area.k)["boundary"="administrative"]["admin_level"~"^(6|7)$"]["name"~"^((Desa|Kelurahan|Kecamatan) )?' + clean + '$",i];out geom;';
+}
+
 /** Desa and kelurahan (admin_level 7) inside one kecamatan relation: small requests the public servers answer quickly. */
 export function villagesQuery(kecamatanRelationId: number): string {
   if (!Number.isSafeInteger(kecamatanRelationId) || kecamatanRelationId <= 0) throw new AppError(400, 'VALIDATION_ERROR', 'Kecamatan tidak valid.');
-  return '[out:json][timeout:180];rel(' + kecamatanRelationId + ');map_to_area->.c;relation(area.c)["boundary"="administrative"]["admin_level"="7"];out geom;';
+  return '[out:json][timeout:180];rel(' + kecamatanRelationId + ')->.r;.r map_to_area->.c;(.r;relation(area.c)["boundary"="administrative"]["admin_level"="7"];);out geom;';
 }
 
 type Fetcher = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
@@ -87,7 +98,8 @@ export async function fetchOverpass(query: string, fetcher: Fetcher = httpsFetch
         if (!response.ok) { failures.push(host + ': menolak permintaan (' + response.status + ')'); continue; }
         let body: { elements?: OverpassElement[]; remark?: string };
         try { body = JSON.parse(text) as { elements?: OverpassElement[]; remark?: string }; } catch { failures.push(host + ': jawaban bukan JSON ("' + text.slice(0, 80).replace(/\s+/g, ' ') + '")'); continue; }
-        if (body.remark && !body.elements?.length) { failures.push(host + ': ' + body.remark.slice(0, 120)); continue; }
+        // A server that runs out of time or memory still sends what it had: a partial list must never pass as the whole list.
+        if (body.remark && (!body.elements?.length || /runtime error|timed out|out of memory/i.test(body.remark))) { failures.push(host + ': ' + body.remark.slice(0, 120)); continue; }
         return body.elements ?? [];
       } catch (error) {
         failures.push(host + ': ' + (error instanceof Error && error.name === 'AbortError' ? 'terlalu lama menjawab' : reasonOf(error)));
@@ -115,4 +127,15 @@ export function featuresFromOverpass(elements: readonly OverpassElement[], kabup
     return { id: 'osm-relation-' + element.id, name: element.tags!['name']!, kecamatan: host?.name ?? null, kabupaten, geometry };
   });
   return { features, kecamatan: kecamatan.length, skipped };
+}
+
+/**
+ * The villages of one kecamatan from a villagesQuery answer (the kecamatan shape plus every village touching it). A border village of a
+ * neighbour is left out: it is read with its own kecamatan. Without a usable kecamatan shape every village counts as inside.
+ */
+export function villagesOfKecamatan(elements: readonly OverpassElement[], kabupaten: string, kecamatan: string): { features: SourceFeature[]; skipped: number } {
+  const result = featuresFromOverpass(elements, kabupaten);
+  if (result.kecamatan === 0) return { features: result.features.map((feature) => ({ ...feature, kecamatan })), skipped: result.skipped };
+  const inside = result.features.filter((feature) => feature.kecamatan !== null);
+  return { features: inside.map((feature) => ({ ...feature, kecamatan })), skipped: result.skipped + result.features.length - inside.length };
 }

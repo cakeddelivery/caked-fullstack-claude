@@ -3,9 +3,10 @@ import type { Database } from '../../db/client.js';
 import { appSettings, areas, regionBoundaries, setupCharges } from '../../db/schema.js';
 import { writeAudit } from '../../shared/audit.js';
 import { AppError } from '../../shared/errors.js';
-import { bboxOf, containsPoint, isGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
-import { compact, fold, kabupatenGroups, matchRegions, parseRegionName, regionsForKecamatan, sameName, type MatchResult, type RegionRef, type SourceFeature } from './match.js';
-import { fetchOverpass, featuresFromOverpass, kecamatanQuery, overpassQuery, villagesQuery, type FetchOptions } from './overpass.js';
+import { bboxOf, containsPoint, isGeometry, relationGeometry, ringArea, polygonsOf, simplifyGeometry, type Geometry } from './geo.js';
+import { compact, fold, jaroWinkler, kabupatenGroups, matchRegions, parseRegionName, regionsForKecamatan, sameName, type MatchResult, type RegionRef, type SourceFeature } from './match.js';
+import { fetchOverpass, kecamatanQuery, nameSearchQuery, overpassQuery, villagesOfKecamatan, villagesQuery, type FetchOptions } from './overpass.js';
+import { regionKey } from '../master/region.js';
 import type { OverpassElement } from './geo.js';
 
 /**
@@ -168,7 +169,7 @@ export function startOsmImport(db: Database, actorId: string, kabupaten: string[
           let villages: OverpassElement[];
           try { villages = await get(villagesQuery(relation.id)); } catch { failed.push('Kec. ' + kecName + ', ' + name); row.note = 'Belum terambil: Kec. ' + kecName; continue; }
           // The kecamatan polygons tell which kecamatan each village belongs to; a border village of a neighbour is matched once there.
-          const features = featuresFromOverpass([...kecamatan, ...villages], name);
+          const features = villagesOfKecamatan(villages, name, kecName);
           const batch = regionsForKecamatan(ownRegions, kecName, kecamatanNames);
           if (features.features.length > 0 && batch.length > 0) {
             const part = await applyMatches(db, actorId, features.features, 'OSM', features.skipped, requestId, { regions: batch, incremental: true });
@@ -479,8 +480,7 @@ function startResearch(db: Database, actorId: string, regions: RegionRow[], requ
             const kecamatan = (await fetchOverpass(kecamatanQuery(parsed.kabupaten, parsed.kecamatan), fetcher, undefined, options)).find((element) => element.type === 'relation');
             if (!kecamatan) found = 'Kecamatan ' + parsed.kecamatan + ' tidak ada di data publik ' + parsed.kabupaten + '. Gambar batasnya manual.';
             else {
-              const result = featuresFromOverpass(await fetchOverpass(villagesQuery(kecamatan.id), fetcher, undefined, options), parsed.kabupaten);
-              found = { features: result.features.map((feature) => ({ ...feature, kecamatan: kecamatan.tags?.['name'] ?? parsed.kecamatan })), skipped: result.skipped };
+              found = villagesOfKecamatan(await fetchOverpass(villagesQuery(kecamatan.id), fetcher, undefined, options), parsed.kabupaten, kecamatan.tags?.['name'] ?? parsed.kecamatan);
             }
             villages.set(cacheKey, found);
           }
@@ -500,4 +500,73 @@ function startResearch(db: Database, actorId: string, regions: RegionRow[], requ
     }
     research = { ...research, status: 'done' };
   })();
+}
+
+// ---- A new region in Master Ongkir: its map is looked up right away (Cak Ed, 23 Nov 2026) -------------------------------------
+/**
+ * A region is not always a desa: it can be a kecamatan or a named area. The admin types the name and gets the public boundaries that fit
+ * (the desa in its kecamatan first, then the kecamatan itself), picks one, or draws the boundary by hand.
+ */
+export type Suggestion = { source_ref: string; name: string; level: 'Desa' | 'Kecamatan'; kecamatan: string | null; kabupaten: string | null; score: number; geometry: Geometry };
+export async function suggestBoundaries(db: Database, name: string, fetcher?: Parameters<typeof fetchOverpass>[1], options: FetchOptions = {}): Promise<{ items: Suggestion[]; searched: string }> {
+  const parsed = parseRegionName(name);
+  const desa = compact(parsed.desa);
+  if (desa.length < 3) throw new AppError(422, 'VALIDATION_ERROR', 'Tulis nama region dulu, minimal 3 huruf.');
+  const items: Suggestion[] = [];
+  const score = (candidate: string) => { const c = compact(candidate); return c === desa ? 100 : Math.round(jaroWinkler(c, desa) * 100); };
+  const shape = (geometry: Geometry) => simplifyGeometry(geometry);
+  let searched = '';
+  // Desa, Kecamatan, Kabupaten: the villages of that kecamatan, and the kecamatan itself as a fallback.
+  if (parsed.kecamatan && parsed.kabupaten) {
+    searched = 'Kec. ' + parsed.kecamatan + ', ' + parsed.kabupaten;
+    const kecamatan = (await fetchOverpass(kecamatanQuery(parsed.kabupaten, parsed.kecamatan), fetcher, undefined, options)).find((element) => element.type === 'relation');
+    if (kecamatan) {
+      const elements = await fetchOverpass(villagesQuery(kecamatan.id), fetcher, undefined, options);
+      const kecName = kecamatan.tags?.['name'] ?? parsed.kecamatan;
+      for (const feature of villagesOfKecamatan(elements, parsed.kabupaten, kecName).features) {
+        const value = score(feature.name);
+        if (value >= 85) items.push({ source_ref: feature.id, name: feature.name, level: 'Desa', kecamatan: kecName, kabupaten: parsed.kabupaten, score: value, geometry: shape(feature.geometry) });
+      }
+      const own = elements.find((element) => element.type === 'relation' && element.id === kecamatan.id);
+      const geometry = own ? relationGeometry(own) : null;
+      if (geometry && isGeometry(geometry)) items.push({ source_ref: 'osm-relation-' + kecamatan.id, name: kecName, level: 'Kecamatan', kecamatan: kecName, kabupaten: parsed.kabupaten, score: Math.max(50, score(kecName)), geometry: shape(geometry) });
+    }
+  }
+  // Any other name: a desa or kecamatan of that name in the kabupaten named, else in the kabupaten Master Ongkir already uses.
+  if (!items.some((item) => item.level === 'Desa')) {
+    const kabupaten = parsed.kabupaten ? [parsed.kabupaten] : kabupatenGroups(await listRegions(db)).groups.filter((group) => group.count > 3).map((group) => group.label);
+    if (kabupaten.length) {
+      searched = searched || 'Kab. ' + kabupaten.join(', ');
+      const elements = await fetchOverpass(nameSearchQuery(kabupaten, parsed.desa), fetcher, undefined, options);
+      for (const element of elements) {
+        if (element.type !== 'relation' || !element.tags?.['name'] || items.some((item) => item.source_ref === 'osm-relation-' + element.id)) continue;
+        const geometry = relationGeometry(element);
+        if (!geometry || !isGeometry(geometry)) continue;
+        const level = element.tags['admin_level'] === '6' ? 'Kecamatan' : 'Desa';
+        items.push({ source_ref: 'osm-relation-' + element.id, name: element.tags['name'], level, kecamatan: level === 'Kecamatan' ? element.tags['name'] : null, kabupaten: parsed.kabupaten, score: score(element.tags['name']), geometry: shape(geometry) });
+      }
+    }
+  }
+  items.sort((a, b) => Number(a.level === 'Kecamatan') - Number(b.level === 'Kecamatan') || b.score - a.score);
+  return { items: items.slice(0, 8), searched };
+}
+
+/** Stores the boundary chosen (or drawn) while adding a region; the region is found by its name, as Master Ongkir keys it. */
+export async function saveForRegionName(db: Database, actorId: string, input: { area_id: string; region_name: string; geometry: unknown; source_ref?: string | null | undefined; source_name?: string | null | undefined }, requestId: string) {
+  const key = regionKey(input.region_name);
+  const ref = input.source_ref;
+  if (!ref) return saveManual(db, actorId, { area_id: input.area_id, region_key: key, geometry: input.geometry }, requestId);
+  if (!isGeometry(input.geometry)) throw new AppError(422, 'INVALID_GEOMETRY', 'Bentuk batas tidak valid.');
+  const geometry = simplifyGeometry(input.geometry);
+  const [region] = await db.select({ name: sql<string>`min(${setupCharges.regionName})` }).from(setupCharges)
+    .where(and(eq(setupCharges.areaId, input.area_id), eq(setupCharges.regionKey, key), eq(setupCharges.status, 'ACTIVE'), isNull(setupCharges.deletedAt)));
+  if (!region?.name) throw new AppError(404, 'NOT_FOUND', 'Region tidak ditemukan di Master Ongkir.');
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    await tx.update(regionBoundaries).set({ deletedAt: now }).where(and(eq(regionBoundaries.areaId, input.area_id), eq(regionBoundaries.regionKey, key), isNull(regionBoundaries.deletedAt)));
+    await tx.insert(regionBoundaries).values({ areaId: input.area_id, regionKey: key, regionName: region.name, geometry, ...box(geometry), status: 'ACTIVE', source: 'OSM', matchType: 'EXACT', confidence: 100,
+      sourceName: input.source_name?.slice(0, 200) ?? null, sourceRef: ref.slice(0, 200), note: 'Dipilih saat menambah region.', reviewedBy: actorId, reviewedAt: now });
+    await writeAudit(tx, { correlationId: requestId, actorId, action: 'regionmap.chosen_on_create', entityType: 'region_boundary', entityId: null, after: { region: region.name, source_ref: ref } });
+  });
+  return { region_name: region.name };
 }
