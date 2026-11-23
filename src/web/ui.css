@@ -637,6 +637,20 @@ a.ce-btn { text-decoration: none; }
 .ce-map-popup { display: grid; gap: var(--space-1); font-size: var(--text-small); }
 .ce-map-popup a { color: var(--brand-primary); font-weight: 700; }
 @media (max-width: 767px) { .ce-livemap-canvas { height: 300px; } }
+/* Count of orders on the pin; the popup lists them and each opens the order detail. */
+.ce-map-popup-orders { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; max-height: 220px; overflow-y: auto; }
+.ce-map-popup-orders button { display: grid; gap: 2px; width: 100%; padding: 6px 8px; text-align: left; font: inherit; color: var(--text-primary); background: var(--brand-primary-soft); border: 0; border-radius: var(--radius-control); cursor: pointer; }
+.ce-map-popup-orders button:hover { outline: 2px solid var(--brand-primary); }
+.ce-map-popup-orders span { color: var(--text-secondary); font-size: 12px; }
+/* Full screen (desktop): the stage fills the screen; the STAY queue sits in a side panel that can be hidden. */
+.ce-livemap-stage { position: relative; }
+.ce-livemap-tools, .ce-livemap-queue { display: none; }
+.ce-livemap-stage.is-fs { background: var(--surface-card); }
+.ce-livemap-stage.is-fs .ce-livemap-canvas { height: 100vh; border-radius: 0; }
+.ce-livemap-stage.is-fs .ce-livemap-tools { position: absolute; top: 12px; left: 12px; z-index: 5; display: flex; gap: var(--space-2); }
+.ce-livemap-stage.is-fs .ce-livemap-queue { position: absolute; top: 60px; left: 12px; bottom: 24px; z-index: 5; display: block; width: 320px; overflow-y: auto; padding: var(--space-3); background: var(--surface-card); border-radius: var(--radius-control); box-shadow: var(--shadow-overlay); }
+.ce-livemap-stage.is-fs .ce-livemap-queue[hidden] { display: none; }
+.ce-livemap-queue h3 { margin: 0 0 var(--space-2); font-size: var(--text-body); }
 
 /* Folded sections */
 .ce-fold > summary { display: flex; align-items: center; min-height: var(--control-height); color: var(--brand-primary); font-size: var(--text-small); font-weight: 700; cursor: pointer; }

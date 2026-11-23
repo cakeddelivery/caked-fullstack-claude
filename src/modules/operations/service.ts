@@ -85,10 +85,13 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
           query.area_id ? eq(drivers.areaId, query.area_id) : undefined, query.q ? or(ilike(users.displayName, like(query.q)), ilike(drivers.driverCode, like(query.q))) : undefined));
 
       const ids = rows.map((row) => row.id);
-      const active = ids.length ? await db.select({ driverId: orders.assignedDriverId, code: orders.orderCode, status: orders.status, customer: orders.customerNameSnapshot, pickup: orders.pickupSnapshot, destination: orders.destinationSnapshot, updatedAt: orders.updatedAt })
+      const active = ids.length ? await db.select({ driverId: orders.assignedDriverId, code: orders.orderCode, id: orders.id, status: orders.status, customer: orders.customerNameSnapshot, pickup: orders.pickupSnapshot, destination: orders.destinationSnapshot, updatedAt: orders.updatedAt })
         .from(orders).where(and(inArray(orders.assignedDriverId, ids), notInArray(orders.status, [...TERMINAL]))).orderBy(desc(orders.updatedAt)) : [];
       const orderOf = new Map<string, (typeof active)[number]>();
       for (const item of active) if (item.driverId && !orderOf.has(item.driverId)) orderOf.set(item.driverId, item);
+      // Every order a driver is working on (a driver may carry several), newest activity first: the map pin shows the count and its popup the list.
+      const ordersOf = new Map<string, (typeof active)>();
+      for (const item of active) if (item.driverId) ordersOf.set(item.driverId, [...(ordersOf.get(item.driverId) ?? []), item]);
       const breaks = ids.length ? await db.select({ driverId: driverStatusEvents.driverId, since: sql<Date>`max(${driverStatusEvents.occurredAt})` }).from(driverStatusEvents)
         .where(and(inArray(driverStatusEvents.driverId, ids), eq(driverStatusEvents.toState, 'BREAK'))).groupBy(driverStatusEvents.driverId) : [];
       const breakSince = new Map(breaks.map((row) => [row.driverId, new Date(row.since)]));
@@ -112,6 +115,10 @@ export function createOperationsService(db: Database, config?: Pick<Config, 'map
           bid_status: row.bid, operational_state: row.state, queue_position: position.get(row.id) ?? null, low_balance: row.balance < minimum, stay_since: row.state === 'STAY' ? row.staySince : null,
           stay_minutes: row.state === 'STAY' && row.staySince ? minutesSince(row.staySince, now) : null,
           break_since: row.bid === 'BREAK' ? breakSince.get(row.id) ?? null : null, break_minutes: row.bid === 'BREAK' && breakSince.get(row.id) ? minutesSince(breakSince.get(row.id)!, now) : null,
+          orders: (ordersOf.get(row.id) ?? []).map((item) => ({
+            id: item.id, order_code: item.code, status: item.status, customer_name: item.customer, minutes_in_status: minutesSince(item.updatedAt, now),
+            pickup_address: (item.pickup as { address?: string } | null)?.address ?? null, destination_address: (item.destination as { address?: string } | null)?.address ?? null,
+          })),
           order: order ? {
             order_code: order.code, status: order.status, customer_name: order.customer, updated_at: order.updatedAt, minutes_in_status: minutesSince(order.updatedAt, now),
             pickup_address: (order.pickup as { address?: string } | null)?.address ?? null, destination_address: (order.destination as { address?: string } | null)?.address ?? null,

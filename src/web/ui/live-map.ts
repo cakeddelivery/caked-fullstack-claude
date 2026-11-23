@@ -5,9 +5,9 @@ import { h, mount } from './dom.js';
  * The library is served from /vendor (never a CDN) and only loaded when the Live Tracking page opens.
  */
 export type MapConfig = { style_url: string; attribution: string };
-export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string; name?: string; photo_file_id?: string | null };
+export type MapPin = { id: string; kind: 'stay' | 'progress' | 'break'; text: string; title: string; detail: string; latitude: number; longitude: number; stale: boolean; link: string; orders?: { id: string; code: string; status: string; route: string }[]; name?: string; photo_file_id?: string | null };
 export type MapCenter = { name: string; latitude: number; longitude: number; radius_m: number } | null;
-export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recenter(): void; destroy(): void; onTileError(handler: (message: string | null) => void): void };
+export type LiveMap = { update(pins: MapPin[], center: MapCenter): void; recenter(): void; destroy(): void; onTileError(handler: (message: string | null) => void): void; onOrderClick(handler: (orderId: string) => void): void; resize(): void };
 
 // The slice of MapLibre this file uses. The library ships its own types, but it is loaded at run time from /vendor.
 type LngLat = [number, number];
@@ -161,6 +161,7 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
 
   let framed = false; let latest: { pins: MapPin[]; center: MapCenter } = { pins: [], center: null };
   const markers = new Map<string, Marker>();
+  let orderHandler: ((orderId: string) => void) | null = null;
 
   // The 'load'/'error' pair above only covers the FIRST fetch of the style. Once that succeeds, MapLibre keeps
   // fetching tiles in the background (panning, re-centering, periodic refresh) with no further caller-visible
@@ -227,7 +228,19 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
       const name = document.createElement('strong'); name.textContent = pin.title;
       const info = document.createElement('span'); info.textContent = pin.detail;
       const link = document.createElement('a'); link.href = pin.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Buka Di Google Maps';
-      card.append(name, info, link);
+      card.append(name, info);
+      if (pin.orders?.length) {
+        const list = document.createElement('ul'); list.className = 'ce-map-popup-orders';
+        for (const item of pin.orders) {
+          const row = document.createElement('li'); const open = document.createElement('button'); open.type = 'button';
+          const code = document.createElement('strong'); code.textContent = item.code;
+          const meta = document.createElement('span'); meta.textContent = item.status + ' · ' + item.route;
+          open.append(code, meta); open.addEventListener('click', () => orderHandler?.(item.id)); row.append(open); list.append(row);
+        }
+        const title = document.createElement('small'); title.textContent = 'Order Yang Sedang Dikerjakan (' + pin.orders.length + ')';
+        card.append(title, list);
+      } else if (pin.kind === 'stay') { const none = document.createElement('small'); none.textContent = 'Belum Ada Order Yang Dikerjakan.'; card.append(none); }
+      card.append(link);
       marker.setPopup(new lib.Popup({ offset: 20, closeButton: false }).setDOMContent(card));
     }
     for (const [id, marker] of markers) if (!seen.has(id)) { marker.remove(); markers.delete(id); }
@@ -241,6 +254,8 @@ export async function createLiveMap(host: HTMLElement, config: MapConfig, initia
       recenter() { frame(); },
       destroy() { window.clearTimeout(stallTimer); for (const marker of markers.values()) marker.remove(); markers.clear(); map.remove(); },
       onTileError(handler) { tileErrorHandler = handler; },
+      onOrderClick(handler) { orderHandler = handler; },
+      resize() { map.resize(); },
     },
     reason: null,
   };

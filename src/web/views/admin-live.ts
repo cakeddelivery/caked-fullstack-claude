@@ -7,11 +7,13 @@ import { clock } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
 import { createLiveMap, type LiveMap, type MapConfig, type MapPin } from '../ui/live-map.js';
 import { STATUS_LABEL } from './order-meta.js';
+import { openOrder, type Row } from './admin-orders.js';
 
 type Location = { latitude: number; longitude: number; accuracy_m: number | null; recorded_at: string; age_seconds: number | null; stale: boolean };
 export type LiveDriver = {
   id: string; driver_code: string; full_name: string; username?: string | null; whatsapp_number: string; area_name: string; bid_status: 'ON_BID' | 'BREAK'; operational_state: 'STAY' | 'ON_PROGRESS' | 'BREAK' | null;
   queue_position: number | null; low_balance: boolean; stay_minutes: number | null; break_minutes: number | null; avatar_file_id: string | null;
+  orders?: { id: string; order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null }[];
   order: { order_code: string; status: string; customer_name: string; minutes_in_status: number; pickup_address: string | null; destination_address: string | null } | null;
   location: Location | null;
 };
@@ -44,10 +46,12 @@ const stateBadge = (driver: LiveDriver): HTMLElement => driver.bid_status === 'B
 export function livePins(data: Live): MapPin[] {
   return data.drivers.filter((driver) => driver.location).map((driver) => ({
     id: driver.id, kind: driver.bid_status === 'BREAK' ? 'break' : driver.operational_state === 'ON_PROGRESS' ? 'progress' : 'stay',
-    text: driver.queue_position ? String(driver.queue_position) : driver.bid_status === 'BREAK' ? 'B' : 'P', title: driver.full_name + ' (' + driver.driver_code + ')',
+    // The number on the photo is how many orders the driver is working on (0 for a STAY driver with none); BREAK stays 'B' (Cak Ed, 23 Nov 2026).
+    text: driver.bid_status === 'BREAK' ? 'B' : String(driver.orders?.length ?? (driver.order ? 1 : 0)), title: driver.full_name + ' (' + driver.driver_code + ')',
     // The nickname (username) is what the pin shows, the full name when none is set (Owner, 6 Okt 2026).
     name: driver.username || driver.full_name, photo_file_id: driver.avatar_file_id,
     detail: (driver.bid_status === 'BREAK' ? 'BREAK' : driver.operational_state === 'ON_PROGRESS' ? 'ON PROGRESS' : 'STAY') + ' · ' + ageText(driver.location),
+    orders: (driver.orders ?? []).map((item) => ({ id: item.id, code: item.order_code, status: STATUS_LABEL[item.status] ?? item.status, route: (item.pickup_address ?? '-') + ' → ' + (item.destination_address ?? '-') })),
     latitude: driver.location!.latitude, longitude: driver.location!.longitude, stale: driver.location!.stale, link: mapsLink(driver.location!),
   }));
 }
@@ -78,7 +82,7 @@ export function plot(data: Live): SVGSVGElement {
   for (const driver of located) {
     const { x, y } = offset(driver.location!);
     const kind = driver.bid_status === 'BREAK' ? 'break' : driver.operational_state === 'ON_PROGRESS' ? 'progress' : 'stay';
-    const text = driver.queue_position ? String(driver.queue_position) : kind === 'progress' ? 'P' : 'B';
+    const text = kind === 'break' ? 'B' : String(driver.orders?.length ?? (driver.order ? 1 : 0));
     const pin = svg('g', { class: 'ce-pin ce-pin-' + kind + (driver.location!.stale ? ' is-stale' : ''), transform: 'translate(' + (cx + x * scale).toFixed(1) + ' ' + (cy + y * scale).toFixed(1) + ')' },
       svg('title', {}, driver.full_name + ' · ' + driver.driver_code + ' · ' + ageText(driver.location)), svg('circle', { r: 14 }), svg('text', { y: 4 }, text));
     chart.append(pin);
@@ -87,7 +91,7 @@ export function plot(data: Live): SVGSVGElement {
 }
 
 /** Live view for the operations admin. Refreshes itself while the page is open. */
-export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
+export function renderAdminLive(host: HTMLElement, app: AppContext): void {
   const root = h('div', { class: 'ce-stack' });
   mount(host, root);
   let areaId = ''; let query = '';
@@ -99,10 +103,27 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
   const restHost = h('div', { class: 'ce-stack' });
   const canvas = h('div', { class: 'ce-livemap-canvas is-loading', role: 'region', 'aria-label': 'Peta Posisi Driver ON BID Dan BREAK' });
   const fallback = h('div', { class: 'ce-stack' });
-  const legend = h('div', { class: 'ce-badges' }, badge('Angka = Urutan Antrean STAY', 'success', 'stay'), badge('P = ON PROGRESS', 'info', 'progress'), badge('B = BREAK', 'warning', 'coffee'));
+  const legend = h('div', { class: 'ce-badges' }, badge('Angka = Jumlah Order Yang Sedang Dikerjakan', 'info', 'progress'), badge('Hijau = STAY (0 = Belum Ada Order)', 'success', 'stay'), badge('B = BREAK', 'warning', 'coffee'));
   const note = h('p', { class: 'ce-muted' });
   const recenter = button('Pusatkan Peta', { icon: 'pin', onClick: () => controller?.recenter() });
-  const mapCard = card('Peta Posisi Driver', h('div', { class: 'ce-stack' }, canvas, fallback, legend, note), { action: recenter });
+  // Full screen (desktop only): the map stage fills the screen and keeps the STAY queue one tap away in a side panel (Cak Ed, 23 Nov 2026).
+  const queuePanelBody = h('div', null);
+  const queuePanel = h('aside', { class: 'ce-livemap-queue', hidden: true, 'aria-label': 'Antrean STAY' }, h('h3', null, 'Antrean STAY (Siapa Duluan)'), queuePanelBody);
+  const queueToggle = button('Antrean STAY', { icon: 'stay', onClick: () => { queuePanel.hidden = !queuePanel.hidden; } });
+  const exitFull = button('Keluar Layar Penuh', { icon: 'x', onClick: () => { void document.exitFullscreen?.(); } });
+  const stageTools = h('div', { class: 'ce-livemap-tools' }, queueToggle, exitFull);
+  const stage = h('div', { class: 'ce-livemap-stage' }, canvas, stageTools, queuePanel);
+  const desktop = window.matchMedia('(min-width: 1024px) and (hover: hover)');
+  const fullscreenBtn = button('Layar Penuh', { icon: 'expand', onClick: () => { void stage.requestFullscreen?.(); } });
+  const syncFull = () => {
+    const on = document.fullscreenElement === stage;
+    stage.classList.toggle('is-fs', on); queuePanel.hidden = !on;
+    window.setTimeout(() => controller?.resize(), 50);
+  };
+  document.addEventListener('fullscreenchange', syncFull);
+  const syncDesktop = () => { fullscreenBtn.hidden = !desktop.matches || !document.fullscreenEnabled; };
+  desktop.addEventListener('change', syncDesktop); syncDesktop();
+  const mapCard = card('Peta Posisi Driver', h('div', { class: 'ce-stack' }, stage, fallback, legend, note), { action: h('div', { class: 'ce-import-actions' }, fullscreenBtn, recenter) });
   let controller: LiveMap | null = null; let mapState: 'idle' | 'loading' | 'ready' | 'fallback' = 'idle';
   let timer = 0; let busy = false; let areasReady = false; let lastArea = ''; let baseNote = '';
 
@@ -121,6 +142,7 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
       // A tile fetch failing AFTER the map is already showing (flaky connection — tiles are never cached by the
       // PWA service worker) used to leave a silent blank canvas with no clue it was a network hiccup, not the
       // server (Owner report, 13 Okt 2026). Swap the note in and back out instead of guessing a fallback.
+      controller.onOrderClick((orderId) => { openOrder({ id: orderId, order_code: '…' } as Row, app, () => { void load(); }); });
       controller.onTileError((message) => { note.textContent = message ?? baseNote; });
     } else {
       // The specific reason is shown on-screen (not just console.error) so a failure on a device nobody can attach
@@ -163,14 +185,16 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
     if (controller) controller.update(pins, data.center);
     else mount(fallback, plot(data));
 
-    mount(queueHost, card('Antrean STAY (Siapa Duluan)', queue.length
+    const queueView = (): HTMLElement | string => queue.length
       ? h('ol', { class: 'ce-queue-list' }, [...queue.map((driver) => h('li', { class: driver.queue_position === 1 ? 'is-first' : '' },
         h('span', { class: 'ce-queue-no' }, String(driver.queue_position)), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name), h('span', null, driver.driver_code + ' · STAY ' + minutes(driver.stay_minutes))), driver.queue_position === 1 ? badge('Berikutnya', 'brand') : null)),
         ...blocked.map((driver) => h('li', { class: 'is-blocked' },
           h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu'))))])
       : blocked.length ? h('ol', { class: 'ce-queue-list' }, blocked.map((driver) => h('li', { class: 'is-blocked' },
           h('span', { class: 'ce-queue-no' }, icon('x', { size: 14 })), h('span', { class: 'ce-queue-who' }, h('strong', null, driver.full_name + ' ✕'), h('span', null, driver.driver_code + ' · Saldo Minim, Top-up Dulu')))))
-      : emptyState('stay', 'Tidak Ada Driver STAY', 'Driver Yang ON BID Dan Tidak Sedang Mengantar Muncul Di Sini; Yang Paling Lama Menunggu Di Urutan Pertama.')));
+      : emptyState('stay', 'Tidak Ada Driver STAY', 'Driver Yang ON BID Dan Tidak Sedang Mengantar Muncul Di Sini; Yang Paling Lama Menunggu Di Urutan Pertama.');
+    mount(queueHost, card('Antrean STAY (Siapa Duluan)', queueView()));
+    mount(queuePanelBody, queueView());
 
     mount(restHost,
       card('Driver Berdasarkan Progres Order', h('div', { class: 'ce-stack' },
@@ -219,5 +243,5 @@ export function renderAdminLive(host: HTMLElement, _app: AppContext): void {
   // The page refreshes itself, and stops (and frees the map) as soon as the admin leaves it.
   // Pins, numbers and the Stay queue update at once on a server signal; the 30 s timer is the fallback while the stream is down.
   liveRefresh(root, ['queue', 'orders', 'location'], load, 30_000);
-  timer = window.setInterval(() => { if (!root.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; } }, 3_000);
+  timer = window.setInterval(() => { if (!root.isConnected) { window.clearInterval(timer); controller?.destroy(); controller = null; document.removeEventListener('fullscreenchange', syncFull); } }, 3_000);
 }
