@@ -5,7 +5,7 @@ import { ApiError, get, getObjectUrl, post } from '../ui/api.js';
 import { cachedUnder, getCached } from '../ui/offline-cache.js';
 import { effectiveNext } from '../ui/offline-logic.js';
 import { cameraField } from '../ui/camera-field.js';
-import { badge, button, capitalizeWords, card, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
+import { badge, button, capitalizeWords, card, confirmDialog, errorState, field, keyValues, openDialog, skeleton, toast, withBusy } from '../ui/components.js';
 import { h, mount, type Child } from '../ui/dom.js';
 import { celebrate } from '../ui/motion.js';
 import { authImage } from '../ui/files.js';
@@ -37,13 +37,13 @@ type Detail = {
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
-  lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
+  lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; from_status?: string | null; event_type: string; occurred_at: string; metadata: { note?: string | null; reason_code?: string | null; fee_amount?: number } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null; unread_messages: number; has_merchant?: boolean; unread_merchant_messages?: number;
   boncengan?: { driver_id: string; main_percent: number } | null; boncengan_driver?: { name: string; code: string } | null;
   boncengan_split?: { main_percent: number; main: { gross: number; commission: number; net: number }; partner: { gross: number; commission: number; net: number } } | null;
   route_plan?: RoutePlanView | null;
   my_role?: 'MAIN' | 'BONCENGAN'; partner_share?: { percent: number; delivery_fee: number; commission_amount: number };
-  purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
+  purchases?: StoredPurchase[]; fixed_items?: { name: string; quantity: number; amount: number }[]; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; requested_at: string } | null; rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; pickup_stops?: { picked: number; total: number; labels?: string[]; names?: (string | null)[] };
 };
 type Reason = { code: string; label: string; fee_percent: number };
 const SERVICE_LABEL: Record<string, string> = { ED_FOOD: 'Layanan Ed Food', ED_SHOP: 'Layanan Ed Shop', ED_SEND: 'Layanan Ed Send', ED_BIKE: 'Layanan Ed Bike', ED_CAR: 'Layanan Ed Car' };
@@ -292,19 +292,27 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     return h('div', { class: 'ce-stack' }, note, h('div', { class: 'ce-actions-row' }, apply, again));
   }
 
-  /** Charge hujan by hand: a live camera photo of the rain is required (Cak Ed, 22 Nov 2026). Resolves false when the driver cancels. */
-  function openManualRain(order: Detail): Promise<boolean> {
+  /**
+   * Charge hujan changed by hand, on or off (Cak Ed, 22 and 23 Nov 2026): the driver confirms first, then takes a live camera photo.
+   * HRD, Ops Admin and Owner get a WhatsApp about the change. Resolves false when the driver cancels.
+   */
+  async function openManualRain(order: Detail, turnOn: boolean): Promise<boolean> {
+    const found = order.rain_identified;
+    const hint = found?.available ? 'Hasil Identifikasi Saat Order Diproses: ' + (found.raining ? 'Hujan' : 'Tidak Hujan') + ' (' + mmText(found.mm_per_hour) + ' mm/Jam).' : 'Hasil Identifikasi Cuaca Saat Order Diproses Tidak Tersedia.';
+    const word = turnOn ? 'Menyalakan' : 'Mematikan';
+    const sure = await confirmDialog('Yakin ' + word + ' Charge Hujan?', hint + ' Perubahan Ini Dikirim Ke HRD, Admin OPS, Dan Owner Sebagai Order Anomali Untuk Dicek, Dan Wajib Disertai Foto Dari Kamera.', 'Ya, Lanjut Ambil Foto');
+    if (!sure) return false;
     return new Promise((resolve) => {
       let done = false;
       const finish = (value: boolean) => { if (!done) { done = true; resolve(value); } };
-      const photo = cameraField({ label: 'Foto Hujan', hint: 'Ambil Foto Kondisi Hujan Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
-      const send = button('Nyalakan Charge Hujan', { variant: 'primary', icon: 'check', full: true });
-      const dialog = openDialog({ title: 'Charge Hujan', variant: 'sheet', onClose: () => { photo.stop(); finish(false); }, body: [h('p', { class: 'ce-muted' }, 'Foto Ini Disimpan Di Order Sebagai Bukti Hujan Dan Bisa Dicek Admin.'), photo.root], footer: [photo.shutter ?? null, send] });
+      const photo = cameraField({ label: 'Foto Kondisi Cuaca', hint: 'Ambil Foto Kondisi Cuaca Langsung Dari Kamera. Foto Dari Galeri Tidak Diterima.', shutterOutside: true });
+      const send = button(turnOn ? 'Nyalakan Charge Hujan' : 'Matikan Charge Hujan', { variant: 'primary', icon: 'check', full: true });
+      const dialog = openDialog({ title: 'Charge Hujan', variant: 'sheet', onClose: () => { photo.stop(); finish(false); }, body: [h('p', { class: 'ce-muted' }, 'Foto Ini Disimpan Di Order Sebagai Bukti Dan Dicek HRD, Admin OPS, Dan Owner.'), photo.root], footer: [photo.shutter ?? null, send] });
       send.addEventListener('click', () => {
         void withBusy(send, async () => {
           const value = photo.value();
           if (!value) { toast('Ambil Foto Dulu.', 'error'); return; }
-          await saveCharges(order, { rain: true, rain_photo: value });
+          await saveCharges(order, { rain: turnOn, rain_photo: value });
           finish(true);
           photo.stop(); dialog.close();
         }).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Charge Hujan Belum Tersimpan.', 'error'));
@@ -319,20 +327,23 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const rain = switchRow('Charge Hujan', flags.rain);
     const roundTrip = switchRow('Pulang-pergi (PP)', flags.round_trip);
     const save = (details: PickupDetails) => { saveCharges(order, details).catch((error: unknown) => toast(error instanceof Error ? error.message : 'Rincian Belum Tersimpan.', 'error')); };
+    const found = order.rain_identified;
+    const identifiedHint = found ? h('small', { class: 'ce-hint' }, 'Identifikasi Cuaca Saat Order Diproses (' + dateTime(found.at) + '): ' + (found.available ? (found.raining ? 'Hujan' : 'Tidak Hujan') + ' — ' + mmText(found.mm) + ' mm Dalam 15 Menit (Sekitar ' + mmText(found.mm_per_hour) + ' mm/Jam).' : 'Data Cuaca Tidak Tersedia.')) : null;
     rain.button.disabled = !editable;
     roundTrip.button.disabled = !editable;
-    // Switching the rain charge on by hand needs a camera photo; switching it off needs nothing.
+    // Any change of the rain charge, on or off, asks for confirmation and a camera photo (Cak Ed, 23 Nov 2026).
     rain.button.addEventListener('click', () => {
-      if (!rain.on()) { save({ rain: false }); return; }
-      void openManualRain(order).then((saved) => { if (!saved) rain.button.setAttribute('aria-checked', 'false'); });
+      const turnOn = rain.on();
+      void openManualRain(order, turnOn).then((saved) => { if (!saved) rain.button.setAttribute('aria-checked', String(!turnOn)); });
     });
     roundTrip.button.addEventListener('click', () => save({ round_trip: roundTrip.on() }));
     const rainTools = editable && !flags.rain ? rainBlock(order) : null;
     return card('Rincian Charge Dan Biaya Tambahan', [
       keyValues([...order.lines.filter((line) => line.kind !== 'PRODUCT').map((line) => [lineLabel(line), rupiah(line.amount)] as const), ...(order.reward_discount > 0 ? [['Diskon Reward', '- ' + rupiah(order.reward_discount)] as const] : [])]),
       h('div', { class: 'ce-two' }, rain.root, roundTrip.root),
+      identifiedHint,
       rainTools,
-      editable ? null : h('small', { class: 'ce-hint' }, 'Charge Hujan Dan PP Bisa Diubah Setelah Pesanan Diambil.'),
+      editable ? h('small', { class: 'ce-hint' }, 'Mengubah Charge Hujan Wajib Konfirmasi Dan Foto Kamera, Lalu Dilaporkan Ke HRD, Admin OPS, Dan Owner.') : h('small', { class: 'ce-hint' }, 'Charge Hujan Dan PP Bisa Diubah Setelah Pesanan Diambil.'),
     ]);
   }
 
@@ -725,6 +736,12 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     });
   }
 
+  /** Only events that moved the order to a new step count as progress. Rain, route, charge and correction events carry the current
+   * status as to_status and would otherwise be read as an extra step (e.g. a 2nd "Pesanan Diambil" before the 2nd outlet was reached). */
+  function progressEvents(order: Detail): Detail['events'] {
+    return order.events.filter((event) => event.event_type === 'order.progress' || (event.from_status !== event.to_status && event.event_type !== 'order.pickup_added'));
+  }
+
   /** Progress steps. An order with several pickup places repeats the pickup steps for each outlet, so every stop is recorded
    * (Owner, 6 Okt 2026). An order with one place keeps the plain list. */
   function stepper(order: Detail): HTMLElement {
@@ -753,7 +770,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     // Each status in the events list is matched by its occurrence: the 2nd GOING_TO_PICKUP is the 2nd outlet's step.
     const seen = new Map<string, number>();
     const eventsByStatus = new Map<string, Detail['events']>();
-    for (const event of order.events) {
+    for (const event of progressEvents(order)) {
       if (!event.to_status) continue;
       const list = eventsByStatus.get(event.to_status) ?? [];
       list.push(event);
@@ -777,7 +794,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   function plainStepper(order: Detail): HTMLElement {
-    const reached = new Map(order.events.filter((event) => event.to_status).map((event) => [event.to_status!, event]));
+    const reached = new Map(progressEvents(order).filter((event) => event.to_status).map((event) => [event.to_status!, event]));
     const steps: readonly string[] = order.service_family === 'RIDE' ? RIDE_STEPS : STEPS;
     const currentIndex = steps.indexOf(order.status);
     return h('ol', { class: 'ce-steps' }, steps.map((step, index) => {

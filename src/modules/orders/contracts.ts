@@ -184,6 +184,7 @@ export const completedCorrectionSchema = z.object({
 }).strict().refine((value) => Object.keys(value).some((key) => key !== 'reason'), { message: 'Tidak ada perubahan.', path: ['delivery_fee'] });
 export const rainCheckSchema = z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180), apply: z.boolean().optional() }).strict();
 export const rainRequestSchema = z.object({ photo, latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), note: text(300).optional() }).strict();
+export const rainSetSchema = z.object({ rain: z.boolean(), reason: text(300).min(3) }).strict();
 export const rainReviewSchema = z.object({ approve: z.boolean(), note: text(300).optional() }).strict();
 export const assignDriverSchema = z.object({ driver_id: z.string().uuid() }).strict();
 

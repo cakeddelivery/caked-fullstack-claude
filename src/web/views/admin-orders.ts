@@ -26,6 +26,7 @@ type Detail = Row & {
   payment: { proof_file_id: string | null; claim_status: string } | null;
   route_plan?: RoutePlanView | null;
   completed_at?: string | null; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; photo_file_id: string | null; requested_at: string } | null;
+  rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; rain_changes?: { by: 'DRIVER' | 'ADMIN'; rain: boolean; photo_file_id: string | null; reason: string | null; at: string }[];
 };
 
 type Reason = { code: string; label: string; fee_percent: number };
@@ -101,6 +102,32 @@ function rainRequestCard(detail: Detail, canDecide: boolean, onDone: () => void)
     h('small', { class: 'ce-hint' }, 'Diajukan Driver ' + dateTime(request.requested_at) + ' Karena Data Cuaca Tidak Mendeteksi Hujan. Cek Foto Berikut.'),
     request.photo_file_id ? authImage(request.photo_file_id, 'Foto Hujan Dari Driver') : null,
     canDecide ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => decide(true) }), button('Tolak', { variant: 'secondary', icon: 'x', onClick: () => decide(false) })) : null));
+}
+
+/**
+ * Charge hujan on a running order (Cak Ed, 23 Nov 2026): the identification taken at PROSES ORDER, the driver's changes with their photos,
+ * and a switch for HRD, Ops Admin and Owner (anyone who may correct orders) with a reason. Finished orders use Koreksi Order Selesai.
+ */
+function rainCard(detail: Detail, canChange: boolean, onDone: () => void): HTMLElement | null {
+  const found = detail.rain_identified;
+  const changes = detail.rain_changes ?? [];
+  const flags = detail.charge_flags ?? { rain: false, round_trip: false, parking_amount: 0 };
+  const running = ['PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER'].includes(detail.status) || (detail.status !== 'COMPLETED' && !['CANCELLED', 'FAILED'].includes(detail.status) && flags.rain);
+  if (!found && !changes.length && !running) return null;
+  const mm = (value: number | null) => String(value ?? 0).replace('.', ',');
+  const change = () => {
+    const turnOn = !flags.rain;
+    const reason = field({ name: 'reason', label: 'Alasan', required: true, multiline: true, maxlength: 300, minlength: 3, capitalize: true, hint: 'Tercatat Di Riwayat Order Dan Log Audit; Driver Diberi Tahu.' });
+    formDialog({ title: (turnOn ? 'Nyalakan' : 'Matikan') + ' Charge Hujan', fields: [reason], submitLabel: turnOn ? 'Nyalakan' : 'Matikan', successMessage: 'Charge Hujan Diubah.',
+      onSubmit: async () => { await post('admin/orders/' + detail.id + '/rain-set', { rain: turnOn, reason: reason.value() }); onDone(); } });
+  };
+  return card('Charge Hujan', h('div', { class: 'ce-stack' },
+    h('small', { class: 'ce-hint' }, 'Status: ' + (flags.rain ? 'Aktif' : 'Tidak Aktif') + '.'),
+    h('small', { class: 'ce-hint' }, found ? 'Identifikasi Saat Order Diproses (' + dateTime(found.at) + '): ' + (found.available ? (found.raining ? 'Hujan' : 'Tidak Hujan') + ', ' + mm(found.mm_per_hour) + ' mm/Jam.' : 'Data Cuaca Tidak Tersedia.') : 'Belum Ada Identifikasi Cuaca Untuk Order Ini.'),
+    ...changes.map((entry) => h('div', { class: 'ce-stack' },
+      h('small', { class: 'ce-hint' }, dateTime(entry.at) + ' · ' + (entry.by === 'DRIVER' ? 'Driver ' : 'Admin ') + (entry.rain ? 'Menyalakan' : 'Mematikan') + ' Charge Hujan' + (entry.reason ? ': ' + entry.reason : '.')),
+      entry.photo_file_id ? authImage(entry.photo_file_id, 'Foto Cuaca Dari Driver') : null)),
+    canChange && running ? h('div', { class: 'ce-actions-row' }, button(flags.rain ? 'Matikan Charge Hujan' : 'Nyalakan Charge Hujan', { variant: 'secondary', icon: 'radar', onClick: change })) : null));
 }
 
 /** Completed orders: Ops Admin and HRD correct ongkir, charge hujan, pulang pergi and parkir within 7 days; the driver's saldo follows (Cak Ed, 16 Nov 2026, poin 9). */
@@ -201,6 +228,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         ...itemCheckCards(data.item_checks, data.item_check),
         merchantChatCard(data.id),
         rainRequestCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
+        rainCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Ops Admin checks the driver's order of places and Rute, and can change it, finished or not.
         data.route_plan && data.route_plan.stops.length > 2
           ? routePlanCard({ view: data.route_plan, endpoint: 'admin/orders/' + data.id + '/route-plan', editable: app.identity.permissions.includes('orders.correct') && !['CANCELLED', 'FAILED'].includes(data.status), chargeToggle: true, onSaved: () => { dialog.close(); onChanged(); },

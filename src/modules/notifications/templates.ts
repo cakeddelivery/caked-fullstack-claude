@@ -157,6 +157,11 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'link', 'usaha'] as const,
     body: '{nama} mengajukan charge hujan untuk order {kode_order} karena data cuaca tidak mendeteksi hujan. Mohon cek foto dan titik koordinatnya.\nBuka order: {link}\n— {usaha}',
   },
+  ADMIN_RAIN_ANOMALY: {
+    label: 'Order anomali: driver mengubah charge hujan dengan foto (ke HRD, Ops Admin, Owner, untuk dicek)',
+    placeholders: ['nama', 'kode_order', 'arah', 'identifikasi', 'link', 'usaha'] as const,
+    body: 'ORDER ANOMALI: {nama} {arah} charge hujan pada order {kode_order}. Hasil identifikasi cuaca saat order diproses: {identifikasi}. Mohon cek foto bukti dan ubah charge hujan bila perlu.\nBuka order: {link}\n— {usaha}',
+  },
   SUPPORT_REPLY: {
     label: 'Balasan keluhan (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'nomor', 'kode_order', 'link', 'usaha'] as const,

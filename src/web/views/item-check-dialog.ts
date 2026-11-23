@@ -39,7 +39,7 @@ export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: nu
 }
 
 /** Ed Send "Validasi Barang": camera-only photo beside the motorbike, size class, dimensions and weight. */
-export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initial: ItemCheck | null; onSaved: (check: ItemCheck, hint: ItemSizeHint) => void }): void {
+export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initial: ItemCheck | null; /** Any satuan other than Dus Karton: Panjang, Lebar and Tinggi are hidden and only the weight counts (Cak Ed, 23 Nov 2026). */ hideDimensions?: boolean; onSaved: (check: ItemCheck, hint: ItemSizeHint) => void }): void {
   let photo = options.initial?.photo ?? '';
   let sizeClass: SizeClass | '' = options.initial?.size_class ?? '';
   let stream: MediaStream | null = null;
@@ -57,12 +57,14 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   const width = field({ name: 'width_cm', label: 'Lebar (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.width_cm) } : {}) });
   const height = field({ name: 'height_cm', label: 'Tinggi (Cm)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.height_cm) } : {}) });
   const weight = field({ name: 'weight_kg', label: 'Berat (Kg)', type: 'number', required: true, min: 0, inputmode: 'decimal', ...(options.initial ? { value: String(options.initial.weight_kg) } : {}) });
-  const result = h('div', { class: 'ce-inline-notice', role: 'status' }, 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.');
+  const result = h('div', { class: 'ce-inline-notice', role: 'status' }, options.hideDimensions ? 'Isi Berat Untuk Melihat Charge.' : 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.');
   let body: HTMLElement | null = null;
   const save = button('Simpan Validasi', { variant: 'primary', icon: 'check', full: true });
   save.disabled = true;
 
-  const numbers = () => ({ length_cm: Number(length.value()) || 0, width_cm: Number(width.value()) || 0, height_cm: Number(height.value()) || 0, weight_kg: Number(weight.value()) || 0 });
+  const flat = Boolean(options.hideDimensions);
+  // The API wants a positive size; a hidden one is sent as the smallest allowed value, which has no volumetric charge.
+  const numbers = () => ({ length_cm: flat ? 0.1 : Number(length.value()) || 0, width_cm: flat ? 0.1 : Number(width.value()) || 0, height_cm: flat ? 0.1 : Number(height.value()) || 0, weight_kg: Number(weight.value()) || 0 });
   function paintSize(): void {
     for (const node of sizeButtons) node.setAttribute('aria-pressed', String(node.dataset.value === sizeClass));
     sizeHint.textContent = SIZE_CLASSES.find((item) => item.value === sizeClass)?.hint ?? 'Pilih Ukuran Barang Dibanding Motor Anda.';
@@ -75,15 +77,15 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
   }
   function paint(): void {
     const values = numbers();
-    const complete = values.length_cm > 0 && values.width_cm > 0 && values.height_cm > 0 && values.weight_kg > 0;
-    if (!complete) { mount(result, 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
+    const complete = (flat || (values.length_cm > 0 && values.width_cm > 0 && values.height_cm > 0)) && values.weight_kg > 0;
+    if (!complete) { mount(result, flat ? 'Isi Berat Untuk Melihat Charge.' : 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
     const hint = itemSizeHint(options.tiers, values);
     result.className = 'ce-inline-notice' + (hint.error ? ' ce-inline-notice-danger' : '');
     mount(result, hint.error ?? (hint.basis === 'SIDE' || (hint.longest_side_cm >= SIDE_THRESHOLD_CM && options.tiers.some((tier) => tier.kind === 'SIDE')) ? [
       h('div', null, 'Sisi Terpanjang ' + hint.longest_side_cm + ' Cm (≥ ' + SIDE_THRESHOLD_CM + ' Cm): Charge Dimensi Dan Berat Gugur, Memakai Tabel Panjang Sisi.'),
       h('strong', null, 'Charge Berlaku: ' + rupiah(hint.charge) + ' · Dari Panjang Sisi'),
     ] : [
-      h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
+      flat ? null : h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
       h('div', null, 'Berat: ' + values.weight_kg + ' kg → ' + rupiah(hint.weight_charge)),
       h('strong', null, 'Charge Berlaku (Yang Terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'DIMENSION' ? ' · Dari Dimensi' : ' · Dari Berat')),
     ]));
@@ -117,7 +119,7 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     body: [
       h('div', { class: 'ce-camera-frame ce-camera-frame-compact' }, video, preview), cameraNote, capture, retake,
       h('div', { class: 'ce-field' }, h('label', null, 'Ukuran Dibanding Motor', h('span', { class: 'ce-required' }, ' *')), h('div', { class: 'ce-tabs', role: 'group' }, sizeButtons), sizeHint),
-      h('div', { class: 'ce-three' }, length.root, width.root, height.root),
+      flat ? null : h('div', { class: 'ce-three' }, length.root, width.root, height.root),
       weight.root, result,
     ],
     footer: save,
