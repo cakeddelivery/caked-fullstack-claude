@@ -4,7 +4,6 @@ import { itemSizeTiers } from '../../db/schema.js';
 import { AppError } from '../../shared/errors.js';
 
 export const VOLUMETRIC_DIVISOR = 6000;
-export const LONG_SIDE_CM = 150;
 export type SizeTier = { kind: 'DIMENSION' | 'WEIGHT'; minValue: number; maxValue: number; amount: number };
 export type ItemSizeInput = { length_cm: number; width_cm: number; height_cm: number; weight_kg: number };
 export type ItemSizeResult = { volumetric_kg: number; dimension_charge: number; weight_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'NONE' };
@@ -28,8 +27,6 @@ function chargeFor(tiers: readonly SizeTier[], kind: SizeTier['kind'], value: nu
 /** Ed Send validation: the larger of the dimension charge and the weight charge applies (Owner decision, 28 Sep 2026). */
 export function computeItemSize(tiers: readonly SizeTier[], input: ItemSizeInput): ItemSizeResult {
   const volumetric = round2((input.length_cm * input.width_cm * input.height_cm) / VOLUMETRIC_DIVISOR);
-  // Exception (Cak Ed, 23 Nov 2026): a side of 150 cm or more skips the dimension/weight charge; Biaya jumlah order applies as usual.
-  if (Math.max(input.length_cm, input.width_cm, input.height_cm) >= LONG_SIDE_CM) return { volumetric_kg: volumetric, dimension_charge: 0, weight_charge: 0, charge: 0, basis: 'NONE' };
   const dimension = chargeFor(tiers, 'DIMENSION', volumetric, 'Berat volumetrik (' + volumetric + ' kg)');
   const weight = chargeFor(tiers, 'WEIGHT', input.weight_kg, 'Berat barang (' + input.weight_kg + ' kg)');
   const charge = Math.max(dimension, weight);
