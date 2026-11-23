@@ -14,7 +14,7 @@ type Tariff = { id: string; area_id: string; region_name: string; tariff_type: '
 type Service = { id: string; code: string; name: string; service_family: string; fare_ratio: number; minimum_fare: number; same_direction_surcharge: number; status: string; commission_percent: number | null };
 type Charge = { id: string; code: string; name: string; calculation: 'RATIO' | 'FIXED'; ratio_percent: number | null; minimum_amount: number; fixed_amount: number | null; threshold_amount: number | null; status: string };
 type Unit = { id: string; service_family: string; name: string; sort_order: number; status: string };
-type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT'; min_value: number; max_value: number; amount: number; status: string };
+type SizeTier = { id: string; kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; min_value: number; max_value: number; amount: number; status: string };
 type QuantityTier = { id: string; service_code: string; unit: string | null; min_qty: number; max_qty: number | null; ratio_percent: number; kind: 'ORDER' | 'ITEM'; amount_per_item: number; status: string };
 const FAMILY_LABEL: Record<string, string> = { FOOD: 'Food', SHOP: 'Shop', DELIVERY: 'Send', BIKE: 'Bike', CAR: 'Car' };
 type Settings = {
@@ -289,21 +289,21 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
       footer: canWrite ? button('Tambah Tingkatan', { variant: 'primary', icon: 'plus', full: true, onClick: () => addTier(unitRow) }) : null });
   }
 
-  const SIZE_KIND_LABEL = { DIMENSION: 'Dimensi (P × L × T ÷ 6000, Dalam kg Volumetrik)', WEIGHT: 'Berat Aktual (Kg)' } as const;
+  const SIZE_KIND_LABEL = { DIMENSION: 'Dimensi (P × L × T ÷ 6000, Dalam kg Volumetrik)', WEIGHT: 'Berat Aktual (Kg)', SIDE: 'Panjang Sisi Terpanjang ≥ 150 Cm (Cm)' } as const;
   function addSizeTier(): void {
-    const kind = field({ name: 'kind', label: 'Jenis', required: true, buttons: true, options: [{ value: 'DIMENSION', label: 'Dimensi' }, { value: 'WEIGHT', label: 'Berat' }], value: 'DIMENSION' });
-    const min = field({ name: 'min_value', label: 'Dari (Kg, Termasuk)', type: 'number', required: true, min: 0, value: '10' });
-    const max = field({ name: 'max_value', label: 'Sampai (Kg, Tidak Termasuk)', type: 'number', required: true, min: 0, value: '20', hint: 'Tingkatan Tertinggi Juga Menerima Nilai Persis Di Batas Atasnya; Di Atas Itu Order Ed Send Ditolak.' });
+    const kind = field({ name: 'kind', label: 'Jenis', required: true, buttons: true, options: [{ value: 'DIMENSION', label: 'Dimensi' }, { value: 'WEIGHT', label: 'Berat' }, { value: 'SIDE', label: 'Sisi 150 Cm' }], value: 'DIMENSION', hint: 'Sisi 150 Cm: Dipakai Bila Panjang, Lebar, Atau Tinggi Barang Mencapai 150 Cm; Isi Dari–Sampai Dalam Cm. Charge Dimensi Dan Berat Gugur.' });
+    const min = field({ name: 'min_value', label: 'Dari (Kg Atau Cm, Termasuk)', type: 'number', required: true, min: 0, value: '10' });
+    const max = field({ name: 'max_value', label: 'Sampai (Kg Atau Cm, Tidak Termasuk)', type: 'number', required: true, min: 0, value: '20', hint: 'Tingkatan Tertinggi Juga Menerima Nilai Persis Di Batas Atasnya; Di Atas Itu Order Ed Send Ditolak.' });
     const amount = field({ name: 'amount', label: 'Charge (Rp)', type: 'number', required: true, min: 0, value: '5000' });
     drawerForm({ title: 'Tambah Tingkatan Validasi Barang', fields: [kind, min, max, amount], submitLabel: 'Tambah', successMessage: 'Tingkatan Ditambahkan.',
       onSubmit: async () => { await post('admin/master/item-size-tiers', { kind: kind.value(), min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()) }, { idempotent: true }); reload(); } });
   }
   function editSizeTier(row: SizeTier): void {
-    const min = field({ name: 'min_value', label: 'Dari (Kg, Termasuk)', type: 'number', required: true, min: 0, value: String(row.min_value) });
-    const max = field({ name: 'max_value', label: 'Sampai (Kg, Tidak Termasuk)', type: 'number', required: true, min: 0, value: String(row.max_value) });
+    const min = field({ name: 'min_value', label: 'Dari (Kg Atau Cm, Termasuk)', type: 'number', required: true, min: 0, value: String(row.min_value) });
+    const max = field({ name: 'max_value', label: 'Sampai (Kg Atau Cm, Tidak Termasuk)', type: 'number', required: true, min: 0, value: String(row.max_value) });
     const amount = field({ name: 'amount', label: 'Charge (Rp)', type: 'number', required: true, min: 0, value: String(row.amount) });
     const status = field({ name: 'status', label: 'Status', options: [{ value: 'ACTIVE', label: 'Aktif' }, { value: 'INACTIVE', label: 'Nonaktif' }], value: row.status });
-    drawerForm({ title: 'Ubah Tingkatan · ' + (row.kind === 'DIMENSION' ? 'Dimensi' : 'Berat'), fields: [min, max, amount, status], submitLabel: 'Simpan', successMessage: 'Tingkatan Diperbarui.',
+    drawerForm({ title: 'Ubah Tingkatan · ' + (row.kind === 'DIMENSION' ? 'Dimensi' : row.kind === 'SIDE' ? 'Sisi 150 Cm' : 'Berat'), fields: [min, max, amount, status], submitLabel: 'Simpan', successMessage: 'Tingkatan Diperbarui.',
       onSubmit: async () => { await patch('admin/master/item-size-tiers/' + row.id, { min_value: num(min.value()), max_value: num(max.value()), amount: Number(amount.value()), status: status.value() }); reload(); } });
   }
 
@@ -349,9 +349,9 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
           ]))
         : h('p', { class: 'ce-muted' }, 'Belum Ada Aturan Biaya Jumlah Item.')), { action: addButton('Tambah Aturan', addItemTier) }),
     card('Validasi Barang Ed Send (Dimensi Dan Berat)', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah; Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak.'),
+      h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah; Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Pengecualian: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai 150 Cm, Charge Dimensi Dan Berat Gugur Dan Charge Diambil Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Tetap Berlaku.'),
       sizeTiers.length
-        ? dataTable([{ label: 'Jenis', title: true }, { label: 'Dari–sampai (Kg)' }, { label: 'Charge', num: true }, { label: 'Status' }, ...writeColumn],
+        ? dataTable([{ label: 'Jenis', title: true }, { label: 'Dari–sampai (Kg / Cm)' }, { label: 'Charge', num: true }, { label: 'Status' }, ...writeColumn],
           sizeTiers.map((row) => [
             SIZE_KIND_LABEL[row.kind],
             row.min_value + '–' + row.max_value,

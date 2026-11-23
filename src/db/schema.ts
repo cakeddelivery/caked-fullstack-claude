@@ -502,7 +502,9 @@ export const serviceQuantityTiers = pgTable('service_quantity_tiers', {
 
 /** Ed Send item validation tiers (Owner decision, 28 Sep 2026): a DIMENSION tier is matched against volumetric kg
  * (L x W x H / 6000), a WEIGHT tier against real kg. A tier covers [min_value, max_value); the very top tier also
- * accepts its own max_value, and anything above the highest max_value is refused by the order form. */
+ * accepts its own max_value, and anything above the highest max_value is refused by the order form.
+ * A SIDE tier (Owner, 23 Nov 2026) is matched against the longest side in cm and only applies once a side reaches
+ * 150 cm; it then replaces the DIMENSION and WEIGHT charge. */
 export const itemSizeTiers = pgTable('item_size_tiers', {
   id: uuid('id').primaryKey().defaultRandom(),
   kind: text('kind').notNull(),
@@ -513,7 +515,7 @@ export const itemSizeTiers = pgTable('item_size_tiers', {
   ...timestamps(),
 }, (t) => [
   index('item_size_tiers_kind_index').on(t.kind, t.status),
-  check('item_size_tiers_kind_valid', sql`${t.kind} in ('DIMENSION', 'WEIGHT')`),
+  check('item_size_tiers_kind_valid', sql`${t.kind} in ('DIMENSION', 'WEIGHT', 'SIDE')`),
   check('item_size_tiers_status_valid', sql`${t.status} in ('ACTIVE', 'INACTIVE')`),
   check('item_size_tiers_range_valid', sql`${t.minValue} >= 0 and ${t.maxValue} > ${t.minValue} and ${t.amount} >= 0`),
 ]);

@@ -17,7 +17,7 @@ const changed = <T extends object>(before: T, after: T): { before: Partial<T>; a
   return { before: from, after: to };
 };
 
-const shapeSizeTier = (row: typeof itemSizeTiers.$inferSelect) => ({ id: row.id, kind: row.kind as 'DIMENSION' | 'WEIGHT', min_value: Number(row.minValue), max_value: Number(row.maxValue), amount: row.amount, status: row.status });
+const shapeSizeTier = (row: typeof itemSizeTiers.$inferSelect) => ({ id: row.id, kind: row.kind as 'DIMENSION' | 'WEIGHT' | 'SIDE', min_value: Number(row.minValue), max_value: Number(row.maxValue), amount: row.amount, status: row.status });
 
 export function createMasterService(db: Database) {
   const read = (principal: Principal) => authorize(db, principal.userId, principal.sessionId, 'masterdata.read');
@@ -286,7 +286,7 @@ export function createMasterService(db: Database) {
       const rows = await db.select().from(itemSizeTiers).where(isNull(itemSizeTiers.deletedAt)).orderBy(asc(itemSizeTiers.kind), asc(itemSizeTiers.minValue));
       return rows.map(shapeSizeTier);
     },
-    async createItemSizeTier(principal: Principal, input: { kind: 'DIMENSION' | 'WEIGHT'; min_value: number; max_value: number; amount: number }, requestId: string) {
+    async createItemSizeTier(principal: Principal, input: { kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; min_value: number; max_value: number; amount: number }, requestId: string) {
       return db.transaction(async (tx) => {
         const actor = await write(tx, principal);
         const [created] = await tx.insert(itemSizeTiers).values({ kind: input.kind, minValue: String(input.min_value), maxValue: String(input.max_value), amount: input.amount }).returning();

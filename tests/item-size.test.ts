@@ -36,4 +36,26 @@ describe('Ed Send item size charge (Owner tiers, 28 Sep 2026)', () => {
   it('charges nothing and refuses nothing when no tiers are configured', () => {
     expect(computeItemSize([], { length_cm: 200, width_cm: 200, height_cm: 200, weight_kg: 200 }).charge).toBe(0);
   });
+
+  describe('a side of 150 cm or more (Owner, 23 Nov 2026)', () => {
+    const withSide: SizeTier[] = [...tiers, { kind: 'SIDE', minValue: 150, maxValue: 200, amount: 25000 }, { kind: 'SIDE', minValue: 200, maxValue: 300, amount: 50000 }];
+    const box = (length_cm: number, width_cm: number, height_cm: number, weight_kg = 1) => computeItemSize(withSide, { length_cm, width_cm, height_cm, weight_kg });
+
+    it('voids the dimension and weight charge and uses the longest-side table', () => {
+      expect(box(150, 10, 10, 25)).toMatchObject({ charge: 25000, dimension_charge: 25000, weight_charge: 0, basis: 'SIDE', longest_side_cm: 150 });
+      expect(box(20, 210, 20)).toMatchObject({ charge: 50000, basis: 'SIDE', longest_side_cm: 210 });
+    });
+
+    it('does not apply below 150 cm', () => {
+      expect(box(149, 10, 10, 1)).toMatchObject({ basis: 'NONE', charge: 0 });
+    });
+
+    it('refuses a side above the highest SIDE tier', () => {
+      expect(() => box(301, 10, 10)).toThrow(/melebihi batas/);
+    });
+
+    it('keeps the old rules until the SIDE table is filled', () => {
+      expect(() => computeItemSize(tiers, { length_cm: 150, width_cm: 100, height_cm: 100, weight_kg: 1 })).toThrow(/melebihi batas/);
+    });
+  });
 });
