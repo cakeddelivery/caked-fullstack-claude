@@ -292,7 +292,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     return computeItemSize(await loadItemSizeTiers(store), check);
   }
   const sizeCharge = (size: ItemSizeResult | null): Pick<QuoteInput, 'item_size_charge' | 'item_size_label'> => (size && size.charge > 0
-    ? { item_size_charge: size.charge, item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
+    ? { item_size_charge: size.charge, item_size_label: 'Charge ukuran/berat barang (' + (size.basis === 'SIDE' ? 'sisi terpanjang ' + size.longest_side_cm + ' cm' : size.basis === 'DIMENSION' ? 'volumetrik ' + size.volumetric_kg + ' kg' : 'berat aktual') + ')' }
     : {});
 
   /** Ed Send with several recipients: every recipient's Validasi Barang is charged, so the order carries the sum (Owner, 22 Okt 2026). */

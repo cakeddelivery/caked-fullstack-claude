@@ -127,7 +127,7 @@ export const adminOwnerChapters: readonly Chapter[] = [
         'Biaya Tambahan: biaya berbentuk Nominal Tetap atau Persentase Dari Ongkir, dengan Minimum dan syarat Berlaku Jika Ongkir Minimal.',
         'Satuan Dan Tarif Jumlah: tiap satuan (Porsi, Pcs, Box, Karton) punya tingkatan Qty. Biaya tambahan = rasio x ongkir, dibulatkan ke atas kelipatan Rp1.000. Tingkatan Semua Satuan dipakai bila satuan tidak punya tingkatan sendiri.',
         'Biaya Jumlah Item (Ed Shop): mulai item ke-N tiap item dikenai charge tetap. Contoh mulai item ke-6 Rp1.000: 8 item = Rp3.000.',
-        'Validasi Barang Ed Send: driver mengisi panjang, lebar, tinggi, dan berat. Charge diambil dari tingkatan dimensi atau berat, yang terbesar berlaku. Nilai di atas batas tertinggi ditolak.',
+        'Validasi Barang Ed Send: driver mengisi panjang, lebar, tinggi, dan berat. Charge diambil dari tingkatan dimensi atau berat, yang terbesar berlaku. Nilai di atas batas tertinggi ditolak. Bila salah satu sisi (panjang, lebar, atau tinggi) mencapai 150 cm, charge dimensi dan berat gugur dan charge diambil dari tingkatan Sisi 150 Cm (dalam cm) menurut sisi terpanjang.',
       ] },
       { kind: 'list', title: 'Jam, Geofence, Area, Dan Biaya Merchant', items: [
         'Jam Dan Geofence: atur Jam Buka, Jam Tutup, Malam Mulai, dan Malam Selesai (dipakai sebagai saran charge malam), lalu Simpan Jam Operasional. Geofence Absensi: Nama Titik Pusat, Lintang, Bujur, Radius (Meter), dan Penegakan (Wajib Di Dalam Radius Untuk Absensi atau Hanya Tampilkan Jarak). Simpan Geofence.',

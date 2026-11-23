@@ -743,6 +743,13 @@
       "when": 1795404979425,
       "tag": "0105_driver_bpjstk_monthly",
       "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1795491379425,
+      "tag": "0106_item_side_tier",
+      "breakpoints": true
     }
   ]
 }
