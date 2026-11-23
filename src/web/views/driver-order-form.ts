@@ -599,18 +599,70 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
     item_count.input.addEventListener('input', scheduleQuote);
 
     // ---- Pelanggan: WhatsApp suggestions from 4 digits, green/orange hint, autofill and reset -------------
+    // The found customer is remembered so that switching Pengirim / Penerima / Lainnya moves the saved address and region to the matching place (Owner, 23 Nov 2026).
+    let matchedCustomer: CustomerHit | null = null;
+    type Place = { address: Field; region: Field; update: (forceKnown?: boolean) => void };
+    const sameText = (left: string, right: string): boolean => left.trim().toLowerCase() === right.trim().toLowerCase();
+    const destinationPlace = (): Place => ({ address: f.destination_address, region: f.destination_region, update: destinationRegionStatus });
+    const pickupPlace = (): Place | null => { const stop = stops[0]; return stop ? { address: stop.address, region: stop.region, update: stop.regionUpdate } : null; };
+    /** Where the saved customer's own address belongs for the current service and role. */
+    const customerPlace = (): Place | null => {
+      if (f.service_code.value() !== 'ED_SEND') return destinationPlace();
+      const role = customerRole.value();
+      return role === 'SENDER' ? pickupPlace() : role === 'RECIPIENT' ? destinationPlace() : null;
+    };
+    const fireInput = (...items: Field[]) => { for (const item of items) item.input.dispatchEvent(new Event('input', { bubbles: true })); };
+    const putCustomerPlace = (hit: CustomerHit, place: Place | null) => {
+      if (!place) return;
+      if (hit.address) place.address.input.value = capitalizeWords(hit.address);
+      if (hit.region_name) place.region.input.value = hit.region_name;
+      fireInput(place.address, place.region);
+      place.update(hit.region_name ? true : undefined);
+    };
+    // Only values that came from the customer are removed again; anything the driver typed by hand stays.
+    const removeCustomerPlace = (hit: CustomerHit, place: Place | null) => {
+      if (!place) return;
+      if (hit.address && sameText(place.address.value(), capitalizeWords(hit.address))) { place.address.input.value = ''; fireInput(place.address); }
+      if (hit.region_name && sameText(place.region.value(), hit.region_name)) { place.region.input.value = ''; fireInput(place.region); }
+      place.update();
+    };
+    let placedAt: Place | null = null;
+    let placedRecipient = false;
+    const syncCustomerRole = (): void => {
+      const hit = matchedCustomer;
+      if (!hit || f.service_code.value() !== 'ED_SEND') return;
+      const next = customerPlace();
+      const asRecipient = customerRole.value() === 'RECIPIENT';
+      if (placedAt && placedAt.address !== next?.address) removeCustomerPlace(hit, placedAt);
+      if (placedRecipient && !asRecipient) {
+        if (recipientName.value() && sameText(recipientName.value(), capitalizeWords(hit.name))) { recipientName.input.value = ''; fireInput(recipientName); }
+        if (recipientPhone.value() && phoneDigits(recipientPhone.value()) === phoneDigits(hit.whatsapp)) { recipientPhone.input.value = ''; fireInput(recipientPhone); }
+      }
+      putCustomerPlace(hit, next);
+      if (asRecipient) {
+        if (!recipientName.value()) { recipientName.input.value = capitalizeWords(hit.name); fireInput(recipientName); }
+        if (!recipientPhone.value()) { recipientPhone.input.value = localPhone(hit.whatsapp); fireInput(recipientPhone); }
+      }
+      placedAt = next;
+      placedRecipient = asRecipient;
+      scheduleQuote();
+    };
     const clearCustomerFields = () => {
+      matchedCustomer = null; placedAt = null; placedRecipient = false;
       for (const item of [f.customer_name, f.destination_address, f.destination_region]) { item.input.value = ''; item.input.dispatchEvent(new Event('input', { bubbles: true })); }
+      const pickup = pickupPlace();
+      if (pickup) { pickup.address.input.value = ''; pickup.region.input.value = ''; fireInput(pickup.address, pickup.region); pickup.update(); }
       destinationRegionStatus();
       scheduleQuote();
     };
     const fillCustomer = (hit: CustomerHit) => {
       // Master data wins (Owner, 22 Okt 2026): what is stored for the customer replaces typed or parsed values; empty master fields keep them.
+      matchedCustomer = hit;
       f.customer_name.input.value = capitalizeWords(hit.name);
-      if (hit.address) f.destination_address.input.value = capitalizeWords(hit.address);
-      if (hit.region_name) f.destination_region.input.value = hit.region_name;
-      for (const item of [f.customer_name, f.destination_address, f.destination_region]) item.input.dispatchEvent(new Event('input', { bubbles: true }));
-      destinationRegionStatus(hit.region_name ? true : undefined);
+      fireInput(f.customer_name);
+      placedAt = null; placedRecipient = false;
+      if (f.service_code.value() === 'ED_SEND') syncCustomerRole();
+      else { placedAt = destinationPlace(); putCustomerPlace(hit, placedAt); }
       scheduleQuote();
     };
     const customerPhone = suggestField<CustomerHit>({
@@ -643,6 +695,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       otherName.input.required = otherPhone.input.required = other;
     }
     customerRole.input.addEventListener('change', syncOtherCustomer);
+    customerRole.input.addEventListener('change', syncCustomerRole);
     syncOtherCustomer();
     otherPhone.input.addEventListener('input', scheduleQuote);
     recipientPhone.input.addEventListener('input', scheduleQuote);
@@ -747,6 +800,7 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         customerRole = replacement;
         roleIsSend = send;
         customerRole.input.addEventListener('change', syncOtherCustomer);
+        customerRole.input.addEventListener('change', syncCustomerRole);
         customerRole.input.addEventListener('change', syncFamily);
       }
       syncOtherCustomer();
