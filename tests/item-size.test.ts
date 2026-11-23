@@ -25,7 +25,7 @@ describe('Ed Send item size charge (Owner tiers, 28 Sep 2026)', () => {
 
   it('skips the charge when any side reaches 150 cm (Cak Ed, 23 Nov 2026)', () => {
     expect(computeItemSize(tiers, { length_cm: 150, width_cm: 40, height_cm: 40, weight_kg: 25 })).toMatchObject({ dimension_charge: 0, weight_charge: 0, charge: 0, basis: 'NONE' });
-    expect(computeItemSize(tiers, { length_cm: 149, width_cm: 10, height_cm: 10, weight_kg: 25 }).weight_charge).toBe(10000);
+    expect(computeItemSize(tiers, { length_cm: 149, width_cm: 40, height_cm: 40, weight_kg: 25 }).weight_charge).toBe(10000);
   });
 
   it('takes the larger of the dimension and weight charge', () => {
