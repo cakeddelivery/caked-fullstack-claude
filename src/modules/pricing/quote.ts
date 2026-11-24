@@ -150,22 +150,23 @@ export function mixedPlaces(input: { orderTariff: TariffType; stops: readonly { 
     if (amount === null) { amounts[stop.key] = fixed; continue; }
     const route = input.routeFor(stop.key);
     routes[stop.key] = route;
-    amounts[stop.key] = ceilToThousand(Math.max(0, routePairAmount(route, baseAmount, amount, input.rules.service) - baseAmount * input.rules.service.fareRatio));
+    amounts[stop.key] = ceilToThousand(Math.max(0, routePairAmount(route, baseAmount, amount, input.rules.service) - ceilToThousand(baseAmount * input.rules.service.fareRatio)));
   }
   return { baseKey: base.key, baseRegion: base.key === 'D0' ? null : (base.region ?? null), amounts, routes };
 }
 
 /**
- * Ongkir of two NO LAMKOT tariffs on one route, with the service's Pengali already applied (Cak Ed, 22 Nov 2026):
- * Beda arah = (a + b) x pengali; Searah = terbesar x pengali + terkecil x 50% for every service except Ed Car, whose Searah stays
- * (terbesar + 50% terkecil) x pengali; Sejalan = terbesar x pengali + tambahan sejalan. Minimum fare and rounding are the caller's.
+ * Ongkir of two NO LAMKOT tariffs on one route, with the service's Pengali applied to each region first and rounded to Rp1.000 (Cak Ed, 24 Nov 2026):
+ * Beda arah = a' + b'; Searah = terbesar' + terkecil x 50% (Ed Car: terbesar' + terkecil' x 50%); Sejalan = terbesar' + tambahan sejalan. Minimum fare and rounding are the caller's.
  */
 export function routePairAmount(route: RouteType, a: number, b: number, service: Pick<PricingRules['service'], 'code' | 'fareRatio' | 'sameDirectionSurcharge'>): number {
+  // Cak Ed, 24 Nov 2026: the Pengali applies to each region's tariff first (rounded to Rp1.000, 9.000 x 1,5 = 14.000), then the Rute rule adds them.
+  const scaled = (value: number): number => ceilToThousand(value * service.fareRatio);
   const larger = Math.max(a, b);
   const smaller = Math.min(a, b);
-  if (route === 'SEARAH') return service.code === 'ED_CAR' ? (larger + smaller * 0.5) * service.fareRatio : larger * service.fareRatio + smaller * 0.5;
-  if (route === 'SEJALAN') return larger * service.fareRatio + service.sameDirectionSurcharge;
-  return (a + b) * service.fareRatio;
+  if (route === 'SEARAH') return service.code === 'ED_CAR' ? scaled(larger) + scaled(smaller) * 0.5 : scaled(larger) + smaller * 0.5;
+  if (route === 'SEJALAN') return scaled(larger) + service.sameDirectionSurcharge;
+  return scaled(a) + scaled(b);
 }
 
 function ratioCharge(rule: ChargeRule, deliveryFee: number): number {

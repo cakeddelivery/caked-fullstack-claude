@@ -59,6 +59,15 @@ describe('pricing: delivery fee', () => {
     expect(computeQuote(input({ ...base, route: 'SEJALAN' }), RATES, rules({ sameDirectionSurcharge: 0 })).deliveryFee).toBe(15000);
     expect(computeQuote(input({ ...base, route: 'BEDA_ARAH' }), RATES, rules()).deliveryFee).toBe(23000);
   });
+  it('applies the Pengali to each region first and rounds to Rp1.000, then combines by Rute (Cak Ed, 24 Nov 2026)', () => {
+    const rs = [...RATES, rate('Tanjung', 'NO_LAMKOT', 9000)];
+    const bike = (over: Partial<PricingRules['service']> = {}) => rules({ code: 'ED_BIKE', fareRatio: 1.5, ...over });
+    const same = { tariff_type: 'NO_LAMKOT' as const, origin_region: 'Tanjung', destination_region: 'Tanjung' };
+    // 9.000 x 1,5 = 13.500 -> 14.000 per region, so Beda arah is 28.000 (not 27.000).
+    expect(computeQuote(input({ ...same, route: 'BEDA_ARAH' }), rs, bike()).deliveryFee).toBe(28000);
+    expect(computeQuote(input({ ...same, route: 'SEARAH' }), rs, bike()).deliveryFee).toBe(19000);
+    expect(computeQuote(input({ ...same, route: 'SEJALAN' }), rs, bike({ sameDirectionSurcharge: 0 })).deliveryFee).toBe(14000);
+  });
   it('uses a lone NO LAMKOT side as the basis while the order stays LAMKOT', () => {
     expect(computeQuote(input({ destination_region: 'Paciran' }), RATES, rules()).deliveryFee).toBe(20000);
     expect(computeQuote(input({ origin_region: 'Paciran', destination_region: 'Lamongan Kota' }), RATES, rules()).deliveryFee).toBe(20000);
