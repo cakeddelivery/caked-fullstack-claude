@@ -4,7 +4,7 @@ import type { AppContext } from '../session.js';
 import { localOrderDraft, DraftGuard, canonicalDraftField } from '../ui/order-draft-parser.js';
 import { driverOrderPartyPayload, PartyFieldError } from '../ui/order-party-form.js';
 import type { CustomerRole, DeliveryFeePayer } from '../../modules/orders/parties.js';
-import { detectOrderService, filterServiceDraft } from '../ui/order-service-schema.js';
+import { detectOrderService, filterServiceDraft, marketplaceServiceFromOutlets } from '../ui/order-service-schema.js';
 import { draftWhatsapp } from '../ui/whatsapp.js';
 import { ApiError, get, post } from '../ui/api.js';
 import { badge, button, capitalizeWords, card, errorState, field, openDialog, skeleton, showIssues, toast, withBusy, type Field } from '../ui/components.js';
@@ -29,7 +29,7 @@ type FormData = {
   services: { code: string; name: string; service_family: Family }[]; regions: { name: string; tariff_types: string[] }[]; cancel_reasons: { code: string; label: string; fee_percent: number }[];
   night_window: { starts_at: string; ends_at: string } | null; charges: { code: string; name: string }[]; units: { service_family: Family; name: string }[]; can_create: boolean; item_size_tiers: SizeTier[];
 };
-type Outlet = { id: string; name: string; address: string; region_name: string | null };
+type Outlet = { id: string; name: string; address: string; region_name: string | null; service_family?: string | null };
 type Extras = { outlets: Outlet[] };
 type Quote = { delivery_fee: number; additional_charge: number; product_subtotal?: number; total_amount: number; lines: { code: string; label: string; amount: number }[]; commission_percent: number; commission_amount: number };
 type CustomerHit = { name: string; whatsapp: string; address: string | null; region_name: string | null };
@@ -710,7 +710,10 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
       pendingRegionApplications = [];
       if (text.length < 10) { parseText.setError('Tempel Chat Minimal 10 Karakter.'); return; }
       {
-        const classification = detectOrderService(text, form.services.map(service => service.code));
+        const detected = detectOrderService(text, form.services.map(service => service.code));
+        // Ed Food and Ed Shop share one template: only a known outlet with a set family settles it (Cak Ed, 24 Nov 2026).
+        const outletService = !detected.code && !detected.conflict && detected.family === 'MARKETPLACE' ? marketplaceServiceFromOutlets(text, extras.outlets) : null;
+        const classification = outletService && form.services.some(service => service.code === outletService) ? { ...detected, code: outletService } : detected;
         const manuallyEditedService = draftGuard.protected('service_code') ? f.service_code.value() : null;
         const activeService = manuallyEditedService || classification.code;
         const applyDraft = (values: Record<string, string>): void => {
@@ -765,7 +768,14 @@ export function renderDriverOrderForm(host: HTMLElement, app: AppContext, naviga
         const explicitDraft = activeService ? { ...localOrderDraft(text, activeService), service_code: activeService } : {};
         if (!activeService) {
           parseNote.hidden = false;
-          mount(parseNote, h('span', {}, classification.conflict ? 'Jenis Layanan Bertentangan. Pilih Layanan Dulu; Saran Tidak Diterapkan.' : 'Jenis Layanan Belum Jelas. Pilih Layanan Dulu Agar Field Sesuai Form Layanan.'));
+          const choices = classification.conflict ? [] : classification.family === 'MARKETPLACE' ? ['ED_FOOD', 'ED_SHOP'] : classification.family === 'RIDE' ? ['ED_BIKE', 'ED_CAR'] : [];
+          const known = choices.map(code => form.services.find(service => service.code === code)).filter((service): service is NonNullable<typeof service> => Boolean(service));
+          const reason = classification.conflict ? 'Jenis Layanan Bertentangan. Pilih Layanan Dulu; Saran Tidak Diterapkan.' : known.length > 1 ? 'Form Ini Dipakai Dua Layanan. Pilih Salah Satu, Isian Chat Langsung Diterapkan.' : 'Jenis Layanan Belum Jelas. Pilih Layanan Dulu Agar Field Sesuai Form Layanan.';
+          mount(parseNote, h('span', {}, reason), ...(known.length > 1 ? [h('div', { class: 'ce-choice-row' }, ...known.map(service => button(service.name, { variant: 'secondary', onClick: () => {
+            f.service_code.input.value = service.code;
+            f.service_code.input.dispatchEvent(new Event('change', { bubbles: true }));
+            runParse();
+          } })))] : []));
           return;
         }
         applyDraft(explicitDraft);

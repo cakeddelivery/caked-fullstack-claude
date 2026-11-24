@@ -2402,3 +2402,5 @@ html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-si
 .ce-zoom-level { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 .ce-zoom-btn { min-width: 44px; min-height: 44px; }
 .ce-zoom-hint { text-align: center; }
+
+.ce-choice-row { display: flex; flex-wrap: wrap; gap: var(--space-2, 8px); margin-top: var(--space-2, 8px); }
