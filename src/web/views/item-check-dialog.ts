@@ -6,7 +6,7 @@ import { rupiah } from '../ui/format.js';
 export type SizeClass = 'KECIL' | 'SEDANG' | 'BESAR';
 export type SizeTier = { kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; min_value: number; max_value: number; amount: number };
 export type ItemCheck = { photo: string; size_class: SizeClass; length_cm: number; width_cm: number; height_cm: number; weight_kg: number };
-export type ItemSizeHint = { volumetric_kg: number; dimension_charge: number; weight_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number; error: string | null };
+export type ItemSizeHint = { volumetric_kg: number; dimension_charge: number; weight_charge: number; side_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number; error: string | null };
 
 const VOLUMETRIC_DIVISOR = 6000;
 const SIDE_THRESHOLD_CM = 150;
@@ -19,23 +19,23 @@ const SIZE_CLASSES: { value: SizeClass; label: string; hint: string }[] = [
 /** Mirrors computeItemSize in src/modules/pricing/item-size.ts: the server recomputes and is the only source of the real charge. */
 export function itemSizeHint(tiers: readonly SizeTier[], values: { length_cm: number; width_cm: number; height_cm: number; weight_kg: number }): ItemSizeHint {
   const volumetric = Math.round(((values.length_cm * values.width_cm * values.height_cm) / VOLUMETRIC_DIVISOR) * 100) / 100;
-  const find = (kind: SizeTier['kind'], value: number): { amount: number; error: string | null } => {
+  const find = (kind: SizeTier['kind'], value: number, clampToTop = false): { amount: number; error: string | null } => {
     const own = tiers.filter((tier) => tier.kind === kind);
     if (!own.length) return { amount: 0, error: null };
     const ceiling = Math.max(...own.map((tier) => tier.max_value));
+    if (value > ceiling && clampToTop) return { amount: Math.max(...own.filter((tier) => tier.max_value === ceiling).map((tier) => tier.amount)), error: null };
     if (value > ceiling) return { amount: 0, error: (kind === 'SIDE' ? 'Sisi Terpanjang ' + value + ' cm' : kind === 'DIMENSION' ? 'Berat Volumetrik ' + volumetric + ' kg' : 'Berat ' + value + ' kg') + ' Melebihi Batas ' + ceiling + (kind === 'SIDE' ? ' cm' : '') + ' Untuk Ed Send. Hubungi Admin.' };
     const tier = own.find((row) => value >= row.min_value && (value < row.max_value || (value === ceiling && row.max_value === ceiling)));
     return { amount: tier?.amount ?? 0, error: null };
   };
   const longest = Math.max(values.length_cm, values.width_cm, values.height_cm);
-  if (longest >= SIDE_THRESHOLD_CM && tiers.some((tier) => tier.kind === 'SIDE')) {
-    const side = find('SIDE', longest);
-    return { volumetric_kg: volumetric, dimension_charge: side.amount, weight_charge: 0, charge: side.amount, basis: side.amount === 0 ? 'NONE' : 'SIDE', longest_side_cm: longest, error: side.error };
-  }
-  const dimension = find('DIMENSION', volumetric);
+  const sideApplies = longest >= SIDE_THRESHOLD_CM && tiers.some((tier) => tier.kind === 'SIDE');
+  const side = sideApplies ? find('SIDE', longest) : { amount: 0, error: null };
+  const dimension = find('DIMENSION', volumetric, sideApplies);
   const weight = find('WEIGHT', values.weight_kg);
-  const charge = Math.max(dimension.amount, weight.amount);
-  return { volumetric_kg: volumetric, dimension_charge: dimension.amount, weight_charge: weight.amount, charge, basis: charge === 0 ? 'NONE' : dimension.amount >= weight.amount ? 'DIMENSION' : 'WEIGHT', longest_side_cm: longest, error: dimension.error ?? weight.error };
+  const charge = Math.max(dimension.amount, weight.amount, side.amount);
+  const basis = charge === 0 ? 'NONE' : side.amount >= dimension.amount && side.amount >= weight.amount ? 'SIDE' : dimension.amount >= weight.amount ? 'DIMENSION' : 'WEIGHT';
+  return { volumetric_kg: volumetric, dimension_charge: dimension.amount, weight_charge: weight.amount, side_charge: side.amount, charge, basis, longest_side_cm: longest, error: side.error ?? dimension.error ?? weight.error };
 }
 
 /** Ed Send "Validasi Barang": camera-only photo beside the motorbike, size class, dimensions and weight. */
@@ -81,14 +81,13 @@ export function openItemCheckDialog(options: { tiers: readonly SizeTier[]; initi
     if (!complete) { mount(result, flat ? 'Isi Berat Untuk Melihat Charge.' : 'Isi Panjang, Lebar, Tinggi, Dan Berat Untuk Melihat Charge.'); result.className = 'ce-inline-notice'; save.disabled = true; return; }
     const hint = itemSizeHint(options.tiers, values);
     result.className = 'ce-inline-notice' + (hint.error ? ' ce-inline-notice-danger' : '');
-    mount(result, hint.error ?? (hint.basis === 'SIDE' || (hint.longest_side_cm >= SIDE_THRESHOLD_CM && options.tiers.some((tier) => tier.kind === 'SIDE')) ? [
-      h('div', null, 'Sisi Terpanjang ' + hint.longest_side_cm + ' Cm (≥ ' + SIDE_THRESHOLD_CM + ' Cm): Charge Dimensi Dan Berat Gugur, Memakai Tabel Panjang Sisi.'),
-      h('strong', null, 'Charge Berlaku: ' + rupiah(hint.charge) + ' · Dari Panjang Sisi'),
-    ] : [
+    const sideShown = hint.longest_side_cm >= SIDE_THRESHOLD_CM && options.tiers.some((tier) => tier.kind === 'SIDE');
+    mount(result, hint.error ?? [
       flat ? null : h('div', null, 'Dimensi: ' + values.length_cm + '×' + values.width_cm + '×' + values.height_cm + ' ÷ 6000 = ' + hint.volumetric_kg + ' kg → ' + rupiah(hint.dimension_charge)),
       h('div', null, 'Berat: ' + values.weight_kg + ' kg → ' + rupiah(hint.weight_charge)),
-      h('strong', null, 'Charge Berlaku (Yang Terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'DIMENSION' ? ' · Dari Dimensi' : ' · Dari Berat')),
-    ]));
+      sideShown ? h('div', null, 'Sisi Terpanjang ' + hint.longest_side_cm + ' Cm (≥ ' + SIDE_THRESHOLD_CM + ' Cm) → ' + rupiah(hint.side_charge)) : null,
+      h('strong', null, 'Charge Berlaku (Yang Terbesar): ' + rupiah(hint.charge) + (hint.basis === 'NONE' ? '' : hint.basis === 'SIDE' ? ' · Dari Panjang Sisi' : hint.basis === 'DIMENSION' ? ' · Dari Dimensi' : ' · Dari Berat')),
+    ]);
     save.disabled = Boolean(hint.error) || !photo || !sizeClass;
   }
   for (const item of [length, width, height, weight]) item.input.addEventListener('input', refresh);
