@@ -291,7 +291,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
 
   const SIZE_KIND_LABEL = { DIMENSION: 'Dimensi (P × L × T ÷ 6000, Dalam kg Volumetrik)', WEIGHT: 'Berat Aktual (Kg)', SIDE: 'Panjang Sisi Terpanjang ≥ 150 Cm (Cm)' } as const;
   function addSizeTier(): void {
-    const kind = field({ name: 'kind', label: 'Jenis', required: true, buttons: true, options: [{ value: 'DIMENSION', label: 'Dimensi' }, { value: 'WEIGHT', label: 'Berat' }, { value: 'SIDE', label: 'Sisi 150 Cm' }], value: 'DIMENSION', hint: 'Sisi 150 Cm: Dipakai Bila Panjang, Lebar, Atau Tinggi Barang Mencapai 150 Cm; Isi Dari–Sampai Dalam Cm. Charge Dimensi Dan Berat Gugur.' });
+    const kind = field({ name: 'kind', label: 'Jenis', required: true, buttons: true, options: [{ value: 'DIMENSION', label: 'Dimensi' }, { value: 'WEIGHT', label: 'Berat' }, { value: 'SIDE', label: 'Sisi 150 Cm' }], value: 'DIMENSION', hint: 'Sisi 150 Cm: Dipakai Bila Panjang, Lebar, Atau Tinggi Barang Mencapai 150 Cm; Isi Dari–Sampai Dalam Cm. Dibandingkan Dengan Charge Dimensi Dan Berat, Yang Terbesar Berlaku.' });
     const min = field({ name: 'min_value', label: 'Dari (Kg Atau Cm, Termasuk)', type: 'number', required: true, min: 0, value: '10' });
     const max = field({ name: 'max_value', label: 'Sampai (Kg Atau Cm, Tidak Termasuk)', type: 'number', required: true, min: 0, value: '20', hint: 'Tingkatan Tertinggi Juga Menerima Nilai Persis Di Batas Atasnya; Di Atas Itu Order Ed Send Ditolak.' });
     const amount = field({ name: 'amount', label: 'Charge (Rp)', type: 'number', required: true, min: 0, value: '5000' });
@@ -349,7 +349,7 @@ async function renderUnitsAndTiers(host: HTMLElement, canWrite: boolean): Promis
           ]))
         : h('p', { class: 'ce-muted' }, 'Belum Ada Aturan Biaya Jumlah Item.')), { action: addButton('Tambah Aturan', addItemTier) }),
     card('Validasi Barang Ed Send (Dimensi Dan Berat)', h('div', { class: 'ce-stack' },
-      h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah; Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Pengecualian: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai 150 Cm, Charge Dimensi Dan Berat Gugur Dan Charge Diambil Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Tetap Berlaku.'),
+      h('p', { class: 'ce-muted' }, 'Driver Mengisi Panjang, Lebar, Tinggi, Dan Berat Di "Validasi Barang". Charge Diambil Dari Tingkatan Di Bawah; Bila Dimensi Dan Berat Sama-sama Kena, Yang Terbesar Berlaku. Nilai Di Atas Batas Tertinggi Ditolak. Tambahan: Bila Salah Satu Sisi (Panjang/Lebar/Tinggi) Mencapai 150 Cm, Charge Dari Tingkatan "Panjang Sisi" (Cm) Menurut Sisi Terpanjang Ikut Dibandingkan Dan Yang Terbesar Dari Ketiganya Berlaku; Sebelum Tabel Ini Diisi, Aturan Dimensi/Berat Berjalan Seperti Biasa.'),
       sizeTiers.length
         ? dataTable([{ label: 'Jenis', title: true }, { label: 'Dari–sampai (Kg / Cm)' }, { label: 'Charge', num: true }, { label: 'Status' }, ...writeColumn],
           sizeTiers.map((row) => [

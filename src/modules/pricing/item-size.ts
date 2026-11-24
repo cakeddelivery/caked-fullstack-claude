@@ -8,7 +8,7 @@ export const VOLUMETRIC_DIVISOR = 6000;
 export const SIDE_THRESHOLD_CM = 150;
 export type SizeTier = { kind: 'DIMENSION' | 'WEIGHT' | 'SIDE'; minValue: number; maxValue: number; amount: number };
 export type ItemSizeInput = { length_cm: number; width_cm: number; height_cm: number; weight_kg: number };
-export type ItemSizeResult = { volumetric_kg: number; dimension_charge: number; weight_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number };
+export type ItemSizeResult = { volumetric_kg: number; dimension_charge: number; weight_charge: number; side_charge: number; charge: number; basis: 'DIMENSION' | 'WEIGHT' | 'SIDE' | 'NONE'; longest_side_cm: number };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -17,10 +17,11 @@ export async function loadItemSizeTiers(store: Database | Transaction): Promise<
   return rows.map((row) => ({ kind: row.kind as SizeTier['kind'], minValue: Number(row.minValue), maxValue: Number(row.maxValue), amount: row.amount }));
 }
 
-function chargeFor(tiers: readonly SizeTier[], kind: SizeTier['kind'], value: number, label: string): number {
+function chargeFor(tiers: readonly SizeTier[], kind: SizeTier['kind'], value: number, label: string, clampToTop = false): number {
   const own = tiers.filter((tier) => tier.kind === kind);
   if (!own.length) return 0;
   const ceiling = Math.max(...own.map((tier) => tier.maxValue));
+  if (value > ceiling && clampToTop) return Math.max(...own.filter((tier) => tier.maxValue === ceiling).map((tier) => tier.amount));
   if (value > ceiling) throw new AppError(422, 'ITEM_TOO_LARGE', label + ' melebihi batas ' + ceiling + ' untuk order Ed Send. Hubungi Admin untuk penanganan khusus.', { kind, value, limit: ceiling });
   const tier = own.find((row) => value >= row.minValue && (value < row.maxValue || (value === ceiling && row.maxValue === ceiling)));
   return tier?.amount ?? 0;
@@ -30,14 +31,14 @@ function chargeFor(tiers: readonly SizeTier[], kind: SizeTier['kind'], value: nu
 export function computeItemSize(tiers: readonly SizeTier[], input: ItemSizeInput): ItemSizeResult {
   const longest = Math.max(input.length_cm, input.width_cm, input.height_cm);
   const volumetric = round2((input.length_cm * input.width_cm * input.height_cm) / VOLUMETRIC_DIVISOR);
-  // A side of 150 cm or more voids the dimension and weight rules: the charge comes from the Master table of longest side (cm) -> amount.
-  // Until Owner fills that table (no SIDE tier), the dimension and weight rules still apply.
-  if (longest >= SIDE_THRESHOLD_CM && tiers.some((tier) => tier.kind === 'SIDE')) {
-    const side = chargeFor(tiers, 'SIDE', longest, 'Sisi terpanjang (' + longest + ' cm)');
-    return { volumetric_kg: volumetric, dimension_charge: side, weight_charge: 0, charge: side, basis: side === 0 ? 'NONE' : 'SIDE', longest_side_cm: longest };
-  }
-  const dimension = chargeFor(tiers, 'DIMENSION', volumetric, 'Berat volumetrik (' + volumetric + ' kg)');
+  // Owner, 24 Nov 2026: the old dimension and weight rules stay. A side of 150 cm or more adds the SIDE table (longest side in cm -> amount)
+  // and the largest of the three charges applies. Such a long item can exceed the volumetric ceiling, so only then the dimension charge
+  // takes the top tier instead of refusing the order; the weight limit and the SIDE ceiling still refuse. Until the SIDE table is filled nothing changes.
+  const sideApplies = longest >= SIDE_THRESHOLD_CM && tiers.some((tier) => tier.kind === 'SIDE');
+  const side = sideApplies ? chargeFor(tiers, 'SIDE', longest, 'Sisi terpanjang (' + longest + ' cm)') : 0;
+  const dimension = chargeFor(tiers, 'DIMENSION', volumetric, 'Berat volumetrik (' + volumetric + ' kg)', sideApplies);
   const weight = chargeFor(tiers, 'WEIGHT', input.weight_kg, 'Berat barang (' + input.weight_kg + ' kg)');
-  const charge = Math.max(dimension, weight);
-  return { volumetric_kg: volumetric, dimension_charge: dimension, weight_charge: weight, charge, basis: charge === 0 ? 'NONE' : dimension >= weight ? 'DIMENSION' : 'WEIGHT', longest_side_cm: longest };
+  const charge = Math.max(dimension, weight, side);
+  const basis = charge === 0 ? 'NONE' : side >= dimension && side >= weight ? 'SIDE' : dimension >= weight ? 'DIMENSION' : 'WEIGHT';
+  return { volumetric_kg: volumetric, dimension_charge: dimension, weight_charge: weight, side_charge: side, charge, basis, longest_side_cm: longest };
 }
