@@ -123,11 +123,21 @@ describe.skipIf(!databaseUrl)('Revisi 22 Nov tahap 5: izin dan hak khusus', () =
     expect(totals).toMatchObject({ absence: 0, dues: rates.DAILY_DUES, penalties: 0 });
   });
 
+  it('N17: HRD cannot approve an izin they filed themselves', async () => {
+    const driver = await createDriver(resources.db, areaId);
+    const filed = await call('POST', '/admin/drivers/' + driver.driverId + '/leaves', hrd.token, form({ reason: 'MUSIBAH' }));
+    expect(filed.statusCode, filed.body).toBe(201);
+    const own = await call('POST', '/admin/driver-leaves/' + filed.json().data.id + '/review', hrd.token, { decision: 'APPROVE' });
+    expect(own.statusCode).toBe(403);
+  });
+
   it('privilege switches: bebas iuran and bebas denda waive their charges; only HRD, Admin Finance or Owner may switch them', async () => {
     const driver = await createDriver(resources.db, areaId);
-    expect((await call('POST', '/admin/drivers/' + driver.driverId + '/privilege', ops.token, { dues_exempt: true, penalty_exempt: true })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/drivers/' + driver.driverId + '/privilege', ops.token, { dues_exempt: true, penalty_exempt: true, reason: 'Uji' })).statusCode).toBe(403);
     const switched = await call('POST', '/admin/drivers/' + driver.driverId + '/privilege', hrd.token, { dues_exempt: true, penalty_exempt: true });
-    expect(switched.statusCode, switched.body).toBe(200);
+    expect(switched.statusCode).toBe(400); // N18: a reason is required
+    const switchedOk = await call('POST', '/admin/drivers/' + driver.driverId + '/privilege', hrd.token, { dues_exempt: true, penalty_exempt: true, reason: 'Keputusan Owner' });
+    expect(switchedOk.statusCode, switchedOk.body).toBe(200);
     const [row] = await resources.db.select().from(drivers).where(eq(drivers.id, driver.driverId));
     expect(row).toMatchObject({ duesExempt: true, penaltyExempt: true });
     const day = attendanceAddDays(today, -2);

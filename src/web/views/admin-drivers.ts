@@ -290,7 +290,11 @@ function privilegeBlock(data: DriverDetail, canManage: boolean, canVerify: boole
     return h('label', { class: 'ce-check' }, box, ' ', h('span', null, h('strong', null, label), h('small', { class: 'ce-hint' }, ' ' + hint)));
   };
   const state = { dues_exempt: Boolean(data.dues_exempt), penalty_exempt: Boolean(data.penalty_exempt) };
-  const save = (key: 'dues_exempt' | 'penalty_exempt') => async (value: boolean) => { await post('admin/drivers/' + data.id + '/privilege', { ...state, [key]: value }); state[key] = value; };
+  const save = (key: 'dues_exempt' | 'penalty_exempt') => async (value: boolean) => {
+    const reason = (window.prompt('Alasan mengubah saklar ini (wajib, tercatat di audit):') ?? '').trim();
+    if (reason.length < 3) throw new Error('Alasan wajib diisi.');
+    await post('admin/drivers/' + data.id + '/privilege', { ...state, [key]: value, reason }); state[key] = value;
+  };
   return h('div', { class: 'ce-stack' },
     toggle('Bebas Iuran Operasional', 'Iuran Harian Tidak Dipotong.', state.dues_exempt, save('dues_exempt')),
     toggle('Bebas Semua Denda', 'Denda Target Dan Denda Bolos Tidak Dipotong. BPJSTK Tetap.', state.penalty_exempt, save('penalty_exempt')),

@@ -41,7 +41,7 @@ export const leaveReviewSchema = z.object({
   if (value.decision === 'REJECT' && (value.note?.length ?? 0) < 3) context.addIssue({ code: 'custom', path: ['note'], message: 'Alasan penolakan wajib diisi.' });
 });
 export const leaveChargesSchema = z.object({ charges: z.record(z.string().regex(/^\d{4}-\d{2}-\d{2}$/), chargeDay) }).strict();
-export const privilegeSchema = z.object({ dues_exempt: z.boolean(), penalty_exempt: z.boolean() }).strict();
+export const privilegeSchema = z.object({ dues_exempt: z.boolean(), penalty_exempt: z.boolean(), reason: z.string().trim().min(3).max(500) }).strict();
 const listQuery = z.object({ status: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional(), driver_id: z.string().uuid().optional() });
 
 type Row = typeof driverLeaves.$inferSelect;
@@ -165,10 +165,13 @@ export function createLeaveService(db: Database, storage: FileStorage) {
     },
     async review(principal: Principal, leaveId: string, input: z.infer<typeof leaveReviewSchema>, requestId: string) {
       const actor = await assertVerifier(principal);
+      const roles = (await accessContext(db, actor.user.id, principal.sessionId)).roleCodes;
       return db.transaction(async (tx) => {
         const [row] = await tx.select().from(driverLeaves).where(eq(driverLeaves.id, leaveId)).for('update');
         if (!row) throw new AppError(404, 'NOT_FOUND', 'Izin tidak ditemukan.');
         if (row.status !== 'PENDING') throw new AppError(409, 'LEAVE_ALREADY_REVIEWED', 'Izin ini sudah diverifikasi.', { status: row.status });
+        // Separation of duties (N17): the person who filed an izin cannot approve it; only the Owner may.
+        if (row.submittedBy === actor.user.id && !roles.includes('OWNER')) throw new AppError(403, 'FORBIDDEN', 'Izin yang Anda ajukan sendiri harus diverifikasi orang lain (HRD, Admin Finance, atau Owner).');
         const approve = input.decision === 'APPROVE';
         const charges = approve ? chargesOf({ ...row, charges: input.charges ?? null }) : null;
         const [updated] = await tx.update(driverLeaves).set({ status: approve ? 'APPROVED' : 'REJECTED', charges, reviewedBy: actor.user.id, reviewedAt: new Date(), reviewNote: input.note ?? null, updatedAt: new Date() }).where(eq(driverLeaves.id, row.id)).returning();
@@ -201,9 +204,9 @@ export function createLeaveService(db: Database, storage: FileStorage) {
         const [driver] = await tx.select().from(drivers).where(and(eq(drivers.id, driverId), isNull(drivers.deletedAt))).for('update');
         if (!driver) throw new AppError(404, 'NOT_FOUND', 'Driver tidak ditemukan.');
         await tx.update(drivers).set({ duesExempt: input.dues_exempt, penaltyExempt: input.penalty_exempt, updatedAt: new Date() }).where(eq(drivers.id, driverId));
-        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.privilege.changed', entityType: 'driver', entityId: driverId, before: { dues_exempt: driver.duesExempt, penalty_exempt: driver.penaltyExempt }, after: input });
+        await writeAudit(tx, { correlationId: requestId, actorId: actor.user.id, action: 'driver.privilege.changed', entityType: 'driver', entityId: driverId, before: { dues_exempt: driver.duesExempt, penalty_exempt: driver.penaltyExempt }, after: { dues_exempt: input.dues_exempt, penalty_exempt: input.penalty_exempt, reason: input.reason } });
         emit('finance', [keys.staff]);
-        return { driver_id: driverId, ...input };
+        return { driver_id: driverId, dues_exempt: input.dues_exempt, penalty_exempt: input.penalty_exempt };
       });
     },
   };
@@ -216,9 +219,9 @@ export function registerLeaveRoutes(app: FastifyInstance, db: Database, storage:
   const envelope = (request: FastifyRequest, data: unknown) => ({ data, meta: { request_id: request.id } });
   const id = (params: unknown, name: string): string => z.object({ [name]: z.string().uuid() }).parse(params)[name]!;
   app.get('/api/v1/driver/leaves', async (request) => envelope(request, await service.own(await authenticate(request))));
-  app.post('/api/v1/driver/leaves', { bodyLimit: 4_500_000 }, async (request, reply) => reply.code(201).send(envelope(request, await service.submitOwn(await authenticate(request), leaveSubmitSchema.parse(request.body), request.id))));
+  app.post('/api/v1/driver/leaves', { bodyLimit: 4_500_000, config: { rateLimit: { max: 10, timeWindow: '1 hour' } } }, async (request, reply) => reply.code(201).send(envelope(request, await service.submitOwn(await authenticate(request), leaveSubmitSchema.parse(request.body), request.id))));
   app.get('/api/v1/admin/driver-leaves', async (request) => envelope(request, await service.list(await authenticate(request), listQuery.parse(request.query))));
-  app.post('/api/v1/admin/drivers/:driver_id/leaves', { bodyLimit: 4_500_000 }, async (request, reply) => reply.code(201).send(envelope(request, await service.submitForDriver(await authenticate(request), id(request.params, 'driver_id'), leaveSubmitSchema.parse(request.body), request.id))));
+  app.post('/api/v1/admin/drivers/:driver_id/leaves', { bodyLimit: 4_500_000, config: { rateLimit: { max: 10, timeWindow: '1 hour' } } }, async (request, reply) => reply.code(201).send(envelope(request, await service.submitForDriver(await authenticate(request), id(request.params, 'driver_id'), leaveSubmitSchema.parse(request.body), request.id))));
   app.post('/api/v1/admin/driver-leaves/:leave_id/review', async (request) => envelope(request, await service.review(await authenticate(request), id(request.params, 'leave_id'), leaveReviewSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/driver-leaves/:leave_id/charges', async (request) => envelope(request, await service.updateCharges(await authenticate(request), id(request.params, 'leave_id'), leaveChargesSchema.parse(request.body), request.id)));
   app.post('/api/v1/admin/drivers/:driver_id/privilege', async (request) => envelope(request, await service.setPrivilege(await authenticate(request), id(request.params, 'driver_id'), privilegeSchema.parse(request.body), request.id)));
