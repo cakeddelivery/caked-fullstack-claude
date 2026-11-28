@@ -151,7 +151,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const roleLabel = app.identity.roles.some((grant) => grant.role === 'OWNER') ? 'Owner' : app.identity.roles.some((grant) => grant.role === 'FINANCE_ADMIN') ? 'Admin Keuangan' : app.identity.roles.some((grant) => grant.role === 'HRD') ? 'HRD' : 'Admin Operasional';
   const userChip = h('button', { type: 'button', class: 'ce-user-chip', 'aria-label': 'Profil Saya: ' + displayName, onClick: () => router.navigate('/profil') },
     h('span', { class: 'ce-user-avatar', 'aria-hidden': 'true' }, initials), h('span', { class: 'ce-user-text' }, h('strong', null, displayName), h('small', null, roleLabel)));
-  const tools = createAdminTools({ can, navigate: (path) => router.navigate(path) });
+  const tools = createAdminTools({ can, navigate: (path) => router.navigate(path), owner: app.identity.roles.some((grant) => grant.role === 'OWNER') });
   const content = h('div', { class: 'ce-admin-content', id: 'main', tabindex: -1 }, h('div', { class: 'ce-admin-top' }, crumb, tools.root, userChip), body);
   const asideList = h('nav', { class: 'ce-sidebar-nav', 'aria-label': 'Navigasi Admin' });
   const navNodes: { item: NavItem; node: HTMLButtonElement; size: number }[] = [];

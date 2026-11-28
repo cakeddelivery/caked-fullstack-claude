@@ -4,6 +4,7 @@ import { PROGRESS_PHRASES } from '../../shared/sound-catalog.js';
 import { listRegionOptions } from '../pricing/regions.js';
 import { createCache } from '../../shared/cache.js';
 import { regionKey } from '../master/region.js';
+import { locate } from '../regionmap/service.js';
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { FileStorage } from '../../adapters/storage.js';
@@ -1188,6 +1189,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
      * it is the audited actor; the reply carries the invoice link so it can be sent to the customer right away. */
     async createAdminOrder(principal: Principal, input: AdminOrderRequest, requestId: string) {
       const uploadedProof = input.payment_proof ? await uploadOrderImage(input.payment_proof, 'payment_proof') : null;
+      const point = await destinationPoint(db, input.destination);
       return db.transaction(async (tx) => {
         const actor = await authorize(tx, principal.userId, principal.sessionId, 'orders.correct');
         const area = await loadServiceArea(tx);
@@ -1215,7 +1217,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           orderCode, serviceTypeId: service!.id, customerId: customer!.id, areaId: area.id, source: 'ADMIN_INPUT', status: 'WAITING_ADMIN', paymentMethod: input.payment_method, paymentStatus: input.payment_method === 'BANK_TRANSFER' && input.payment_proof ? 'SUBMITTED' : 'PENDING',
           customerNameSnapshot: input.customer_name, customerWhatsappSnapshot: input.customer_whatsapp,
           pickupSnapshot: { address: input.pickup.address, region_name: input.pickup.region_name ?? null, notes: input.pickup.notes ?? null },
-          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
+          destinationSnapshot: { address: input.destination.address, region_name: input.destination.region_name, notes: input.destination.notes ?? null, ...point, ...(input.recipient ? { recipient_name: input.recipient.name, recipient_whatsapp: input.recipient.whatsapp } : {}), ...(input.passenger_count ? { passenger_count: input.passenger_count } : {}) },
           itemDescription, notes: orderNotes, scheduledPickupAt: input.scheduled_pickup_at ? new Date(input.scheduled_pickup_at) : null,
           deliveryFeeAmount: quote.deliveryFee, additionalChargeAmount: quote.additionalCharge, subtotalAmount: purchase, totalAmount,
           commissionPercent: String(quote.commissionPercent), commissionAmount: quote.commissionAmount, pricingSnapshot: quote.snapshot,
@@ -2020,4 +2022,17 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const rainChanges = rainChangeRows.map((row) => { const meta = (row.metadata ?? {}) as { asset_id?: string | null; rain?: boolean; reason?: string | null }; return { by: row.type === 'order.rain_admin' ? 'ADMIN' as const : 'DRIVER' as const, rain: Boolean(meta.rain), photo_file_id: meta.asset_id ?? null, reason: meta.reason ?? null, at: row.at }; });
     return { ...shaped, rain_identified: rainIdentified, rain_changes: rainChanges, route_plan: routePlan, item_count: (order.pricingSnapshot as { inputs?: { item_count?: number } } | null)?.inputs?.item_count ?? 0, pickup_stops: pickupStopsInfo, charge_flags: chargeFlags, rain_request: rainRequest ? { status: rainRequest.status, photo_file_id: rainRequest.assetId, requested_at: rainRequest.at } : null, service_family: service?.service_family ?? null, service_code: (order.pricingSnapshot as { service?: { code?: string } } | null)?.service?.code ?? null, customer_location: customerLocation, item_check: itemCheck, item_checks: itemChecks, lines: items, purchases, fixed_items: fixedItems, events, payment: payment ?? null, pricing: (order.pricingSnapshot as { rates?: unknown; base_amount?: number } | null) };
   }
+}
+
+/**
+ * Peta Region tahap B (Cak Ed, 29 Nov 2026): the map point of an order's destination, with the region its boundary says. region_source is MAP
+ * when the region on the order is the one the point falls in, MANUAL when the admin kept or chose another one (the gap is checked in tahap C).
+ */
+async function destinationPoint(db: Database, destination: { region_name: string; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined }) {
+  if (destination.latitude === undefined || destination.longitude === undefined) return {};
+  const found = await locate(db, destination.latitude, destination.longitude);
+  const key = regionKey(destination.region_name);
+  const inside = found.regions.find((item) => item.region_key === key) ?? found.regions[0] ?? null;
+  return { latitude: destination.latitude, longitude: destination.longitude, ...(destination.accuracy_m !== undefined ? { accuracy_m: destination.accuracy_m } : {}),
+    map_region: inside?.region_name ?? null, region_source: inside && inside.region_key === key ? 'MAP' : 'MANUAL' };
 }

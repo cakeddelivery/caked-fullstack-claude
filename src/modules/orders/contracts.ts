@@ -265,7 +265,9 @@ export type ShippingCheckRequest = z.infer<typeof shippingCheckSchema>;
 export const adminOrderSchema = z.object({
   service_code: z.enum(ADMIN_SERVICE_CODES), customer_name: text(120), customer_whatsapp: phone,
   pickup: z.object({ address: text(500, 5), region_name: text(120, 2).optional(), notes: text(300).optional() }).strict(),
-  destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional() }).strict(),
+  // Peta Region tahap B (Cak Ed, 29 Nov 2026): the destination point picked on the map, kept with the order for the region check at Tiba (tahap C).
+  destination: z.object({ address: text(500, 5), region_name: text(120, 2), notes: text(300).optional(), latitude: z.number().min(-90).max(90).optional(), longitude: z.number().min(-180).max(180).optional(), accuracy_m: z.number().int().min(0).max(100_000).optional() }).strict()
+    .refine((value) => (value.latitude === undefined) === (value.longitude === undefined), { path: ['latitude'], message: 'Lintang dan bujur dikirim bersamaan.' }),
   recipient: z.object({ name: text(120, 2), whatsapp: phone }).strict().optional(),
   item_description: text(1000, 3).optional(), passenger_count: z.number().int().min(1).max(6).optional(), scheduled_pickup_at: z.string().datetime({ offset: true }).optional(),
   purchase_amount: purchaseAmount.optional(),
