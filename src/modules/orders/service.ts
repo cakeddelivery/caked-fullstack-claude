@@ -656,6 +656,8 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const priced = await saveRoutePlan(tx, changed, { order: plan.order, links: plan.links, ...(Object.keys(regions).length ? { regions } : {}) }, by, requestId, now);
     const [after] = await tx.select().from(orders).where(eq(orders.id, order.id));
     const eventType = input.remove ? 'order.place_removed' : 'order.place_changed';
+    // N19 (audit 28 Nov): a driver's own region choice re-prices the order, so a changed region is marked "Perlu Dicek" with the price difference.
+    if (by.type === 'DRIVER' && !input.remove && input.region_name && input.region_name !== before.region_name) await raiseFraudFlag(tx, { kind: 'PICKUP_REGION_CHANGED', requestId, actorId: by.userId, entityType: 'order', entityId: order.id, driverId: order.assignedDriverId, details: { order_code: order.orderCode, target: input.target, place_index: input.place_index, before: before.region_name, after: input.region_name, total_before: order.totalAmount, total_after: after?.totalAmount ?? null } });
     await tx.insert(orderEvents).values({ orderId: order.id, eventType, fromStatus: order.status, toStatus: order.status, actorType: by.type, actorId: by.userId, source: by.type, occurredAt: now, metadata: { note: (input.remove ? 'Hapus Tempat' : 'Ganti Tempat') + ' (' + PLACE_CHANGE_LABEL[input.reason] + '): ' + (before.outlet_name ?? before.address ?? '-') + (input.remove ? '' : ' → ' + (input.outlet_name ?? input.address ?? '-')), target: input.target, place_index: input.place_index, reason: input.reason, reason_label: PLACE_CHANGE_LABEL[input.reason], asset_id: evidence, before, after: input.remove ? null : { outlet_name: input.outlet_name ?? null, address: input.address ?? null, region_name: input.region_name ?? before.region_name }, total_before: order.totalAmount, total_after: after?.totalAmount ?? null } });
     await writeAudit(tx, { correlationId: requestId, actorId: by.userId, action: eventType, entityType: 'order', entityId: order.id, before: { ...before, total_amount: order.totalAmount }, after: { reason: input.reason, remove: Boolean(input.remove), outlet_name: input.outlet_name ?? null, address: input.address ?? null, region_name: input.region_name ?? null, total_amount: after?.totalAmount ?? null } });
     return { order_id: order.id, total_amount: after?.totalAmount ?? order.totalAmount, delivery_fee: after?.deliveryFeeAmount ?? order.deliveryFeeAmount, route: priced.view };
@@ -1443,6 +1445,14 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           if (last) {
             gapMeters = Math.round(distanceMeters({ lat: place.latitude, lng: place.longitude }, { lat: Number(last.lat), lng: Number(last.lng) }));
             if (gapMeters > PLACE_FREE_RADIUS_METERS + Math.min(place.accuracy_m ?? 0, PLACE_FREE_RADIUS_METERS)) throw new AppError(422, 'PLACE_OVER_25M', 'Posisi Anda Lebih Dari 25 Meter Dari Tempat Sebelumnya. Nyalakan Charge Tambah Tempat.', { distance_m: gapMeters });
+          }
+        }
+        // N20 (audit 28 Nov): the progress snapshots are also sent by the phone, so the claimed position is also checked against the server's own last GPS ping (at most 10 minutes old, 100 m tolerance).
+        if (!over25 && place.latitude !== undefined && place.longitude !== undefined) {
+          const [ping] = await tx.select({ lat: driverLocations.latitude, lng: driverLocations.longitude, at: driverLocations.recordedAt }).from(driverLocations).where(eq(driverLocations.driverId, driver.id));
+          if (ping && Date.now() - new Date(ping.at).getTime() <= 10 * 60 * 1000) {
+            const pingGap = Math.round(distanceMeters({ lat: place.latitude, lng: place.longitude }, { lat: Number(ping.lat), lng: Number(ping.lng) }));
+            if (pingGap > 100) throw new AppError(422, 'PLACE_OVER_25M', 'Posisi yang Anda kirim tidak cocok dengan lokasi GPS terakhir. Nyalakan Charge Tambah Tempat.', { distance_m: pingGap });
           }
         }
         const stopAmount = !over25 ? 0 : extraPlaceAmount({ tariff_type: orderInputs?.tariff_type ?? 'LAMKOT', route: orderInputs?.route ?? 'BEDA_ARAH', previous_regions: earlierRegions, region: place.region_name }, context.rates, context.rules);

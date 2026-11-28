@@ -39,7 +39,7 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     return reply.code(202).send(envelope(request, startOsmImport(db, actor, input.kabupaten, request.id, fetcher, { restart: input.restart === true })));
   });
   // A GeoJSON file of village boundaries (OpenStreetMap export, BIG/BPS shapefile converted to GeoJSON, GADM): same matching as the online import.
-  app.post('/api/v1/admin/region-map/import-file', { bodyLimit: 80 * 1024 * 1024 }, async (request) => {
+  app.post('/api/v1/admin/region-map/import-file', { bodyLimit: 80 * 1024 * 1024, config: { rateLimit: { max: 6, timeWindow: '1 hour' } } }, async (request) => {
     const actor = await writer(request);
     const { features, skipped } = featuresFromGeoJson(request.body, isGeometry);
     if (features.length === 0) throw new AppError(422, 'NO_BOUNDARIES', 'Berkas tidak memuat batas desa yang bisa dibaca. Gunakan GeoJSON FeatureCollection dengan nama desa di properti.');
@@ -51,7 +51,7 @@ export function registerRegionMapRoutes(app: FastifyInstance, db: Database, auth
     const name = 'peta-region-' + new Date().toISOString().slice(0, 10) + '.json';
     return reply.header('content-type', 'application/json; charset=utf-8').header('content-disposition', 'attachment; filename="' + name + '"').header('cache-control', 'no-store').send(JSON.stringify(await exportBoundaries(db)));
   });
-  app.post('/api/v1/admin/region-map/import-export', { bodyLimit: 80 * 1024 * 1024 }, async (request) => {
+  app.post('/api/v1/admin/region-map/import-export', { bodyLimit: 80 * 1024 * 1024, config: { rateLimit: { max: 6, timeWindow: '1 hour' } } }, async (request) => {
     const actor = await writer(request);
     return envelope(request, await importExported(db, actor, request.body, request.id));
   });
