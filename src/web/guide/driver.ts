@@ -206,6 +206,8 @@ export const driverGuide: Guide = {
           'Pelanggan: nama dan nomor. Chat Pelanggan membuka WhatsApp dengan pesan siap pakai, termasuk Minta Share Location.',
           'Pembayaran: Ubah Pembayaran bisa dipakai sebelum pembayaran dikonfirmasi. Setiap perubahan dicatat. Admin Keuangan tetap memverifikasi transfer.',
           'Pembelian: Ubah Pembelian untuk jumlah, satuan, dan total pembelian setiap tempat.',
+          'Ed Send: isi Total Pembayaran bila Anda membayar dulu ke pengirim, lalu penerima mengganti. Jumlah ini masuk ke Total Tagihan dan invoice. Pilih satuan Hewan untuk memilih jenis hewan peliharaan.',
+          'Ed Shop: Rincian Order (Jumlah Barang dan Satuan) diisi di bawah pembelian saat Pesanan Diambil.',
           'Pembayar Ongkir: Ubah Pembayar Ongkir lalu Simpan Pembayar Ongkir.',
           'Rincian Charge Dan Biaya Tambahan: Charge Hujan dan Pulang-pergi bisa diubah setelah pesanan diambil.',
           'Tagihan Pelanggan: ringkasan jumlah yang ditagih.',

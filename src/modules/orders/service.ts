@@ -323,6 +323,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     /** Boncengan: the ongkir multiplier to price with; null removes it. */
     ongkir_multiplier?: number | null | undefined;
     order_unit?: string | undefined;
+    goods?: { count: number; unit: string } | undefined;
     purchases_replace?: boolean | undefined;
     /** A later correction (Rute changed by Ops Admin) keeps the night and out-of-hours flags the order was priced with. */
     keep_window?: boolean | undefined;
@@ -343,6 +344,11 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       const values = change.parking_by_place;
       const additionalNext = (pickup?.additional ?? []).map((place, index) => ({ ...place, parking_amount: values[index + 1] ?? 0 }));
       pickup = { ...pickup, parking_amount: values[0] ?? 0, additional: additionalNext };
+      await tx.update(orders).set({ pickupSnapshot: pickup, updatedAt: now }).where(eq(orders.id, order.id));
+    }
+    // Ed Shop Rincian Order: recorded on the order, not priced.
+    if (change.goods) {
+      pickup = { ...pickup, goods: change.goods };
       await tx.update(orders).set({ pickupSnapshot: pickup, updatedAt: now }).where(eq(orders.id, order.id));
     }
     // The jumlah pesanan the driver confirms at an outlet replaces what was typed when the order was made, so the next popup and the total stay in step (Owner, 1 Nov 2026).
@@ -473,7 +479,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const lines: { kind: 'DELIVERY_FEE' | 'ADDITIONAL_CHARGE' | 'PRODUCT' | 'DISCOUNT'; label: string; amount: number }[] = [
       ...quote.lines.map((line) => ({ kind: line.kind, label: line.label, amount: line.amount })),
       ...catalogRows.map((row) => ({ kind: 'PRODUCT' as const, label: row.nameSnapshot, amount: row.subtotal })),
-      ...purchaseRows.map((row) => ({ kind: 'PRODUCT' as const, label: 'Pembelian: ' + row.nameSnapshot, amount: row.subtotal })),
+      ...purchaseRows.map((row) => ({ kind: 'PRODUCT' as const, label: (row.serviceCode === 'ED_SEND' ? 'Pembayaran Ke Pengirim: ' : 'Pembelian: ') + row.nameSnapshot, amount: row.subtotal })),
       ...(order.promoDiscountAmount > 0 ? [{ kind: 'DISCOUNT' as const, label: 'Promo', amount: order.promoDiscountAmount }] : []),
       ...(order.rewardDiscountAmount > 0 ? [{ kind: 'DISCOUNT' as const, label: 'Diskon gratis ongkir', amount: order.rewardDiscountAmount }] : []),
     ];
@@ -1557,7 +1563,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
         const now = new Date();
         await recordManualRain(tx, order, details, uploadedRain, driver, actor.user.id, requestId, now);
         if (details.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, item_count: details.item_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
+        await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details.order_count, item_count: details.item_count, rain: details.rain, round_trip: details.round_trip, parking_amount: details.parking_amount, parking_by_place: details.parking_by_place, order_unit: details.order_unit, goods: details.goods, purchases_replace: details.purchases_replace, item_check: details.item_check, purchases: details.purchases }, uploadedItemCheck);
         return { order_id: order.id };
       });
     },
@@ -1664,7 +1670,7 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
           const details = input.pickup_details;
           if (details) await recordManualRain(tx, order, details, uploadedPickupRain, driver, actor.user.id, requestId, now);
           if (details?.item_description !== undefined) await tx.update(orders).set({ itemDescription: details.item_description, updatedAt: now }).where(eq(orders.id, order.id));
-          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
+          await settleOrderCharges(tx, order, requestId, now, { actorId: actor.user.id, order_count: details?.order_count, item_count: details?.item_count, rain: details?.rain, round_trip: details?.round_trip, parking_amount: details?.parking_amount, parking_by_place: details?.parking_by_place, order_unit: details?.order_unit, goods: details?.goods, item_check: details?.item_check, purchases: details?.purchases }, uploadedPickupItemCheck);
         }
         if (completed) await tx.update(invoices).set({ status: 'FINAL', finalizedAt: now, updatedAt: now }).where(and(eq(invoices.orderId, order.id), eq(invoices.status, 'DRAFT')));
         // Cash is collected by the driver at the door, so a completed COD order is settled; transfers are settled when Finance pays the claim.
