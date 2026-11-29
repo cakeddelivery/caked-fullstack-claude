@@ -40,7 +40,7 @@ import { renderAdminAnnouncements } from '../views/admin-announcements.js';
 import { createAdminTools } from '../views/admin-topbar.js';
 
 /** `tabDefault` marks the first section of a hub page: the one it opens when the URL names no `?tab=`. */
-type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[]; hint?: string; short?: string; tabDefault?: boolean };
+type NavItem = { path: string; label: string; icon: IconName; permission?: string | readonly string[]; hint?: string; short?: string; tabDefault?: boolean; heading?: string };
 /** `hub` is a page (Keuangan, Laporan) whose submenus (opened with `?tab=`) the group lists; `section` is the small heading above neighbouring groups. */
 type NavGroup = { label: string; items: NavItem[]; hub?: NavItem; section?: string };
 /** A group holding a single item of the same name (Dashboard) is a plain link, not an accordion with one row inside. */
@@ -75,71 +75,67 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   const reportTabs = (ids: readonly string[]): NavItem[] => tabs(reportPage, reportLinks, ids, 'settlements.read.all');
   const dataTabs = (ids: readonly string[], rename: Record<string, string> = {}): NavItem[] => tabs(dataPage, dataLinks, ids, DATA_HUB_PERMISSIONS, rename);
 
+  // Cak Ed, 29 Nov 2026 (rombak menu): eight top-level menus, one level deep (no section headings). Duplicate entries were
+  // folded into one place; their tabs are still "claimed" below so nothing falls into the catch-all lists.
+  const hide = (items: NavItem[]): void => { void items; };
+  // Duplicates kept reachable by their page but not listed twice: Outlet Dan Toko and Pendaftaran Akun Merchant (Merchant group has
+  // Daftar Outlet / Pendaftaran Merchant), Loyalty page (Aturan Dan Program), Top-up Dan Klaim and Setoran reports (Keuangan).
+  hide(dataTabs(['outlets', 'merchant-applications']));
+  hide(reportTabs(['topup-klaim', 'setoran']));
   const groups: NavGroup[] = [
     { label: 'Dashboard', items: [{ path: '/dashboard', label: 'Dashboard', icon: 'grid' }] },
-    { label: 'Operasi', section: 'Harian', items: [
-      { path: '/live', label: 'Live Tracking', hint: 'Peta Posisi Driver Di Lapangan', icon: 'radar', permission: 'operations.read' },
-      { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan Terkirim Dan Gagal', icon: 'whatsapp', permission: 'notifications.manage' },
-    ] },
-    { label: 'Order', section: 'Harian', items: [
+    { label: 'Order', items: [
       { path: '/order', label: 'Order Dan Invoice', hint: 'Order, Invoice, Dan Penugasan Driver', icon: 'package', permission: 'orders.read.all' },
       { path: '/cek-ongkir', label: 'Cek Ongkir', hint: 'Hitung Ongkir Cepat', icon: 'search', permission: 'orders.read.all' },
+      { path: '/live', label: 'Live Tracking', hint: 'Peta Posisi Driver Di Lapangan', icon: 'radar', permission: 'operations.read' },
+      { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan Dari Halaman Invoice', icon: 'chat', permission: 'orders.read.all' },
+      { path: '/pesan', label: 'Pesan WhatsApp', hint: 'Pesan Terkirim Dan Gagal', icon: 'whatsapp', permission: 'notifications.manage' },
+      { path: '/informasi', label: 'Informasi Driver', hint: 'Banner Informasi Ke Driver', icon: 'bell', permission: 'notifications.manage' },
     ] },
-    { label: 'Driver', section: 'Mitra', items: [
-      { path: '/driver', label: 'Data Driver', hint: 'Daftar, Saldo, Dan Status Driver', icon: 'users', permission: 'drivers.read.all' },
+    { label: 'Driver', items: [
+      { path: '/driver', label: 'Data Driver', hint: 'Daftar, Saldo, Dan Status Driver', icon: 'users', permission: 'drivers.read.all', heading: 'Data Dan Verifikasi' },
       { path: '/driver/verifikasi', label: 'Verifikasi Pendaftaran', hint: 'Pendaftaran Driver Baru', icon: 'shield', permission: 'drivers.applications.review' },
       { path: '/interview', label: 'Jadwal Interview', hint: 'Undangan Interview Pelamar Driver', icon: 'chat', permission: 'drivers.applications.review' },
       { path: '/driver/perubahan', label: 'Verifikasi Perubahan', hint: 'Pengajuan Ubah Data Driver', icon: 'file', permission: 'drivers.changes.review' },
-      { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver Yang Perlu Perhatian', icon: 'alert', permission: 'drivers.read.all' },
-      { path: '/driver/anomali', label: 'Peringatan Anomali', hint: 'Bukti TF Dobel Dan Pola Janggal', icon: 'alert', permission: 'drivers.read.all' },
+      { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen Dan Jaket Driver', icon: 'history', permission: 'drivers.attendance.read.all', heading: 'Absensi Dan Izin' },
+      { path: '/driver/izin', label: 'Izin Driver', hint: 'Izin Acara Keluarga, Sakit, Atau Musibah', icon: 'file', permission: 'drivers.read.all' },
+      { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian Driver Dari Pelanggan', icon: 'star', permission: 'drivers.read.all', heading: 'Performa' },
       { path: '/driver/gacor', label: 'Gacor', hint: 'Driver Pilihan, Rekomendasi, Dan Performa', icon: 'star', permission: 'drivers.read.all' },
       { path: '/driver/klasemen', label: 'Klasemen Dan Hadiah', hint: 'Juara Order Dan Ongkir Terbanyak Tiap Bulan', icon: 'chart', permission: 'drivers.read.all' },
-      { path: '/driver/rating', label: 'Rating Driver', hint: 'Penilaian Driver Dari Pelanggan', icon: 'star', permission: 'drivers.read.all' },
-      { path: '/driver/izin', label: 'Izin Driver', hint: 'Izin Acara Keluarga, Sakit, Atau Musibah', icon: 'file', permission: 'drivers.read.all' },
-      { path: '/driver/absensi', label: 'Riwayat Absensi', hint: 'Absen Dan Jaket Driver', icon: 'history', permission: 'drivers.attendance.read.all' },
-      { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector Dan Outlet', icon: 'pin', permission: 'catalog.manage' },
-      { path: '/informasi', label: 'Informasi Driver', hint: 'Banner Informasi Ke Driver', icon: 'bell', permission: 'notifications.manage' },
+      { path: '/driver/risiko', label: 'Papan Risiko', hint: 'Driver Yang Perlu Perhatian', icon: 'alert', permission: 'drivers.read.all' },
+      { path: '/driver/anomali', label: 'Peringatan Anomali', hint: 'Bukti TF Dobel Dan Pola Janggal', icon: 'alert', permission: 'drivers.read.all' },
+      ...reportTabs(['performa']),
     ] },
-    { label: 'Pelanggan', section: 'Mitra', items: [
-      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, Akun, Dan Riwayat Order', icon: 'users', permission: 'orders.read.all' },
-      { path: '/pelanggan/loyalty', label: 'Loyalty', hint: 'Aturan Gratis Ongkir Pelanggan', icon: 'star', permission: 'masterdata.read' },
-      { path: '/bantuan', label: 'Bantuan Pelanggan', hint: 'Keluhan Dari Halaman Invoice', icon: 'chat', permission: 'orders.read.all' },
-    ] },
-    { label: 'Merchant', section: 'Mitra', items: [
-      { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet Hasil Collect Data Dan Status Klaim', icon: 'shop', permission: 'catalog.manage' },
+    { label: 'Mitra', items: [
+      { path: '/pelanggan', label: 'Daftar Pelanggan', hint: 'Pelanggan, Akun, Dan Riwayat Order', icon: 'users', permission: 'orders.read.all', heading: 'Pelanggan' },
+      { path: '/merchant', label: 'Daftar Outlet', hint: 'Outlet Hasil Collect Data Dan Status Klaim', icon: 'shop', permission: 'catalog.manage', heading: 'Merchant' },
       { path: '/merchant/pendaftaran', label: 'Pendaftaran Merchant', hint: 'Pendaftaran Merchant Baru', icon: 'file', permission: 'catalog.manage' },
-      ...dataTabs(['outlets', 'products', 'merchant-applications', 'merchant-branches', 'merchant-categories', 'merchant', 'banner-placements', 'banner-submissions'],
-        { 'merchant-applications': 'Pendaftaran Akun Merchant', merchant: 'Biaya Merchant', 'banner-placements': 'Opsi Penempatan Banner', 'banner-submissions': 'Pengajuan Banner' }),
+      { path: '/driver/collector', label: 'Collector Outlet', hint: 'Collector Dan Outlet', icon: 'pin', permission: 'catalog.manage' },
+      ...dataTabs(['merchant-branches', 'products', 'merchant-categories', 'banner-submissions'], { 'banner-submissions': 'Pengajuan Banner' }),
+      // Cak Ed, 15 Nov 2026: Mitra > Rumah Sakit, one submenu per partner (RSINU, RSIM, Prodia ...); the list comes from Master Mitra.
+      ...partnerMenu.map((partner, index): NavItem => ({ path: '/mitra/' + partner.id, label: partner.name, hint: 'Transaksi ' + partner.name, icon: 'package', permission: 'orders.read.all', ...(index === 0 ? { heading: 'Rumah Sakit' } : {}) })),
+      { path: '/mitra-master', label: 'Master Mitra', hint: 'Tujuan, Ongkir, Dan Driver Terpilih Tiap Mitra', icon: 'shop', permission: 'orders.read.all', ...(partnerMenu.length ? {} : { heading: 'Rumah Sakit' }) },
     ] },
-    // Cak Ed, 15 Nov 2026: Mitra > Rumah Sakit, one submenu per partner (RSINU, RSIM, Prodia ...); the list comes from Master Mitra.
-    { label: 'Rumah Sakit', section: 'Mitra', items: [
-      ...partnerMenu.map((partner): NavItem => ({ path: '/mitra/' + partner.id, label: partner.name, hint: 'Transaksi ' + partner.name, icon: 'package', permission: 'orders.read.all' })),
-      { path: '/mitra-master', label: 'Master Mitra', hint: 'Tujuan, Ongkir, Dan Driver Terpilih Tiap Mitra', icon: 'shop', permission: 'orders.read.all' },
-    ] },
-    { label: 'Keuangan', section: 'Finance', hub: { path: financePage, label: 'Keuangan', hint: 'Top-up, Klaim, Refund, Saldo, Tutup Hari', icon: 'wallet', permission: 'settlements.read.all' },
+    { label: 'Keuangan', hub: { path: financePage, label: 'Keuangan', hint: 'Top-up, Klaim, Refund, Saldo, Tutup Hari', icon: 'wallet', permission: 'settlements.read.all' },
       items: [...financeTabs(['deposits', 'claims', 'refunds', 'balances', 'all-entries', 'merchants', 'transactions', 'accounts', 'close'])] },
-    { label: 'Laporan', section: 'Finance', hub: { path: reportPage, label: 'Laporan', hint: 'Omset, Performa, Dan Ringkasan Bisnis', icon: 'chart', permission: 'settlements.read.all' },
-      items: reportTabs(['omset', 'performa', 'ringkasan', 'reward', 'bulanan', 'tahunan', 'kepadatan', 'setoran', 'topup-klaim', 'advisor']) },
-    { label: 'Akuntansi', section: 'Finance', items: [...reportTabs(['laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak']), ...leftover(reportPage, reportLinks, 'settlements.read.all')] },
-    { label: 'Karyawan', section: 'Karyawan', items: [
+    { label: 'Laporan', hub: { path: reportPage, label: 'Laporan', hint: 'Omset, Performa, Dan Ringkasan Bisnis', icon: 'chart', permission: 'settlements.read.all' },
+      items: [...reportTabs(['omset', 'ringkasan', 'bulanan', 'tahunan', 'reward', 'kepadatan', 'laba-rugi', 'arus-kas', 'neraca', 'jurnal', 'pajak', 'advisor']), ...leftover(reportPage, reportLinks, 'settlements.read.all')] },
+    { label: 'Tim', items: [
       ...tabs(staffPage, staffLinks, ['staff'], undefined, { staff: 'Data Karyawan' }),
-      { path: '/absensi', label: 'Absensi', hint: 'Absen Masuk Dan Pulang Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
+      { path: '/absensi', label: 'Absensi Saya', hint: 'Absen Masuk Dan Pulang Staf', icon: 'history', permission: 'staff.attendance.submit.own' },
       ...tabs(staffPage, staffLinks, ['shift-reports', 'recap', 'payroll']),
       ...leftover(staffPage, staffLinks),
     ] },
-    { label: 'Tarif Dan Layanan', section: 'Pengaturan', items: dataTabs(['ongkir', 'region-map', 'layanan', 'biaya', 'satuan', 'area', 'operasional']) },
-    { label: 'Aturan Dan Program', section: 'Pengaturan', items: [
-      ...financeTabs(['rules']),
-      ...dataTabs(['min-balance', 'dispatch', 'progress-gaps', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Pengaturan Loyalty' }),
-    ] },
-    { label: 'Sistem Dan Tampilan', section: 'Pengaturan', items: [...dataTabs(['branding', 'app-icons', 'sounds', 'company-site', 'whatsapp', 'order-parser', 'system', 'import']), ...leftover(dataPage, dataLinks, DATA_HUB_PERMISSIONS), ...leftover(financePage, financeLinks)] },
-    { label: 'Akun Dan Keamanan', section: 'Pengaturan', items: [
-      { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage' },
+    { label: 'Pengaturan', items: [
+      ...dataTabs(['ongkir', 'region-map', 'layanan', 'biaya', 'satuan', 'area', 'operasional', 'merchant'], { merchant: 'Biaya Merchant' }).map((item, index) => index === 0 ? { ...item, heading: 'Tarif Dan Layanan' } : item),
+      ...[...financeTabs(['rules']), ...dataTabs(['min-balance', 'dispatch', 'progress-gaps', 'rating', 'loyalty'], { rating: 'Pengaturan Rating', loyalty: 'Loyalty Pelanggan' })].map((item, index) => index === 0 ? { ...item, heading: 'Aturan Dan Program' } : item),
+      ...[...dataTabs(['branding', 'app-icons', 'sounds', 'company-site', 'whatsapp', 'order-parser', 'system', 'import', 'banner-placements'], { 'banner-placements': 'Opsi Penempatan Banner' }), ...leftover(dataPage, dataLinks, DATA_HUB_PERMISSIONS), ...leftover(financePage, financeLinks)].map((item, index) => index === 0 ? { ...item, heading: 'Tampilan Dan Sistem' } : item),
+      { path: '/akses-owner', label: 'Data Pengguna', hint: 'Akun, Peran, Dan Persetujuan Akses', icon: 'shield', permission: 'owner.users.manage', heading: 'Akun Dan Keamanan' },
       { path: '/monitoring', label: 'Monitoring Sistem', hint: 'Server, Cadangan, Cloudflare, Dan Langganan', icon: 'gauge', permission: 'owner.users.manage' },
       { path: '/log-audit', label: 'Log Audit', hint: 'Siapa Mengubah Apa Dan Kapan', icon: 'history', permission: 'owner.users.manage' },
       { path: '/akses-api', label: 'Akses API Hermes', hint: 'Kunci Akses API', icon: 'key', permission: 'owner.users.manage' },
       { path: '/aksi-ai', label: 'Aksi AI', hint: 'Persetujuan Aksi AI', icon: 'shield', permission: 'owner.ai_actions.approve' },
-      { path: '/profil', label: 'Profil Saya', hint: 'Akun Dan Verifikasi Tambahan', icon: 'user' },
+      { path: '/profil', label: 'Profil Saya', hint: 'Akun Dan Verifikasi Tambahan', icon: 'user', heading: 'Akun Saya' },
       { path: '/panduan', label: 'Panduan Dan FAQ', hint: 'Cara Memakai Portal Admin', icon: 'file' },
     ] },
   ];
@@ -265,9 +261,10 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     const section: (typeof sections)[number] = { heading: h('div', { class: 'ce-sidebar-group' }, toggleButton, wrap), items: [] };
     sections.push(section);
     groupPanels.set(group.label, { toggle: toggleButton, wrap });
-    toggleButton.addEventListener('click', () => setGroupOpen(group.label, !wrap.classList.contains('is-open')));
+    toggleButton.addEventListener('click', () => { const willOpen = !wrap.classList.contains('is-open'); if (willOpen) for (const other of groupPanels.keys()) if (other !== group.label) setGroupOpen(other, false); setGroupOpen(group.label, willOpen); });
     target.append(section.heading);
     for (const item of visible) {
+      if (item.heading) list.append(h('div', { class: 'ce-sidebar-subhead' }, item.heading));
       const navButton = h('button', { type: 'button', class: 'ce-sidebar-item', title: item.label, onClick: () => router.navigate(item.path) }, icon(item.icon, { size: 18 }), h('span', null, item.label));
       navNodes.push({ item, node: navButton, size: 18 });
       section.items.push({ item, node: navButton });
@@ -332,7 +329,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
   let menuNode: HTMLButtonElement | null = null;
   // Phone "Menu" (Owner, 27 Okt 2026): first the group names; a group opens its list of menus. Master Data lists its
   // sections here, and each opens as a full page. Typing in "Cari menu" lists matching menus from every group instead.
-  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', 'Rumah Sakit': 'package', Keuangan: 'wallet', Laporan: 'chart', Akuntansi: 'file', Karyawan: 'users', 'Tarif Dan Layanan': 'route', 'Aturan Dan Program': 'sliders', 'Sistem Dan Tampilan': 'gauge', 'Akun Dan Keamanan': 'key' };
+  const GROUP_ICON: Record<string, IconName> = { Operasi: 'radar', Order: 'package', Driver: 'users', Pelanggan: 'users', Merchant: 'shop', 'Rumah Sakit': 'package', Keuangan: 'wallet', Laporan: 'chart', Akuntansi: 'file', Karyawan: 'users', Mitra: 'shop', Tim: 'history', Pengaturan: 'gauge', 'Tarif Dan Layanan': 'route', 'Aturan Dan Program': 'sliders', 'Sistem Dan Tampilan': 'gauge', 'Akun Dan Keamanan': 'key' };
   const slug = (label: string): string => label.toLowerCase().replace(/\s+/g, '-');
   const markMenuActive = () => {
     for (const { node } of navNodes) { node.classList.remove('is-active'); node.setAttribute('aria-current', 'false'); }
@@ -346,7 +343,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     const open = groupSlug ? menuGroups.find((group) => slug(group.label) === groupSlug) : undefined;
     const list = h('div', { class: 'ce-adm-menu-list' });
     if (open) {
-      const rows = open.items.filter((item) => can(item.permission)).map((item) => menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path)));
+      const rows = open.items.filter((item) => can(item.permission)).flatMap((item) => [...(item.heading ? [h('p', { class: 'ce-adm-menu-subhead' }, item.heading)] : []), menuRow(item.icon, item.label, item.hint, () => router.navigate(item.path))]);
       mount(list, rows);
       mount(host, h('div', { class: 'ce-stack ce-adm-menu' },
         h('a', { class: 'ce-hub-back ce-adm-menu-back', href: '#/menu' }, icon('chevron', { size: 16 }), 'Menu'),
@@ -435,6 +432,7 @@ export function mountAdminShell(root: HTMLElement, app: AppContext, partnerMenu:
     activeGroup = group?.label ?? null;
     if (!group || !current) return;
     if (group.section) setSectionOpen(group.section, true);
+    for (const other of groupPanels.keys()) if (other !== group.label) setGroupOpen(other, false);
     setGroupOpen(group.label, true);
     const sep = () => h('span', { class: 'ce-breadcrumb-sep', 'aria-hidden': 'true' }, '/');
     crumb.append(h('span', null, 'Cak Ed'), sep(), ...(isDirectLink(group) ? [] : [h('span', null, group.label), sep()]), h('strong', { 'aria-current': 'page' }, current.label));
