@@ -368,7 +368,9 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
     const serviceCode = snapshot?.service?.code ?? 'ED_SEND';
     // The order's own area: the driver's area for driver orders, the merchant's area for Marketplace, the service area for Customer orders.
     // Satuan: the one sent with this change, else the one the order already has (Owner, 6 Okt 2026).
-    const unitNow = change.order_unit ?? (snapshot as { order_unit?: string } | null)?.order_unit ?? null;
+    // Ed Shop has two charges (Cak Ed, 29 Nov 2026): charge item from Jumlah Item, charge jumlah order from Rincian Order (Jumlah Barang and its satuan).
+    const goods = serviceCode === 'ED_SHOP' ? pickup?.goods : undefined;
+    const unitNow = goods?.unit ?? change.order_unit ?? (snapshot as { order_unit?: string } | null)?.order_unit ?? null;
     const context = await loadPricingContext(tx, order.areaId, serviceCode, unitNow);
 
     const [arrived] = await tx.select({ at: orderEvents.occurredAt }).from(orderEvents).where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'ARRIVED_PICKUP'))).orderBy(desc(orderEvents.occurredAt)).limit(1);
@@ -448,15 +450,15 @@ export function createOrderService(db: Database, storage: FileStorage, config: C
       parts = mixedCodes.map((code) => {
         const rows = purchaseRows.filter((row) => (row.serviceCode ?? serviceCode) === code);
         const storedQuantity = placeServices.reduce((sum, placeCode, index) => sum + (placeCode === code ? (placeQuantities[index] ?? 0) : 0), 0);
-        if (quantitiesKnown) return { service_code: code, service_name: loaded.names[code] ?? code, order_count: storedQuantity, order_unit: rows[0]?.unit ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
+        if (quantitiesKnown) return { service_code: code, service_name: loaded.names[code] ?? code, order_count: code === 'ED_SHOP' && goods ? goods.count : storedQuantity, order_unit: (code === 'ED_SHOP' && goods ? goods.unit : rows[0]?.unit) ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
         // Ed Send has no purchase rows: its quantity is the order's own jumlah barang and satuan (total dus over all points).
         if (code === 'ED_SEND') return { service_code: code, service_name: loaded.names[code] ?? code, order_count: change.order_count ?? base.order_count ?? 0, order_unit: unitNow ?? base.order_unit ?? null, item_count: 0 };
-        return { service_code: code, service_name: loaded.names[code] ?? code, order_count: rows.reduce((sum, row) => sum + row.quantity, 0), order_unit: rows[0]?.unit ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
+        return { service_code: code, service_name: loaded.names[code] ?? code, order_count: code === 'ED_SHOP' && goods ? goods.count : rows.reduce((sum, row) => sum + row.quantity, 0), order_unit: (code === 'ED_SHOP' && goods ? goods.unit : rows[0]?.unit) ?? unitNow ?? base.order_unit ?? null, item_count: code === 'ED_SHOP' ? (change.item_count ?? base.item_count ?? 0) : 0 };
       });
     }
     const quoteInput: QuoteInput = {
       ...(base as QuoteInput),
-      order_count: change.order_count ?? (serviceCode === 'ED_SEND' ? undefined : purchaseQty) ?? base.order_count ?? 0,
+      order_count: goods ? goods.count : change.order_count ?? (serviceCode === 'ED_SEND' ? undefined : purchaseQty) ?? base.order_count ?? 0,
       item_count: change.item_count ?? base.item_count ?? 0,
       parts,
       ongkir_multiplier: change.ongkir_multiplier === undefined ? base.ongkir_multiplier : (change.ongkir_multiplier ?? undefined),

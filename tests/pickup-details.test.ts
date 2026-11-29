@@ -94,17 +94,19 @@ describe.skipIf(!databaseUrl)('Pickup details: nota popup values are priced on t
     expect(after.total_amount).toBe(detail.total_amount - 35000);
   });
 
-  it('Ed Shop: Rincian Order (jumlah barang dan satuan) is recorded on the order without changing the price', async () => {
+  it('Ed Shop: Jumlah Barang decides charge jumlah order, Jumlah Item decides charge item (Cak Ed, 29 Nov 2026)', async () => {
     const order = await created('ED_SHOP');
     await toArrived(order.id);
-    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(35), pickup_details: { purchases: [{ name: 'Toko 1 — Toko Berkah', amount: 50000, quantity: 2, unit: 'Pcs' }] } });
+    const picked = await call('POST', '/driver/orders/' + order.id + '/progress', driver.token, { progress_type: 'PICKED_UP', evidence_photo: tinyJpeg(35), pickup_details: { item_count: 2, purchases: [{ name: 'Toko 1 — Toko Berkah', amount: 50000, quantity: 2, unit: 'Pcs' }] } });
     expect(picked.statusCode).toBe(200);
-    const before = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number };
-    const saved = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { goods: { count: 9, unit: 'Pcs' } });
+    const before = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { lines: { label: string }[] };
+    const saved = await call('POST', '/driver/orders/' + order.id + '/pickup-details', driver.token, { item_count: 2, goods: { count: 9, unit: 'Pcs' } });
     expect(saved.statusCode).toBe(200);
-    const after = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { total_amount: number; pickup: { goods?: { count: number; unit: string } } };
+    const after = (await call('GET', '/driver/orders/' + order.id, driver.token)).json().data as { pickup: { goods?: { count: number; unit: string } }; lines: { label: string }[] };
     expect(after.pickup.goods).toEqual({ count: 9, unit: 'Pcs' });
-    expect(after.total_amount).toBe(before.total_amount);
+    // The order charge counts the 9 barang of Rincian Order, not the 2 items bought.
+    expect(before.lines.some((line) => /\(2 order\)/.test(line.label))).toBe(true);
+    expect(after.lines.some((line) => /\(9 order\)/.test(line.label))).toBe(true);
   });
 
   it('adds an outlet on an open Food order and bills the extra stop', async () => {
