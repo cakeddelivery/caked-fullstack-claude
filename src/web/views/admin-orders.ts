@@ -26,7 +26,7 @@ type Detail = Row & {
   payment: { proof_file_id: string | null; claim_status: string } | null;
   route_plan?: RoutePlanView | null;
   progress_locations?: { id: string; progress_type: string; recorded_at: string; latitude: number | null; longitude: number | null; accuracy_m: number | null; source: string; reference: { label: string; latitude: number; longitude: number } | null; distance_m: number | null }[];
-  completed_at?: string | null; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; rain_request?: { status: 'PENDING' | 'REVIEWED'; photo_file_id: string | null; requested_at: string } | null;
+  completed_at?: string | null; charge_flags?: { rain: boolean; round_trip: boolean; parking_amount: number }; pending_fee_correction?: { delivery_fee: number; current_fee: number; reason: string; at: string } | null; rain_request?: { status: 'PENDING' | 'REVIEWED'; photo_file_id: string | null; requested_at: string } | null;
   rain_identified?: { available: boolean; raining: boolean; mm: number | null; mm_per_hour: number | null; at: string } | null; rain_changes?: { by: 'DRIVER' | 'ADMIN'; rain: boolean; photo_file_id: string | null; reason: string | null; at: string }[];
 };
 
@@ -131,6 +131,16 @@ function rainCard(detail: Detail, canChange: boolean, onDone: () => void): HTMLE
     canChange && running ? h('div', { class: 'ce-actions-row' }, button(flags.rain ? 'Matikan Charge Hujan' : 'Nyalakan Charge Hujan', { variant: 'secondary', icon: 'radar', onClick: change })) : null));
 }
 
+/** N12: an ongkir change above Rp10.000 or 20% waits here for Admin Finance or Owner. */
+function pendingFeeBlock(detail: Detail, canApprove: boolean, onDone: () => void): HTMLElement | null {
+  const pending = detail.pending_fee_correction;
+  if (!pending) return null;
+  const decide = (decision: 'APPROVE' | 'REJECT') => async () => { try { await post('admin/orders/' + detail.id + '/correction-review', { decision }); toast(decision === 'APPROVE' ? 'Koreksi Disetujui.' : 'Koreksi Ditolak.', 'success'); onDone(); } catch (error) { toast(error instanceof Error ? error.message : 'Gagal.', 'error'); } };
+  return h('div', { class: 'ce-stack' },
+    h('small', { class: 'ce-hint' }, 'Menunggu Persetujuan: Ongkir Rp' + pending.current_fee.toLocaleString('id-ID') + ' Menjadi Rp' + pending.delivery_fee.toLocaleString('id-ID') + '. Alasan: ' + pending.reason),
+    canApprove ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => { void decide('APPROVE')(); } }), button('Tolak', { variant: 'danger', icon: 'cross', onClick: () => { void decide('REJECT')(); } })) : h('small', { class: 'ce-hint' }, 'Admin Finance Atau Owner Yang Menyetujui.'));
+}
+
 /** Completed orders: Ops Admin and HRD correct ongkir, charge hujan, pulang pergi and parkir within 7 days; the driver's saldo follows (Cak Ed, 16 Nov 2026, poin 9). */
 function openCompletedCorrection(detail: Detail, onDone: () => void): void {
   const flags = detail.charge_flags ?? { rain: false, round_trip: false, parking_amount: 0 };
@@ -149,7 +159,8 @@ function openCompletedCorrection(detail: Detail, onDone: () => void): void {
       if ((rain.value() === 'true') !== flags.rain) body.rain = rain.value() === 'true';
       if ((trip.value() === 'true') !== flags.round_trip) body.round_trip = trip.value() === 'true';
       if (Number(parking.value()) !== flags.parking_amount) body.parking_amount = Number(parking.value());
-      await post('admin/orders/' + detail.id + '/correct-completed', body);
+      const result = await post('admin/orders/' + detail.id + '/correct-completed', body) as { pending_approval?: boolean } | undefined;
+      if (result?.pending_approval) toast('Perubahan Ongkir Di Atas Rp10.000 Atau 20% Menunggu Persetujuan Admin Finance Atau Owner.', 'success');
       onDone();
     },
   });
@@ -248,7 +259,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
             app.identity.permissions.includes('orders.cancel.all') ? button('Batalkan Order', { variant: 'danger', icon: 'cross', onClick: () => openCancel(data.id, data.order_code, () => { dialog.close(); onChanged(); }) }) : null))
           : null,
         data.status === 'COMPLETED' && app.identity.permissions.includes('orders.correct') && data.completed_at && Date.now() - new Date(data.completed_at).getTime() <= 7 * 86_400_000
-          ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) }), button('Ganti Outlet / Alamat', { icon: 'edit', onClick: () => openPlaceChange(data, () => { dialog.close(); onChanged(); }) })))
+          ? card('Koreksi Order Selesai', h('div', { class: 'ce-stack' }, h('small', { class: 'ce-hint' }, 'Bisa Sampai 7 Hari Setelah Selesai. Saldo Driver Menyesuaikan.'), pendingFeeBlock(data, app.identity.permissions.includes('settlements.adjust'), () => { dialog.close(); onChanged(); }), button('Koreksi Ongkir, Charge, Dan Parkir', { icon: 'sliders', onClick: () => openCompletedCorrection(data, () => { dialog.close(); onChanged(); }) }), button('Ganti Outlet / Alamat', { icon: 'edit', onClick: () => openPlaceChange(data, () => { dialog.close(); onChanged(); }) })))
           : null,
         data.progress_locations?.length ? card('Lokasi Driver Saat Progress', h('div', { class: 'ce-list' }, data.progress_locations.map((row) => {
           const near = row.distance_m === null ? null : row.distance_m <= 150 ? 'success' : row.distance_m <= 500 ? 'warning' : 'danger';

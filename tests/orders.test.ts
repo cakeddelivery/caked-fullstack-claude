@@ -420,6 +420,21 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect(late.statusCode).toBe(422);
     expect(late.json().error.code).toBe('CORRECTION_WINDOW_CLOSED');
   });
+  it('N12: a large ongkir correction by Ops Admin waits for Admin Finance or Owner; Finance applies it at once', async () => {
+    const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
+    const made = (await create(solo.token)).json().data;
+    for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP', 'GOING_TO_CUSTOMER', 'ARRIVED_CUSTOMER', 'COMPLETED']) expect((await progress(solo.token, made.id, step)).statusCode).toBe(200);
+    const [done] = await resources.db.select().from(orders).where(eq(orders.id, made.id));
+    const big = done!.deliveryFeeAmount + Math.max(30000, done!.deliveryFeeAmount);
+    const held = await call('POST', '/admin/orders/' + made.id + '/correct-completed', ops.token, { delivery_fee: big, reason: 'Salah ongkir besar' });
+    expect(held.statusCode, held.body).toBe(200);
+    expect(held.json().data.pending_approval).toBe(true);
+    expect((await resources.db.select().from(orders).where(eq(orders.id, made.id)))[0]!.deliveryFeeAmount).toBe(done!.deliveryFeeAmount);
+    expect((await call('POST', '/admin/orders/' + made.id + '/correction-review', ops.token, { decision: 'APPROVE' })).statusCode).toBe(403);
+    expect((await call('POST', '/admin/orders/' + made.id + '/correction-review', finance.token, { decision: 'APPROVE' })).statusCode).toBe(200);
+    expect((await resources.db.select().from(orders).where(eq(orders.id, made.id)))[0]!.deliveryFeeAmount).toBe(big);
+    expect((await call('POST', '/admin/orders/' + made.id + '/correction-review', finance.token, { decision: 'APPROVE' })).json().error.code).toBe('NO_PENDING_CORRECTION');
+  });
   it('rain charge: weather data of at least 0,5 mm switches it on; dry data falls back to a photo request that Ops Admin decides (poin 16)', async () => {
     const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const made = (await create(solo.token)).json().data;
