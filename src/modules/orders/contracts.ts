@@ -112,6 +112,8 @@ export const pickupDetailsSchema = z.object({
   order_unit: text(40).optional(),
   purchases_replace: z.boolean().optional(),
   item_description: text(1000).optional(),
+  /** Ed Shop Rincian Order (Cak Ed, 29 Nov 2026): total barang dan satuannya, hanya dicatat, tidak mengubah ongkir. */
+  goods: z.object({ count: z.number().int().min(1).max(10_000), unit: text(40) }).strict().optional(),
   item_check: itemCheckSchema.optional(),
   /** Charge hujan switched on by hand: a live camera photo of the rain is required (Cak Ed, 22 Nov 2026). */
   rain_photo: photo.optional(),

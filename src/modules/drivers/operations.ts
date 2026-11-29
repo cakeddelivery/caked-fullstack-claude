@@ -22,7 +22,7 @@ export type BidStatus = 'OFF_BID' | 'ON_BID' | 'BREAK';
 type Source = 'DRIVER' | 'ADMIN' | 'SYSTEM';
 type DriverRow = typeof drivers.$inferSelect;
 
-/** OFF BID -> ON BID needs today's check-in; BREAK is a pause inside a shift, never a way to start one. */
+/** OFF BID -> ON BID needs today's check-in. BREAK is no longer a driver choice (Cak Ed, 29 Nov 2026); only the system sets it when saldo falls below the minimum. */
 const TRANSITIONS: Record<BidStatus, readonly BidStatus[]> = { OFF_BID: ['ON_BID'], ON_BID: ['BREAK', 'OFF_BID'], BREAK: ['ON_BID', 'OFF_BID'] };
 
 /** `outsideArea`: an ON BID driver with no order who is outside the area geofence is not waiting in the queue, so stays ON PROGRESS (Owner, poin 26). */
@@ -39,20 +39,12 @@ export async function isOutsideGeofence(tx: Transaction | Database, driver: Pick
 }
 
 /** Extension point: settlement and balance rules (M6) add their own blocks here. */
-export async function assertCanGoOnBid(tx: Transaction | Database, driver: DriverRow, today: string, source: Source): Promise<void> {
+export async function assertCanGoOnBid(tx: Transaction | Database, driver: DriverRow, today: string, _source: Source): Promise<void> {
   if (!isOperationalDriver(driver.status) || driver.verificationStatus !== 'VERIFIED') throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'ON BID hanya tersedia untuk akun driver yang aktif dan terverifikasi.');
   const [checkIn] = await tx.select({ id: driverAttendance.id }).from(driverAttendance)
     .where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today), eq(driverAttendance.attendanceType, 'CHECK_IN')));
   if (!checkIn) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk hari ini diperlukan sebelum ON BID.');
-  // Owner decision, 4 Okt 2026: sekali Driver OFF BID (mengakhiri shift), dia sendiri tidak bisa ON BID lagi hari
-  // itu — mencegah shift berulang dalam satu hari. Hanya membatasi inisiatif Driver sendiri; Admin tetap bisa
-  // mengaktifkan kembali seorang driver secara manual bila diperlukan.
-  if (source === 'DRIVER') {
-    const since = new Date(Date.now() - 36 * 60 * 60 * 1000);
-    const offToday = await tx.select({ at: driverStatusEvents.occurredAt }).from(driverStatusEvents)
-      .where(and(eq(driverStatusEvents.driverId, driver.id), eq(driverStatusEvents.toState, 'OFF_BID'), gte(driverStatusEvents.occurredAt, since)));
-    if (offToday.some((row) => businessDate(row.at) === today)) throw new AppError(422, 'ON_BID_ONCE_PER_DAY', 'Anda sudah OFF BID hari ini. ON BID hanya bisa sekali per hari; coba lagi besok.');
-  }
+  // Cak Ed, 29 Nov 2026: a driver who went OFF BID may go ON BID again the same day (the 4 Okt once-per-day limit and the driver's own BREAK are gone).
   await assertBalanceAllowsWork(tx, driver.id);
 }
 
@@ -80,6 +72,9 @@ export async function applyBidStatus(tx: Transaction, driverId: string, to: BidS
     const todays = await tx.select({ type: driverAttendance.attendanceType }).from(driverAttendance).where(and(eq(driverAttendance.driverId, driverId), eq(driverAttendance.businessDate, today)));
     if (todays.some((row) => row.type === 'CHECK_IN') && !todays.some((row) => row.type === 'CHECK_OUT')) {
       await tx.insert(driverAttendance).values({ driverId, attendanceType: 'CHECK_OUT', businessDate: today, geofenceStatus: 'DISABLED' });
+    } else if (todays.some((row) => row.type === 'CHECK_OUT')) {
+      // A second OFF BID the same day: move the automatic (photo-less) check-out to the latest OFF BID; a check-out with a photo is kept as submitted.
+      await tx.update(driverAttendance).set({ occurredAt: now }).where(and(eq(driverAttendance.driverId, driverId), eq(driverAttendance.businessDate, today), eq(driverAttendance.attendanceType, 'CHECK_OUT'), isNull(driverAttendance.photoAssetId)));
     }
   }
   emit('queue', [keys.area(updated!.areaId), keys.driver(driverId), keys.staff]);
@@ -191,6 +186,11 @@ export function createDriverOperations(db: Database, storage: FileStorage) {
       return db.transaction(async (tx) => {
         await tx.select({ id: drivers.id }).from(drivers).where(eq(drivers.id, driver.id)).for('update');
         const existing = await tx.select().from(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today)));
+        // A driver who went ON BID again after an earlier OFF BID may submit absen pulang again: the earlier check-out is replaced.
+        if (input.type === 'CHECK_OUT' && driver.bidStatus !== 'OFF_BID' && existing.some((row) => row.attendanceType === 'CHECK_OUT')) {
+          await tx.delete(driverAttendance).where(and(eq(driverAttendance.driverId, driver.id), eq(driverAttendance.businessDate, today), eq(driverAttendance.attendanceType, 'CHECK_OUT')));
+          existing.splice(0, existing.length, ...existing.filter((row) => row.attendanceType !== 'CHECK_OUT'));
+        }
         if (existing.some((row) => row.attendanceType === input.type)) throw new AppError(409, input.type === 'CHECK_IN' ? 'ALREADY_CHECKED_IN' : 'ALREADY_CHECKED_OUT', input.type === 'CHECK_IN' ? 'Absen masuk hari ini sudah tercatat.' : 'Absen pulang hari ini sudah tercatat.');
         if (input.type === 'CHECK_OUT' && !existing.some((row) => row.attendanceType === 'CHECK_IN')) throw new AppError(422, 'ATTENDANCE_REQUIRED', 'Absen masuk diperlukan sebelum absen pulang.');
         if (!isOperationalDriver(driver.status)) throw new AppError(403, 'DRIVER_NOT_ACTIVE', 'Absensi hanya untuk akun driver yang aktif.');

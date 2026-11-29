@@ -10,6 +10,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage } from '../ui/files.js';
 import { dateTime, rupiah } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { ensureDevicePermissions } from '../ui/device-permissions.js';
 import { locationReporter } from '../ui/location-reporter.js';
 import { openAttendanceDialog, type Geofence } from './attendance-dialog.js';
 import { ON_BID_MESSAGE } from './driver-bid.js';
@@ -104,10 +105,10 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       : h('p', { class: 'ce-muted' }, 'Belum Ada Informasi Dari Admin.') });
   }
 
-  async function setStatus(target: 'ON_BID' | 'BREAK' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
+  async function setStatus(target: 'ON_BID' | 'OFF_BID', trigger: HTMLButtonElement | null): Promise<void> {
     await withBusy(trigger, async () => {
       await post('driver/status', { bid_status: target });
-      toast(target === 'ON_BID' ? ON_BID_MESSAGE : target === 'BREAK' ? 'Status BREAK. Selamat Beristirahat.' : 'Status OFF BID.', 'success');
+      toast(target === 'ON_BID' ? ON_BID_MESSAGE : 'Status OFF BID.', 'success');
       await load();
     }, (error) => {
       toast(error.message, 'error');
@@ -115,13 +116,12 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
     });
   }
 
-  function openOffBreakSheet(): void {
+  function openOffSheet(): void {
     const sheet = openDialog({
-      title: 'Mau OFF BID Atau Break Dulu?', variant: 'sheet',
+      title: 'Mau OFF BID?', variant: 'sheet',
       body: [
-        h('p', { class: 'ce-muted' }, 'Kalau Hanya Istirahat Sejenak, Pilih Break. Status Anda Tetap Tercatat Dan Tidak Dihitung Sebagai ON BID.'),
-        button([h('strong', null, 'OFF BID'), h('small', null, 'Akhiri Sesi Kerja Hari Ini')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
-        button([h('strong', null, 'Break (Istirahat Sejenak)'), h('small', null, 'Status Menjadi BREAK')], { icon: 'coffee', full: true, onClick: (_event, target) => { void setStatus('BREAK', target).then(() => sheet.close()); } }),
+        h('p', { class: 'ce-muted' }, 'Status OFF BID Tidak Menerima Order. Hari Ini Anda Masih Bisa ON BID Lagi Kapan Saja.'),
+        button([h('strong', null, 'OFF BID'), h('small', null, 'Berhenti Menerima Order')], { variant: 'primary', icon: 'power', full: true, onClick: (_event, target) => { void setStatus('OFF_BID', target).then(() => sheet.close()); } }),
         button('Batal / Tetap ON BID', { variant: 'ghost', full: true, onClick: () => sheet.close() }),
       ],
     });
@@ -143,10 +143,14 @@ export function renderDriverHome(host: HTMLElement, app: AppContext, navigate: (
       }
       if (driver.bid_status === 'OFF_BID') {
         // Legacy rule: no check-in, no ON BID. The attendance sheet opens first and ON BID follows it.
-        if (!attendance.checked_in) { openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void setStatus('ON_BID', null); } }); return; }
-        void setStatus('ON_BID', control);
-      } else if (driver.bid_status === 'BREAK') void setStatus('ON_BID', control);
-      else openOffBreakSheet();
+        // Cak Ed, 29 Nov 2026: ON BID needs the camera and location permissions on; the sheet lets the driver switch them on right there.
+        void ensureDevicePermissions().then((ready) => {
+          if (!ready) return;
+          if (!attendance.checked_in) { openAttendanceDialog({ type: 'CHECK_IN', geofence, onDone: () => { void setStatus('ON_BID', null); } }); return; }
+          void setStatus('ON_BID', control);
+        });
+      } else if (driver.bid_status === 'BREAK') void ensureDevicePermissions().then((ready) => { if (ready) void setStatus('ON_BID', control); });
+      else openOffSheet();
     }
 
     // Owner, 27 Okt 2026: saldo and rating are compact icon + number buttons beside the bell; the bell opens the information list.

@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { buildApp } from '../src/app.js';
 import { createDatabase } from '../src/db/client.js';
-import { driverLocations, driverStatusEvents, geofenceConfigs } from '../src/db/schema.js';
-import { applyBidStatus } from '../src/modules/drivers/operations.js';
+import { driverAttendance, driverLocations, driverStatusEvents, geofenceConfigs } from '../src/db/schema.js';
 import { authHeader, createActor, createArea, createDriver, idem, prepareDatabase, requireTestDatabase, testConfig, tinyJpeg } from './helpers.js';
 
 const databaseUrl = requireTestDatabase();
@@ -42,18 +41,17 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
     rmSync(storageDir, { recursive: true, force: true });
   });
 
-  it('blocks ON BID until today has a check-in, and never starts a shift from BREAK', async () => {
+  it('blocks ON BID until today has a check-in, and no longer accepts BREAK from a driver', async () => {
     const driver = await createDriver(resources.db, openArea);
     const early = await status(driver.token, 'ON_BID');
     expect(early.statusCode).toBe(422);
     expect(early.json().error.code).toBe('ATTENDANCE_REQUIRED');
-    const invalid = await status(driver.token, 'BREAK');
-    expect(invalid.statusCode).toBe(422);
-    expect(invalid.json().error.code).toBe('DRIVER_INVALID_STATE');
+    // Cak Ed, 29 Nov 2026: BREAK is no longer a driver choice.
+    expect((await status(driver.token, 'BREAK')).statusCode).toBe(400);
     expect((await status(driver.token, 'NONSENSE')).statusCode).toBe(400);
   });
 
-  it('records check-in once per day, then allows ON BID as STAY, BREAK and OFF BID with an event trail', async () => {
+  it('records check-in once per day, then allows ON BID as STAY and OFF BID with an event trail', async () => {
     const driver = await createDriver(resources.db, openArea);
     const checkIn = await attend(driver.token, { type: 'CHECK_IN', location_note: 'Depan kantor' });
     expect(checkIn.statusCode).toBe(201);
@@ -66,32 +64,30 @@ describe.skipIf(!databaseUrl)('Driver status, attendance and geofence', () => {
     expect(on.statusCode).toBe(200);
     expect(on.json().data).toMatchObject({ bid_status: 'ON_BID', operational_state: 'STAY', changed: true });
     expect((await status(driver.token, 'ON_BID')).json().data.changed).toBe(false);
-    expect((await status(driver.token, 'BREAK')).json().data.operational_state).toBe('BREAK');
-    expect((await status(driver.token, 'ON_BID')).json().data.operational_state).toBe('STAY');
     const off = await status(driver.token, 'OFF_BID');
     expect(off.json().data).toMatchObject({ bid_status: 'OFF_BID', operational_state: null });
 
     const events = await resources.db.select().from(driverStatusEvents).where(eq(driverStatusEvents.driverId, driver.driverId));
-    expect(events.map((row) => row.fromState + '>' + row.toState)).toEqual(['OFF_BID>ON_BID', 'ON_BID>BREAK', 'BREAK>ON_BID', 'ON_BID>OFF_BID']);
+    expect(events.map((row) => row.fromState + '>' + row.toState)).toEqual(['OFF_BID>ON_BID', 'ON_BID>OFF_BID']);
     expect(events.every((row) => row.source === 'DRIVER')).toBe(true);
   });
 
-  // Owner decision, 4 Okt 2026: once a Driver OFF BIDs (ends their shift), they cannot ON BID again that same day —
-  // only the Driver's own self-service toggle is capped; an Admin-driven change is unaffected (checked via a direct
-  // ADMIN-sourced call, since there is no Admin "force ON BID" endpoint yet to exercise through the API).
-  it('refuses a second ON BID the same day once the Driver has gone OFF BID, but not for a non-Driver source', async () => {
+  // Cak Ed, 29 Nov 2026: replaces the 4 Okt once-per-day limit; a driver may ON BID again the same day after OFF BID.
+  it('lets a driver go ON BID again the same day after OFF BID, keeping a single check-in and check-out', async () => {
     const driver = await createDriver(resources.db, openArea);
     await attend(driver.token, { type: 'CHECK_IN' });
     await status(driver.token, 'ON_BID');
     await status(driver.token, 'OFF_BID');
     const again = await status(driver.token, 'ON_BID');
-    expect(again.statusCode).toBe(422);
-    expect(again.json().error.code).toBe('ON_BID_ONCE_PER_DAY');
-
-    await resources.db.transaction(async (tx) => {
-      const result = await applyBidStatus(tx, driver.driverId, 'ON_BID', { source: 'ADMIN', actorId: null, requestId: 'test-admin-override' });
-      expect(result.changed).toBe(true);
-    });
+    expect(again.statusCode).toBe(200);
+    expect(again.json().data).toMatchObject({ bid_status: 'ON_BID', operational_state: 'STAY', changed: true });
+    expect((await status(driver.token, 'OFF_BID')).statusCode).toBe(200);
+    const rows = await resources.db.select().from(driverAttendance).where(eq(driverAttendance.driverId, driver.driverId));
+    expect(rows.map((row) => row.attendanceType).sort()).toEqual(['CHECK_IN', 'CHECK_OUT']);
+    // Absen pulang after a re-opened shift replaces the earlier automatic check-out.
+    await status(driver.token, 'ON_BID');
+    const out = await attend(driver.token, { type: 'CHECK_OUT' });
+    expect(out.statusCode).toBe(201);
   });
 
   it('refuses absen masuk for a driver whose saldo blocks ON BID, and records nothing', async () => {

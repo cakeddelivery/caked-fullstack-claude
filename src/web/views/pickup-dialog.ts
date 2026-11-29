@@ -10,15 +10,15 @@ import { pickupWord, stopLabel, type ExtraPlace } from './order-extras.js';
 /** What the driver enters when the order reaches Pesanan Diambil, or later when it edits the charges. Mirrors the server's pickupDetailsSchema. */
 export type PickupDetails = {
   order_count?: number; item_count?: number; rain?: boolean; round_trip?: boolean; parking_amount?: number; parking_by_place?: number[]; item_description?: string; rain_photo?: string;
-  item_check?: ItemCheck; purchases?: { name: string; amount: number; quantity: number; unit: string; service_code?: string; place_index?: number }[];
+  goods?: { count: number; unit: string }; item_check?: ItemCheck; purchases?: { name: string; amount: number; quantity: number; unit?: string; service_code?: string; place_index?: number }[];
 };
 
 /** A purchase already stored on the order, used to pre-fill the rows when the driver edits them. */
-export type StoredPurchase = { name: string; quantity: number; unit: string | null; amount: number };
+export type StoredPurchase = { name: string; quantity: number; unit: string | null; amount: number; service_code?: string | null };
 
 export type PickupOrder = {
   service_code?: string | null; service_family: Family | null;
-  pickup: { address: string; service_code?: string | null | undefined; outlet_name?: string | null | undefined; parking_amount?: number | undefined; quantity?: number | undefined; additional?: (ExtraPlace & { parking_amount?: number | undefined; quantity?: number | undefined; service_code?: string | null | undefined })[] };
+  pickup: { goods?: { count: number; unit: string } | undefined; address: string; service_code?: string | null | undefined; outlet_name?: string | null | undefined; parking_amount?: number | undefined; quantity?: number | undefined; additional?: (ExtraPlace & { parking_amount?: number | undefined; quantity?: number | undefined; service_code?: string | null | undefined })[] };
   /** Outlets already picked up: the popup shows the next one only (Owner, 6 Okt 2026). Not used when editing. */
   picked?: number;
   lines: { kind: string; label: string; amount: number }[]; item_description: string | null;
@@ -33,6 +33,10 @@ export type PickupOrder = {
 
 /** Panjang, Lebar and Tinggi in Validasi Barang are asked only for the Dus Karton satuan (Cak Ed, 23 Nov 2026). */
 const isDusKarton = (unit: string): boolean => /dus\s*karton/i.test(unit);
+/** Satuan "Hewan" on Ed Send asks which pet it is (Cak Ed, 29 Nov 2026). The choice is kept as the start of the item description. */
+const PET_OPTIONS = ['Ayam', 'Kucing', 'Kelinci', 'Kura-kura', 'Ular', 'Bunglon'];
+const isHewan = (unit: string): boolean => unit.trim().toLowerCase() === 'hewan';
+const PET_PREFIX = /^Hewan: ([^.]+)\.\s*/;
 const SERVICE_NAME: Record<string, string> = { ED_FOOD: 'Ed Food', ED_SHOP: 'Ed Shop', ED_SEND: 'Ed Send' };
 const PARKING_OPTIONS = [{ value: '0', label: 'Tidak' }, { value: '2000', label: 'Rp2.000' }, { value: '3000', label: 'Rp3.000' }, { value: '5000', label: 'Rp5.000' }, { value: 'custom', label: 'Nominal Lain' }];
 const FIXED_PARKING = new Set(['0', '2000', '3000', '5000']);
@@ -91,7 +95,24 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   const hasPlaces = isMarketplace || mixedServices;
   // Send's satuan comes from the master data of the delivery family; it sets the quantity tier (Owner, 6 Okt 2026).
   const unitField = field({ name: 'order_unit', label: 'Satuan', options: units.map((unit) => ({ value: unit, label: unit })), value: units[0]! });
-  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: order.item_description ?? '' });
+  const savedPet = PET_PREFIX.exec(order.item_description ?? '')?.[1] ?? null;
+  const petField = field({ name: 'pet_kind', label: 'Jenis Hewan', options: PET_OPTIONS.map((pet) => ({ value: pet, label: pet })), value: savedPet && PET_OPTIONS.includes(savedPet) ? savedPet : PET_OPTIONS[0]! });
+  const description = field({ name: 'item_description', label: 'Deskripsi Barang', multiline: true, maxlength: 1000, capitalize: true, required: !editing, value: (order.item_description ?? '').replace(PET_PREFIX, '') });
+  const syncPet = (): void => { petField.root.style.display = isSend && isHewan(unitField.value()) ? '' : 'none'; };
+  unitField.input.addEventListener('change', syncPet);
+  if (isSend && savedPet && units.some(isHewan)) unitField.input.value = units.find(isHewan)!;
+  syncPet();
+  // Ed Shop Rincian Order (Cak Ed, 29 Nov 2026): total barang and its satuan, only the satuan of Ed Shop. Recorded, not priced.
+  const shopUnits = unitsFor('ED_SHOP');
+  const savedGoods = order.pickup.goods;
+  const goodsCount = field({ name: 'goods_count', label: 'Jumlah Barang', type: 'number', inputmode: 'numeric', min: 1, required: !editing, value: savedGoods ? String(savedGoods.count) : '' });
+  goodsCount.input.setAttribute('placeholder', '0');
+  const goodsUnit = field({ name: 'goods_unit', label: 'Satuan', options: shopUnits.map((unit) => ({ value: unit, label: unit })), value: savedGoods && shopUnits.includes(savedGoods.unit) ? savedGoods.unit : shopUnits[0]! });
+  // Ed Send Total Pembayaran: what the driver pays the sender first, paid back by the receiver (Cak Ed, 29 Nov 2026). It is saved as a purchase row.
+  type SendPay = { index: number; name: string; amount: HTMLInputElement };
+  const sendPays: SendPay[] = [];
+  const payField = (input: HTMLInputElement): HTMLElement => h('div', { class: 'ce-field' }, h('label', null, 'Total Pembayaran'), h('div', { class: 'ce-money-input' }, h('span', null, 'Rp'), input),
+    h('small', { class: 'ce-hint' }, 'Isi Bila Anda Membayar Dulu Ke Pengirim; Penerima Yang Menggantinya. Kosongkan Bila Tidak Ada.'));
 
   // Validasi Barang for Ed Send: the same camera check the form used to show, now done at pickup.
   let check: ItemCheck | null = null;
@@ -119,6 +140,10 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     { label: stopLabel(order.pickup.outlet_name, order.pickup.address), parking: order.pickup.parking_amount ?? 0, service: order.pickup.service_code ?? code, quantity: order.pickup.quantity ?? 0 },
     ...(order.pickup.additional ?? []).map((place) => ({ label: stopLabel(place.outlet_name, place.address), parking: place.parking_amount ?? 0, service: place.service_code ?? code, quantity: place.quantity ?? 0 })),
   ];
+  const soloPay = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total Pembayaran' }) as HTMLInputElement;
+  const soloPayName = word + ' 1 — ' + places[0]!.label;
+  soloPay.value = stored.get(soloPayName)?.amount ? String(stored.get(soloPayName)!.amount) : '';
+  soloPay.placeholder = '0';
   const totalRow = h('strong', null, rupiah(0));
   const refreshTotal = (): void => { totalRow.textContent = rupiah(fixedTotal + rows.reduce((sum, row) => sum + (Number(row.amount.value) || 0), 0)); };
   const unitSelect = (list: string[], value: string): HTMLSelectElement => field({ name: 'unit', label: 'Satuan', options: list.map((unit) => ({ value: unit, label: unit })), value }).input as HTMLSelectElement;
@@ -139,7 +164,12 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       // The Send place has no purchase; only its parkir is asked, and the Send fields sit under Rincian order.
       const sendParking = parkingPicker(place.parking);
       placeParking.set(index, sendParking);
-      return h('div', { class: 'ce-purchase-block' }, h('strong', { class: 'ce-purchase-outlet' }, place.label + ' · ' + (SERVICE_NAME[place.service] ?? place.service)), h('div', { class: 'ce-purchase-parking' }, sendParking.root));
+      const pay = h('input', { type: 'number', inputmode: 'numeric', min: '0', max: '100000000', step: '1000', class: 'ce-tab-input', 'aria-label': 'Total Pembayaran ' + place.label }) as HTMLInputElement;
+      pay.value = stored.get(name)?.amount ? String(stored.get(name)!.amount) : '';
+      pay.placeholder = '0';
+      if (mixedServices) sendPays.push({ index, name, amount: pay });
+      return h('div', { class: 'ce-purchase-block' }, h('strong', { class: 'ce-purchase-outlet' }, place.label + ' · ' + (SERVICE_NAME[place.service] ?? place.service)),
+        mixedServices ? payField(pay) : null, h('div', { class: 'ce-purchase-parking' }, sendParking.root));
     }
     // An Ed Shop place asks Jumlah Item in place of Jumlah Pesanan, so the driver types the count once (Owner, 2 Nov 2026).
     const shopPlace = place.service === 'ED_SHOP';
@@ -178,7 +208,10 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
   // Bike and Car have no outlets: one parkir for the trip.
   const soloParking = hasPlaces ? null : parkingPicker(order.pickup.parking_amount ?? 0);
 
+  const pureSend = isSend && showSend && !mixedServices;
   const hasDetails = (!(isMarketplace || (isSend && !showSend)) || showSend) && !noRincian;
+  // Ed Shop: Rincian Order sits under the purchase rows, with Jumlah Barang and the Ed Shop satuan.
+  const showGoods = code === 'ED_SHOP';
   // Shop places not shown in this popup (picked up earlier) keep the count they were saved with.
   const shopItemCount = (): number => {
     const typed = rows.filter((row) => row.service === 'ED_SHOP');
@@ -195,10 +228,13 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     body: [
       hasPlaces ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Pembelian Per ' + word.toLowerCase()), h('div', { class: 'ce-stack' }, placeBlocks,
         h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), totalRow))) : null,
+      showGoods ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, goodsCount.root), goodsUnit.root)) : null,
       editing || isSend ? null : nota.root,
       soloParking ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Parkir'), soloParking.root) : null,
       hasDetails ? h('div', { class: 'ce-card-section' }, h('h3', null, 'Rincian Order'), h('div', { class: 'ce-stack' },
         isMarketplace || (isSend && !showSend) ? null : h('div', { class: 'ce-two' }, h('div', { class: 'ce-field' }, count.root), isSend ? unitField.root : null),
+        isSend && showSend ? petField.root : null,
+        isSend && showSend && !mixedServices ? payField(soloPay) : null,
         isMarketplace || (isSend && !showSend) ? null : description.root,
         showCheck ? h('div', { class: 'ce-stack' }, checkButton, checkSummary) : null)) : null,
     ],
@@ -214,15 +250,17 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       toast('Lengkapi Jumlah, Satuan, Dan Total Pembelian Untuk Setiap ' + word.toLowerCase() + '.', 'error');
       return;
     }
+    const missing = (target: Field, text: string): void => {
+      target.setError(text);
+      toast(text, 'error');
+      target.input.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      target.input.focus({ preventScroll: true });
+    };
+    goodsCount.setError(null);
+    if (!editing && showGoods && !(Number(goodsCount.input.value) >= 1)) return missing(goodsCount, 'Jumlah Barang Wajib Diisi (Minimal 1).');
     // Rincian Order is mandatory on every service (Cak Ed, 23 Nov 2026): each empty column is named and focused.
     if (!editing && hasDetails) {
       const detailsShown = !(isMarketplace || (isSend && !showSend));
-      const missing = (target: Field, text: string): void => {
-        target.setError(text);
-        toast(text, 'error');
-        target.input.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
-        target.input.focus({ preventScroll: true });
-      };
       count.setError(null); description.setError(null); unitField.setError(null);
       if (detailsShown && !(Number(count.input.value) >= 1)) return missing(count, (COUNT_LABEL[code] ?? 'Jumlah Order') + ' Wajib Diisi (Minimal 1).');
       if (detailsShown && isSend && !unitField.value()) return missing(unitField, 'Satuan Wajib Dipilih.');
@@ -233,6 +271,10 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
     const parkingByPlace = places.map((place, index) => placeParking.get(index)?.amount() ?? place.parking);
     const parkingTotal = hasPlaces ? parkingByPlace.reduce((sum, value) => sum + value, 0) : soloParking!.amount();
     const optionalNames = new Set(rows.filter((row) => row.optional).map((row) => row.name));
+    // Ed Send Total Pembayaran rows: only the ones with an amount are sent; an editing popup replaces all rows, so a cleared amount removes its row.
+    const payRows = (pureSend ? [{ name: soloPayName, amount: soloPay }] : sendPays).map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0 })).filter((row) => row.amount > 0).map((row) => ({ ...row, quantity: 1, service_code: 'ED_SEND' as const }));
+    const placeRows = hasPlaces ? rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, place_index: row.index, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || (required && !optionalNames.has(row.name))) : [];
+    const purchaseList = [...placeRows, ...payRows];
     const details: PickupDetails = {
       parking_amount: parkingTotal,
       ...(hasPlaces ? { parking_by_place: parkingByPlace } : {}),
@@ -240,10 +282,11 @@ export function openPickupDialog(options: { order: PickupOrder; tiers: readonly 
       // Jumlah Item is the Shop places' count: typed rows replace their saved values, places not shown keep theirs.
       ...(isShop ? { item_count: shopItemCount() } : {}),
       ...(showSend ? { order_unit: unitField.value() } : {}),
-      ...(editing && hasPlaces ? { purchases_replace: true } : {}),
-      ...(!isMarketplace && !(isSend && !showSend) && !noRincian && description.value().trim() ? { item_description: description.value().trim() } : {}),
+      ...(editing && (hasPlaces || pureSend) ? { purchases_replace: true } : {}),
+      ...(showGoods && Number(goodsCount.input.value) >= 1 ? { goods: { count: Number(goodsCount.input.value), unit: goodsUnit.value() } } : {}),
+      ...(!isMarketplace && !(isSend && !showSend) && !noRincian && description.value().trim() ? { item_description: (isSend && isHewan(unitField.value()) ? 'Hewan: ' + petField.value() + '. ' : '') + description.value().trim() } : {}),
       ...(showCheck && check ? { item_check: check } : {}),
-      ...(hasPlaces ? { purchases: rows.map((row) => ({ name: row.name, amount: Number(row.amount.value) || 0, quantity: Number(row.qty.value) || 1, unit: row.unit.value, place_index: row.index, ...(mixedServices ? { service_code: row.service } : {}) })).filter((row) => row.amount > 0 || (required && !optionalNames.has(row.name))) } : {}),
+      ...(purchaseList.length || (editing && (hasPlaces || pureSend)) ? { purchases: purchaseList } : {}),
     };
     void withBusy(confirm, async () => {
       try {

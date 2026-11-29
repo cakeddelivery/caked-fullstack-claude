@@ -435,7 +435,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect((await resources.db.select().from(orders).where(eq(orders.id, made.id)))[0]!.deliveryFeeAmount).toBe(big);
     expect((await call('POST', '/admin/orders/' + made.id + '/correction-review', finance.token, { decision: 'APPROVE' })).json().error.code).toBe('NO_PENDING_CORRECTION');
   });
-  it('rain charge: weather data of at least 0,5 mm switches it on; dry data falls back to a photo request that Ops Admin decides (poin 16)', async () => {
+  it('rain charge: weather data of at least 0,1 mm switches it on; dry data falls back to a photo request that Ops Admin decides (poin 16)', async () => {
     const solo = await createDriver(resources.db, areaId, { bidStatus: 'ON_BID', currentOperationalState: 'STAY' });
     const made = (await create(solo.token)).json().data;
     const check = '/driver/orders/' + made.id + '/rain-check';
@@ -449,7 +449,7 @@ describe.skipIf(!databaseUrl)('Driver orders: quote, create, progress, cancel, i
     expect((await call('POST', check, solo.token, { latitude: -7.3, longitude: 112.9 })).json().error.code).toBe('POSITION_MISMATCH');
     expect((await call('POST', check, solo.token, position)).statusCode).toBe(422);
     for (const step of ['GOING_TO_PICKUP', 'ARRIVED_PICKUP', 'PICKED_UP']) expect((await progress(solo.token, made.id, step)).statusCode).toBe(200);
-    weather(0.2);
+    weather(0.05);
     const dry = (await call('POST', check, solo.token, position)).json().data;
     expect(dry).toMatchObject({ available: true, raining: false, applied: false });
     const photo = tinyJpeg(3);

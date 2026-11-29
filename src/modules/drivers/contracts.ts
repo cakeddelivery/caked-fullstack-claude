@@ -63,7 +63,7 @@ export const driverListQuery = z
   .object({ status: z.enum(['ACTIVE', 'TRAINING', 'INACTIVE', 'SUSPENDED', 'BLACKLISTED']).optional(), q: text(80).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().max(400).optional(), page: z.coerce.number().int().min(1).max(10_000).optional() })
   .strict();
 
-export const statusSchema = z.object({ bid_status: z.enum(['ON_BID', 'BREAK', 'OFF_BID']), reason: text(200).optional() }).strict();
+export const statusSchema = z.object({ bid_status: z.enum(['ON_BID', 'OFF_BID']), reason: text(200).optional() }).strict();
 
 const coordinate = (min: number, max: number) => z.number().min(min).max(max);
 export const attendanceSchema = z

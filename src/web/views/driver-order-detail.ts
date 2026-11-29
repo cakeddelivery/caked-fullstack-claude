@@ -33,7 +33,7 @@ type Detail = {
   cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[]; progress_wait_seconds?: number;
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
-  pickup: { address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
+  pickup: { goods?: { count: number; unit: string }; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
@@ -209,19 +209,20 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const word = pickupWord(order.service_code, order.service_family);
     const parkingOf = (index: number): number => (index === 0 ? order.pickup.parking_amount ?? 0 : order.pickup.additional?.[index - 1]?.parking_amount ?? 0);
     const showPlaces = order.service_family === 'MARKETPLACE' || order.service_code === 'ED_SEND';
-    const otherProducts = order.lines.filter((line) => line.kind === 'PRODUCT' && !line.label.startsWith('Pembelian: '));
+    const otherProducts = order.lines.filter((line) => line.kind === 'PRODUCT' && !line.label.startsWith('Pembelian: ') && !line.label.startsWith('Pembayaran Ke Pengirim: '));
     const stored = order.purchases ?? [];
     if (!showPlaces && !otherProducts.length && !stored.length) return null;
     const places = order.pickup_stops?.labels ?? [stopLabel(order.pickup.outlet_name, order.pickup.address), ...(order.pickup.additional ?? []).map((place) => stopLabel(place.outlet_name, place.address))];
     const rows = places.map((placeName, index) => {
       const row = stored.find((item) => item.name === word + ' ' + (index + 1) + ' — ' + placeName);
       return h('div', { class: 'ce-purchase-block' }, h('strong', null, word + ' ' + (index + 1) + ' — ' + placeName),
-        row ? h('div', { class: 'ce-purchase-line-read' }, h('span', null, row.quantity + ' ' + (row.unit ?? '—')), h('strong', null, rupiah(row.amount)))
+        row ? h('div', { class: 'ce-purchase-line-read' }, h('span', null, row.service_code === 'ED_SEND' ? 'Total Pembayaran' : row.quantity + ' ' + (row.unit ?? '—')), h('strong', null, rupiah(row.amount)))
           : h('small', { class: 'ce-hint' }, 'Belum Diisi.'), parkingOf(index) > 0 ? h('small', { class: 'ce-hint' }, 'Parkir ' + rupiah(parkingOf(index))) : null);
     });
     const total = stored.reduce((sum, row) => sum + row.amount, 0);
     return card('Pembelian', [
       showPlaces ? h('div', { class: 'ce-stack' }, rows, h('div', { class: 'ce-row-between' }, h('span', null, 'Total Pembelian'), h('strong', null, rupiah(total)))) : null,
+      order.pickup.goods ? keyValues([['Jumlah Barang', order.pickup.goods.count + ' ' + order.pickup.goods.unit] as const]) : null,
       otherProducts.length ? keyValues(otherProducts.map((line) => [line.label, rupiah(line.amount)] as const)) : null,
       showPlaces && chargesEditable(order) ? h('div', { class: 'ce-actions-row' }, button('Ubah Pembelian', { variant: 'secondary', icon: 'sliders', onClick: () => void openPickupFlow(order, 'edit') })) : null,
     ]);
@@ -239,9 +240,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         ? 'Lokasi GPS Anda Belum Terkirim Ke Server Dalam 10 Menit Terakhir, Jadi Cuaca Belum Bisa Dicek. Pastikan GPS Menyala Lalu Cek Lagi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.'
         : 'Data Cuaca Sedang Tidak Bisa Dihubungi. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
     }
-    if (check.raining) return 'Hujan Terdeteksi Di Lokasi Anda: ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam). Disarankan Mengaktifkan Charge Hujan.';
-    if (!check.mm) return 'Data Cuaca: Tidak Ada Hujan Di Lokasi Anda Dalam 15 Menit Terakhir (0 mm). Charge Hujan Berlaku Mulai 0,5 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
-    return 'Data Cuaca: Gerimis Ringan ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam), Belum Mencapai 0,5 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
+    if (check.raining) return 'Hujan Terdeteksi Di Lokasi Anda: ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam, Dari Data Setengah Jam Terakhir Dan Kode Cuaca). Disarankan Mengaktifkan Charge Hujan.';
+    if (!check.mm) return 'Data Cuaca: Tidak Ada Hujan Di Lokasi Anda Dalam 15 Menit Terakhir (0 mm). Charge Hujan Berlaku Mulai 0,1 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
+    return 'Data Cuaca: Gerimis Ringan ' + mmText(check.mm) + ' mm Dalam 15 Menit Terakhir (Sekitar ' + mmText(check.mm_per_hour) + ' mm/Jam), Belum Mencapai 0,1 mm/Jam. Jika Di Lapangan Hujan, Nyalakan Charge Hujan Dan Ambil Foto.';
   }
 
   async function readRainCheck(order: Detail, apply = false): Promise<RainCheck | null> {

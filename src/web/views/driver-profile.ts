@@ -5,6 +5,7 @@ import { h, mount } from '../ui/dom.js';
 import { authImage, avatarImage } from '../ui/files.js';
 import { dateOnly } from '../ui/format.js';
 import { icon } from '../ui/icons.js';
+import { devicePermissionCard } from '../ui/device-permissions.js';
 import { installTile } from '../ui/install-app.js';
 import { logoutButton, portalSwitchTile, renderAccountSettings } from './account.js';
 import { resignPanel } from './driver-refund.js';
@@ -114,7 +115,7 @@ export function renderDriverProfile(host: HTMLElement, app: AppContext): void {
     mount(guideTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => { window.location.hash = '#/panduan'; } },
       h('div', null, h('strong', null, 'Panduan Dan FAQ'), h('small', null, 'Cara Memakai Aplikasi Dan Jawaban Pertanyaan')),
       icon('chevron', { size: 18 })));
-    mount(settingsTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain(data), [{ label: 'Resign Dan Refund Saldo', icon: 'wallet', detail: resignPanel }]) },
+    mount(settingsTile, h('button', { type: 'button', class: 'ce-list-item ce-tappable-row', onClick: () => renderAccountSettings(host, app, () => drawMain(data), [{ label: 'Izin Kamera Dan Lokasi', icon: 'camera', detail: devicePermissionCard }, { label: 'Resign Dan Refund Saldo', icon: 'wallet', detail: resignPanel }]) },
       h('div', null, h('strong', null, 'Pengaturan'), h('small', null, 'Notifikasi, Login, Sesi, Dan Perangkat')),
       icon('chevron', { size: 18 })));
     // Keluar stays at the very bottom here too: this redraw replaces the first render (fixed 6 Okt 2026).
