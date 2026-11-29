@@ -17,6 +17,7 @@ import { createMonthlyRewardService, startMonthlyRewardScheduler } from './modul
 import { startMaintenanceScheduler } from './modules/maintenance/scheduler.js';
 import { startOutboxWorker } from './modules/notifications/outbox.js';
 import { startDispatchWorker } from './modules/orders/dispatch.js';
+import { startOutletSearchWorker } from './modules/orders/outlet-search.js';
 import { captureError, initSentry } from './shared/sentry.js';
 
 async function main() {
@@ -48,7 +49,8 @@ async function main() {
   const pushSender = config.push ? createWebPushSender(config.push) : disabledPushSender;
   const stopOutbox = startOutboxWorker(database.db, () => messaging.sender(), pushSender, app.log);
   const stopDispatch = startDispatchWorker(database.db, app.log);
-  app.addHook('onClose', async () => { stopDispatch(); stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopQuality(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopMonthlyReward(); stopOutbox(); await database.client.end({ timeout: 5 }); });
+  const stopOutletSearch = startOutletSearchWorker(database.db, app.log);
+  app.addHook('onClose', async () => { stopDispatch(); stopOutletSearch(); stopScheduler(); stopMerchantSettlement(); stopWeeklyAttendance(); stopQuality(); stopDailyReport(); stopHealthAlert(); stopMonitoringAlert(); stopMaintenance(); stopInterviewReminders(); stopMonthlyReward(); stopOutbox(); await database.client.end({ timeout: 5 }); });
   let closing = false;
   const shutdown = async () => {
     if (closing) return;

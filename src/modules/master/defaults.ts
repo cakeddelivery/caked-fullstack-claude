@@ -50,6 +50,8 @@ export const CANCEL_REASON_DEFAULTS = [
   { code: 'CUSTOMER_NOT_RESPONDING', label: 'Customer tidak merespons', feePercent: 0, sortOrder: 2 },
   { code: 'CUSTOMER_CHANGED_MIND', label: 'Customer membatalkan pesanan', feePercent: 0, sortOrder: 3 },
   { code: 'MERCHANT_CLOSED', label: 'Toko atau merchant tutup', feePercent: 0, sortOrder: 4 },
+  // Outlet Menyusul (Cak Ed, 29 Nov 2026): the driver searched and found no outlet; no fee for the customer.
+  { code: 'OUTLET_NOT_FOUND', label: 'Outlet tidak ditemukan', feePercent: 0, allowedActors: 'DRIVER,ADMIN', sortOrder: 4 },
   { code: 'PRODUCT_EMPTY', label: 'Semua produk kosong', feePercent: 0, allowedActors: 'DRIVER,ADMIN', sortOrder: 4 },
   { code: 'VEHICLE_ISSUE', label: 'Kendala kendaraan driver', feePercent: 0, sortOrder: 5 },
   { code: 'OTHER', label: 'Alasan lain (wajib dijelaskan)', feePercent: 0, sortOrder: 6 },

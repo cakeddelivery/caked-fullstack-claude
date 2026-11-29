@@ -20,7 +20,7 @@ export type Row = {
   created_at: string; auto_completed?: boolean; requested?: { driver_id: string | null; gender: string | null } | null; driver_name: string | null; driver_username?: string | null; driver_code: string | null; invoice: { number: string; status: string } | null;
 };
 type Detail = Row & {
-  customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
+  customer_whatsapp: string; pickup: { goods?: { count: number; unit: string }; address: string; region_name: string | null; additional?: ExtraPlace[]; outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; delivery_fee: number; additional_charge: number; reward_discount: number;
   commission_percent?: number; commission_amount?: number; cancellation_reason: string | null; cancellation_fee: number;
   lines: { kind: string; label: string; amount: number }[]; events: { id: string; to_status: string | null; event_type: string; occurred_at: string; actor_type: string; metadata: { note?: string | null; reason_code?: string | null } }[];
   payment: { proof_file_id: string | null; claim_status: string } | null;
@@ -86,6 +86,28 @@ function merchantChatCard(orderId: string): HTMLElement {
     host.hidden = false;
   }, () => undefined);
   return host;
+}
+
+/**
+ * Outlet Menyusul (Cak Ed, 29 Nov 2026): the customer left the outlet to the driver. Shows the search, and when the outlet the driver set raised the
+ * ongkir above Rp20.000, the driver waits here for Admin OPS, HRD or Owner to approve it or send the driver back to searching.
+ */
+function outletCard(detail: Detail, canDecide: boolean, onDone: () => void): HTMLElement | null {
+  const approval = detail.pickup.outlet_approval;
+  const pending = approval?.status === 'PENDING';
+  if (!pending && !detail.pickup.outlet_pending) return null;
+  const decide = (approve: boolean): void => {
+    const note = field({ name: 'note', label: 'Catatan Untuk Driver (Opsional)', multiline: true, maxlength: 300, capitalize: true, ...(approve ? {} : { hint: 'Driver Kembali Mencari Outlet Dan Ongkir Dikembalikan Seperti Sebelum Outlet Ditetapkan.' }) });
+    formDialog({
+      title: approve ? 'Setujui Outlet' : 'Tolak Outlet', fields: [note], submitLabel: approve ? 'Setujui' : 'Tolak', successMessage: approve ? 'Outlet Disetujui. Driver Bisa Melanjutkan.' : 'Outlet Ditolak. Driver Kembali Mencari.',
+      onSubmit: async () => { await post('admin/orders/' + detail.id + '/outlet-approval', { approve, ...(note.value() ? { note: note.value() } : {}) }); onDone(); },
+    });
+  };
+  return card(pending ? 'Outlet Menunggu Persetujuan' : 'Mencari Outlet', h('div', { class: 'ce-stack' },
+    pending
+      ? h('p', null, 'Driver Menetapkan ' + (detail.pickup as { outlet_name?: string | null }).outlet_name + ' (' + (detail.pickup.region_name ?? '—') + '). Ongkir Naik ' + rupiah(approval!.delta) + ', Lebih Dari Batas Rp20.000. Driver Belum Bisa Melanjutkan Progress. Pelanggan Sudah Diberi Tahu Lewat WhatsApp.')
+      : h('p', null, 'Pelanggan Menyerahkan Pilihan Outlet Ke Driver. Mencari Di Region ' + (detail.pickup.search_region ?? detail.pickup.region_name ?? '—') + (detail.pickup.search_started_at ? ', Dimulai ' + dateTime(detail.pickup.search_started_at) : ', Belum Dimulai') + '. Lewat 60 Menit Semua Admin Diberi Tahu.'),
+    pending && canDecide ? h('div', { class: 'ce-actions-row' }, button('Setujui', { icon: 'check', onClick: () => decide(true) }), button('Tolak', { variant: 'secondary', icon: 'x', onClick: () => decide(false) })) : null));
 }
 
 /** Poin 16: a driver's manual rain charge (photo and position) waits here for Ops Admin or HRD. */
@@ -228,6 +250,7 @@ export function openOrder(row: Row, app: AppContext, onChanged: () => void): voi
         ])),
         ...itemCheckCards(data.item_checks, data.item_check),
         merchantChatCard(data.id),
+        outletCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         rainRequestCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         rainCard(data, app.identity.permissions.includes('orders.correct'), () => { dialog.close(); onChanged(); }),
         // Rute & Ongkir Tempat (Owner, 2 Nov 2026): Ops Admin checks the driver's order of places and Rute, and can change it, finished or not.

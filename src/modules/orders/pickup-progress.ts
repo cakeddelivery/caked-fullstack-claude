@@ -56,3 +56,15 @@ export const placeServiceAllowed = (orderService: string, placeService: string |
   !placeService || placeService === orderService || (['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(orderService) && ['ED_FOOD', 'ED_SHOP', 'ED_SEND'].includes(placeService));
 export type PickupPlace = { service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; outlet_name?: string | undefined; address: string; region_name?: string | undefined; over_25m?: boolean | undefined; latitude?: number | undefined; longitude?: number | undefined; accuracy_m?: number | undefined };
 export type PickupDetails = { order_count?: number | undefined; item_count?: number | undefined; rain?: boolean | undefined; round_trip?: boolean | undefined; parking_amount?: number | undefined; parking_by_place?: number[] | undefined; order_unit?: string | undefined; goods?: { count: number; unit: string } | undefined; purchases_replace?: boolean | undefined; item_description?: string | undefined; rain_photo?: string | undefined; item_check?: { photo: string; size_class: string; length_cm: number; width_cm: number; height_cm: number; weight_kg: number } | undefined; purchases?: { name: string; amount: number; quantity?: number | undefined; unit?: string | undefined; service_code?: 'ED_FOOD' | 'ED_SHOP' | 'ED_SEND' | undefined; place_index?: number | undefined }[] | undefined };
+
+/** Outlet Menyusul (Cak Ed, 29 Nov 2026): the customer left the outlet to the driver. The place carries `outlet_pending` until Tetapkan Outlet. */
+export const OUTLET_PENDING_ADDRESS = 'Outlet belum ditentukan';
+/** An ongkir that rises by more than this when the outlet is set waits for Admin OPS (Cak Ed: Rp20.000). A lower ongkir applies at once. */
+export const OUTLET_PRICE_LIMIT = 20_000;
+/** Searching longer than this alerts Admin OPS, HRD and Owner as an anomaly (Cak Ed: 60 menit). */
+export const OUTLET_SEARCH_LIMIT_MINUTES = 60;
+/** The driver must stand within this distance of an outlet that has a point in the master (plus the phone's accuracy, at most as much again). */
+export const OUTLET_SET_RADIUS_METERS = 100;
+export type OutletSearchState = { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null };
+export const outletPending = (pickup: unknown): boolean => Boolean((pickup as OutletSearchState | null | undefined)?.outlet_pending);
+export const outletAwaitingApproval = (pickup: unknown): boolean => (pickup as OutletSearchState | null | undefined)?.outlet_approval?.status === 'PENDING';

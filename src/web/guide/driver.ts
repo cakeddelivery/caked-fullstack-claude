@@ -139,7 +139,7 @@ export const driverGuide: Guide = {
     },
     {
       id: 'order-baru', title: 'Membuat Order Baru', summary: 'Tombol +, isi form, ongkir, Boncengan, tempel chat, dan simpan offline.', routes: ['/order-baru'], checked: '2026-11-22',
-      features: ['Tombol + di bar bawah', 'Syarat ON BID', 'Jenis Layanan', 'Data pelanggan dan penerima', 'Region asal dan tujuan', 'Estimasi ongkir', 'Tipe Tarif LAMKOT dan NO LAMKOT', 'Rute Beda Arah, Searah, Sejalan', 'Tambah Tempat', 'Detail Order dan Info Penumpang', 'Pembayaran ongkir', 'Validasi Barang', 'Tempel chat dari papan klip', 'Draf pulih otomatis', 'Simpan offline', 'Order Dibuat'],
+      features: ['Tombol + di bar bawah', 'Syarat ON BID', 'Jenis Layanan', 'Data pelanggan dan penerima', 'Region asal dan tujuan', 'Estimasi ongkir', 'Tipe Tarif LAMKOT dan NO LAMKOT', 'Rute Beda Arah, Searah, Sejalan', 'Tambah Tempat', 'Outlet Terserah', 'Detail Order dan Info Penumpang', 'Pembayaran ongkir', 'Validasi Barang', 'Tempel chat dari papan klip', 'Draf pulih otomatis', 'Simpan offline', 'Order Dibuat'],
       blocks: [
         { kind: 'p', text: 'Order Anda sendiri dibuat lewat tombol + oranye di tengah bar bawah. Order yang Anda buat tercatat sebagai milik Anda.' },
         { kind: 'note', tone: 'warn', title: 'Harus ON BID', text: 'Bila Anda belum ON BID, muncul pesan "Silahkan ON Dulu Sebelum Mengerjakan Order". Nyalakan ON BID dulu.' },
@@ -158,6 +158,14 @@ export const driverGuide: Guide = {
           'NO LAMKOT dengan beberapa tempat memakai Rute: Beda Arah (ongkir dijumlahkan), Searah, atau Sejalan. Urutan tempat bisa dinaikkan atau diturunkan lalu Simpan Rute. Tagihan ikut diperbarui.',
           'Tambah Tempat menambah outlet atau toko (Ed Food dan Ed Shop) atau penerima dan alamat asal (Ed Send). Tiap tempat punya layanan, jumlah, dan total pembelian sendiri; total semua tempat ditagihkan ke pelanggan, setoran tetap dari ongkos kirim.',
           'Ongkir dihitung server dari Master Data. Tanpa sinyal, aplikasi memakai tarif terakhir yang tersimpan dan harga final dihitung saat order terkirim.',
+        ] },
+        { kind: 'steps', title: 'Pelanggan bilang outlet terserah (Ed Food dan Ed Shop)', items: [
+          'Di Order Baru pilih Outlet: Terserah. Isi hanya Region Pencarian, yaitu region tempat Anda mulai mencari. Ongkir sementara dihitung dari region itu.',
+          'Ketuk PROSES ORDER seperti biasa. Di detail order tekan Mulai Mencari Outlet. Waktu pencarian 60 menit mulai dihitung dan lokasi Anda tersimpan.',
+          'Setelah ketemu dan berada di depan outlet, ketuk Tetapkan Outlet. Pilih dari Outlet Terdata, atau Outlet Baru bila belum ada di daftar. Ambil foto tampak depan dari kamera.',
+          'Tombol simpan hanya berhasil bila posisi Anda dalam sekitar 100 meter dari titik outlet. Outlet baru memakai titik GPS Anda dan diperiksa Admin OPS.',
+          'Ongkir dihitung ulang dari region outlet, boleh region mana pun. Naik sampai Rp20.000 langsung berlaku dan pelanggan diberi tahu lewat WhatsApp. Naik lebih dari itu menunggu persetujuan Admin OPS dulu. Turun langsung berlaku.',
+          'Outlet tidak ketemu? Batalkan order dengan alasan Outlet Tidak Ditemukan, tanpa biaya untuk pelanggan. Lewat 60 menit Admin OPS, HRD, dan Owner mendapat pemberitahuan.',
         ] },
         { kind: 'list', title: 'Validasi Barang', items: [
           'Khusus Ed Send: setiap penerima punya tombol Validasi Barang agar ukuran dan charge jelas.',

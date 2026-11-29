@@ -167,6 +167,21 @@ export const MESSAGE_TEMPLATES = {
     placeholders: ['nama', 'kode_order', 'progress_sebelum', 'progress_sesudah', 'link', 'usaha'] as const,
     body: 'ORDER ANOMALI: {nama} menekan {progress_sebelum} dan {progress_sesudah} di lokasi yang sama pada order {kode_order}. Mohon cek lokasi tiap progress di detail order.\nBuka order: {link}\n— {usaha}',
   },
+  ORDER_OUTLET_PRICE_RISE: {
+    label: 'Ongkir naik setelah driver menetapkan outlet pilihan (ke pelanggan, berisi link invoice)',
+    placeholders: ['nama', 'kode_order', 'outlet', 'dari', 'menjadi', 'keterangan', 'link', 'usaha'] as const,
+    body: 'Halo {nama}, driver sudah menemukan outlet {outlet} untuk pesanan {kode_order}. Karena lokasi outlet, ongkir berubah dari {dari} menjadi {menjadi}. {keterangan}\nLihat invoice terbaru di:\n{link}\n— {usaha}',
+  },
+  ADMIN_OUTLET_APPROVAL: {
+    label: 'Outlet pilihan driver menaikkan ongkir di atas batas, menunggu persetujuan (ke Ops Admin, HRD, Owner)',
+    placeholders: ['kode_order', 'outlet', 'region', 'selisih', 'link', 'usaha'] as const,
+    body: 'Order {kode_order}: driver menetapkan outlet {outlet} ({region}) dan ongkir naik {selisih}. Driver belum bisa melanjutkan sebelum Anda menyetujui atau menolak.\nBuka order: {link}\n— {usaha}',
+  },
+  ADMIN_OUTLET_SEARCH_LATE: {
+    label: 'Order anomali: driver mencari outlet lebih dari 60 menit (ke Ops Admin, HRD, Owner)',
+    placeholders: ['nama', 'kode_order', 'menit', 'link', 'usaha'] as const,
+    body: 'ORDER ANOMALI: {nama} sudah {menit} menit mencari outlet untuk order {kode_order} dan belum menetapkannya. Mohon hubungi driver atau cek lokasinya di detail order.\nBuka order: {link}\n— {usaha}',
+  },
   SUPPORT_REPLY: {
     label: 'Balasan keluhan (ke pelanggan, berisi link invoice)',
     placeholders: ['nama', 'nomor', 'kode_order', 'link', 'usaha'] as const,

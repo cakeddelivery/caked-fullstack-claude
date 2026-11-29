@@ -20,6 +20,7 @@ import { extraDestinationRows, extraPlaceRows, itemCheckCards, pickupWord, stopL
 import { routePlanCard, type RoutePlanView } from './route-plan-card.js';
 import { openPickupDialog, switchRow, type PickupDetails, type StoredPurchase } from './pickup-dialog.js';
 import { suggestField } from './driver-order-form.js';
+import { openSetOutletDialog, searchMinutesLeft } from './driver-outlet-set.js';
 import { attachRegionCombobox } from '../ui/region-combobox.js';
 import { attachRegionSuggestion } from '../ui/region-suggest-ui.js';
 import { type SizeTier } from './item-check-dialog.js';
@@ -33,7 +34,7 @@ type Detail = {
   cancel_requested_at?: string | null; cancel_stage?: 'FREE' | 'TRANSIT' | 'AT_PICKUP'; cancel_no_lamkot?: boolean; cancel_regions?: string[]; progress_wait_seconds?: number;
   customer_rating?: { score: number; review: string | null } | null;
   id: string; order_code: string; status: string; state_version: number; next_progress: string | null; customer_name: string; customer_whatsapp: string; service_family: Family | null;
-  pickup: { goods?: { count: number; unit: string }; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
+  pickup: { outlet_pending?: boolean; search_region?: string | null; search_started_at?: string | null; outlet_approval?: { status: 'PENDING' | 'APPROVED' | 'REJECTED'; delta: number; at: string } | null; goods?: { count: number; unit: string }; address: string; outlet_name?: string | null; region_name: string | null; notes: string | null; parking_amount?: number; picked_stops?: number; service_code?: string | null; additional?: (ExtraPlace & { parking_amount?: number; service_code?: string | null })[] }; item_check?: ItemCheckView | null; item_checks?: ItemCheckView[]; destination: { address: string; region_name: string | null; notes: string | null; additional?: ExtraDestination[] };
   service_code?: string | null; item_description: string | null; notes: string | null; scheduled_pickup_at?: string | null; payment_method: string; payment_status: string; delivery_fee_payer: 'SENDER' | 'RECIPIENT' | null; delivery_fee: number; additional_charge: number; reward_discount: number; total_amount: number;
   commission_percent: number; commission_amount: number; cancellation_reason: string | null; cancellation_fee: number; invoice: { number: string; status: string } | null; invoice_issued_at: string | null;
   customer_location: { latitude: number; longitude: number; shared_at: string } | null;
@@ -430,6 +431,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   function stepLabel(order: Detail, next: string): string {
     const total = order.pickup_stops?.total ?? 1;
     const picked = order.pickup_stops?.picked ?? 0;
+    if (next === 'GOING_TO_PICKUP' && order.pickup.outlet_pending) return 'Mulai Mencari Outlet';
     const name = next === 'GOING_TO_PICKUP' && total > 1 ? outletNameAt(order, picked + 1) : null;
     if (name) return 'Mulai Menuju Alamat ' + name;
     return nextActionLabel(next, order.service_family, order.service_code);
@@ -610,6 +612,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
     const list: ChangeTarget[] = [];
     places.forEach((place, index) => {
       if (index < picked) return;
+      if (index === 0 && order.pickup.outlet_pending) return; // Outlet Menyusul: set with Tetapkan Outlet, not Ganti Outlet.
       const outlet = ['ED_FOOD', 'ED_SHOP'].includes(place.service_code ?? order.service_code ?? '');
       list.push({ target: 'PICKUP', index, outlet, title: 'Ganti ' + (outlet ? 'Outlet' : 'Alamat ' + pickupWord(order.service_code, order.service_family)) + (many ? ' ' + (index + 1) : ''), name: place.outlet_name ?? null, address: place.address, region: place.region_name });
     });
@@ -627,7 +630,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
       h('div', { class: 'ce-place-text' }, h('strong', null, title), h('small', { class: 'ce-hint' }, sub)),
       target ? button(target.outlet ? 'Ganti Outlet' : 'Ganti Alamat', { size: 'sm', variant: 'ghost', icon: 'edit', onClick: () => { void openChangePlace(order, target); } }) : null);
     const region = (name: string | null) => (name ? ' · Region ' + name : '');
-    const pickups = [order.pickup, ...(order.pickup.additional ?? [])].map((place, index) => row(place.outlet_name || word + (index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'PICKUP' && item.index === index)));
+    const pickups = [order.pickup, ...(order.pickup.additional ?? [])].map((place, index) => index === 0 && order.pickup.outlet_pending
+      ? row('Outlet Terserah (Belum Ditetapkan)', 'Mencari Di Region ' + (order.pickup.search_region ?? order.pickup.region_name ?? '—'), undefined)
+      : row(place.outlet_name || word + (index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'PICKUP' && item.index === index)));
     const destinations = [order.destination as { address: string; region_name: string | null; recipient_name?: string | null }, ...(order.destination.additional ?? [])].map((place, index) => row('Tujuan' + (place.recipient_name ? ': ' + place.recipient_name : index ? ' ' + (index + 1) : ''), place.address + region(place.region_name), targets.find((item) => item.target === 'DESTINATION' && item.index === index)));
     return h('div', { class: 'ce-place-list' }, ...pickups, ...destinations);
   }
@@ -687,7 +692,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   function openCancel(order: Detail, preset?: string): void {
-    const choice = field({ name: 'reason_code', label: 'Alasan Pembatalan', required: true, options: reasons.map((reason) => ({ value: reason.code, label: reason.label })) });
+    const choice = field({ name: 'reason_code', label: 'Alasan Pembatalan', required: true, options: reasons.filter((reason) => reason.code !== 'OUTLET_NOT_FOUND' || order.pickup.outlet_pending).map((reason) => ({ value: reason.code, label: reason.label })) });
     if (preset) choice.input.value = preset;
     // Poin 8, 17, 19: on a NO LAMKOT order the bill follows the driver's last region; the phone's position is recorded with it.
     const regionOptions = [{ value: '', label: 'Pilih Posisi Terakhir' }, { value: 'LAMKOT', label: 'Masih Di Lamkot (Tanpa Biaya)' }, ...(order.cancel_regions ?? []).map((name) => ({ value: name, label: name }))];
@@ -813,6 +818,31 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
   }
 
   /** Progress can be folded away to save room (Owner, 6 Okt 2026). Open by default. */
+  /** Outlet Menyusul (Cak Ed, 29 Nov 2026): the search window, or why the order waits for Admin OPS. */
+  function outletSearchCard(order: Detail): HTMLElement | null {
+    const approval = order.pickup.outlet_approval;
+    if (approval?.status === 'PENDING') {
+      return card('Menunggu Persetujuan Admin OPS', h('p', null, 'Outlet Sudah Ditetapkan, Tetapi Ongkir Naik ' + rupiah(approval.delta) + ', Lebih Dari Batas Rp20.000. Admin OPS Memeriksa Dulu; Progress Dilanjutkan Setelah Disetujui. Pelanggan Sudah Diberi Tahu.'));
+    }
+    if (!order.pickup.outlet_pending || ['COMPLETED', 'CANCELLED', 'FAILED'].includes(order.status)) return null;
+    const rejected = approval?.status === 'REJECTED';
+    const region = order.pickup.search_region ?? order.pickup.region_name ?? '—';
+    const left = h('strong', null, '');
+    const paint = (): void => {
+      const minutes = searchMinutesLeft(order.pickup.search_started_at);
+      left.textContent = minutes === null ? 'Belum Dimulai' : minutes > 0 ? minutes + ' Menit Lagi' : 'Batas 60 Menit Lewat';
+    };
+    paint();
+    const timer = window.setInterval(() => { if (!left.isConnected) { window.clearInterval(timer); return; } paint(); }, 30_000);
+    return card('Mencari Outlet', [
+      rejected ? h('div', { class: 'ce-inline-notice ce-inline-notice-danger', role: 'status' }, 'Admin OPS Menolak Outlet Sebelumnya' + (approval?.status === 'REJECTED' ? '. Ongkir Kembali Seperti Semula. Cari Outlet Lain Lalu Tetapkan Lagi.' : '.')) : null,
+      keyValues([['Wilayah Pencarian', region], ['Sisa Waktu', left]]),
+      h('small', { class: 'ce-hint' }, order.status === 'GOING_TO_PICKUP'
+        ? 'Tetapkan Outlet Saat Sudah Berada Di Depan Outlet. Lewat 60 Menit, Admin OPS Diberi Tahu. Outlet Tidak Ketemu? Batalkan Order Dengan Alasan "Outlet Tidak Ditemukan" (Tanpa Biaya Untuk Pelanggan).'
+        : 'Tekan Mulai Mencari Outlet Untuk Memulai. Waktu Pencarian Dihitung Dari Saat Itu.'),
+    ]);
+  }
+
   function progressCard(order: Detail): HTMLElement {
     const count = order.pickup_stops && order.pickup_stops.total > 1 ? h('small', { class: 'ce-hint' }, stopWord(order.service_code) + ' diambil: ' + order.pickup_stops.picked + ' dari ' + order.pickup_stops.total + '.') : null;
     return h('details', { class: 'ce-card ce-fold', open: true },
@@ -898,8 +928,13 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
 
     const cancelBtn = button('Cancel', { icon: 'cross', onClick: () => openCancel(order) });
     cancelBtn.classList.add('ce-btn-danger-solid');
+    // Outlet Menyusul (Cak Ed, 29 Nov 2026): after Mulai Mencari Outlet the only step is Tetapkan Outlet; an ongkir rise above the limit waits for Admin OPS.
+    const searching = Boolean(order.pickup.outlet_pending) && order.status === 'GOING_TO_PICKUP';
+    const awaitingApproval = order.pickup.outlet_approval?.status === 'PENDING';
     const nextControl = needsReview
       ? badge('Gagal Disinkron — Buka Antrian Offline', 'danger', 'alert')
+      : awaitingApproval ? badge('Menunggu Persetujuan Admin OPS', 'warning', 'progress')
+      : searching && !waitingAll.length ? button('Tetapkan Outlet', { variant: 'primary', large: true, full: true, icon: 'pin', onClick: () => { void openSetOutletDialog({ id: order.id, searchRegion: order.pickup.search_region ?? order.pickup.region_name }, load); } })
       : !next ? (waitingAll.length ? badge('Menunggu Koneksi Untuk Mengirim', 'info', 'progress') : h('span'))
       : button(stepLabel(order, next), { variant: 'primary', large: true, full: true, icon: 'progress', onClick: (_event, target) => {
           if (navigator.onLine && performance.now() < progressReadyAt) { toast(PROGRESS_APPEAL, 'info'); return; }
@@ -907,7 +942,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           else void withBusy(target, () => submitProgress(order, next));
         } });
     const actionBar = terminal ? null : h('div', { class: 'ce-sticky-action' },
-      next && !needsReview ? h('small', { class: 'ce-hint ce-progress-appeal' }, PROGRESS_APPEAL) : null,
+      next && !needsReview && !searching && !awaitingApproval ? h('small', { class: 'ce-hint ce-progress-appeal' }, PROGRESS_APPEAL) : null,
       h('div', { class: 'ce-sticky-action-row' }, cancelBtn, nextControl));
 
     mount(host, h('div', { class: 'ce-stack ce-has-sticky' },
@@ -920,6 +955,7 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
         h('p', null, 'Total Pelanggan Berubah Dari ' + rupiah(order.correction.before?.total_amount ?? 0) + ' Menjadi ' + rupiah(order.correction.after?.total_amount ?? 0) + (order.correction.reason ? ' (' + order.correction.reason + ')' : '') + '. Selisihnya Diselesaikan Langsung Dengan Pelanggan; Setoran Di Saldo Anda Sudah Disesuaikan.'),
         button('Konfirmasi Koreksi', { variant: 'primary', icon: 'check', full: true, onClick: (_event, target) => { void withBusy(target, async () => { await post('driver/orders/' + order.id + '/correction-confirm', {}); toast('Koreksi Dikonfirmasi.', 'success'); await load(); }); } }))) : null,
       order.cancel_requested_at && !terminal ? card('Pelanggan Minta Batal', h('div', { class: 'ce-stack' }, h('p', null, 'Pelanggan Meminta Pembatalan. Konfirmasi Dengan Memilih Posisi Terakhir Anda; Pelanggan Ditagih Menurut Region Itu.'), button('Konfirmasi Pembatalan', { variant: 'danger', icon: 'cross', full: true, onClick: () => openCancel(order, 'CUSTOMER_CHANGED_MIND') }))) : null,
+      outletSearchCard(order),
       progressCard(order),
       card('Pelanggan', [
         keyValues([['Nama', order.customer_name], ['WhatsApp', order.customer_whatsapp], ['Tujuan', order.destination.address + (order.destination.region_name ? ' (' + order.destination.region_name + ')' : '')], ...extraDestinationRows(order.destination)]),
@@ -930,9 +966,9 @@ export function renderDriverOrderDetail(host: HTMLElement, app: AppContext, orde
           order.customer_location ? h('a', { class: 'ce-btn ce-btn-secondary ce-btn-sm', href: 'https://www.google.com/maps/dir/?api=1&destination=' + order.customer_location.latitude + ',' + order.customer_location.longitude, target: '_blank', rel: 'noopener noreferrer' }, icon('route', { size: 16 }), 'Rute Ke Pelanggan') : null),
         order.customer_location ? h('small', { class: 'ce-hint' }, 'Lokasi Dibagikan Pelanggan ' + dateTime(order.customer_location.shared_at) + '.') : null]),
       // Poin 4 (Cak Ed, 22 Nov 2026): one numbered row per place with its own Ganti Outlet / Ganti Alamat button.
-      card('Alamat', [placesBlock(order), keyValues([[goodsWord(order), goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']]), canEditAddress(order) ? button('Ubah Alamat Pembelian', { icon: 'edit', size: 'sm', variant: 'ghost', onClick: () => openEditAddress(order) }) : null]),
+      card('Alamat', [placesBlock(order), keyValues([[goodsWord(order), goodsText(order)], ...(order.scheduled_pickup_at ? [['Jadwal Jemput', dateTime(order.scheduled_pickup_at)] as const] : []), ['Catatan', order.notes ?? '—']]), canEditAddress(order) && !order.pickup.outlet_pending ? button('Ubah Alamat Pembelian', { icon: 'edit', size: 'sm', variant: 'ghost', onClick: () => openEditAddress(order) }) : null]),
       // Tambah tempat stays until Tiba di Customer (Owner, 2 Nov 2026), for Food, Shop and Send orders.
-      canAddPlace(order)
+      canAddPlace(order) && !order.pickup.outlet_pending
         ? h('div', { class: 'ce-actions-row' }, button('Tambah Tempat', { icon: 'plus', onClick: () => void openAddPlace(order) }))
         : null,
       // Pembelian under Alamat, then the charge breakdown under it (Owner, 4 Okt 2026; per outlet 6 Okt 2026).
